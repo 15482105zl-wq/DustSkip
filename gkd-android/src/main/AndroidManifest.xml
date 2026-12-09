@@ -35,7 +35,7 @@
 
         <meta-data
             android:name="notificationSmallIcon"
-            android:resource="@drawable/ic_status" />
+            android:resource="@drawable/ic_notification_small" />
 
         <meta-data
             android:name="splashScreenLightTheme"
