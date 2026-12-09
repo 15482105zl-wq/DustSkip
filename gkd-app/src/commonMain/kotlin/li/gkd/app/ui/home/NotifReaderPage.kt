@@ -218,7 +218,7 @@ private fun NotifReaderPageContent(
             }
             OutlinedTextField(
                 value = settings.template,
-                onValueChange = { update { it.copy(template = it) } },
+                onValueChange = { text -> update { it.copy(template = text) } },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(Res.string.notif_reader_template_label)) },
                 placeholder = { Text(stringResource(Res.string.notif_reader_template_hint)) },
@@ -234,7 +234,7 @@ private fun NotifReaderPageContent(
             )
             Slider(
                 value = settings.speed,
-                onValueChange = { update { it.copy(speed = (it * 10).roundToInt() / 10f) } },
+                onValueChange = { value -> update { it.copy(speed = (value * 10).roundToInt() / 10f) } },
                 valueRange = 0.5f..2.0f,
                 steps = 14,
             )
@@ -246,7 +246,7 @@ private fun NotifReaderPageContent(
             )
             Slider(
                 value = settings.pitch,
-                onValueChange = { update { it.copy(pitch = (it * 10).roundToInt() / 10f) } },
+                onValueChange = { value -> update { it.copy(pitch = (value * 10).roundToInt() / 10f) } },
                 valueRange = 0.5f..2.0f,
                 steps = 14,
             )
@@ -254,7 +254,7 @@ private fun NotifReaderPageContent(
                 title = stringResource(Res.string.notif_reader_follow_media_volume),
                 subtitle = stringResource(Res.string.notif_reader_follow_media_volume_desc),
                 checked = settings.followMediaVolume,
-                onCheckedChange = { update { it.copy(followMediaVolume = it) } },
+                onCheckedChange = { checked -> update { it.copy(followMediaVolume = checked) } },
             )
         }
 
@@ -268,7 +268,7 @@ private fun NotifReaderPageContent(
                 title = stringResource(Res.string.notif_reader_night_quiet),
                 subtitle = stringResource(Res.string.notif_reader_quiet_desc),
                 checked = settings.quietHoursEnabled,
-                onCheckedChange = { update { it.copy(quietHoursEnabled = it) } },
+                onCheckedChange = { checked -> update { it.copy(quietHoursEnabled = checked) } },
             )
             Text(
                 stringResource(
@@ -278,8 +278,8 @@ private fun NotifReaderPageContent(
             )
             Slider(
                 value = settings.quietStartMin.toFloat(),
-                onValueChange = {
-                    update { it.copy(quietStartMin = (it / 30).roundToInt() * 30) }
+                onValueChange = { value ->
+                    update { it.copy(quietStartMin = (value / 30).roundToInt() * 30) }
                 },
                 valueRange = 0f..1439f,
                 steps = 47,
@@ -292,8 +292,8 @@ private fun NotifReaderPageContent(
             )
             Slider(
                 value = settings.quietEndMin.toFloat(),
-                onValueChange = {
-                    update { it.copy(quietEndMin = (it / 30).roundToInt() * 30) }
+                onValueChange = { value ->
+                    update { it.copy(quietEndMin = (value / 30).roundToInt() * 30) }
                 },
                 valueRange = 0f..1439f,
                 steps = 47,
@@ -305,7 +305,7 @@ private fun NotifReaderPageContent(
                 title = stringResource(Res.string.notif_reader_shake),
                 subtitle = stringResource(Res.string.notif_reader_shake_desc),
                 checked = settings.shakeToMute,
-                onCheckedChange = { update { it.copy(shakeToMute = it) } },
+                onCheckedChange = { checked -> update { it.copy(shakeToMute = checked) } },
             )
             GkSettingItem(
                 title = stringResource(Res.string.notif_reader_max_length),
@@ -322,8 +322,8 @@ private fun NotifReaderPageContent(
             )
             Slider(
                 value = settings.maxLength.toFloat(),
-                onValueChange = {
-                    update { it.copy(maxLength = (it / 10).roundToInt() * 10) }
+                onValueChange = { value ->
+                    update { it.copy(maxLength = (value / 10).roundToInt() * 10) }
                 },
                 valueRange = 0f..500f,
                 steps = 49,
@@ -332,25 +332,25 @@ private fun NotifReaderPageContent(
                 title = stringResource(Res.string.notif_reader_headset_only),
                 subtitle = stringResource(Res.string.notif_reader_headset_only_desc),
                 checked = settings.headsetOnly,
-                onCheckedChange = { update { it.copy(headsetOnly = it) } },
+                onCheckedChange = { checked -> update { it.copy(headsetOnly = checked) } },
             )
             GkTextSwitch(
                 title = stringResource(Res.string.notif_reader_skip_silent),
                 subtitle = stringResource(Res.string.notif_reader_skip_silent_desc),
                 checked = settings.skipInSilent,
-                onCheckedChange = { update { it.copy(skipInSilent = it) } },
+                onCheckedChange = { checked -> update { it.copy(skipInSilent = checked) } },
             )
             GkTextSwitch(
                 title = stringResource(Res.string.notif_reader_screen_off),
                 subtitle = stringResource(Res.string.notif_reader_screen_off_desc),
                 checked = settings.readWhenScreenOff,
-                onCheckedChange = { update { it.copy(readWhenScreenOff = it) } },
+                onCheckedChange = { checked -> update { it.copy(readWhenScreenOff = checked) } },
             )
             GkTextSwitch(
                 title = stringResource(Res.string.notif_reader_screen_on),
                 subtitle = stringResource(Res.string.notif_reader_screen_on_desc),
                 checked = settings.readWhenScreenOn,
-                onCheckedChange = { update { it.copy(readWhenScreenOn = it) } },
+                onCheckedChange = { checked -> update { it.copy(readWhenScreenOn = checked) } },
             )
         }
 

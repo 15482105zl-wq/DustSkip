@@ -29,7 +29,7 @@ actual object NotifReaderPlatform {
         appContext = context.applicationContext
     }
 
-    private fun appContextOrNull(): Context? = appContext
+    fun appContextOrNull(): Context? = appContext
 
     private val _access = MutableStateFlow(false)
     actual val listenerAccessGranted: StateFlow<Boolean> = _access
