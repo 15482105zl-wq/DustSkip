@@ -68,10 +68,7 @@ import li.gkd.db.initialize
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import priv.kit.ui.PrivilegeUi
 import com.pilot51.voicenotify.VNApplication
-import com.pilot51.voicenotify.prefs.db.AppDatabase.Companion.db as vnDb
-import com.pilot51.voicenotify.prefs.db.AppRepository
-import com.pilot51.voicenotify.prefs.db.App as VnApp
-import kotlinx.coroutines.flow.first
+import com.pilot51.voicenotify.prefs.db.SelfMute
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -324,24 +321,11 @@ class App : Application() {
     // subclass is never instantiated: hand it our context.
     private fun initVoiceNotify() {
         VNApplication.appContext = applicationContext
-        muteSelfInVoiceNotify()
-    }
-
-    // 只在库里还没有自己这条记录时才写入，用户之后手动改过的开关不会被覆盖。
-    private fun muteSelfInVoiceNotify() {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val exists = AppRepository.appsFlow.first().any { it.packageName == packageName }
-                if (!exists) {
-                    val label = applicationInfo.loadLabel(packageManager).toString()
-                    vnDb.appDao.upsert(
-                        VnApp(packageName = packageName, label = label, isEnabled = false),
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e("GKD", "mute self in VoiceNotify failed", e)
-            }
-        }
+        // 只在库里还没有自己这条记录时才写入，用户之后手动改过的开关不会被覆盖。
+        SelfMute.muteAppIfAbsent(
+            packageName,
+            applicationInfo.loadLabel(packageManager).toString(),
+        )
     }
 
     private val vnLogStarted = java.util.concurrent.atomic.AtomicBoolean(false)
