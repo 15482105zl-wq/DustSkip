@@ -15,11 +15,12 @@ fun HomePage() {
         onDispose { navigator.unbindHomeState(vm.homeState) }
     }
     val latest = vm.latestState.collectAsStateWithLifecycle()
+    val todayCount = vm.todayCountState.collectAsStateWithLifecycle()
     val apps = vm.appsState.collectAsStateWithLifecycle()
     val subscriptions = vm.subscriptionsState.collectAsStateWithLifecycle()
     GkHomeHost(vm.homeState) { tab ->
         when (tab) {
-            BottomNavItem.Dashboard -> dashboardPage(vm, latest.value)
+            BottomNavItem.Dashboard -> dashboardPage(vm, latest.value, todayCount.value)
             BottomNavItem.AppList -> appListPage(vm, apps.value)
             BottomNavItem.SubsManage -> subsManagePage(vm, subscriptions.value)
             BottomNavItem.Settings -> settingsPage(vm)

@@ -8,6 +8,7 @@
     <string name="language_english">English</string>
     <string name="trigger_count_value">Triggers: %1$s</string>
     <string name="trigger_last_time">Last triggered: %1$s</string>
+    <string name="today_action_count">Passed %1$s times today</string>
     <string name="trigger_count_sort">By trigger count</string>
     <string name="global_rule_default_apps">Enabled in apps by default</string>
     <string name="global_rule_default_apps_follow">Follow subscription</string>

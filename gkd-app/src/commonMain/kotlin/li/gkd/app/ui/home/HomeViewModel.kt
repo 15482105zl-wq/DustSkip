@@ -108,6 +108,10 @@ class HomeViewModel : BaseViewModel() {
         HomeDataSources.observeLatest()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
 
+    val todayCountState =
+        HomeDataSources.observeTodayCount()
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
+
     val appsState =
         AppListSources.observe(
                 AppInfoRepository.state,
