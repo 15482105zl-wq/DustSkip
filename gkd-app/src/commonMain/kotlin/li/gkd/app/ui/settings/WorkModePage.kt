@@ -50,6 +50,7 @@ import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.DashboardPrivilegeStatus
 import li.gkd.app.ui.home.dashboardPlatformState
+import li.gkd.app.ui.icon.GkPrivilegeConnectionIcon
 import li.gkd.app.ui.navigation.CompanionScopeAppListRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.RefreshPermissions
@@ -99,6 +100,25 @@ fun WorkModePage() {
                 },
                 title = {
                     Text(text = stringResource(Res.string.work_mode_title))
+                },
+                actions = {
+                    // 小火箭是特权服务入口：图标 +“特权服务”文字，光一个图标别人不知道是干嘛的。
+                    TextButton(onClick = onPrivilege) {
+                        GkPrivilegeConnectionIcon(
+                            connected = privilegeConnected,
+                            contentDescription =
+                                stringResource(platform.privilegeStatus.labelResource),
+                            tint =
+                                if (
+                                    platform.privilegeStatus ==
+                                        DashboardPrivilegeStatus.DisconnectedDesired
+                                )
+                                    MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = stringResource(Res.string.privilege_service))
+                    }
                 },
             )
         },
@@ -273,21 +293,6 @@ fun WorkModePage() {
                     ) {
                         Text(
                             text = stringResource(Res.string.companion_scope),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-                WorkModeSectionTitle(
-                    text = stringResource(platform.privilegeStatus.labelResource),
-                    ready = privilegeConnected,
-                )
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    TextButton(onClick = onPrivilege) {
-                        Text(
-                            text = stringResource(Res.string.privilege_service_open),
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }

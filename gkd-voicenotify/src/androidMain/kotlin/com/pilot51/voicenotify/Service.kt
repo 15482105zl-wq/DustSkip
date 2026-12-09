@@ -53,6 +53,7 @@ import com.pilot51.voicenotify.prefs.db.AppDatabase
 import com.pilot51.voicenotify.prefs.db.AppDatabase.Companion.db
 import com.pilot51.voicenotify.prefs.db.AppRepository
 import com.pilot51.voicenotify.prefs.db.Settings
+import com.pilot51.voicenotify.ui.dialog.main.NOTIFICATION_CHANNEL_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -302,7 +303,9 @@ class Service : NotificationListenerService() {
 			}
 			val info = NotificationInfo(app, sbn, settings)
 			val ttsMsg = info.ttsMessage
-			if (app?.isEnabled == false) {
+			// DustanSkip 的自静音（SelfMute）把本包记为忽略，真实的自家通知仍不播报；
+			// 但语音通知页的测试通知就是本包在测试频道上发的，必须绕过这一条，否则测试永远不播报。
+			if (app?.isEnabled == false && !isTestNotification(sbn)) {
 				info.addIgnoreReasons(IgnoreReason.APP)
 			}
 			if (info.isEmpty && settings.ignoreEmpty!!) {
@@ -378,6 +381,15 @@ class Service : NotificationListenerService() {
 	}
 
 	override fun onNotificationRemoved(sbn: StatusBarNotification) {}
+
+	/**
+	 * VoiceNotify 的测试通知：本应用自己在测试频道上发的（TestNotificationDialog），
+	 * 用来验证当前播报设置，不是普通的自家通知，不受自静音影响。
+	 * 频道由 TestNotificationDialog 独占，其它通知不会走这条频道。
+	 */
+	private fun isTestNotification(sbn: StatusBarNotification): Boolean =
+		sbn.packageName == appContext.packageName &&
+			sbn.notification.channelId == NOTIFICATION_CHANNEL_ID
 
 	/**
 	 * Send a notification to be spoken by TTS.

@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,11 +56,9 @@ import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkSwitch
-import li.gkd.app.ui.component.GkTooltipIconButtonBox
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.component.rememberColumnScrollState
-import li.gkd.app.ui.icon.GkPrivilegeConnectionIcon
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -220,9 +217,7 @@ fun dashboardPage(
     }
     val scroll = rememberColumnScrollState()
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Dashboard, scroll::resetScrollAndAwait)
-    val privilegeLabel = stringResource(platform.privilegeStatus.labelResource)
     val serviceSubtitle = stringResource(platform.subtitle(store))
-    val openPrivilege = stringResource(Res.string.privilege_service_open)
     val connected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
     val warningTitle =
         when {
@@ -249,8 +244,8 @@ fun dashboardPage(
     // 所以自动化下无障碍那行不显示、也不计入未完成数。
     // 注意 a11yEnabled 只认主服务（标准/特权两个组件），自动化下的“伴生无障碍”
     // （SelectToSpeakServiceCompanion）是另一个服务，不算在这里。
-    val a11yRequired =
-        AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
+    val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
+    val a11yRequired = automatorMode == AutomatorMode.A11y
     val permissionTotal = if (a11yRequired) 3 else 2
     val remainingPermissions =
         listOfNotNull(
@@ -266,32 +261,6 @@ fun dashboardPage(
             GkTopAppBar(
                 scrollBehavior = scroll.scrollBehavior,
                 title = { Text(appName) },
-                actions = {
-                    GkTooltipIconButtonBox(privilegeLabel) {
-                        IconButton(
-                            onClick = { mainVm.navigator.navigate(PrivilegeServiceRoute) },
-                            modifier =
-                                Modifier.semantics {
-                                    onClick(
-                                        label = openPrivilege,
-                                        action = null,
-                                    )
-                                },
-                        ) {
-                            GkPrivilegeConnectionIcon(
-                                connected = connected,
-                                contentDescription = privilegeLabel,
-                                tint =
-                                    if (
-                                        platform.privilegeStatus ==
-                                            DashboardPrivilegeStatus.DisconnectedDesired
-                                    )
-                                        MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
             )
         },
     ) { padding ->
@@ -336,8 +305,14 @@ fun dashboardPage(
                     imageVector = GkIcons.SkipNext,
                     title = stringResource(Res.string.skip_ads_title),
                     subtitle =
-                        if (platform.serviceEnabled) stringResource(Res.string.skip_ads_enabled)
-                        else serviceSubtitle,
+                        if (platform.serviceEnabled) {
+                            // 开关下面的副标题只换模式名：自动化写“自动化已开启”，
+                            // 无障碍写“无障碍已开启”；未开启时照旧用 hero 的状态文案。
+                            if (automatorMode == AutomatorMode.Automation)
+                                stringResource(Res.string.skip_ads_automation_enabled)
+                            else
+                                stringResource(Res.string.skip_ads_enabled)
+                        } else serviceSubtitle,
                     checked = platform.serviceEnabled,
                     onCheckedChange = { enabled ->
                         when (

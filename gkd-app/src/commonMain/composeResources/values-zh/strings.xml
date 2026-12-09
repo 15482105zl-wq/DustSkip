@@ -840,6 +840,7 @@
     <string name="status_statistics_description">显示运行状态及统计数据</string>
     <string name="skip_ads_disabled">无障碍未开启</string>
     <string name="skip_ads_enabled">无障碍已开启</string>
+    <string name="skip_ads_automation_enabled">自动化已开启</string>
     <string name="skip_ads_title">跳广告</string>
     <string name="subs_rule_667_updated_on">订阅规则 667·%1$s已更新</string>
     <string name="subs_rule_667_updated_today">订阅规则 667·今天已更新</string>

@@ -840,6 +840,7 @@
     <string name="status_statistics_description">Show service status and statistics</string>
     <string name="skip_ads_disabled">Accessibility not enabled</string>
     <string name="skip_ads_enabled">Accessibility enabled</string>
+    <string name="skip_ads_automation_enabled">Automation enabled</string>
     <string name="skip_ads_title">Skip ads</string>
     <string name="subs_rule_667_updated_on">Subscription 667 · Updated %1$s</string>
     <string name="subs_rule_667_updated_today">Subscription 667 · Updated today</string>
