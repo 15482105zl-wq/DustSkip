@@ -7,13 +7,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission
-        android:name="android.permission.READ_PHONE_STATE"
-        android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
@@ -90,7 +83,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="skipread" />
+                <data android:scheme="gkd" />
             </intent-filter>
         </activity>
         <activity
@@ -239,16 +232,6 @@
                 android:value="Show Action Track" />
         </service>
         <service
-            android:name="li.gkd.app.service.NotifReaderService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
-        <service
             android:name="li.gkd.app.service.ExposeService"
             android:exported="true"
             android:foregroundServiceType="specialUse"
@@ -269,7 +252,7 @@
                 android:value="true" />
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page" />
+                android:value="gkd://page" />
 
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -283,7 +266,7 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page/2" />
+                android:value="gkd://page/2" />
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
@@ -299,7 +282,7 @@
                 android:value="true" />
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page/1?section=http" />
+                android:value="gkd://page/1?section=http" />
 
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -316,7 +299,7 @@
                 android:value="true" />
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page/1?section=snapshot-button" />
+                android:value="gkd://page/1?section=snapshot-button" />
 
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -333,7 +316,7 @@
                 android:value="true" />
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page?tab=1" />
+                android:value="gkd://page?tab=1" />
 
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -350,7 +333,7 @@
                 android:value="true" />
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page/1?section=activity" />
+                android:value="gkd://page/1?section=activity" />
 
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -367,7 +350,7 @@
                 android:value="true" />
             <meta-data
                 android:name="QS_TILE_URI"
-                android:value="skipread://page/1?section=event" />
+                android:value="gkd://page/1?section=event" />
 
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

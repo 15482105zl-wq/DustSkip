@@ -66,7 +66,6 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 fun subsManagePage(
     vm: HomeViewModel,
     loadableState: Loadable<SubsManageUiState>,
-    onNavigateBack: (() -> Unit)? = null,
 ): ScaffoldExt {
     val mainVm = MainViewModel.requireCurrent()
     val state = loadableState.value
@@ -171,7 +170,6 @@ fun subsManagePage(
                 selectedMode = isSelectedMode,
                 selectedCount = selectedIds.size,
                 onExitSelection = selectionState::clear,
-                onNavigateBack = onNavigateBack,
                 scrollBehavior = scrollBehavior,
                 title = {
                     Text(text = BottomNavItem.SubsManage.label)

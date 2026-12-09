@@ -1,7 +1,6 @@
 package li.gkd.app.ui.home
 
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
@@ -26,10 +25,6 @@ fun GkHomeScaffold(
         floatingActionButton = page.floatingActionButton,
         bottomBar = {
             NavigationBar(
-                containerColor =
-                    MaterialTheme.colorScheme.surface.copy(
-                        alpha = 0.75f,
-                    ),
                 windowInsets =
                     LocalHomeNavigationInsets.current ?: NavigationBarDefaults.windowInsets,
             ) {

@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标：Dustan Hub 应用图标（mipmap PNG，照 DustanHub APK 的做法）。
-     前景/背景各内缩 16.7%，把 logo 留在启动器安全区内。 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background>
-        <inset android:drawable="@mipmap/ic_launcher_background" android:inset="16.700006%" />
-    </background>
-    <foreground>
-        <inset android:drawable="@mipmap/ic_launcher_foreground" android:inset="16.700006%" />
-    </foreground>
-    <monochrome>
-        <inset android:drawable="@mipmap/ic_launcher_foreground" android:inset="16.700006%" />
-    </monochrome>
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_debug_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_debug_monochrome" />
 </adaptive-icon>

@@ -126,6 +126,13 @@ fun MatchDebugPage() {
                             onInvert = vm.selection::invert,
                         ) { dismiss ->
                             GkBatchActionMenuItem(
+                                stringResource(Res.string.action_share),
+                                dismiss,
+                                onClick = {
+                                    main.shareLog.show(targets)
+                                },
+                            )
+                            GkBatchActionMenuItem(
                                 stringResource(Res.string.action_delete),
                                 dismiss,
                                 onClick = { vm.delete(targets) },
@@ -252,6 +259,10 @@ fun MatchDebugPage() {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                DiagnosticActionRow(GkIcons.Share, stringResource(Res.string.action_share)) {
+                    dismiss()
+                    main.shareLog.show(listOf(record))
+                }
                 DiagnosticActionRow(GkIcons.Delete, stringResource(Res.string.action_delete)) {
                     dismiss()
                     vm.delete(listOf(record))

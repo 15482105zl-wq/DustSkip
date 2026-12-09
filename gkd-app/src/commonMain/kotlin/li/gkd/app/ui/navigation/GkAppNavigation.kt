@@ -8,14 +8,9 @@ import li.gkd.app.ui.PrivilegeServicePage
 import li.gkd.app.ui.WebViewPage
 import li.gkd.app.ui.crash.CrashReportPage
 import li.gkd.app.ui.home.ActionToastPage
-import li.gkd.app.ui.home.AppListRoutePage
 import li.gkd.app.ui.home.BlockA11ySetupPage
 import li.gkd.app.ui.home.HomePage
-import li.gkd.app.ui.home.NotifReaderPage
 import li.gkd.app.ui.home.NotificationTextPage
-import li.gkd.app.ui.home.OnboardingPage
-import li.gkd.app.ui.home.SettingsRoutePage
-import li.gkd.app.ui.home.SubsManageRoutePage
 import li.gkd.app.ui.log.A11yEventLogPage
 import li.gkd.app.ui.log.ActivityLogPage
 import li.gkd.app.ui.log.MatchDebugPage
@@ -80,13 +75,8 @@ fun GkAppNavigation() {
                 EditBlockAppListRoute -> AppWhitelistPage()
                 SnapshotPageRoute -> SnapshotPage()
                 HomeRoute -> HomePage()
-                SubsManageRoute -> SubsManageRoutePage()
-                AppListRoute -> AppListRoutePage()
-                SettingsRoute -> SettingsRoutePage()
-                OnboardingRoute -> OnboardingPage()
                 ActionToastRoute -> ActionToastPage()
                 NotificationTextRoute -> NotificationTextPage()
-                NotifReaderRoute -> NotifReaderPage()
                 WorkModeRoute -> WorkModePage()
                 AboutRoute -> AboutPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()

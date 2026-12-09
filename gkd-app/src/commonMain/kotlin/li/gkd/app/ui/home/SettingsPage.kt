@@ -22,8 +22,6 @@ import li.gkd.app.rule.ruleGroupState
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
-import li.gkd.app.ui.component.GkIconButton
-import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTextSwitch
@@ -37,7 +35,6 @@ import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
 import li.gkd.app.ui.navigation.InterfaceSettingsRoute
 import li.gkd.app.ui.navigation.KeepAliveRoute
-import li.gkd.app.ui.navigation.NotifReaderRoute
 import li.gkd.app.ui.navigation.NotificationTextRoute
 import li.gkd.app.ui.navigation.TouchOptimizationRoute
 import li.gkd.app.ui.page.BackupDialog
@@ -51,7 +48,6 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun settingsPage(
     vm: HomeViewModel,
-    onNavigateBack: (() -> Unit)? = null,
 ): ScaffoldExt {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
@@ -91,14 +87,6 @@ fun settingsPage(
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scroll.scrollBehavior,
-                navigationIcon = {
-                    if (onNavigateBack != null) {
-                        GkIconButton(
-                            imageVector = GkIcons.ArrowBack,
-                            onClick = onNavigateBack,
-                        )
-                    }
-                },
                 title = { Text(BottomNavItem.Settings.label) },
             )
         },
@@ -172,19 +160,6 @@ fun settingsPage(
                     subtitleMaxLines = 1,
                     subtitleOverflow = TextOverflow.Ellipsis,
                     onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
-                )
-
-                GkSettingItem(
-                    title = stringResource(Res.string.notif_reader_title),
-                    subtitle =
-                        if (store.notifReaderEnabled) {
-                            stringResource(Res.string.notif_reader_enabled_desc)
-                        } else {
-                            stringResource(Res.string.notif_reader_disabled)
-                        },
-                    subtitleMaxLines = 1,
-                    subtitleOverflow = TextOverflow.Ellipsis,
-                    onClick = { mainVm.navigator.navigate(NotifReaderRoute) },
                 )
 
                 GkTextSwitch(

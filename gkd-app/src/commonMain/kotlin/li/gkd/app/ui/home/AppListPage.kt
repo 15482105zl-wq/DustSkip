@@ -115,7 +115,6 @@ data class AppListContentState(
 fun appListPage(
     vm: HomeViewModel,
     appState: Loadable<AppListSource>,
-    onNavigateBack: (() -> Unit)? = null,
 ): ScaffoldExt {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
@@ -168,14 +167,6 @@ fun appListPage(
             }
             GkTopAppBar(
                 scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    if (onNavigateBack != null) {
-                        GkIconButton(
-                            imageVector = GkIcons.ArrowBack,
-                            onClick = onNavigateBack,
-                        )
-                    }
-                },
                 title = {
                     val firstShowSearchBar = remember { showSearchBar }
                     if (showSearchBar) {

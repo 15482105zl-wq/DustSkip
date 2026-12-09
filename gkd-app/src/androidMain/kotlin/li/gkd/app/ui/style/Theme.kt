@@ -4,6 +4,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowInsetsControllerCompat
 import li.gkd.app.app
@@ -25,20 +25,7 @@ import li.gkd.app.ui.theme.rememberAppearance
 import li.gkd.app.util.AndroidTarget
 
 private val LightColorScheme = lightColorScheme()
-private val DarkColorScheme =
-    darkColorScheme(
-        background = Color(0xFF0b0b14),
-        surface = Color(0xFF151522),
-        surfaceContainer = Color(0xFF1b1b2a),
-        primary = Color(0xFF38bdf8),
-        secondary = Color(0xFFa78bfa),
-        tertiary = Color(0xFFa78bfa),
-        onBackground = Color.White,
-        onSurface = Color.White,
-        onPrimary = Color(0xFF0b0b14),
-        onSecondary = Color(0xFF0b0b14),
-        onTertiary = Color(0xFF0b0b14),
-    )
+private val DarkColorScheme = darkColorScheme()
 
 @Composable
 fun AppTheme(
@@ -48,11 +35,11 @@ fun AppTheme(
     val appearance by rememberAppearance()
     val darkTheme = appearance.isDark(isSystemInDarkTheme(), invertedTheme)
     val enableDynamicColor = appearance.dynamicColor
-    // 深色一律用 Dustan 自家配色，不跟系统动态取色（深色 #0b0b14、蓝 #38bdf8、紫 #a78bfa）。
     val colorScheme =
         when {
+            AndroidTarget.S && enableDynamicColor && darkTheme -> dynamicDarkColorScheme(app)
+            AndroidTarget.S && enableDynamicColor && !darkTheme -> dynamicLightColorScheme(app)
             darkTheme -> DarkColorScheme
-            AndroidTarget.S && enableDynamicColor -> dynamicLightColorScheme(app)
             else -> LightColorScheme
         }
 

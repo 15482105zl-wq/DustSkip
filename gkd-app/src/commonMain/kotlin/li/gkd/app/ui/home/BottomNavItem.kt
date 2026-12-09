@@ -43,15 +43,7 @@ sealed class BottomNavItem(
             icon = GkIcons.Settings,
         )
 
-    /** v2：底部只留首页 / 功能，订阅/应用/设置藏进功能页（对象保留，供功能页路由复用）。 */
-    object Features :
-        BottomNavItem(
-            key = 4,
-            labelResource = Res.string.features_title,
-            icon = GkIcons.Apps,
-        )
-
     companion object {
-        val allSubObjects by lazy { arrayOf(Dashboard, Features) }
+        val allSubObjects by lazy { arrayOf(Dashboard, SubsManage, AppList, Settings) }
     }
 }
