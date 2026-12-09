@@ -1,3 +1,5 @@
+import com.android.build.api.dsl.LibraryExtension
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -36,7 +38,10 @@ kotlin {
     }
 }
 
-android {
+// NOTE: a bare `android { }` block does not work in a multiplatform module
+// build script: it resolves to KotlinMultiplatformExtension.android() and
+// fails with "receiver type mismatch". Configure the AGP extension directly.
+configure<LibraryExtension> {
     buildFeatures {
         buildConfig = true
     }
