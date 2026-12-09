@@ -35,6 +35,7 @@ import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
 import li.gkd.app.ui.navigation.InterfaceSettingsRoute
 import li.gkd.app.ui.navigation.KeepAliveRoute
+import li.gkd.app.ui.navigation.NotifReaderRoute
 import li.gkd.app.ui.navigation.NotificationTextRoute
 import li.gkd.app.ui.navigation.TouchOptimizationRoute
 import li.gkd.app.ui.page.BackupDialog
@@ -160,6 +161,19 @@ fun settingsPage(
                     subtitleMaxLines = 1,
                     subtitleOverflow = TextOverflow.Ellipsis,
                     onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
+                )
+
+                GkSettingItem(
+                    title = stringResource(Res.string.notif_reader_title),
+                    subtitle =
+                        if (store.notifReaderEnabled) {
+                            stringResource(Res.string.notif_reader_enabled_desc)
+                        } else {
+                            stringResource(Res.string.notif_reader_disabled)
+                        },
+                    subtitleMaxLines = 1,
+                    subtitleOverflow = TextOverflow.Ellipsis,
+                    onClick = { mainVm.navigator.navigate(NotifReaderRoute) },
                 )
 
                 GkTextSwitch(

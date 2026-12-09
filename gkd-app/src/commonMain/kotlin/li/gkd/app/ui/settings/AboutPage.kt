@@ -202,13 +202,6 @@ fun AboutPage() {
                 title = stringResource(Res.string.crash_reports),
                 onClick = { mainVm.navigator.navigate(CrashReportRoute) },
             )
-            GkSettingItem(
-                title = stringResource(Res.string.logs_export),
-                imageVector = GkIcons.Share,
-                onClick = {
-                    mainVm.shareLog.show()
-                },
-            )
             if (mainVm.updateStatus != null) {
                 Text(
                     text = stringResource(Res.string.action_update),

@@ -22,7 +22,7 @@ plugins {
 android {
     namespace = "li.gkd.android"
     defaultConfig {
-        applicationId = "li.songe.gkd"
+        applicationId = "com.dustan.skipread"
         versionCode = rootProject.extra["gkdVersionCode"] as Int
         versionName = rootProject.extra["gkdVersionName"] as String
 
@@ -63,9 +63,6 @@ android {
         create("gkd") {
             isDefault = true
             signingConfig = signing.gkd
-        }
-        create("play") {
-            signingConfig = signing.play
         }
         all {
             dimension = flavorDimensions.first()
@@ -139,11 +136,11 @@ androidComponents.onVariants(
     )
 }
 
-if (buildProperty("GKD_RENAME_PACKAGE_FLAG").isPresent) {
+if (buildProperty("SKIPREAD_RENAME_PACKAGE_FLAG").isPresent) {
     androidComponents.onVariants { variant ->
         variant.outputs.onEach { output ->
             output as VariantOutputImpl
-            output.outputFileName = "gkd-v${output.versionName.get()}.apk"
+            output.outputFileName = "skipread-v${output.versionName.get()}.apk"
         }
     }
 }

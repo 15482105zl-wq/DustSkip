@@ -46,6 +46,7 @@ import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.input.initMatchingRuleObservers
 import li.gkd.app.matching.input.initScreenEvents
 import li.gkd.app.notif.NotificationChannels
+import li.gkd.app.notifreader.NotifReaderPlatform
 import li.gkd.app.platform.lifecycle.MainActivityVisibility
 import li.gkd.app.platform.lifecycle.RuntimeStateSynchronizer
 import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
@@ -307,6 +308,7 @@ class App : Application() {
     private fun initializeRuntimeComponents() {
         KeepAliveOverlayCoordinator.initialize()
         NotificationChannels.initialize()
+        NotifReaderPlatform.init(this)
         PackageAppCatalog.initialize()
         initMatchingRuleObservers()
         initVolumeSnapshotTrigger()

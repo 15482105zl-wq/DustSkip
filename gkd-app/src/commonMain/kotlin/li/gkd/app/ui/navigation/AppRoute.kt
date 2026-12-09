@@ -69,6 +69,12 @@ data object NotificationTextRoute : AppRoute {
         get() = RouteTransition.Editor
 }
 
+@Serializable
+data object NotifReaderRoute : AppRoute {
+    override val transition
+        get() = RouteTransition.Editor
+}
+
 @Serializable data object A11yEventLogRoute : AppRoute
 
 @Serializable

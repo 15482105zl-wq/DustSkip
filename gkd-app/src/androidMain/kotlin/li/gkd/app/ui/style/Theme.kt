@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowInsetsControllerCompat
 import li.gkd.app.app
@@ -25,7 +26,20 @@ import li.gkd.app.ui.theme.rememberAppearance
 import li.gkd.app.util.AndroidTarget
 
 private val LightColorScheme = lightColorScheme()
-private val DarkColorScheme = darkColorScheme()
+private val DarkColorScheme =
+    darkColorScheme(
+        background = Color(0xFF0b0b14),
+        surface = Color(0xFF151522),
+        surfaceContainer = Color(0xFF1b1b2a),
+        primary = Color(0xFF38bdf8),
+        secondary = Color(0xFFa78bfa),
+        tertiary = Color(0xFFa78bfa),
+        onBackground = Color.White,
+        onSurface = Color.White,
+        onPrimary = Color(0xFF0b0b14),
+        onSecondary = Color(0xFF0b0b14),
+        onTertiary = Color(0xFF0b0b14),
+    )
 
 @Composable
 fun AppTheme(

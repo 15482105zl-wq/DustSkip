@@ -10,6 +10,7 @@ import li.gkd.app.ui.crash.CrashReportPage
 import li.gkd.app.ui.home.ActionToastPage
 import li.gkd.app.ui.home.BlockA11ySetupPage
 import li.gkd.app.ui.home.HomePage
+import li.gkd.app.ui.home.NotifReaderPage
 import li.gkd.app.ui.home.NotificationTextPage
 import li.gkd.app.ui.log.A11yEventLogPage
 import li.gkd.app.ui.log.ActivityLogPage
@@ -77,6 +78,7 @@ fun GkAppNavigation() {
                 HomeRoute -> HomePage()
                 ActionToastRoute -> ActionToastPage()
                 NotificationTextRoute -> NotificationTextPage()
+                NotifReaderRoute -> NotifReaderPage()
                 WorkModeRoute -> WorkModePage()
                 AboutRoute -> AboutPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()

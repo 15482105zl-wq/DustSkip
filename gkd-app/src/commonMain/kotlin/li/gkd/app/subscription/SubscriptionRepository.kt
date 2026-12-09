@@ -67,6 +67,39 @@ object SubscriptionRepository {
                 }
             }
             ensureLocalSubscription(defaults.localName)
+            ensureEmbeddedSubscription()
+        }
+
+    /**
+     * 内嵌订阅 seeding：数据库里没有 id 667 时，把 APK 资产里的快照落盘并启用，
+     * 开箱即跳广告。之后每天按 updateUrl 自动同步（运行时已有机制）。
+     */
+    private suspend fun ensureEmbeddedSubscription() =
+        withContext(Dispatchers.IO) {
+            updateMutex.withStateLock {
+                try {
+                    val items = Db.subsItemDao.queryAll()
+                    if (items.any { it.id == 667L }) return@withStateLock
+                    val text = loadEmbeddedSubscriptionText() ?: return@withStateLock
+                    val subscription = RawSubscriptionParser.parse(text)
+                    if (subscription.id != 667L) return@withStateLock
+                    saveLocked(
+                        subscription = subscription,
+                        newItem =
+                            SubsItem(
+                                id = 667L,
+                                updateUrl = "https://gkd667.vv.ax/gkd.json5",
+                                order = 1,
+                                enable = true,
+                            ),
+                        insertItem = true,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LogUtils.i("内嵌订阅 seeding 失败: ${e.message}")
+                }
+            }
         }
 
     private suspend fun ensureLocalSubscription(initialName: String) =

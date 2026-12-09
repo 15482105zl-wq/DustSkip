@@ -143,10 +143,6 @@ fun CrashReportPage() {
                         Text(text = stringResource(Res.string.feedback_report))
                     }
                     Spacer(modifier = Modifier.width(itemHorizontalPadding))
-                    TextButton(onClick = mainVm.shareLog::show) {
-                        Text(text = stringResource(Res.string.logs_export))
-                    }
-                    Spacer(modifier = Modifier.width(itemHorizontalPadding))
                 }
             }
         },
