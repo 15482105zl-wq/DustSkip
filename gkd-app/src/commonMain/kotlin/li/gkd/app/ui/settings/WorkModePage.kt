@@ -39,12 +39,12 @@ import li.gkd.app.resources.*
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkAnimatedBooleanContent
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
-import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
@@ -74,24 +74,15 @@ fun WorkModePage() {
     val privilegeConnected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
     val privilegeAction by vm.privilegeAction.collectAsStateWithLifecycle()
     if (privilegeAction != null)
-        GkPermissionRestrictionDialog(
-            privilegeAvailable = platform.privilegeAvailable,
-            capabilities = platform.privilegeCapabilities,
-            appRestrictions = platform.appRestrictions,
+        AutomationTutorialDialog(
             onDismiss = { vm.setPrivilegeAction(null) },
-            onPrivilege = onPrivilege,
-            description = Res.string.automation_mode_privilege_notice,
-            alternativeButton = {
-                TextButton(
-                    onClick = {
-                        vm.setPrivilegeAction(null)
-                        SettingsRepository.updateAutomatorMode(AutomatorMode.Automation.value)
-                    },
-                ) {
-                    Text(
-                        stringResource(Res.string.action_switch_only),
-                    )
-                }
+            onPrivilege = {
+                vm.setPrivilegeAction(null)
+                onPrivilege()
+            },
+            onSwitchOnly = {
+                vm.setPrivilegeAction(null)
+                SettingsRepository.updateAutomatorMode(AutomatorMode.Automation.value)
             },
         )
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -234,7 +225,9 @@ fun WorkModePage() {
             Card(
                 modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
                 onClick = {
-                    if (automationAvailable) {
+                    // 特权服务已连接且 ADB 未受限才直接切换；否则先弹自动化教程，
+                    // 讲清特权服务要走 ADB 无线调试配对开通，再由用户决定去开通还是仅切换。
+                    if (automationAvailable && privilegeConnected) {
                         SettingsRepository.updateAutomatorMode(AutomatorMode.Automation.value)
                     } else vm.setPrivilegeAction(WorkModePrivilegeAction.SwitchMode)
                 },
@@ -345,6 +338,71 @@ private fun PrivilegeAuthButton(
             style = MaterialTheme.typography.bodyLarge,
         )
     }
+}
+
+/**
+ * 点选“自动化”时弹出的教程：特权服务要走 ADB 启动，步骤按 priv-kit 官方
+ * 《启动特权服务》教程的无线调试配对流程写（第 21 期 GKD 教程同款路线，不用 Shizuku），
+ * 只比原版多一句去向说明（配对在特权服务页的 ADB 里做），不自己编步骤。
+ * “前往特权服务”进特权服务页（原来的设置页）做配对和启动；
+ * “仅切换”保留原有出口：不连特权服务也允许先切到自动化模式。
+ */
+@Composable
+private fun AutomationTutorialDialog(
+    onDismiss: () -> Unit,
+    onPrivilege: () -> Unit,
+    onSwitchOnly: () -> Unit,
+) {
+    GkAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.automation_tutorial_title)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.automation_tutorial_intro),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                            Res.string.automation_tutorial_step_dev,
+                            Res.string.automation_tutorial_step_wireless,
+                            Res.string.automation_tutorial_step_pair,
+                            Res.string.automation_tutorial_step_start,
+                        )
+                        .forEachIndexed { index, res ->
+                            Text(
+                                text = "${index + 1}. " + stringResource(res),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                }
+                Text(
+                    text = stringResource(Res.string.automation_tutorial_reuse),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(Res.string.automation_tutorial_vivo),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) }
+        },
+        confirmButton = {
+            FlowRow(horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onPrivilege) {
+                    Text(stringResource(Res.string.privilege_service_open))
+                }
+                TextButton(onClick = onSwitchOnly) {
+                    Text(stringResource(Res.string.action_switch_only))
+                }
+            }
+        },
+    )
 }
 
 @Composable

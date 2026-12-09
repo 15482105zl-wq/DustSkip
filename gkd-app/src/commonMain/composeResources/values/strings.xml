@@ -185,6 +185,14 @@
     <string name="automation_touch_optimization">Includes touch optimization</string>
     <string name="automation_partially_disabled">Automation selectively disabled</string>
     <string name="automation_privilege_required_description">Automation mode requires a connection to the privileged service. Start it on the privileged service page, then return here to select automation mode.</string>
+    <string name="automation_tutorial_title">Automation tutorial</string>
+    <string name="automation_tutorial_intro">Automation uses the privileged service for taps and swipes, and the service starts over ADB. Pair once with wireless debugging below; it stays paired afterwards</string>
+    <string name="automation_tutorial_step_dev">Get ready: turn on developer mode — in Settings, tap the build number 7 times under About phone, then enable Developer options; the menu varies by brand</string>
+    <string name="automation_tutorial_step_wireless">Turn on wireless debugging — connect the phone to Wi-Fi, search for Wireless debugging in Settings, open it in Developer options and turn it on; if the system asks, allow it on a trusted network</string>
+    <string name="automation_tutorial_step_pair">Pair the app — go back to this app, open the privileged service page, tap ADB, then Pair, and allow notification permission; then open Use pairing code to pair a device in the system wireless debugging screen, keep the pairing code window open, pull down the notification shade and enter the six-digit code in this app's pairing notification</string>
+    <string name="automation_tutorial_step_start">Tap Start — after pairing succeeds, go back to the privileged service page and tap Start; keep wireless debugging on until the service shows Connected</string>
+    <string name="automation_tutorial_reuse">Reconnecting later: connect to Wi-Fi, turn on wireless debugging, then tap ADB, then Start in the app; pair again only if the app says it is not paired</string>
+    <string name="automation_tutorial_vivo">vivo / iQOO: turn on USB simulated clicks in Developer options</string>
     <string name="automation_running">Automation is running</string>
     <string name="automation_service_occupied">Automation service is in use</string>
     <string name="automation_service_occupied_description">Another process or app is using the automation service. Only one client can use it at a time.\n\nAndroid does not allow GKD to identify which process or app is using the service.\n\nStop automation tasks or test services in other tools, then try again. If you cannot identify the source, restart your device before starting GKD automation.</string>

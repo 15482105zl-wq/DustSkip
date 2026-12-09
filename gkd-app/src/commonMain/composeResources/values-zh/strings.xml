@@ -185,6 +185,14 @@
     <string name="automation_touch_optimization">自带「触摸优化」</string>
     <string name="automation_partially_disabled">自动化局部关闭</string>
     <string name="automation_privilege_required_description">自动化模式需要连接特权服务才能使用。请前往特权服务页面开启服务，完成后返回此页选择自动化模式</string>
+    <string name="automation_tutorial_title">自动化教程</string>
+    <string name="automation_tutorial_intro">自动化由特权服务完成点击和滑动，特权服务要通过 ADB 启动。按下面的无线调试配对流程开通一次，配对后一直可用</string>
+    <string name="automation_tutorial_step_dev">准备：开启开发者模式 — 在设置的「关于手机」中连续点击版本号 7 次，再回到设置开启开发者选项，菜单因品牌而异</string>
+    <string name="automation_tutorial_step_wireless">打开无线调试 — 手机连接 Wi-Fi，在设置中搜索「无线调试」，进入开发者选项并打开开关；系统询问时，在可信网络上点允许</string>
+    <string name="automation_tutorial_step_pair">配对应用 — 回到本应用，进入特权服务页，点 ADB → 配对，允许通知权限；再打开系统无线调试里的「使用配对码配对设备」，保持配对码窗口打开，下拉通知栏，在本应用的配对通知里输入六位配对码</string>
+    <string name="automation_tutorial_step_start">点击启动 — 配对成功后，回到特权服务页点启动，保持无线调试开启，等服务显示已连接</string>
+    <string name="automation_tutorial_reuse">以后断开重连：连上 Wi-Fi、打开无线调试，回到应用点 ADB → 启动；只有应用提示未配对时才需要重新配对</string>
+    <string name="automation_tutorial_vivo">vivo / iQOO：开发者选项里把「USB 模拟点击」打开</string>
     <string name="automation_running">自动化正在运行</string>
     <string name="automation_service_occupied">自动化服务被占用</string>
     <string name="automation_service_occupied_description">自动化服务已被其他进程或应用占用，无法启动。此服务同一时间只能由一个使用方运行。\n\n由于 Android 系统限制，GKD 无法获知具体是哪个进程或应用占用了该服务。\n\n请停止其他工具正在运行的自动化任务或测试服务，然后重试。若无法确定占用来源，可尝试重启设备后再启动 GKD 自动化</string>
