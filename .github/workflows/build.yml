@@ -34,7 +34,9 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
       - name: write skipread keystore
-        run: echo ${{ secrets.SKIPREAD_STORE_FILE_BASE64 }} | base64 --decode > ${{ github.workspace }}/skipread.jks
+        run: |
+          printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -d '[:space:]' | base64 --decode > ${{ github.workspace }}/skipread.jks
+          keytool -list -keystore ${{ github.workspace }}/skipread.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" | head -5
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:
