@@ -47,6 +47,9 @@ import li.gkd.app.matching.input.initMatchingRuleObservers
 import li.gkd.app.matching.input.initScreenEvents
 import li.gkd.app.notif.NotificationChannels
 import li.gkd.app.notifreader.NotifReaderPlatform
+import li.gkd.app.notifreader.SUGGESTED_APP_PACKAGES
+import li.gkd.app.notifreader.loadNotifReaderApps
+import li.gkd.app.notifreader.toNotifReaderSettings
 import li.gkd.app.platform.lifecycle.MainActivityVisibility
 import li.gkd.app.platform.lifecycle.RuntimeStateSynchronizer
 import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
@@ -55,6 +58,7 @@ import li.gkd.app.priv.gkdPrivilegeUiConfig
 import li.gkd.app.priv.initPrivilege
 import li.gkd.app.priv.requestPrivilegeRecovery
 import li.gkd.app.service.clearDebugSubscription
+import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.settings.syncSystemLanguage
 import li.gkd.app.snapshot.initVolumeSnapshotTrigger
 import li.gkd.app.subscription.SubscriptionDefaults
@@ -242,6 +246,35 @@ class App : Application() {
         initializeRuntimeComponents()
     }
 
+    /**
+     * v2 一次性迁移（只跑一次）：v1 的默认值是错的（振动不读、夜间免打扰默认开），
+     * 已装 v1 的用户光改默认值收不到修复；这里把已存值也纠正过来，并把已开总开关
+     * 但白名单为空的（种子竞态受害者）补种建议应用。
+     */
+    private fun migrateNotifReaderDefaults() {
+        appScope.launchLogged(Dispatchers.IO) {
+            val store = SettingsRepository.settings.value
+            if (store.notifReaderDefaultsV2Applied) return@launchLogged
+            SettingsRepository.updateSettings {
+                it.copy(
+                    notifReaderSkipInSilent = false,
+                    notifReaderQuietHoursEnabled = false,
+                    notifReaderMaxLength = 500,
+                    notifReaderDefaultsV2Applied = true,
+                )
+            }
+            val current = SettingsRepository.settings.value.toNotifReaderSettings()
+            if (current.enabled && current.appIds.isEmpty()) {
+                val seeded =
+                    loadNotifReaderApps()
+                        .map { it.packageName }
+                        .filter { it in SUGGESTED_APP_PACKAGES }
+                        .toSet()
+                SettingsRepository.updateSettings { it.copy(notifReaderAppIds = seeded) }
+            }
+        }
+    }
+
     private fun installCrashHandler() {
         val recorder =
             CrashRecorder(
@@ -309,6 +342,7 @@ class App : Application() {
         KeepAliveOverlayCoordinator.initialize()
         NotificationChannels.initialize()
         NotifReaderPlatform.init(this)
+        migrateNotifReaderDefaults()
         PackageAppCatalog.initialize()
         initMatchingRuleObservers()
         initVolumeSnapshotTrigger()

@@ -37,6 +37,9 @@ class NotifReaderTts(context: Context) {
 
     private var tts: TextToSpeech? = null
     private var initFailed = false
+    // 初始化进行中时，后到的 init() 回调先排队，等这次初始化完成再一起回（VoiceNotify 同款 guard）。
+    private var initializing = false
+    private val pendingInits = mutableListOf<(Boolean) -> Unit>()
 
     var onUtteranceStart: ((utteranceId: String) -> Unit)? = null
     var onUtteranceDone: ((utteranceId: String) -> Unit)? = null
@@ -45,38 +48,51 @@ class NotifReaderTts(context: Context) {
     /** 异步初始化；回调在主线程触发。失败时 onInit(false)，调用方不重试、只记日志。 */
     fun init(onInit: (Boolean) -> Unit) {
         if (tts != null) {
+            // 引擎对象已建但初始化还没回：排队等它，不要当已就绪直接 speak。
+            if (initializing) {
+                pendingInits.add(onInit)
+                return
+            }
             onInit(!initFailed)
             return
         }
         initFailed = false
+        initializing = true
         tts = TextToSpeech(appContext) { status ->
+            // 无论走哪条分支，都把排队的回调一起回了，再清 initializing。
+            val callbacks = pendingInits.toList().plus(onInit)
+            pendingInits.clear()
+            initializing = false
+            fun finish(ok: Boolean) = callbacks.forEach { it(ok) }
             if (status != TextToSpeech.SUCCESS) {
                 Log.w(TAG, "TTS init failed, status=$status")
                 shutdown()
                 initFailed = true
-                onInit(false)
+                finish(false)
                 return@TextToSpeech
             }
             val engine = tts ?: run {
-                onInit(false)
+                finish(false)
                 return@TextToSpeech
             }
-            val langStatus = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
+            // 先试引擎默认语言（系统语言是中文时就是中文，VoiceNotify 全仓不调 setLanguage）；
+            // 默认语言不可用再试简体中文、中文；三种都不可用也不判死，用引擎默认语言继续读。
+            val defaultStatus = engine.setLanguage(Locale.getDefault())
+            val langStatus =
+                if (defaultStatus == TextToSpeech.LANG_MISSING_DATA ||
+                    defaultStatus == TextToSpeech.LANG_NOT_SUPPORTED
+                ) {
+                    val simplifiedStatus = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
+                    if (simplifiedStatus == TextToSpeech.LANG_MISSING_DATA ||
+                        simplifiedStatus == TextToSpeech.LANG_NOT_SUPPORTED
+                    ) {
+                        engine.setLanguage(Locale.CHINESE)
+                    } else simplifiedStatus
+                } else defaultStatus
             if (langStatus == TextToSpeech.LANG_MISSING_DATA ||
                 langStatus == TextToSpeech.LANG_NOT_SUPPORTED
             ) {
-                val fallback = engine.setLanguage(Locale.CHINESE)
-                if (fallback == TextToSpeech.LANG_MISSING_DATA ||
-                    fallback == TextToSpeech.LANG_NOT_SUPPORTED
-                ) {
-                    // TODO(G3 真机核对)：机上无可用中文语音引擎时，UI 应引导用户安装语音引擎；
-                    // 这里只记日志、不崩溃。
-                    Log.w(TAG, "No Chinese TTS language available (SIMPLIFIED_CHINESE=$langStatus, CHINESE=$fallback)")
-                    shutdown()
-                    initFailed = true
-                    onInit(false)
-                    return@TextToSpeech
-                }
+                Log.w(TAG, "No Chinese TTS language available, using engine default language")
             }
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String) {
@@ -96,7 +112,7 @@ class NotifReaderTts(context: Context) {
                     onUtteranceError?.invoke(utteranceId)
                 }
             })
-            onInit(true)
+            finish(true)
         }
     }
 

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.service.notification.NotificationListenerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +36,19 @@ actual object NotifReaderPlatform {
     private val _access = MutableStateFlow(false)
     actual val listenerAccessGranted: StateFlow<Boolean> = _access
 
+    actual val listenerConnected: StateFlow<Boolean> = NotifReaderService.isRunning
+
+    private val _ttsFailed = MutableStateFlow(false)
+    actual val ttsInitFailed: StateFlow<Boolean> = _ttsFailed
+
+    /** 服务/试听把 TTS 初始化失败报给 UI（androidMain 内部用，不进 expect）。 */
+    fun reportTtsFailed(failed: Boolean) {
+        _ttsFailed.value = failed
+    }
+
+    // 引导页“试一试”用的独立 TTS 实例，不走监听服务；读完即关。
+    private var testTts: NotifReaderTts? = null
+
     actual fun refreshAccess() {
         val context = appContext ?: return
         val cn = ComponentName(context, NotifReaderService::class.java)
@@ -48,6 +63,44 @@ actual object NotifReaderPlatform {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         )
+    }
+
+    actual fun requestRebind() {
+        val context = appContext ?: return
+        NotificationListenerService.requestRebind(
+            ComponentName(context, NotifReaderService::class.java),
+        )
+    }
+
+    actual fun openTtsDataInstall() {
+        val context = appContext ?: return
+        context.startActivity(
+            Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }
+
+    actual fun testSpeak(text: String) {
+        val context = appContext ?: return
+        val tts = testTts ?: NotifReaderTts(context).also { testTts = it }
+        tts.onUtteranceDone = {
+            tts.shutdown()
+            testTts = null
+        }
+        tts.onUtteranceError = {
+            tts.shutdown()
+            testTts = null
+        }
+        tts.init { ok ->
+            _ttsFailed.value = !ok
+            if (!ok) {
+                testTts = null
+                return@init
+            }
+            val settings = NotifReaderSettingsBridge.settingsFlow.value
+            tts.speak(text, "test", settings)
+        }
     }
 
     actual fun stopReading() {

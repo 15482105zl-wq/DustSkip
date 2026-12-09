@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import li.gkd.app.notifreader.NotifReaderFilter
+import li.gkd.app.notifreader.NotifReaderPlatform
 import li.gkd.app.notifreader.NotifReaderQueue
 import li.gkd.app.notifreader.NotifReaderSettings
 import li.gkd.app.notifreader.NotifReaderSettingsBridge
@@ -128,9 +129,13 @@ class NotifReaderService : NotificationListenerService() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }
-        // NOTE：两参 registerReceiver 在 API 34 起被标记 deprecated 但仍可用（VoiceNotify 同款写法）；
-        // v1 后可改为带 flags 的三参版。
-        registerReceiver(stateReceiver, filter)
+        // 三参版（API 33+）显式声明不导出；低版本走两参版（5 个 action 全是系统保护广播，不抛错）。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(stateReceiver, filter)
+        }
         shake.onShake = {
             Log.i(TAG, "TTS silenced by shake")
             shakeMutedUntilMs = System.currentTimeMillis() + NotifReaderShake.MUTE_DURATION_MS
@@ -216,10 +221,14 @@ class NotifReaderService : NotificationListenerService() {
         tts.init { ok ->
             ioScope.launch {
                 if (!ok) {
+                    // TTS 初始化失败不是静默丢弃：记 error 日志并把失败状态暴露给设置页显示。
+                    Log.e(TAG, "TTS init failed, dropping utterance $id")
+                    NotifReaderPlatform.reportTtsFailed(true)
                     queue.remove(id)
                     if (queue.isEmpty()) onDoneSpeaking()
                     return@launch
                 }
+                NotifReaderPlatform.reportTtsFailed(false)
                 val spoken = tts.speak(message, id.toString(), settings)
                 if (!spoken) {
                     Log.w(TAG, "TTS speak failed for utterance $id")

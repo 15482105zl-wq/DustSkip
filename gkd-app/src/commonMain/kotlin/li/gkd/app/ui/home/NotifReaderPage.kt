@@ -21,17 +21,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import li.gkd.app.notifreader.NotifReaderAppChoice
 import li.gkd.app.notifreader.NotifReaderPlatform
 import li.gkd.app.notifreader.NotifReaderSettings
-import li.gkd.app.notifreader.SUGGESTED_APP_PACKAGES
 import li.gkd.app.notifreader.copyFromNotifReader
+import li.gkd.app.notifreader.enableNotifReaderWithSeed
 import li.gkd.app.notifreader.loadNotifReaderApps
 import li.gkd.app.notifreader.toNotifReaderSettings
 import li.gkd.app.resources.*
@@ -86,11 +90,30 @@ private fun NotifReaderPageContent(
     modifier: Modifier = Modifier,
 ) {
     val accessGranted by NotifReaderPlatform.listenerAccessGranted.collectAsStateWithLifecycle()
+    val listenerConnected by NotifReaderPlatform.listenerConnected.collectAsStateWithLifecycle()
+    val ttsFailed by NotifReaderPlatform.ttsInitFailed.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<NotifReaderAppChoice>?>(null) }
+    var rebindTried by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         NotifReaderPlatform.refreshAccess()
         apps = loadNotifReaderApps()
+    }
+    // 从系统设置页授权回来立即刷新授权状态（只在进页时调一次会滞后）。
+    LaunchedEffect(lifecycleState) {
+        if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            NotifReaderPlatform.refreshAccess()
+        }
+    }
+    // 授权已给但监听还没连上：让系统重绑一次自救（只试一次）。
+    LaunchedEffect(accessGranted, listenerConnected) {
+        if (accessGranted && !listenerConnected && !rebindTried) {
+            rebindTried = true
+            NotifReaderPlatform.requestRebind()
+        }
     }
 
     fun update(transform: (NotifReaderSettings) -> NotifReaderSettings) {
@@ -113,19 +136,44 @@ private fun NotifReaderPageContent(
                     },
                 checked = settings.enabled,
                 onCheckedChange = { enabled ->
-                    if (enabled && settings.appIds.isEmpty()) {
-                        // 首次开启且白名单为空：自动勾选已装的建议应用（微信/QQ/短信/电话）。
-                        val seeded =
-                            apps.orEmpty()
-                                .map { it.packageName }
-                                .filter { it in SUGGESTED_APP_PACKAGES }
-                                .toSet()
-                        update { it.copy(enabled = true, appIds = seeded) }
+                    if (enabled) {
+                        // 开总开关：先等应用列表加载完再种子化，绝不在列表为空时写空集。
+                        scope.launch { enableNotifReaderWithSeed() }
                     } else {
-                        update { it.copy(enabled = enabled) }
+                        update { it.copy(enabled = false) }
                     }
                 },
             )
+        }
+
+        if (settings.enabled && accessGranted) {
+            item {
+                // 监听状态实时显示：开关开了 ≠ 系统连上了，没连上就是一条也不读。
+                Text(
+                    if (listenerConnected) {
+                        stringResource(Res.string.notif_reader_listener_connected)
+                    } else {
+                        stringResource(Res.string.notif_reader_listener_disconnected)
+                    },
+                )
+            }
+        }
+
+        if (ttsFailed) {
+            item {
+                // TTS 初始化失败：只记日志用户看不到，这里给安装语音数据入口。
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(stringResource(Res.string.notif_reader_tts_failed))
+                        Button(
+                            onClick = { NotifReaderPlatform.openTtsDataInstall() },
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            Text(stringResource(Res.string.notif_reader_install_tts))
+                        }
+                    }
+                }
+            }
         }
 
         if (!accessGranted) {
@@ -154,9 +202,14 @@ private fun NotifReaderPageContent(
             )
             Text(stringResource(Res.string.notif_reader_apps_hint))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    update { it.copy(appIds = apps.orEmpty().map { a -> a.packageName }.toSet()) }
-                }) { Text(stringResource(Res.string.notif_reader_select_all)) }
+                OutlinedButton(
+                    enabled = apps != null,
+                    onClick = {
+                        update {
+                            it.copy(appIds = apps.orEmpty().map { a -> a.packageName }.toSet())
+                        }
+                    },
+                ) { Text(stringResource(Res.string.notif_reader_select_all)) }
                 OutlinedButton(onClick = {
                     update { it.copy(appIds = emptySet()) }
                 }) { Text(stringResource(Res.string.notif_reader_deselect_all)) }

@@ -22,6 +22,8 @@ import li.gkd.app.rule.ruleGroupState
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.GkIconButton
+import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTextSwitch
@@ -49,6 +51,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun settingsPage(
     vm: HomeViewModel,
+    onNavigateBack: (() -> Unit)? = null,
 ): ScaffoldExt {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
@@ -88,6 +91,14 @@ fun settingsPage(
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scroll.scrollBehavior,
+                navigationIcon = {
+                    if (onNavigateBack != null) {
+                        GkIconButton(
+                            imageVector = GkIcons.ArrowBack,
+                            onClick = onNavigateBack,
+                        )
+                    }
+                },
                 title = { Text(BottomNavItem.Settings.label) },
             )
         },

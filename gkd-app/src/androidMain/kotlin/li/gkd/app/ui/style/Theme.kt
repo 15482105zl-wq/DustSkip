@@ -4,7 +4,6 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -49,11 +48,11 @@ fun AppTheme(
     val appearance by rememberAppearance()
     val darkTheme = appearance.isDark(isSystemInDarkTheme(), invertedTheme)
     val enableDynamicColor = appearance.dynamicColor
+    // 深色一律用 Dustan 自家配色，不跟系统动态取色（深色 #0b0b14、蓝 #38bdf8、紫 #a78bfa）。
     val colorScheme =
         when {
-            AndroidTarget.S && enableDynamicColor && darkTheme -> dynamicDarkColorScheme(app)
-            AndroidTarget.S && enableDynamicColor && !darkTheme -> dynamicLightColorScheme(app)
             darkTheme -> DarkColorScheme
+            AndroidTarget.S && enableDynamicColor -> dynamicLightColorScheme(app)
             else -> LightColorScheme
         }
 

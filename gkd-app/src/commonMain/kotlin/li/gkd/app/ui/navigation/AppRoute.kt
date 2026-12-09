@@ -75,6 +75,16 @@ data object NotifReaderRoute : AppRoute {
         get() = RouteTransition.Editor
 }
 
+/** v2：功能页里的三个管理页（订阅/应用/设置）独立路由，首页只留两个 tab。 */
+@Serializable data object SubsManageRoute : AppRoute
+
+@Serializable data object AppListRoute : AppRoute
+
+@Serializable data object SettingsRoute : AppRoute
+
+/** v2：一站式权限引导（首次打开自动推，可在功能页重开）。 */
+@Serializable data object OnboardingRoute : AppRoute
+
 @Serializable data object A11yEventLogRoute : AppRoute
 
 @Serializable

@@ -23,7 +23,7 @@ data class SettingsStore(
     val updateSubsInterval: Long = SubscriptionUpdateInterval.Daily,
     val captureVolumeChange: Boolean = false,
     val toastWhenClick: Boolean = true,
-    val actionToast: String = "跳读",
+    val actionToast: String = "DustanSkip",
     val autoClearMemorySubs: Boolean = false,
     val hideSnapshotStatusBar: Boolean = false,
     val autoSaveSnapshotToDownloads: Boolean = false,
@@ -33,7 +33,7 @@ data class SettingsStore(
     val useSystemToast: Boolean = false,
     val useCustomNotifText: Boolean = false,
     val useCustomNotifSubtitle: Boolean = false,
-    val customNotifTitle: String = "跳读",
+    val customNotifTitle: String = "DustanSkip",
     val customNotifText: String = "",
     val updateChannel: Int = UpdateChannel.Stable.value,
     val appSort: Int = AppSort.ByUsedTime.value,
@@ -60,23 +60,27 @@ data class SettingsStore(
     val subsExcludeAppGroupType: Int = appGroupType,
     val showDisabledRule: Boolean = true,
     val snapshotDisplayMode: Int = SnapshotDisplayMode.ByTime.value,
-    // 通知朗读（跳读新增）：全部带默认值，旧数据解码走默认，序列化兼容
+    // 通知朗读（DustanSkip新增）：全部带默认值，旧数据解码走默认，序列化兼容
     val notifReaderEnabled: Boolean = false,
     val notifReaderAppIds: Set<String> = emptySet(),
     val notifReaderReadMode: Int = 0,
     val notifReaderSpeed: Float = 1.0f,
     val notifReaderPitch: Float = 1.0f,
     val notifReaderFollowMediaVolume: Boolean = true,
-    val notifReaderQuietHoursEnabled: Boolean = true,
+    val notifReaderQuietHoursEnabled: Boolean = false,
     val notifReaderQuietStartMin: Int = 1380,
     val notifReaderQuietEndMin: Int = 420,
     val notifReaderShakeToMute: Boolean = false,
-    val notifReaderMaxLength: Int = 100,
+    val notifReaderMaxLength: Int = 500,
     val notifReaderReadWhenScreenOff: Boolean = true,
     val notifReaderReadWhenScreenOn: Boolean = true,
     val notifReaderHeadsetOnly: Boolean = false,
-    val notifReaderSkipInSilent: Boolean = true,
+    val notifReaderSkipInSilent: Boolean = false,
     val notifReaderTemplate: String = "",
+    // v2 一次性迁移标记：已装 v1 的用户也按 v2 默认值纠正（振动也读、夜间免打扰关、长度 500）。
+    val notifReaderDefaultsV2Applied: Boolean = false,
+    // 一站式权限引导是否已完成（首次打开走引导，跳过也算完成，可在功能页重开）。
+    val onboardingCompleted: Boolean = false,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

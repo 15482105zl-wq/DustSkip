@@ -32,6 +32,7 @@ class NotifReaderQueue(
                 it.packageName == item.packageName &&
                     it.title == item.title &&
                     it.text == item.text &&
+                    item.postMs >= it.postMs &&
                     item.postMs - it.postMs < dedupWindowMs
             }
             if (duplicate) return@withLock null

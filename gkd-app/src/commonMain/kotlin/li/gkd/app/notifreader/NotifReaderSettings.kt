@@ -17,20 +17,20 @@ data class NotifReaderSettings(
     val pitch: Float = 1.0f,
     /** true = 跟随媒体音量（STREAM_MUSIC）；false = 走通知流音量（STREAM_NOTIFICATION，v1 简化口径）。 */
     val followMediaVolume: Boolean = true,
-    val quietHoursEnabled: Boolean = true,
-    /** 安静时段起止（当天分钟数）。默认 23:00–07:00；起止相等视为未设置。 */
+    val quietHoursEnabled: Boolean = false,
+    /** 安静时段起止（当天分钟数）。默认 23:00–07:00；起止相等视为未设置。v2 默认关。 */
     val quietStartMin: Int = 1380,
     val quietEndMin: Int = 420,
     /** 摇晃静音：摇一摇停读并静音 30 秒。 */
     val shakeToMute: Boolean = false,
-    /** 朗读长度上限（字符数）；0 或负数表示不限。默认 100。 */
-    val maxLength: Int = 100,
+    /** 朗读长度上限（字符数）；0 或负数表示不限。默认 500（VoiceNotify 同款）。 */
+    val maxLength: Int = 500,
     val readWhenScreenOff: Boolean = true,
     val readWhenScreenOn: Boolean = true,
     /** true = 只有戴耳机才读。 */
     val headsetOnly: Boolean = false,
-    /** true = 静音/振动模式下不读。 */
-    val skipInSilent: Boolean = true,
+    /** true = 静音/振动模式下不读。v2 默认 false：振动也读（VoiceNotify 需手动开，咱们默认开）。 */
+    val skipInSilent: Boolean = false,
     /** 自定义模板，可用占位 {app} {title} {text}；空字符串表示用 readMode 默认拼法。 */
     val template: String = "",
 ) {
