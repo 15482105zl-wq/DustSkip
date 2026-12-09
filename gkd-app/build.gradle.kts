@@ -94,6 +94,7 @@ kotlin {
             api(libs.kotlinx.serialization.json)
         }
         androidMain.dependencies {
+            api(project(":gkd-voicenotify"))
             api(libs.priv.kit.input)
             api(project(":gkd-aidl"))
             api(libs.androidx.lifecycle.service)

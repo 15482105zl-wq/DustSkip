@@ -31,6 +31,7 @@ include(
     ":gkd-db",
     ":gkd-hidden-api",
     ":gkd-selector",
+    ":gkd-voicenotify",
 )
 
 dependencyResolutionManagement {

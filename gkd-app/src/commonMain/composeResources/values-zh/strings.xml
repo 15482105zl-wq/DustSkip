@@ -801,6 +801,9 @@
     <string name="snapshot_view_time">按时间</string>
     <string name="snapshot_volume_trigger">音量快照</string>
     <string name="snapshot_volume_trigger_description">音量变化时保存快照</string>
+    <string name="voice_notify_title">通知朗读</string>
+    <string name="voice_notify_description">收到通知时朗读出来</string>
+    <string name="voice_notify_open">打开通知朗读</string>
     <string name="sort_filter">排序筛选</string>
     <string name="sort_title">排序</string>
     <string name="source_code">开源代码</string>

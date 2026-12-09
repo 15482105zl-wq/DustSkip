@@ -41,6 +41,7 @@ import li.gkd.app.META
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
+import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleGroupSummary
 import li.gkd.app.rule.ruleGroupState
@@ -71,11 +72,13 @@ import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
+import li.gkd.app.ui.platform.openVoiceNotifySettings
 import li.gkd.app.ui.platform.setStatusServiceEnabled
 import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.style.surfaceCardColors
+import li.gkd.app.util.ToastUtils
 import li.gkd.db.RuleGroupType
 import org.jetbrains.compose.resources.stringResource
 
@@ -287,6 +290,17 @@ fun dashboardPage(
                     { mainVm.navigator.navigate(ActivityLogRoute) },
                 )
             }
+            PageItemCard(
+                GkIcons.Notifications,
+                stringResource(Res.string.voice_notify_title),
+                stringResource(Res.string.voice_notify_description),
+                stringResource(Res.string.voice_notify_open),
+                {
+                    if (host.openVoiceNotifySettings() == PlatformResult.Unsupported) {
+                        ToastUtils.show(Res.string.platform_action_unsupported.getSync())
+                    }
+                },
+            )
             PageItemCard(
                 GkIcons.HelpOutline,
                 stringResource(Res.string.gkd_learn_more),

@@ -67,6 +67,17 @@ import li.gkd.db.Db
 import li.gkd.db.initialize
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import priv.kit.ui.PrivilegeUi
+import com.pilot51.voicenotify.VNApplication
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStreamReader
+import java.io.RandomAccessFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 val appScope by lazy { MainScope() }
 
@@ -239,6 +250,7 @@ class App : Application() {
         AppInfoRepository.initialize()
         LogUtils.i()
         initializeRuntimeComponents()
+        initVoiceNotify()
     }
 
     private fun installCrashHandler() {
@@ -301,6 +313,59 @@ class App : Application() {
                     }
                 }
             }
+        }
+    }
+
+    // VoiceNotify (gkd-voicenotify) runs inside this app, so its Application
+    // subclass is never instantiated: hand it our context, and start the same
+    // logcat capture its VNApplication.startLoggingToFile does, writing to the
+    // same debug.log its log viewer / email share reads.
+    private fun initVoiceNotify() {
+        VNApplication.appContext = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val dir = withTimeoutOrNull(2.seconds) { getExternalFilesDir(null) } ?: return@launch
+            try {
+                dir.mkdirs()
+                val logFile = File(dir, "debug.log")
+                val process =
+                    Runtime.getRuntime().run {
+                        exec("logcat -c")
+                        exec("logcat")
+                    }
+                val reader = BufferedReader(InputStreamReader(process.inputStream))
+                FileOutputStream(logFile, true).use { outStream ->
+                    try {
+                        reader.forEachLine {
+                            outStream.write("$it\n".toByteArray())
+                            limitVoiceNotifyLogFile(logFile)
+                        }
+                    } catch (e: IOException) {
+                        e.printStackTrace()
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun limitVoiceNotifyLogFile(logFile: File) {
+        try {
+            if (!logFile.exists() || logFile.length() < 1_000_000L) return
+            RandomAccessFile(logFile, "rw").use { raf ->
+                raf.seek(raf.length() - 1_000_000L)
+                while (raf.readByte().toInt().toChar() != '\n') {
+                    if (raf.filePointer >= raf.length()) break
+                }
+                val remainingSize = raf.length() - raf.filePointer
+                val buffer = ByteArray(remainingSize.toInt())
+                raf.readFully(buffer)
+                raf.seek(0)
+                raf.write(buffer)
+                raf.setLength(buffer.size.toLong())
+            }
+        } catch (e: Exception) {
+            // Ignore since printing to log may cause an infinite loop
         }
     }
 

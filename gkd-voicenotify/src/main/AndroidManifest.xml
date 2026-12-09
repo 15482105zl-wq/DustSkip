@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Library manifest for the VoiceNotify import (v1.4.4, Apache-2.0).
+  Adapted from the author's app/src/main/AndroidManifest.xml:
+  - application attributes (name/icon/label/theme) removed; the host app owns them
+  - MainActivity keeps no intent-filter and is not exported; opened only by an
+    explicit intent from the DustanSkip home page
+  - tile service and app widget declarations not carried over (out of scope)
+  - FileProvider paths file renamed to vn_file_paths.xml (see S4)
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+    <application>
+        <activity
+            android:name="com.pilot51.voicenotify.MainActivity"
+            android:exported="false" />
+        <service
+            android:name="com.pilot51.voicenotify.Service"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/vn_file_paths" />
+        </provider>
+    </application>
+</manifest>
