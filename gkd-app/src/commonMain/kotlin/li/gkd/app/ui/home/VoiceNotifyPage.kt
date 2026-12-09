@@ -79,6 +79,7 @@ fun voiceNotifyPage(): ScaffoldExt {
                 else -> Res.string.voice_notify_status_disabled
             },
         )
+    val settingsOpenLabel = stringResource(Res.string.voice_notify_settings_open)
     return ScaffoldExt(BottomNavItem.VoiceNotify) { padding ->
         val isDark = LocalDarkTheme.current
         Column(
@@ -145,7 +146,7 @@ fun voiceNotifyPage(): ScaffoldExt {
                 modifier =
                     Modifier.fillMaxWidth().semantics {
                         this.onClick(
-                            label = stringResource(Res.string.voice_notify_settings_open),
+                            label = settingsOpenLabel,
                             action = null,
                         )
                     },

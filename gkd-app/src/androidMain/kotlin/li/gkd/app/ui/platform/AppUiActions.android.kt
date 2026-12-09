@@ -15,6 +15,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import androidx.core.app.NotificationManagerCompat
 import com.pilot51.voicenotify.Service
+import li.gkd.app.app
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.priv.privilegeContextFlow
