@@ -159,11 +159,11 @@ fun subsManagePage(
     val lazyListState = pageScrollState.listState
     ResetPageScrollOnRequest(
         vm.homeState,
-        BottomNavItem.SubsManage,
+        BottomNavItem.SkipAds,
         pageScrollState::resetScrollAndAwait,
     )
     return ScaffoldExt(
-        navItem = BottomNavItem.SubsManage,
+        navItem = BottomNavItem.SkipAds,
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             GkMultiSelectionTopAppBar(
@@ -172,7 +172,7 @@ fun subsManagePage(
                 onExitSelection = selectionState::clear,
                 scrollBehavior = scrollBehavior,
                 title = {
-                    Text(text = BottomNavItem.SubsManage.label)
+                    Text(text = BottomNavItem.SkipAds.label)
                 },
                 actions = { selectedMode ->
                     if (selectedMode) {

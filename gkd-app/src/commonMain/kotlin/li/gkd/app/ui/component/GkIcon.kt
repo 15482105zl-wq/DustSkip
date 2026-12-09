@@ -23,10 +23,12 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -203,6 +205,9 @@ object GkIcons {
 
     val PlayArrow
         get() = Icons.Filled.PlayArrow
+
+    val SkipNext
+        get() = Icons.Filled.SkipNext
 
     val Link
         get() = Icons.Outlined.Link
@@ -401,4 +406,7 @@ object GkIcons {
 
     val Check
         get() = Icons.Outlined.Check
+
+    val VolumeUp
+        get() = Icons.Filled.VolumeUp
 }

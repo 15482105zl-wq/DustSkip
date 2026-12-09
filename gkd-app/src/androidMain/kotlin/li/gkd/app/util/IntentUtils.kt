@@ -2,6 +2,7 @@ package li.gkd.app.util
 
 import android.app.Service
 import android.content.Intent
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.net.toUri
 import kotlin.reflect.KClass
@@ -11,6 +12,7 @@ import li.gkd.app.logging.LogUtils
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.lifecycle.MainActivityVisibility
 import li.gkd.app.resources.*
+import li.gkd.app.service.A11yService
 import li.songe.codeorigin.CallSite
 
 object IntentUtils {
@@ -27,8 +29,19 @@ object IntentUtils {
     }
 
     fun openA11ySettings() {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        // Same Settings deep-link mechanism VoiceNotify uses for the
+        // notification-listener page: the ":settings:show_fragment_args" /
+        // ":settings:fragment_args_key" extras ask Settings to scroll straight
+        // to our accessibility service row. Unverified on the accessibility
+        // page: if the system ignores the extras it just shows the plain list,
+        // which is no worse than before.
+        val intent =
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                val serviceId = A11yService.standardComponent.flattenToShortString()
+                val args = Bundle().apply { putString(":settings:fragment_args_key", serviceId) }
+                putExtra(":settings:show_fragment_args", args)
+            }
         app.tryStartActivity(intent)
     }
 

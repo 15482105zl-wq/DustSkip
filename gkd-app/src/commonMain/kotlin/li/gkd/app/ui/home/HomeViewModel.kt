@@ -5,16 +5,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import li.gkd.app.app.AppInfoRepository
-import li.gkd.app.rule.ruleGroupState
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
@@ -52,76 +46,14 @@ class HomeViewModel : BaseViewModel() {
         showRestrictionDetails.value = value
     }
 
-    val appListState: StateFlow<AppListPageState>
-        field = MutableStateFlow(AppListPageState())
-
-    init {
-        scope.launch {
-            appListState
-                .map { it.search }
-                .distinctUntilChanged()
-                .debounce(200)
-                .collect { query ->
-                    appListState.update { it.copy(query = query.trim()) }
-                }
-        }
-    }
-
-    fun setAppSearchText(value: String) {
-        appListState.update { it.copy(search = value) }
-    }
-
-    fun closeAppSearch() {
-        appListState.update { it.copy(search = "", searchOpen = false) }
-    }
-
-    fun toggleAppSearch() {
-        appListState.update {
-            if (!it.searchOpen) it.copy(searchOpen = true)
-            else if (it.search.isEmpty()) it.copy(searchOpen = false) else it.copy(search = "")
-        }
-    }
-
-    fun toggleAppListEdit(blocked: Set<String>) {
-        appListState.update {
-            it.copy(editingFilter = if (it.editingFilter == null) blocked else null)
-        }
-    }
-
-    fun closeAppListEdit() {
-        appListState.update { it.copy(editingFilter = null) }
-    }
-
-    fun leaveAppList() {
-        appListState.update {
-            it.copy(searchOpen = it.searchOpen && it.search.isNotEmpty(), editingFilter = null)
-        }
-    }
-
     val homeState =
         HomeState(
             onTabChanged = { tab ->
-                if (tab != BottomNavItem.SubsManage) selection.clear()
+                if (tab != BottomNavItem.SkipAds) selection.clear()
             },
         )
-    val latestState =
-        HomeDataSources.observeLatest()
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
-
     val todayCountState =
         HomeDataSources.observeTodayCount()
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
-
-    val appsState =
-        AppListSources.observe(
-                AppInfoRepository.state,
-                ruleGroupState,
-                Db.actionLogDao.queryLatestUniqueAppIds(),
-                Db.appLastVisitDao.query(),
-                Db.ruleTriggerStatsDao.observe(),
-                globalGroupCounts = { it.groups.appIdToGlobalGroupCount },
-                appGroups = { it.groups.appIdToAllGroups },
-            )
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
 
     val powerWarningItemFlow: StateFlow<SubsItem?>

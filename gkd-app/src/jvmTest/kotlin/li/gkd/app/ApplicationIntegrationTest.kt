@@ -567,9 +567,9 @@ class ApplicationIntegrationTest {
                 vm.navigator.bindHomeState(nextHome)
                 assertEquals(BottomNavItem.Settings, nextHome.selectedTab.value)
                 vm.navigator.navigate(AboutRoute)
-                state.handleGkdUri("gkd://page?tab=${BottomNavItem.AppList.key}")
+                state.handleGkdUri("gkd://page?tab=${BottomNavItem.VoiceNotify.key}")
                 assertEquals(HomeRoute, vm.navigator.topRoute)
-                assertEquals(BottomNavItem.AppList, nextHome.selectedTab.value)
+                assertEquals(BottomNavItem.VoiceNotify, nextHome.selectedTab.value)
                 kotlin.test.assertSame(vm, state.mainVm)
                 kotlin.test.assertSame(vm, MainViewModel.requireCurrent())
                 assertTrue(rootJob.isActive)
@@ -643,9 +643,9 @@ class ApplicationIntegrationTest {
         try {
             val vm = HomeViewModel().also { owner.put("home", it) }
             // A retained page keeps selection; both user and host tab changes clear it.
-            vm.homeState.selectTab(BottomNavItem.SubsManage)
+            vm.homeState.selectTab(BottomNavItem.SkipAds)
             vm.selection.select(first.id)
-            vm.homeState.clickTab(BottomNavItem.SubsManage)
+            vm.homeState.clickTab(BottomNavItem.SkipAds)
             assertEquals(setOf(first.id), vm.selection.state.value.selectedKeys)
             assertEquals(
                 setOf(first.id),
@@ -653,12 +653,10 @@ class ApplicationIntegrationTest {
             )
             vm.homeState.clickTab(BottomNavItem.Settings)
             assertFalse(vm.selection.state.value.active)
-            vm.homeState.selectTab(BottomNavItem.SubsManage)
+            vm.homeState.selectTab(BottomNavItem.SkipAds)
             vm.selection.select(second.id)
-            vm.homeState.selectTab(BottomNavItem.AppList)
+            vm.homeState.selectTab(BottomNavItem.VoiceNotify)
             assertFalse(vm.selection.state.value.active)
-            withTimeout(5_000) { vm.appsState.first { it.value?.apps?.size == 2 } }
-            withTimeout(5_000) { vm.latestState.first { it is Loadable.Ready } }
             withTimeout(5_000) { vm.subscriptionsState.first { it is Loadable.Ready } }
             SettingsRepository.updateSettings { it.copy(subsPowerWarn = true) }
             // Do not wait for the presentation flow: commands must consult current persisted items.

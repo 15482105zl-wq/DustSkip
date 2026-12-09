@@ -22,18 +22,18 @@ sealed class BottomNavItem(
             icon = GkIcons.Home,
         )
 
-    object SubsManage :
+    object SkipAds :
         BottomNavItem(
             key = 1,
-            labelResource = Res.string.subscription_title,
-            icon = GkIcons.StackedDocuments,
+            labelResource = Res.string.skip_ads_title,
+            icon = GkIcons.SkipNext,
         )
 
-    object AppList :
+    object VoiceNotify :
         BottomNavItem(
             key = 2,
-            labelResource = Res.string.apps_title,
-            icon = GkIcons.Android,
+            labelResource = Res.string.voice_notify_short_title,
+            icon = GkIcons.VolumeUp,
         )
 
     object Settings :
@@ -44,6 +44,6 @@ sealed class BottomNavItem(
         )
 
     companion object {
-        val allSubObjects by lazy { arrayOf(Dashboard, SubsManage, AppList, Settings) }
+        val allSubObjects by lazy { arrayOf(Dashboard, SkipAds, VoiceNotify, Settings) }
     }
 }

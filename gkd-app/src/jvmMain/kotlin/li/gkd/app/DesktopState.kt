@@ -30,6 +30,7 @@ import li.gkd.app.ui.navigation.AppConfigRoute
 import li.gkd.app.ui.navigation.AppRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
+import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.CategoryEditorRoute
 import li.gkd.app.ui.navigation.CompanionScopeAppListRoute
 import li.gkd.app.ui.navigation.CrashReportRoute
@@ -175,7 +176,7 @@ class DesktopState(
                 } else null,
             homeTabKey =
                 when (request.page) {
-                    "edit-whitelist" -> BottomNavItem.AppList.key
+                    "edit-whitelist" -> BottomNavItem.Dashboard.key
                     else -> homeTabKey(request.page) ?: BottomNavItem.Settings.key
                 },
         )
@@ -254,8 +255,8 @@ class DesktopState(
         private val homePages by lazy {
             mapOf(
                 BottomNavItem.Dashboard.key to "dashboard",
-                BottomNavItem.SubsManage.key to "subscriptions",
-                BottomNavItem.AppList.key to "apps",
+                BottomNavItem.SkipAds.key to "subscriptions",
+                BottomNavItem.VoiceNotify.key to "voice-notify",
                 BottomNavItem.Settings.key to "settings",
             )
         }
@@ -273,6 +274,7 @@ private val desktopRoutes by lazy {
         "edit-whitelist" to EditBlockAppListRoute,
         "about" to AboutRoute,
         "block-a11y-setup" to BlockA11ySetupRoute,
+        "permission-setup" to PermissionSetupRoute,
         "work-mode" to WorkModeRoute,
         "snapshot-settings" to SnapshotSettingsRoute,
         "advanced" to AdvancedPageRoute,

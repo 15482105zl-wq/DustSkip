@@ -2,14 +2,19 @@ package li.gkd.app.ui.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import androidx.core.app.NotificationManagerCompat
+import com.pilot51.voicenotify.Service
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.priv.privilegeContextFlow
@@ -26,6 +31,32 @@ actual fun privilegeAvailable() = privilegeContextFlow.collectAsStateWithLifecyc
 actual fun ignoresBatteryOptimizations() =
     PermissionStates.ignoreBatteryOptimizations.checks.collectAsStateWithLifecycle().value?.granted
 
+/** Notification-listener access, kept in a flow so it refreshes with [RefreshPermissions]. */
+private object NotificationListenerState {
+    private val mutableFlow = MutableStateFlow(check())
+    val flow: StateFlow<Boolean> = mutableFlow
+
+    fun refresh() {
+        mutableFlow.value = check()
+    }
+
+    private fun check(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
+}
+
+@Composable
+actual fun notificationListenerEnabled(): Boolean {
+    val enabled by NotificationListenerState.flow.collectAsStateWithLifecycle()
+    return enabled
+}
+
+actual fun observeVoiceNotifyRunning(): StateFlow<Boolean> = Service.isRunning
+
+actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = Service.isSuspendedFlow
+
+actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> =
+    PlatformResult.Success(Service.toggleSuspend())
+
 @Composable
 actual fun RefreshPermissions() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -34,6 +65,7 @@ actual fun RefreshPermissions() {
             withContext(Dispatchers.IO) {
                 while (isActive) {
                     PermissionStates.refreshAll()
+                    NotificationListenerState.refresh()
                     delay(1000)
                 }
             }

@@ -11,6 +11,7 @@ import li.gkd.app.ui.home.ActionToastPage
 import li.gkd.app.ui.home.BlockA11ySetupPage
 import li.gkd.app.ui.home.HomePage
 import li.gkd.app.ui.home.NotificationTextPage
+import li.gkd.app.ui.home.PermissionSetupPage
 import li.gkd.app.ui.log.A11yEventLogPage
 import li.gkd.app.ui.log.ActivityLogPage
 import li.gkd.app.ui.log.MatchDebugPage
@@ -80,6 +81,7 @@ fun GkAppNavigation() {
                 WorkModeRoute -> WorkModePage()
                 AboutRoute -> AboutPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()
+                PermissionSetupRoute -> PermissionSetupPage()
                 AdvancedPageRoute -> AdvancedPage(entry)
                 DebugSettingsRoute -> DebugSettingsPage()
                 InterfaceSettingsRoute -> InterfaceSettingsPage()

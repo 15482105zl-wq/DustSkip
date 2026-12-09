@@ -61,6 +61,12 @@ data object BlockA11ySetupRoute : AppRoute {
         get() = RouteTransition.Editor
 }
 
+@Serializable
+data object PermissionSetupRoute : AppRoute {
+    override val transition
+        get() = RouteTransition.Editor
+}
+
 @Serializable data object HomeRoute : AppRoute
 
 @Serializable

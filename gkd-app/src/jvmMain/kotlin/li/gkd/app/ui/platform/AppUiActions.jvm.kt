@@ -2,6 +2,8 @@ package li.gkd.app.ui.platform
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import li.gkd.app.DesktopRuntime
 import li.gkd.app.SimulatedService
 import li.gkd.app.platform.PlatformResult
@@ -30,6 +32,15 @@ actual fun ignoresBatteryOptimizations(): Boolean? =
         .environment()
         .android
         .ignoreBatteryOptimizations
+
+// VoiceNotify is Android only; there is no Desktop equivalent.
+@Composable actual fun notificationListenerEnabled(): Boolean = false
+
+actual fun observeVoiceNotifyRunning(): StateFlow<Boolean> = MutableStateFlow(false)
+
+actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = MutableStateFlow(false)
+
+actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> = PlatformResult.Unsupported
 
 @Composable actual fun RefreshPermissions() {}
 
