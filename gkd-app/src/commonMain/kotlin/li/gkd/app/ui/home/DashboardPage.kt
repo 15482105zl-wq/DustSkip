@@ -269,16 +269,19 @@ fun dashboardPage(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
                         StatCell(
+                            modifier = Modifier.weight(1f),
                             value = actionCount.toString(),
                             label = stringResource(Res.string.home_stats_skipped),
                         )
                         StatCell(
+                            modifier = Modifier.weight(1f),
                             value =
                                 ((groups?.globalGroups?.size ?: 0) + (groups?.appGroupSize ?: 0))
                                     .toString(),
                             label = stringResource(Res.string.home_stats_groups),
                         )
                         StatCell(
+                            modifier = Modifier.weight(1f),
                             value = (groups?.appSize ?: 0).toString(),
                             label = stringResource(Res.string.home_stats_apps),
                         )
@@ -406,11 +409,12 @@ private fun DashboardWarningCard(
 
 @Composable
 private fun StatCell(
+    modifier: Modifier = Modifier,
     value: String,
     label: String,
 ) {
     Column(
-        modifier = Modifier.weight(1f),
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
