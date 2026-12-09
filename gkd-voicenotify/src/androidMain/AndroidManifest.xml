@@ -36,7 +36,7 @@
             </intent-filter>
         </service>
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.pilot51.voicenotify.VNFileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
