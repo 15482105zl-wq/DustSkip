@@ -1,5 +1,3 @@
-import com.android.build.api.dsl.LibraryExtension
-
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -35,22 +33,6 @@ kotlin {
             implementation(libs.androidx.datastore.preferences)
             implementation(libs.kotlinx.coroutines.core)
         }
-    }
-}
-
-// NOTE: a bare `android { }` block does not work in a multiplatform module
-// build script: it resolves to KotlinMultiplatformExtension.android() and
-// fails with "receiver type mismatch". Configure the AGP extension directly.
-configure<LibraryExtension> {
-    buildFeatures {
-        buildConfig = true
-    }
-    defaultConfig {
-        // PreferenceHelper migrates legacy SharedPreferences using this name;
-        // new installs never hit that branch, but the field must compile.
-        buildConfigField("String", "APPLICATION_ID", "\"com.dustan.skipread\"")
-        // Shown at the bottom of the VoiceNotify support dialog.
-        buildConfigField("String", "VERSION_NAME", "\"1.4.4\"")
     }
 }
 
