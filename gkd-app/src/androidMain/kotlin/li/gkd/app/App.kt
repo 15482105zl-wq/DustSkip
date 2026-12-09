@@ -68,6 +68,10 @@ import li.gkd.db.initialize
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import priv.kit.ui.PrivilegeUi
 import com.pilot51.voicenotify.VNApplication
+import com.pilot51.voicenotify.prefs.db.AppDatabase.Companion.db as vnDb
+import com.pilot51.voicenotify.prefs.db.AppRepository
+import com.pilot51.voicenotify.prefs.db.App as VnApp
+import kotlinx.coroutines.flow.first
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -317,11 +321,33 @@ class App : Application() {
     }
 
     // VoiceNotify (gkd-voicenotify) runs inside this app, so its Application
-    // subclass is never instantiated: hand it our context, and start the same
-    // logcat capture its VNApplication.startLoggingToFile does, writing to the
-    // same debug.log its log viewer / email share reads.
+    // subclass is never instantiated: hand it our context.
     private fun initVoiceNotify() {
         VNApplication.appContext = applicationContext
+        muteSelfInVoiceNotify()
+    }
+
+    // 只在库里还没有自己这条记录时才写入，用户之后手动改过的开关不会被覆盖。
+    private fun muteSelfInVoiceNotify() {
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val exists = AppRepository.appsFlow.first().any { it.packageName == packageName }
+                if (!exists) {
+                    val label = applicationInfo.loadLabel(packageManager).toString()
+                    vnDb.appDao.upsert(
+                        VnApp(packageName = packageName, label = label, isEnabled = false),
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("GKD", "mute self in VoiceNotify failed", e)
+            }
+        }
+    }
+
+    private val vnLogStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun startVoiceNotifyLogging() {
+        if (!vnLogStarted.compareAndSet(false, true)) return
         CoroutineScope(Dispatchers.IO).launch {
             val dir = withTimeoutOrNull(2.seconds) { getExternalFilesDir(null) } ?: return@launch
             try {
@@ -334,10 +360,11 @@ class App : Application() {
                     }
                 val reader = BufferedReader(InputStreamReader(process.inputStream))
                 FileOutputStream(logFile, true).use { outStream ->
+                    var n = 0
                     try {
                         reader.forEachLine {
                             outStream.write("$it\n".toByteArray())
-                            limitVoiceNotifyLogFile(logFile)
+                            if (++n % 200 == 0) limitVoiceNotifyLogFile(logFile)
                         }
                     } catch (e: IOException) {
                         e.printStackTrace()

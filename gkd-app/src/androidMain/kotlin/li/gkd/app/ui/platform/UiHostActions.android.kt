@@ -2,6 +2,7 @@ package li.gkd.app.ui.platform
 
 import android.content.ComponentName
 import android.content.Intent
+import li.gkd.app.app
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.platform.service.ServiceController
 import li.gkd.app.ui.androidState
@@ -13,6 +14,7 @@ actual fun UiHost.setStatusServiceEnabled(enabled: Boolean) {
 }
 
 actual fun UiHost.openVoiceNotifySettings(): PlatformResult<Unit> {
+    app.startVoiceNotifyLogging()
     val intent =
         Intent().apply {
             component =
