@@ -530,7 +530,7 @@
     <string name="permission_start_operations">启动相关操作权限</string>
     <string name="permission_status_title">权限状态</string>
     <string name="setup_permissions_subtitle">完成后两个功能才会正常工作</string>
-    <string name="setup_permissions_title">开启 3 项权限</string>
+    <string name="setup_permissions_title">开启 %1$s 项权限</string>
     <string name="permission_write_secure_settings">写入安全设置权限</string>
     <string name="persistent_notification">常驻通知</string>
     <string name="persistent_notification_enable">开启「常驻通知」</string>

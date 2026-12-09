@@ -48,6 +48,7 @@ import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
+import li.gkd.app.ui.home.DashboardPrivilegeStatus
 import li.gkd.app.ui.home.dashboardPlatformState
 import li.gkd.app.ui.navigation.CompanionScopeAppListRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -70,6 +71,7 @@ fun WorkModePage() {
 
     val automationAvailable =
         platform.privilegeAvailable && platform.privilegeCapabilities?.restricted != true
+    val privilegeConnected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
     val privilegeAction by vm.privilegeAction.collectAsStateWithLifecycle()
     if (privilegeAction != null)
         GkPermissionRestrictionDialog(
@@ -278,6 +280,21 @@ fun WorkModePage() {
                     ) {
                         Text(
                             text = stringResource(Res.string.companion_scope),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+                WorkModeSectionTitle(
+                    text = stringResource(platform.privilegeStatus.labelResource),
+                    ready = privilegeConnected,
+                )
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(onClick = onPrivilege) {
+                        Text(
+                            text = stringResource(Res.string.privilege_service_open),
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }

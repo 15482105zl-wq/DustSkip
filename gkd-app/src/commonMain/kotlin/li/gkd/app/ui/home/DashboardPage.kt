@@ -244,8 +244,21 @@ fun dashboardPage(
         mainVm.scope.launchUiAction {
             mainVm.permissions.ensurePermissions(AppPermission.IgnoreBatteryOptimizations)
         }
+    // 主无障碍服务只在工作模式选了“无障碍”时才要求：选了“自动化”时点击滑动走特权服务，
+    // 系统还会自动关闭主无障碍服务（“当前应用使用自动化，无障碍将自动关闭”），
+    // 所以自动化下无障碍那行不显示、也不计入未完成数。
+    // 注意 a11yEnabled 只认主服务（标准/特权两个组件），自动化下的“伴生无障碍”
+    // （SelectToSpeakServiceCompanion）是另一个服务，不算在这里。
+    val a11yRequired =
+        AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
+    val permissionTotal = if (a11yRequired) 3 else 2
     val remainingPermissions =
-        listOf(platform.a11yEnabled, listenerEnabled, batteryUnrestricted).count { !it }
+        listOfNotNull(
+                if (a11yRequired) platform.a11yEnabled else null,
+                listenerEnabled,
+                batteryUnrestricted,
+            )
+            .count { !it }
     return ScaffoldExt(
         BottomNavItem.Dashboard,
         modifier = Modifier.gkTopAppBarScroll(scroll.scrollBehavior),
@@ -353,6 +366,7 @@ fun dashboardPage(
                 )
             }
             PermissionStatusCard(
+                showA11y = a11yRequired,
                 a11yEnabled = platform.a11yEnabled,
                 listenerEnabled = listenerEnabled,
                 batteryUnrestricted = batteryUnrestricted,
@@ -375,12 +389,18 @@ fun dashboardPage(
             if (remainingPermissions > 0) {
                 PageItemCard(
                     GkIcons.VerifiedUser,
-                    stringResource(Res.string.setup_permissions_title),
+                    stringResource(
+                        Res.string.setup_permissions_title,
+                        permissionTotal.toString(),
+                    ),
                     stringResource(
                         Res.string.partial_disable_remaining,
                         remainingPermissions.toString(),
                     ),
-                    stringResource(Res.string.setup_permissions_title),
+                    stringResource(
+                        Res.string.setup_permissions_title,
+                        permissionTotal.toString(),
+                    ),
                     { mainVm.navigator.navigate(PermissionSetupRoute) },
                 )
             }
@@ -491,6 +511,7 @@ private fun HomeToggleCard(
 /** 首页权限状态卡：三行权限，各显示已开启 / 去设置，点未满足的行跳对应系统设置。 */
 @Composable
 private fun PermissionStatusCard(
+    showA11y: Boolean,
     a11yEnabled: Boolean,
     listenerEnabled: Boolean,
     batteryUnrestricted: Boolean,
@@ -516,12 +537,14 @@ private fun PermissionStatusCard(
                         vertical = itemVerticalPadding / 2,
                     ),
             )
-            PermissionStatusRow(
-                label = stringResource(Res.string.a11y_service_label),
-                satisfied = a11yEnabled,
-                onClick = onOpenA11ySettings,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = itemVerticalPadding))
+            if (showA11y) {
+                PermissionStatusRow(
+                    label = stringResource(Res.string.a11y_service_label),
+                    satisfied = a11yEnabled,
+                    onClick = onOpenA11ySettings,
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = itemVerticalPadding))
+            }
             PermissionStatusRow(
                 label = stringResource(Res.string.notification_listener_label),
                 satisfied = listenerEnabled,

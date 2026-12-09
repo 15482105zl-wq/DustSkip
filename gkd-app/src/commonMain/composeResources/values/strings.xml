@@ -530,7 +530,7 @@
     <string name="permission_start_operations">Startup operation permissions</string>
     <string name="permission_status_title">Permission status</string>
     <string name="setup_permissions_subtitle">Both features need these to work</string>
-    <string name="setup_permissions_title">Enable 3 permissions</string>
+    <string name="setup_permissions_title">Enable %1$s permissions</string>
     <string name="permission_write_secure_settings">Write secure settings</string>
     <string name="persistent_notification">Persistent notification</string>
     <string name="persistent_notification_enable">Enable persistent notification</string>

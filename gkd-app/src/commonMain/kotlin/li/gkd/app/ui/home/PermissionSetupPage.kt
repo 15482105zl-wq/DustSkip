@@ -23,6 +23,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,9 +31,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import li.gkd.app.model.findOption
 import li.gkd.app.permission.AppPermission
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
+import li.gkd.app.settings.AutomatorMode
+import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
@@ -57,10 +62,12 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 引导页“开启 3 项权限”：结构和“还剩几项”的计数照 GKD 原版 BlockA11ySetupPage，
+ * 引导页“开启 N 项权限”：结构和“还剩几项”的计数照 GKD 原版 BlockA11ySetupPage，
  * 三步的文案和点按行为分别照 GKD / VoiceNotify 原版，不自己编：
  * - 无障碍服务：WorkModePage 的两句（a11y_permission_grant、
  *   a11y_permission_regrant_description），点去开启跳无障碍设置（直达咱们服务那一行）。
+ *   这步只在工作模式选了“无障碍”时显示：选了“自动化”时点击滑动走特权服务，
+ *   不需要开主无障碍服务，系统还会自动把它关掉，所以那步不显示、计数与标题都按 2 项算。
  * - 通知使用权：VN 原版 MainScreen 的状态副标题
  *   （status_summary_notification_access_disabled），点去开启跳通知使用权设置（直达 VN 服务那一行）。
  * - 电池不限制：PermissionStates 的 purpose（permission_ignore_battery_optimization_description）
@@ -78,10 +85,20 @@ fun PermissionSetupPage() {
     val scope = rememberCoroutineScope()
     val platform = dashboardPlatformState()
     RefreshPermissions()
+    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val listenerEnabled = notificationListenerEnabled()
     val batteryUnrestricted = ignoresBatteryOptimizations() == true
+    // 和首页权限状态卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
+    val a11yRequired =
+        AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
+    val total = if (a11yRequired) 3 else 2
     val remaining =
-        listOf(platform.a11yEnabled, listenerEnabled, batteryUnrestricted).count { !it }
+        listOfNotNull(
+                if (a11yRequired) platform.a11yEnabled else null,
+                listenerEnabled,
+                batteryUnrestricted,
+            )
+            .count { !it }
     GkScaffold(
         topBar = {
             GkTopAppBar(
@@ -91,7 +108,14 @@ fun PermissionSetupPage() {
                         onClick = mainVm.navigator::pop,
                     )
                 },
-                title = { Text(stringResource(Res.string.setup_permissions_title)) },
+                title = {
+                    Text(
+                        stringResource(
+                            Res.string.setup_permissions_title,
+                            total.toString(),
+                        ),
+                    )
+                },
             )
         },
         bottomBar = {
@@ -131,23 +155,25 @@ fun PermissionSetupPage() {
                 modifier = Modifier.padding(top = 16.dp),
             )
             LinearProgressIndicator(
-                progress = { (3 - remaining) / 3f },
+                progress = { (total - remaining) / total.toFloat() },
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (a11yRequired) {
+                SetupStepCard(
+                    step = 1,
+                    imageVector = GkIcons.Memory,
+                    title = stringResource(Res.string.a11y_service_label),
+                    descriptionLines =
+                        listOf(
+                            stringResource(Res.string.a11y_permission_grant),
+                            stringResource(Res.string.a11y_permission_regrant_description),
+                        ),
+                    satisfied = platform.a11yEnabled,
+                    onEnable = ::openA11ySettings,
+                )
+            }
             SetupStepCard(
-                step = 1,
-                imageVector = GkIcons.Memory,
-                title = stringResource(Res.string.a11y_service_label),
-                descriptionLines =
-                    listOf(
-                        stringResource(Res.string.a11y_permission_grant),
-                        stringResource(Res.string.a11y_permission_regrant_description),
-                    ),
-                satisfied = platform.a11yEnabled,
-                onEnable = ::openA11ySettings,
-            )
-            SetupStepCard(
-                step = 2,
+                step = if (a11yRequired) 2 else 1,
                 imageVector = GkIcons.Notifications,
                 title = stringResource(Res.string.notification_listener_label),
                 descriptionLines =
@@ -162,7 +188,7 @@ fun PermissionSetupPage() {
                 },
             )
             SetupStepCard(
-                step = 3,
+                step = if (a11yRequired) 3 else 2,
                 imageVector = GkIcons.Bolt,
                 title = stringResource(Res.string.battery_unrestricted_label),
                 descriptionLines =
