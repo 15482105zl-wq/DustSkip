@@ -30,6 +30,8 @@ import com.pilot51.voicenotify.BuildConfig
 import com.pilot51.voicenotify.R
 import com.pilot51.voicenotify.VNApplication
 import com.pilot51.voicenotify.prefs.PreferenceHelper.LogIgnoredValue.entries
+import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
+import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
 import com.pilot51.voicenotify.prefs.db.AppDatabase
 import com.pilot51.voicenotify.prefs.db.Settings
 import kotlinx.coroutines.CoroutineScope
