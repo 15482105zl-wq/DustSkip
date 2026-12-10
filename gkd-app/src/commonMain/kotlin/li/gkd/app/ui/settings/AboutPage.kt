@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,6 +42,7 @@ import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
+import li.gkd.app.ui.home.glassBackdrop
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.CrashReportRoute
 import li.gkd.app.ui.navigation.PrivacyInfoRoute
@@ -82,6 +85,11 @@ fun AboutPage() {
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scrollBehavior,
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                 navigationIcon = {
                     GkIconButton(
                         imageVector = GkIcons.ArrowBack,
@@ -102,7 +110,8 @@ fun AboutPage() {
     ) { contentPadding ->
         Column(
             modifier =
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxSize()
+                    .then(Modifier.glassBackdrop())
                     .verticalScroll(rememberScrollState())
                     .padding(contentPadding),
         ) {

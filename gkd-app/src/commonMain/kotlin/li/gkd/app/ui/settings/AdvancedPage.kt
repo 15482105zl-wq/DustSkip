@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -32,6 +33,7 @@ import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.dashboardSummary
+import li.gkd.app.ui.home.glassBackdrop
 import li.gkd.app.ui.home.importAppBackup
 import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.shareAppBackup
@@ -91,6 +93,11 @@ fun AdvancedPage() {
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scrollBehavior,
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                 navigationIcon = {
                     GkIconButton(
                         imageVector = GkIcons.ArrowBack,
@@ -104,6 +111,7 @@ fun AdvancedPage() {
         Column(
             modifier =
                 Modifier.fillMaxSize()
+                    .then(Modifier.glassBackdrop())
                     .padding(contentPadding)
                     .verticalScroll(rememberScrollState()),
         ) {

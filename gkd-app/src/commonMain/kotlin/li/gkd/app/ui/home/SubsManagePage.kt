@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextDecoration
@@ -254,13 +256,21 @@ fun subsManagePage(
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scrollBehavior,
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                 title = { Text(text = BottomNavItem.SkipAds.label) },
             )
         },
     ) { contentPadding ->
         LazyColumn(
             state = lazyListState,
-            modifier = Modifier.padding(contentPadding).fillMaxSize(),
+            modifier =
+                Modifier.padding(contentPadding)
+                    .fillMaxSize()
+                    .then(Modifier.glassBackdrop()),
         ) {
             if (loadableState is Loadable.Failure) {
                 item("load-error") {
