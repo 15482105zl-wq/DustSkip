@@ -53,6 +53,7 @@
     <string name="a11y_whitelist_open">进入无障碍白名单页面</string>
     <string name="about_easter_egg">你干嘛~ 哎呦~</string>
     <string name="about_title">关于</string>
+    <string name="about_based_on">基于 GKD 和 VoiceNotify</string>
     <string name="action_add">添加</string>
     <string name="action_agree">同意</string>
     <string name="action_authorize">授权</string>

@@ -38,9 +38,10 @@ jobs:
       - name: write skipread keystore
         run: |
           LEN=$(printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | wc -c)
-          echo "keystore base64 length after cleanup: $LEN (expected 3512)"
+          echo "keystore base64 length: $LEN (expected 3512)"
+          [ "$LEN" -eq 3512 ] || { echo "keystore length mismatch"; exit 1; }
           printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > ${{ github.workspace }}/skipread.jks
-          keytool -list -keystore ${{ github.workspace }}/skipread.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" | head -5
+          keytool -list -keystore ${{ github.workspace }}/skipread.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" > /dev/null
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:

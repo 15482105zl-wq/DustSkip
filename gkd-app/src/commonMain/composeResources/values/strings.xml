@@ -53,6 +53,7 @@
     <string name="a11y_whitelist_open">Open accessibility allowlist</string>
     <string name="about_easter_egg">What are you doing? Oh!</string>
     <string name="about_title">About</string>
+    <string name="about_based_on">Based on GKD and VoiceNotify</string>
     <string name="action_add">Add</string>
     <string name="action_agree">Agree</string>
     <string name="action_authorize">Authorize</string>
