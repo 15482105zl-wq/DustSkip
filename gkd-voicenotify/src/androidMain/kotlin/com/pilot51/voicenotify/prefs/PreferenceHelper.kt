@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -78,6 +79,32 @@ object PreferenceHelper {
 	 */
 	fun shakeThresholdForSensitivity(sensitivity: Int) =
 		(150 - sensitivity).coerceIn(50, 150)
+
+	private val shakeThresholdFlow = getPrefStateFlow(KEY_SHAKE_THRESHOLD, DEFAULT_SHAKE_THRESHOLD)
+	private val shakeSensitivityFlow = getPrefStateFlow(KEY_SHAKE_SENSITIVITY, DEFAULT_SHAKE_SENSITIVITY)
+
+	/** Shake-to-silence effective threshold flow (default 100, 0 = off). */
+	fun observeShakeThreshold(): StateFlow<Int> = shakeThresholdFlow
+
+	/** Shake sensitivity slider position flow (0..100, default 50). */
+	fun observeShakeSensitivity(): StateFlow<Int> = shakeSensitivityFlow
+
+	/** Enables/disables shake-to-silence; enabling restores the threshold from the sensitivity slider. */
+	fun setShakeMuteEnabled(enabled: Boolean) {
+		setPref(
+			KEY_SHAKE_THRESHOLD,
+			if (enabled) shakeThresholdForSensitivity(shakeSensitivityFlow.value) else 0,
+		)
+	}
+
+	/** Sets the shake sensitivity slider position (0..100); updates the threshold when enabled. */
+	fun setShakeSensitivity(sensitivity: Int) {
+		val value = sensitivity.coerceIn(0, 100)
+		setPref(KEY_SHAKE_SENSITIVITY, value)
+		if (shakeThresholdFlow.value > 0) {
+			setPref(KEY_SHAKE_THRESHOLD, shakeThresholdForSensitivity(value))
+		}
+	}
 	const val DEFAULT_APP_DEFAULT_ENABLE = true
 	const val DEFAULT_IS_SUSPENDED = false
 	private val DEFAULT_LOG_IGNORED = LogIgnoredValue.SHOW
