@@ -54,7 +54,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * 首页和工作模式页共用的两张工作模式卡：无障碍在上，自动化在下。
- * 展开态跟当前模式走（用的是哪个，哪个就展开），也可以手动点开看另一张；
+ * 两张卡默认都收起，点开才展开；当前模式用卡头的单选钮标记。
  * 首页的自动化卡里有“前往特权服务页面”，工作模式页里没有（它顶栏已经有特权服务入口了）。
  * 点选自动化时要先走特权服务配对教程，无障碍卡里的“去开启”先弹确认再进系统设置，
  * 这两个弹窗都归这份组件管，两处用法完全一样。
@@ -81,10 +81,8 @@ fun GkWorkModeCards(
         }
     }
     var showTutorial by remember { mutableStateOf(false) }
-    var a11yExpanded by remember(automatorMode) { mutableStateOf(automatorMode == AutomatorMode.A11y) }
-    var automationExpanded by remember(automatorMode) {
-        mutableStateOf(automatorMode == AutomatorMode.Automation)
-    }
+    var a11yExpanded by remember { mutableStateOf(false) }
+    var automationExpanded by remember { mutableStateOf(false) }
     if (showTutorial) {
         AutomationTutorialDialog(
             onDismiss = { showTutorial = false },

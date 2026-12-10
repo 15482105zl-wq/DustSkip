@@ -222,7 +222,6 @@
     <string name="battery_unrestricted_label">电池不限制</string>
     <string name="battery_optimization_ignore">忽略电池优化</string>
     <string name="battery_optimization_dashboard_notice">系统可能在后台冻结 DustanSkip，导致规则无法及时触发</string>
-    <string name="beta_channel_warning">测试版本渠道更新快\n但不稳定可能存在较多BUG\n请谨慎使用</string>
     <string name="build_channel">构建渠道</string>
     <string name="categories_empty">暂无类别</string>
     <string name="category_info">类别信息</string>
@@ -1035,7 +1034,6 @@
     <string name="usage_requirements">使用条件</string>
     <string name="user_agreement">用户协议</string>
     <string name="value_null">null</string>
-    <string name="version_channel">版本渠道</string>
     <string name="version_code">版本代码</string>
     <string name="version_info">版本信息</string>
     <string name="version_name">版本名称</string>

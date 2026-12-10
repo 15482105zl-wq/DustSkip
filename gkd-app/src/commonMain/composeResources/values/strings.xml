@@ -222,7 +222,6 @@
     <string name="battery_unrestricted_label">Battery unrestricted</string>
     <string name="battery_optimization_ignore">Ignore battery optimization</string>
     <string name="battery_optimization_dashboard_notice">Android may freeze DustanSkip in the background and delay rule triggers</string>
-    <string name="beta_channel_warning">Beta releases receive updates sooner\nbut may be unstable and contain more bugs.\nUse with caution.</string>
     <string name="build_channel">Build channel</string>
     <string name="categories_empty">No categories</string>
     <string name="category_info">Category information</string>
@@ -1041,7 +1040,6 @@
     <string name="usage_requirements">Requirements</string>
     <string name="user_agreement">User agreement</string>
     <string name="value_null">null</string>
-    <string name="version_channel">Release channel</string>
     <string name="version_code">Version code</string>
     <string name="version_info">Version information</string>
     <string name="version_name">Version name</string>
