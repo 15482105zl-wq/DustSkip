@@ -1,6 +1,5 @@
 package li.gkd.app.ui.home
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -252,10 +249,10 @@ private fun SetupStepCard(
                         imageVector = GkIcons.Check,
                         modifier =
                             Modifier.clip(CircleShape)
-                                .background(Color(0xFF22C55E))
+                                .background(MaterialTheme.colorScheme.primary)
                                 .padding(8.dp)
                                 .size(24.dp),
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         contentDescription = null,
                     )
                 } else {
@@ -294,12 +291,6 @@ private fun SetupStepCard(
                 Button(
                     onClick = onEnable,
                     modifier = Modifier.fillMaxWidth(),
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black,
-                        ),
-                    border = BorderStroke(1.dp, Color.Black.copy(alpha = 0.12f)),
                 ) {
                     Text(text = stringResource(Res.string.go_enable))
                 }
