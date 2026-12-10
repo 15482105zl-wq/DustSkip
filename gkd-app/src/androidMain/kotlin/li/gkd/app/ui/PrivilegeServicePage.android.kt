@@ -3,11 +3,13 @@ package li.gkd.app.ui
 import android.app.Application
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import li.gkd.app.priv.PairingCodeAutofill
 import li.gkd.app.priv.gkdPrivilegeUiConfig
 import li.gkd.app.ui.page.GkPrivilegeTopBar
 import li.gkd.app.ui.page.PrivilegeServiceInfoDialog
@@ -26,6 +28,16 @@ actual fun PrivilegeServicePage() {
     }
     val vm = viewModel { PrivilegeServiceViewModel() }
     val showInfo by vm.showInfo.collectAsStateWithLifecycle()
+    // 系统配对码通知截到码后自动填进配对框：刚截到的码喂一次就清掉；
+    // 没开配对会话时 priv-ui 内部会直接丢掉这次提交，手输不受影响。
+    val capturedCode by PairingCodeAutofill.capturedCode.collectAsStateWithLifecycle()
+    LaunchedEffect(capturedCode) {
+        val captured = capturedCode ?: return@LaunchedEffect
+        PairingCodeAutofill.consume()
+        if (System.currentTimeMillis() - captured.capturedAtMillis > PairingCodeAutofill.MAX_AGE_MILLIS) return@LaunchedEffect
+        privilegeVm.updatePairingCode(captured.code)
+        privilegeVm.submitNotificationPairingCode()
+    }
     if (showInfo) {
         PrivilegeServiceInfoDialog(
             onDismissRequest = { vm.setShowInfo(false) },
