@@ -5,6 +5,7 @@
   android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged"
   android:accessibilityFeedbackType="feedbackAllMask"
   android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews|flagDefault|flagRetrieveInteractiveWindows|flagRequestFilterKeyEvents"
+  android:canRequestFilterKeyEvents="true"
   android:canPerformGestures="true"
   android:canRetrieveWindowContent="true"
   android:canTakeScreenshot="true"
