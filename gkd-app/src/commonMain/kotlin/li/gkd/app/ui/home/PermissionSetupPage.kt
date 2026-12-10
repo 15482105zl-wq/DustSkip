@@ -2,7 +2,6 @@ package li.gkd.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,13 +17,15 @@ import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,7 @@ import li.gkd.app.resources.*
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.GkExpandableSection
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
@@ -50,44 +52,33 @@ import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openA11ySettings
-import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
-import li.gkd.app.ui.platform.openRecents
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.util.ToastUtils
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 引导页“开启 N 项权限”：结构和“还剩几项”的计数照 GKD 原版 BlockA11ySetupPage，
- * 三步的文案和点按行为分别照 GKD / VoiceNotify 原版，不自己编：
- * - 无障碍服务：WorkModePage 的两句（a11y_permission_grant、
- *   a11y_permission_regrant_description），点去开启跳无障碍设置（直达咱们服务那一行）。
- *   这步只在工作模式选了“无障碍”时显示：选了“自动化”时点击滑动走特权服务，
- *   不需要开主无障碍服务，系统还会自动把它关掉，所以那步不显示、计数与标题都按 2 项算。
- * - 通知使用权：VN 原版 MainScreen 的状态副标题
- *   （status_summary_notification_access_disabled），点去开启跳通知使用权设置（直达 VN 服务那一行）。
- * - 电池不限制：PermissionStates 的 purpose（permission_ignore_battery_optimization_description）
- *   + 首页提示卡文案（battery_optimization_dashboard_notice），点去开启直接弹系统
- *   “允许忽略电池优化？”确认框（ensurePermissions，和 BlockA11ySetupPage 同款）。
- * - 底部“还有 %1$s 项条件未完成 / 使用条件已满足”是 BlockA11ySetupPage 的原话。
- * - 后台运行建议（允许自启动、在「最近任务」锁定）是 BlockA11ySetupPage 的可选段，原样搬过来。
- * 只作首页入口（权限没齐时显示），GKD 没有首次打开强制引导流程，这里也不做。
+ * 引导页“开启 N 项权限”：三步文案按简化方案草稿 v1（DustanSkip 自写，不照 GKD / VoiceNotify 原版）：
+ * - 每步一句话为什么要 + “去开启”主按钮 + 默认折叠的“怎么开？”和“出问题怎么办”
+ * - 无障碍那步只在工作模式选了“无障碍”时显示：选了“自动化”时点击滑动走特权服务，
+ *   不需要开主无障碍服务，系统还会自动把它关掉，所以那步不显示、计数与标题都按 2 项算
+ * - 第 1、2 步的“出问题怎么办”都是“受限设置”那三步；第 3 步写电池通用说法，不写品牌专属行
+ * - 首次打开且权限没齐时由 AppOverlayHost 直接进本页（见 setupGuideAutoShown），底部留“稍后再说”
+ * - 底部“还有 %1$s 项条件未完成 / 使用条件已满足”是 BlockA11ySetupPage 的原话，保留
  */
 @Composable
 fun PermissionSetupPage() {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
-    val scope = rememberCoroutineScope()
     val platform = dashboardPlatformState()
     RefreshPermissions()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val listenerEnabled = notificationListenerEnabled()
     val batteryUnrestricted = ignoresBatteryOptimizations() == true
-    // 和首页权限状态卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
+    // 和首页权限卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
     val a11yRequired =
         AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
     val total = if (a11yRequired) 3 else 2
@@ -135,6 +126,9 @@ fun PermissionSetupPage() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = mainVm.navigator::pop) {
+                    Text(text = stringResource(Res.string.setup_later))
+                }
             }
         },
     ) { contentPadding ->
@@ -153,6 +147,12 @@ fun PermissionSetupPage() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),
             )
+            Text(
+                text = stringResource(Res.string.setup_guide_notice),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
             LinearProgressIndicator(
                 progress = { (total - remaining) / total.toFloat() },
                 modifier = Modifier.fillMaxWidth(),
@@ -162,21 +162,18 @@ fun PermissionSetupPage() {
                     step = 1,
                     imageVector = GkIcons.Memory,
                     title = stringResource(Res.string.a11y_service_label),
-                    descriptionLines =
-                        listOf(
-                            stringResource(Res.string.a11y_permission_grant),
-                            stringResource(Res.string.a11y_permission_regrant_description),
-                        ),
+                    description = stringResource(Res.string.setup_a11y_why),
                     satisfied = platform.a11yEnabled,
                     onEnable = ::openA11ySettings,
+                    howTo = stringResource(Res.string.setup_a11y_how),
+                    trouble = stringResource(Res.string.setup_restricted_help),
                 )
             }
             SetupStepCard(
                 step = if (a11yRequired) 2 else 1,
                 imageVector = GkIcons.Notifications,
                 title = stringResource(Res.string.notification_listener_label),
-                descriptionLines =
-                    listOf(stringResource(Res.string.voice_notify_status_disabled)),
+                description = stringResource(Res.string.setup_listener_why),
                 satisfied = listenerEnabled,
                 onEnable = {
                     if (
@@ -185,18 +182,14 @@ fun PermissionSetupPage() {
                         ToastUtils.show(Res.string.platform_action_unsupported.getSync())
                     }
                 },
+                howTo = stringResource(Res.string.setup_listener_how),
+                trouble = stringResource(Res.string.setup_restricted_help),
             )
             SetupStepCard(
                 step = if (a11yRequired) 3 else 2,
                 imageVector = GkIcons.Bolt,
                 title = stringResource(Res.string.battery_unrestricted_label),
-                descriptionLines =
-                    listOf(
-                        stringResource(
-                            Res.string.permission_ignore_battery_optimization_description,
-                        ),
-                        stringResource(Res.string.battery_optimization_dashboard_notice),
-                    ),
+                description = stringResource(Res.string.setup_battery_why),
                 satisfied = batteryUnrestricted,
                 onEnable =
                     mainVm.scope.launchUiAction {
@@ -204,69 +197,9 @@ fun PermissionSetupPage() {
                             AppPermission.IgnoreBatteryOptimizations,
                         )
                     },
+                howTo = stringResource(Res.string.setup_battery_how),
+                trouble = stringResource(Res.string.setup_battery_trouble),
             )
-            Row(
-                modifier = Modifier.padding(top = 28.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(Res.string.partial_disable_background_suggestions),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = stringResource(Res.string.optional_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    SetupSuggestionRow(
-                        title = stringResource(Res.string.autostart_allow),
-                        onClick =
-                            scope.launchUiAction {
-                                if (
-                                    mainVm.dialogRequests.confirm(
-                                        title = getString(Res.string.autostart_allow),
-                                        text = getString(Res.string.autostart_manual_description),
-                                        confirmText = getString(Res.string.settings_go_to),
-                                        dismissText = getString(Res.string.action_cancel),
-                                        dismissOnRequest = true,
-                                    )
-                                ) {
-                                    openAppDetails()
-                                }
-                            },
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    SetupSuggestionRow(
-                        title = stringResource(Res.string.recents_lock),
-                        onClick =
-                            scope.launchUiAction {
-                                if (
-                                    mainVm.dialogRequests.confirm(
-                                        title = getString(Res.string.recents_lock),
-                                        text =
-                                            getString(
-                                                Res.string.recents_lock_manual_description,
-                                            ),
-                                        confirmText = getString(Res.string.settings_go_to),
-                                        dismissText = getString(Res.string.action_cancel),
-                                        dismissOnRequest = true,
-                                    )
-                                ) {
-                                    openRecents()
-                                }
-                            },
-                    )
-                }
-            }
             GkPageBottomSpace()
         }
     }
@@ -277,10 +210,14 @@ private fun SetupStepCard(
     step: Int,
     imageVector: ImageVector,
     title: String,
-    descriptionLines: List<String>,
+    description: String,
     satisfied: Boolean,
     onEnable: () -> Unit,
+    howTo: String,
+    trouble: String,
 ) {
+    var howExpanded by remember { mutableStateOf(false) }
+    var troubleExpanded by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -330,13 +267,11 @@ private fun SetupStepCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        descriptionLines.forEach { line ->
-                            Text(
-                                text = line,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -353,37 +288,57 @@ private fun SetupStepCard(
                 ) {
                     Text(text = stringResource(Res.string.go_enable))
                 }
+                GkExpandableSection(
+                    expanded = howExpanded,
+                    onToggle = { howExpanded = !howExpanded },
+                    header = { indicator ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.setup_how_to),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            indicator()
+                        }
+                    },
+                ) {
+                    Text(
+                        text = howTo,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                GkExpandableSection(
+                    expanded = troubleExpanded,
+                    onToggle = { troubleExpanded = !troubleExpanded },
+                    header = { indicator ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.setup_trouble),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            indicator()
+                        }
+                    },
+                ) {
+                    Text(
+                        text = trouble,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun SetupSuggestionRow(
-    title: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clickable(
-                    onClickLabel = stringResource(Res.string.permission_open_settings),
-                    onClick = onClick,
-                )
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        GkIcon(
-            imageVector = GkIcons.OpenInNew,
-            modifier = Modifier.size(24.dp),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-        )
     }
 }

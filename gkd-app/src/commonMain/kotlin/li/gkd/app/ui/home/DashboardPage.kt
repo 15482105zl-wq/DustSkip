@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +42,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import li.gkd.app.META
 import li.gkd.app.model.findOption
-import li.gkd.app.permission.AppPermission
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleGroupSummary
@@ -62,17 +60,13 @@ import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
-import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
-import li.gkd.app.ui.platform.openA11ySettings
-import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.share.LocalDarkTheme
-import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -100,13 +94,14 @@ fun dashboardSummary(groups: RuleGroupSummary): String? =
         .joinToString("/")
         .takeIf { it.isNotEmpty() }
 
-/** 首页顶部 hero 卡：两个模式下都保持暗色（黑底 + 银色 D 原图 + 白字，不改色）。 */
+/** 首页顶部 hero 卡：两个模式下都保持暗色（黑底 + 银色 D 原图 + 白字，不改色）。今日跳过次数可点，点进触发记录。 */
 @Composable
 private fun HeroCard(
     appName: String,
     status: String,
     todayCount: Loadable<Int>,
     subscriptionsState: Loadable<SubsManageUiState>,
+    onOpenActionLog: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -141,7 +136,17 @@ private fun HeroCard(
                 }
             }
             if (todayCount is Loadable.Ready) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier =
+                        Modifier.semantics(mergeDescendants = true) {
+                                this.onClick(
+                                    label = stringResource(Res.string.action_log_open),
+                                    action = null,
+                                )
+                            }
+                            .clickable(onClick = onOpenActionLog),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = stringResource(Res.string.today_skipped_label),
                         style = MaterialTheme.typography.bodyMedium,
@@ -159,6 +164,12 @@ private fun HeroCard(
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White,
                             modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        GkIcon(
+                            imageVector = GkIcons.KeyboardArrowRight,
+                            modifier = Modifier.padding(bottom = 8.dp).size(20.dp),
+                            tint = Color.White.copy(alpha = 0.7f),
+                            contentDescription = null,
                         )
                     }
                 }
@@ -235,10 +246,6 @@ fun dashboardPage(
             ToastUtils.show(Res.string.platform_action_unsupported.getSync())
         }
     }
-    val requestBatteryUnrestricted =
-        mainVm.scope.launchUiAction {
-            mainVm.permissions.ensurePermissions(AppPermission.IgnoreBatteryOptimizations)
-        }
     // 主无障碍服务只在工作模式选了“无障碍”时才要求：选了“自动化”时点击滑动走特权服务，
     // 系统还会自动关闭主无障碍服务（“当前应用使用自动化，无障碍将自动关闭”），
     // 所以自动化下无障碍那行不显示、也不计入未完成数。
@@ -246,7 +253,6 @@ fun dashboardPage(
     // （SelectToSpeakServiceCompanion）是另一个服务，不算在这里。
     val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
     val a11yRequired = automatorMode == AutomatorMode.A11y
-    val permissionTotal = if (a11yRequired) 3 else 2
     val remainingPermissions =
         listOfNotNull(
                 if (a11yRequired) platform.a11yEnabled else null,
@@ -278,6 +284,7 @@ fun dashboardPage(
                 status = serviceSubtitle,
                 todayCount = todayCount,
                 subscriptionsState = subscriptionsState,
+                onOpenActionLog = { mainVm.navigator.navigate(ActionLogRoute()) },
             )
             AnimatedVisibility(
                 visible = warningTitle != null,
@@ -340,45 +347,10 @@ fun dashboardPage(
                     onCheckedChange = { openListenerSettings() },
                 )
             }
-            PermissionStatusCard(
-                showA11y = a11yRequired,
-                a11yEnabled = platform.a11yEnabled,
-                listenerEnabled = listenerEnabled,
-                batteryUnrestricted = batteryUnrestricted,
-                onOpenA11ySettings = ::openA11ySettings,
-                onOpenListenerSettings = openListenerSettings,
-                // 未满足时直接弹系统“允许忽略电池优化？”确认框；
-                // 已满足时点进去看应用详情（KeepAlivePage 同款做法）。
-                onBatteryClick =
-                    if (batteryUnrestricted) ::openAppDetails
-                    else requestBatteryUnrestricted,
+            PermissionGuideCard(
+                remainingPermissions = remainingPermissions,
+                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
             )
-            CompactLinkCard(
-                onOpenActionLog = { mainVm.navigator.navigate(ActionLogRoute()) },
-                workModeLabel =
-                    stringResource(
-                        AutomatorMode.entries.findOption(store.automatorMode).labelResource,
-                    ),
-                onOpenWorkMode = { mainVm.navigator.navigate(WorkModeRoute) },
-            )
-            if (remainingPermissions > 0) {
-                PageItemCard(
-                    GkIcons.VerifiedUser,
-                    stringResource(
-                        Res.string.setup_permissions_title,
-                        permissionTotal.toString(),
-                    ),
-                    stringResource(
-                        Res.string.partial_disable_remaining,
-                        remainingPermissions.toString(),
-                    ),
-                    stringResource(
-                        Res.string.setup_permissions_title,
-                        permissionTotal.toString(),
-                    ),
-                    { mainVm.navigator.navigate(PermissionSetupRoute) },
-                )
-            }
             GkPageBottomSpace()
         }
     }
@@ -483,210 +455,43 @@ private fun HomeToggleCard(
     }
 }
 
-/** 首页权限状态卡：三行权限，各显示已开启 / 去设置，点未满足的行跳对应系统设置。 */
+/** 首页权限卡：权限状态卡和去引导入口卡合成一张，没齐显示“还差 N 项，去开启”，齐了缩成一行“权限已齐”，点开都进引导页。 */
 @Composable
-private fun PermissionStatusCard(
-    showA11y: Boolean,
-    a11yEnabled: Boolean,
-    listenerEnabled: Boolean,
-    batteryUnrestricted: Boolean,
-    onOpenA11ySettings: () -> Unit,
-    onOpenListenerSettings: () -> Unit,
-    onBatteryClick: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        border = homeCardBorder,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = itemVerticalPadding / 2),
-        ) {
-            Text(
-                text = stringResource(Res.string.permission_status_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier =
-                    Modifier.padding(
-                        horizontal = itemVerticalPadding,
-                        vertical = itemVerticalPadding / 2,
-                    ),
-            )
-            if (showA11y) {
-                PermissionStatusRow(
-                    label = stringResource(Res.string.a11y_service_label),
-                    satisfied = a11yEnabled,
-                    onClick = onOpenA11ySettings,
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = itemVerticalPadding))
-            }
-            PermissionStatusRow(
-                label = stringResource(Res.string.notification_listener_label),
-                satisfied = listenerEnabled,
-                onClick = onOpenListenerSettings,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = itemVerticalPadding))
-            PermissionStatusRow(
-                label = stringResource(Res.string.battery_unrestricted_label),
-                satisfied = batteryUnrestricted,
-                onClick = onBatteryClick,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PermissionStatusRow(
-    label: String,
-    satisfied: Boolean,
+private fun PermissionGuideCard(
+    remainingPermissions: Int,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
-                .clickable(
-                    onClickLabel = stringResource(Res.string.permission_open_settings),
-                    onClick = onClick,
-                )
-                .padding(
-                    horizontal = itemVerticalPadding,
-                    vertical = 10.dp,
-                ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (satisfied) {
-            GkIcon(
-                imageVector = GkIcons.Check,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.primary,
-                contentDescription = null,
+    val label =
+        if (remainingPermissions > 0)
+            stringResource(
+                Res.string.home_permissions_remaining,
+                remainingPermissions.toString(),
             )
-        } else {
-            GkIcon(
-                imageVector = GkIcons.KeyboardArrowRight,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                contentDescription = null,
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text =
-                if (satisfied) stringResource(Res.string.turned_on)
-                else stringResource(Res.string.permission_open_settings),
-            style = MaterialTheme.typography.bodyMedium,
-            color =
-                if (satisfied) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.primary,
-        )
-    }
-}
-
-/**
- * 两行紧凑入口：全局触发记录 + 工作模式。
- * 触发记录卡拿掉后，全局触发记录（ActionLogRoute()）在首页再无入口，
- * 工作模式同理（ServiceStatusCard 底下的那行是唯一入口），所以这两行以紧凑形式保留。
- * 常驻通知开关不在这里：设置 → 保活里还有同一开关；活动记录也在高级设置里有入口。
- */
-@Composable
-private fun CompactLinkCard(
-    onOpenActionLog: () -> Unit,
-    workModeLabel: String,
-    onOpenWorkMode: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        border = homeCardBorder,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            CompactLinkRow(
-                imageVector = GkIcons.History,
-                title = stringResource(Res.string.action_log_title),
-                subtitle = stringResource(Res.string.action_log_description),
-                onClickLabel = stringResource(Res.string.action_log_open),
-                onClick = onOpenActionLog,
-            )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = itemVerticalPadding))
-            CompactLinkRow(
-                imageVector = GkIcons.AutoMode,
-                title = stringResource(Res.string.work_mode_title),
-                subtitle = workModeLabel,
-                onClickLabel = stringResource(Res.string.work_mode_open),
-                onClick = onOpenWorkMode,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactLinkRow(
-    imageVector: ImageVector,
-    title: String,
-    subtitle: String,
-    onClickLabel: String,
-    onClick: () -> Unit,
-) {
-    IconTextCard(
-        imageVector = imageVector,
-        modifier =
-            Modifier.semantics(mergeDescendants = true) {}
-                .clickable(onClickLabel = onClickLabel, onClick = onClick),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        GkIcon(
-            imageVector = GkIcons.KeyboardArrowRight,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            contentDescription = null,
-        )
-    }
-}
-
-@Composable
-private fun PageItemCard(
-    imageVector: ImageVector,
-    title: String,
-    subtitle: String,
-    onClickLabel: String,
-    onClick: () -> Unit,
-) {
+        else stringResource(Res.string.home_permissions_ready)
     Card(
         modifier =
             Modifier.fillMaxWidth().semantics {
-                this.onClick(label = onClickLabel, action = null)
+                this.onClick(label = label, action = null)
             },
         shape = MaterialTheme.shapes.large,
         colors = homeCardColors,
         border = homeCardBorder,
         onClick = onClick,
     ) {
-        IconTextCard(imageVector = imageVector) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        IconTextCard(
+            imageVector =
+                if (remainingPermissions > 0) GkIcons.VerifiedUser else GkIcons.Check,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            if (remainingPermissions > 0) {
+                GkIcon(
+                    imageVector = GkIcons.KeyboardArrowRight,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = null,
                 )
             }
         }

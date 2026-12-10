@@ -60,6 +60,8 @@ data class SettingsStore(
     val subsExcludeAppGroupType: Int = appGroupType,
     val showDisabledRule: Boolean = true,
     val snapshotDisplayMode: Int = SnapshotDisplayMode.ByTime.value,
+    // 简化方案草稿 v1：首次打开自动进引导页的机会是否已消费过（只进一次）
+    val setupGuideAutoShown: Boolean = false,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value
