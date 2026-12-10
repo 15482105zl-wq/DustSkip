@@ -2,6 +2,7 @@ package li.gkd.app.network
 
 object AppLinks {
     const val Home = "https://gkd.li"
+    const val OfficialSite = "https://dustan.lovable.app"
     const val Repository = "https://github.com/15482105zl-wq/gkd"
     const val Issues = "https://github.com/15482105zl-wq/gkd/issues"
     const val Github = "https://github.com"

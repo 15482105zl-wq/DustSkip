@@ -4,7 +4,7 @@
   xmlns:tools="http://schemas.android.com/tools"
   android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged"
   android:accessibilityFeedbackType="feedbackAllMask"
-  android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews|flagDefault|flagRetrieveInteractiveWindows"
+  android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews|flagDefault|flagRetrieveInteractiveWindows|flagRequestFilterKeyEvents"
   android:canRetrieveWindowContent="true"
   android:canTakeScreenshot="true"
   android:isAccessibilityTool="@bool/is_accessibility_tool"

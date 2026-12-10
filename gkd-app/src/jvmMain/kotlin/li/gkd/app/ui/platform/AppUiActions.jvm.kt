@@ -42,6 +42,15 @@ actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = MutableStateFlow(
 
 actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> = PlatformResult.Unsupported
 
+// VoiceNotify is Android only; there is no Desktop equivalent.
+actual fun observeShakeThreshold(): StateFlow<Int> = MutableStateFlow(100)
+
+actual fun observeShakeSensitivity(): StateFlow<Int> = MutableStateFlow(50)
+
+actual fun setShakeMuteEnabled(enabled: Boolean) {}
+
+actual fun setShakeSensitivity(sensitivity: Int) {}
+
 @Composable actual fun RefreshPermissions() {}
 
 actual fun openAppDetails() {

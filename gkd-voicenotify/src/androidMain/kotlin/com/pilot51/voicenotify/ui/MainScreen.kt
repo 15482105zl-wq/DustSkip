@@ -67,7 +67,6 @@ import com.pilot51.voicenotify.ui.dialog.main.IgnoreTextDialog
 import com.pilot51.voicenotify.ui.dialog.main.QuietTimeDialog
 import com.pilot51.voicenotify.ui.dialog.main.QuietTimeMode
 import com.pilot51.voicenotify.ui.dialog.main.RequireTextDialog
-import com.pilot51.voicenotify.ui.dialog.main.ShakeThresholdDialog
 import com.pilot51.voicenotify.ui.dialog.main.TestNotificationDialog
 import com.pilot51.voicenotify.ui.dialog.main.log.NotificationLogDialog
 import com.pilot51.voicenotify.ui.dialog.main.support.SupportDialog
@@ -113,7 +112,6 @@ fun MainScreen(
 			}
 		)
 	}
-	var showShakeToSilence by remember { mutableStateOf(false) }
 	var showRequireText by remember { mutableStateOf(false) }
 	var showIgnoreText by remember { mutableStateOf(false) }
 	var showIgnoreRepeats by remember { mutableStateOf(false) }
@@ -192,13 +190,6 @@ fun MainScreen(
 			}
 		) {
 			vm.save(settings.copy(audioFocus = it))
-		}
-		if (settings.isGlobal) {
-			PreferenceRowLink(
-				titleRes = R.string.shake_to_silence,
-				summaryRes = R.string.shake_to_silence_summary,
-				onClick = { showShakeToSilence = true }
-			)
 		}
 		PreferenceRowLink(
 			titleRes = R.string.require_strings,
@@ -328,9 +319,6 @@ fun MainScreen(
 				onClick = { showSupport = true }
 			)
 		}
-	}
-	if (showShakeToSilence) {
-		ShakeThresholdDialog(vm) { showShakeToSilence = false }
 	}
 	if (showRequireText) {
 		RequireTextDialog(vm) { showRequireText = false }

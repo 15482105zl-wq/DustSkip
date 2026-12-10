@@ -14,29 +14,42 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
+import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.ui.component.GkExpandableSection
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
+import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeShakeSensitivity
+import li.gkd.app.ui.platform.observeShakeThreshold
 import li.gkd.app.ui.platform.observeVoiceNotifyRunning
 import li.gkd.app.ui.platform.observeVoiceNotifySuspended
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.openVoiceNotifyAppList
 import li.gkd.app.ui.platform.openVoiceNotifySettings
 import li.gkd.app.ui.platform.sendVoiceNotifyTestNotification
+import li.gkd.app.ui.platform.setShakeMuteEnabled
+import li.gkd.app.ui.platform.setShakeSensitivity
 import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
@@ -49,7 +62,8 @@ import org.jetbrains.compose.resources.stringResource
  * 运行中点状态行是暂停/激活（toggleSuspend），未运行时点状态行是打开通知使用权设置，
  * 长按状态行也是打开通知使用权设置（直达 Intent）。
  * 选应用直接打开 VN 的应用列表，试听按原样发一条测试通知（5 秒后朗读），
- * TTS、音频焦点、摇动静音、安静时段这些细项仍在 VN 自己的设置页里，点“更多设置”进去。
+ * TTS、音频焦点、安静时段这些细项仍在 VN 自己的设置页里，点“更多设置”进去；
+ * 摇动静音挪到了这里的静音设置组（开关 + 灵敏度滑条），更多设置里那一项删掉了。
  * VN 原版没有“今天读了 X 条”这种计数，这里也不编数字。
  */
 @Composable
@@ -141,6 +155,143 @@ fun voiceNotifyPage(): ScaffoldExt {
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+            // 静音设置组：默认收起，只显示组标题行，点开才展开。
+            // 音量静音（开关）+ 摇动静音（开关）+ 灵敏度滑条。
+            val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+            val shakeThreshold by observeShakeThreshold().collectAsStateWithLifecycle()
+            val shakeSensitivity by observeShakeSensitivity().collectAsStateWithLifecycle()
+            val shakeEnabled = shakeThreshold > 0
+            var muteExpanded by remember { mutableStateOf(false) }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = homeCardColors,
+                border = homeCardBorder,
+            ) {
+                GkExpandableSection(
+                    expanded = muteExpanded,
+                    onToggle = { muteExpanded = !muteExpanded },
+                    header = { indicator ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GkIcon(
+                                imageVector = GkIcons.VolumeUp,
+                                modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                                contentDescription = null,
+                            )
+                            Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                            Text(
+                                text = stringResource(Res.string.mute_settings),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            indicator()
+                        }
+                    },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(Res.string.volume_key_mute),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = stringResource(Res.string.volume_key_mute_summary),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                        GkSwitch(
+                            checked = store.volumeKeySilence,
+                            onCheckedChange = { enabled ->
+                                SettingsRepository.updateSettings {
+                                    it.copy(volumeKeySilence = enabled)
+                                }
+                            },
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(Res.string.shake_mute),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                text = stringResource(Res.string.shake_mute_summary),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                        GkSwitch(
+                            checked = shakeEnabled,
+                            onCheckedChange = { setShakeMuteEnabled(it) },
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                    ) {
+                        var sliderPosition by remember(shakeSensitivity) {
+                            mutableFloatStateOf(shakeSensitivity.toFloat())
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.shake_sensitivity),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text =
+                                    stringResource(
+                                        sensitivityBandResource(sliderPosition.roundToInt()),
+                                    ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color =
+                                    if (shakeEnabled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Slider(
+                            value = sliderPosition,
+                            onValueChange = { sliderPosition = it },
+                            onValueChangeFinished = {
+                                setShakeSensitivity(sliderPosition.roundToInt())
+                            },
+                            valueRange = 0f..100f,
+                            enabled = shakeEnabled,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.sensitivity_low),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stringResource(Res.string.sensitivity_high),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -281,3 +432,11 @@ fun voiceNotifyPage(): ScaffoldExt {
         }
     }
 }
+
+/** 灵敏度滑条档位：0–33 低，34–66 中，67–100 高。 */
+private fun sensitivityBandResource(value: Int) =
+    when (value) {
+        in 0..33 -> Res.string.sensitivity_low
+        in 34..66 -> Res.string.sensitivity_medium
+        else -> Res.string.sensitivity_high
+    }

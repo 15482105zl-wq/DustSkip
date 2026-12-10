@@ -121,6 +121,7 @@ class Service : NotificationListenerService() {
 	private val ttsQueue = linkedMapOf<Long, NotificationInfo>()
 
 	override fun onCreate() {
+		instance = this
 		ioScope.launch {
 			isSuspendedFlow.collect {
 				if (!it) return@collect
@@ -134,6 +135,11 @@ class Service : NotificationListenerService() {
 				}
 			}
 		}
+	}
+
+	override fun onDestroy() {
+		if (instance === this) instance = null
+		super.onDestroy()
 	}
 
 	private suspend fun initTts(onInit: (initSuccess: Boolean) -> Unit)  {
@@ -544,17 +550,30 @@ class Service : NotificationListenerService() {
 		registerReceiver(stateReceiver, filter)
 		shake.onShake = {
 			Log.i(TAG, "TTS silenced by shake")
-			ioScope.launch {
-				ttsQueueMutex.withLock {
-					ttsQueue.values.forEach { info ->
-						info.addIgnoreReasons(IgnoreReason.SHAKE)
-						NotifyList.updateInfo(info)
-					}
-				}
-				tts?.stop()
-			}
+			silenceAll(IgnoreReason.SHAKE)
 		}
 		setInitialized(true)
+	}
+
+	/**
+	 * Silences the current playback: marks every queued message with [reason]
+	 * and stops TTS. Does nothing when nothing is being spoken.
+	 */
+	private fun silenceAll(reason: IgnoreReason) {
+		ioScope.launch {
+			val speaking = ttsQueueMutex.withLock {
+				if (ttsQueue.isEmpty()) {
+					false
+				} else {
+					ttsQueue.values.forEach { info ->
+						info.addIgnoreReasons(reason)
+						NotifyList.updateInfo(info)
+					}
+					true
+				}
+			}
+			if (speaking) tts?.stop()
+		}
 	}
 
 	override fun onListenerDisconnected() {
@@ -691,6 +710,13 @@ class Service : NotificationListenerService() {
 		val isRunning: StateFlow<Boolean> = isInitialized
 		val isSuspendedFlow = getPrefStateFlow(KEY_IS_SUSPENDED, DEFAULT_IS_SUSPENDED)
 		val isSuspended get() = isSuspendedFlow.value
+
+		@Volatile private var instance: Service? = null
+
+		/** Stops the current read-aloud (volume key). No-op when nothing is being spoken. */
+		fun stopSpeaking() {
+			instance?.silenceAll(IgnoreReason.VOLUME_KEY)
+		}
 
 		private fun getTtsParams(settings: Settings) = Bundle().apply {
 			putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, settings.ttsStream!!)

@@ -86,7 +86,7 @@ import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关，
+ * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑，
  * 非内置的还有删除），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
  * 配置教程），搜索框，选中订阅的应用列表。订阅列表、多选删除、拖拽排序这些入口都拿掉了，
  * 只留订阅本身；选中哪个订阅存在 ViewModel 里，删了就回落到 667，667 也不在就显示空态。
@@ -146,7 +146,23 @@ fun subsManagePage(
         }
     }
 
-    // 开第二个订阅要先过耗电提醒（上游原有的）：确认了才真的启用。
+    val editSub: (SubsItem) -> Unit = { item ->
+        item.updateUrl?.let { currentUrl ->
+            vm.scope.launchUi {
+                val newUrl = mainVm.subsLinkDialog.request(currentUrl) ?: return@launchUi
+                val result = SubscriptionRepository.addOrModifyRemote(newUrl, item.id)
+                if (result is SubscriptionResult.Success) {
+                    // 链接改完再重新下载校验；失败时行里本来就有红色内联报错，这里再弹 Toast。
+                    vm.refreshSubscription(item.id).message()?.let { ToastUtils.show(it) }
+                } else {
+                    result.message()?.let { ToastUtils.show(it) }
+                }
+            }
+        }
+    }
+
+    // 耗电提醒（上游原有的）：一次只能开一个，开之前先把其余的关掉，
+    // 所以一般不再出现；万一出现了，确认了才真的启用。
     powerWarningItem?.let { item ->
         GkAlertDialog(
             title = { Text(text = stringResource(Res.string.subscription_battery_warning)) },
@@ -277,6 +293,7 @@ fun subsManagePage(
                                 onRefresh = { refreshSub(item.id) },
                                 onToggleUse = { enabled -> toggleUse(item, enabled) },
                                 onDelete = { deleteSub(item) },
+                                onEdit = { editSub(item) },
                             )
                         }
                     }
@@ -519,7 +536,7 @@ fun subsManagePage(
     }
 }
 
-/** 一行一个订阅：名字、版本和更新时间、小的立即更新、使用开关；非内置的还有红色删除。 */
+/** 一行一个订阅：名字、版本和更新时间、小的立即更新、使用开关、编辑；非内置的还有红色删除。 */
 @Composable
 private fun SubsRow(
     item: SubsItem,
@@ -532,6 +549,7 @@ private fun SubsRow(
     onRefresh: () -> Unit,
     onToggleUse: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     Card(
         modifier =
@@ -600,6 +618,15 @@ private fun SubsRow(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
                     )
+                }
+                // 链接能改：667 也能改，后备链不动；没链接的订阅没有编辑入口。
+                if (item.updateUrl != null) {
+                    TextButton(
+                        onClick = onEdit,
+                        enabled = !refreshing,
+                    ) {
+                        Text(text = stringResource(Res.string.action_edit))
+                    }
                 }
                 if (item.id != 667L) {
                     TextButton(onClick = onDelete) {

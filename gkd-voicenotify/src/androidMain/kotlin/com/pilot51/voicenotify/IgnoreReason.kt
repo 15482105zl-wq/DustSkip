@@ -24,6 +24,7 @@ enum class IgnoreReason(
 	SUSPENDED(R.string.reason_suspended),
 	QUIET(R.string.reason_quiet),
 	SHAKE(R.string.reason_shake),
+	VOLUME_KEY(R.string.reason_volume_key),
 	SILENT(R.string.reason_silent),
 	CALL(R.string.reason_call),
 	SCREEN_OFF(R.string.reason_screen_off),

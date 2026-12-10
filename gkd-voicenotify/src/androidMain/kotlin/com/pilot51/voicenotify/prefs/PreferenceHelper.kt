@@ -58,6 +58,7 @@ object PreferenceHelper {
 
 	// Main
 	val KEY_SHAKE_THRESHOLD = intPreferencesKey("shake_threshold")
+	val KEY_SHAKE_SENSITIVITY = intPreferencesKey("shake_sensitivity")
 	val KEY_LOG_IGNORED = intPreferencesKey("log_ignored")
 	val KEY_LOG_IGNORED_APPS = intPreferencesKey("log_ignored_apps")
 
@@ -69,6 +70,14 @@ object PreferenceHelper {
 
 	// Defaults
 	const val DEFAULT_SHAKE_THRESHOLD = 100
+	const val DEFAULT_SHAKE_SENSITIVITY = 50
+
+	/**
+	 * 灵敏度滑条（0..100）换算成摇动阈值：滑条 50 就是默认阈值 100，
+	 * 往右滑阈值变小（更灵敏），往左滑阈值变大（更迟钝）。
+	 */
+	fun shakeThresholdForSensitivity(sensitivity: Int) =
+		(150 - sensitivity).coerceIn(50, 150)
 	const val DEFAULT_APP_DEFAULT_ENABLE = true
 	const val DEFAULT_IS_SUSPENDED = false
 	private val DEFAULT_LOG_IGNORED = LogIgnoredValue.SHOW

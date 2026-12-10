@@ -27,6 +27,18 @@ expect fun observeVoiceNotifySuspended(): StateFlow<Boolean>
 /** Toggles VoiceNotify's suspended state, as its own status row does. */
 expect fun toggleVoiceNotifySuspend(): PlatformResult<Boolean>
 
+/** VoiceNotify shake-to-silence effective threshold (shake_threshold, default 100, 0 = off). */
+expect fun observeShakeThreshold(): StateFlow<Int>
+
+/** Shake sensitivity slider position (0..100, default 50); threshold = 150 - sensitivity. */
+expect fun observeShakeSensitivity(): StateFlow<Int>
+
+/** Enables/disables shake-to-silence; enabling restores the threshold from the sensitivity slider. */
+expect fun setShakeMuteEnabled(enabled: Boolean)
+
+/** Sets the shake sensitivity slider position (0..100); updates the threshold when enabled. */
+expect fun setShakeSensitivity(sensitivity: Int)
+
 @Composable expect fun RefreshPermissions()
 
 expect fun openAppDetails()

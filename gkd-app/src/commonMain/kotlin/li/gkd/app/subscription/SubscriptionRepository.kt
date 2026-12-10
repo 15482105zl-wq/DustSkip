@@ -251,6 +251,31 @@ object SubscriptionRepository {
             true
         }
 
+    /**
+     * 一次只能开一个：开某个订阅之前，先把其余已开的远程订阅关掉。
+     * 在 requestEnabled 之前调，这样耗电提醒一般不再出现（没有第二个开着的订阅可提醒）。
+     */
+    suspend fun disableOtherRemoteSubscriptions(exceptId: Long) =
+        updateMutex.withStateLock {
+            Db.subsItemDao.queryAll()
+                .filter { it.id != exceptId && it.enable && !it.isLocal }
+                .forEach { Db.subsItemDao.updateEnable(it.id, false) }
+        }
+
+    /**
+     * 启动时对一次账：多个远程订阅开着，就只留 keepId（默认 667）；
+     * 选中的那个没开时留第一个开着的，不会把订阅全关掉。
+     */
+    suspend fun reconcileSingleActiveSubscription(keepId: Long) =
+        updateMutex.withStateLock {
+            val enabledRemote = Db.subsItemDao.queryAll().filter { it.enable && !it.isLocal }
+            if (enabledRemote.size <= 1) return@withStateLock
+            val keep = enabledRemote.firstOrNull { it.id == keepId } ?: enabledRemote.first()
+            enabledRemote
+                .filter { it.id != keep.id }
+                .forEach { Db.subsItemDao.updateEnable(it.id, false) }
+        }
+
     suspend fun saveWithItem(
         subscription: RawSubscription,
         defaultItem: SubsItem,

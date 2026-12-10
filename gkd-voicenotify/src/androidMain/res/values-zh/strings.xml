@@ -16,15 +16,6 @@
     <string name="tts_summary">配置文字转语音行为</string>
     <string name="audio_focus">暂停/降低媒体音量</string>
     <string name="audio_focus_summary">在播报时请求其他媒体暂停/降低音量</string>
-    <string name="shake_to_silence">摇动静音</string>
-    <string name="shake_to_silence_summary">调整摇动静音的灵敏度阈值</string>
-    <string name="shake_to_silence_dialog_msg">较低的值更灵敏。
-\n
-\n默认值：%1$d
-\n留空或0表示禁用。
-\n
-\n实时摇动值：%2$d
-\n峰值（5秒内）：%3$d</string>
     <string name="require_strings">要求包含文本</string>
     <string name="require_strings_summary">仅播报消息中包含特定文本的通知</string>
     <string name="ignore_strings">忽略文本</string>
@@ -167,6 +158,7 @@
     <string name="reason_headset_off">未连接耳机</string>
     <string name="reason_headset_on">已连接耳机</string>
     <string name="reason_shake">通过摇动静音</string>
+    <string name="reason_volume_key">通过音量键静音</string>
     <string name="reason_suspended">通过小部件暂停语音通知</string>
     <string name="reason_service_stopped">服务已停止</string>
     <string name="reason_tts_failed">TTS失败。已尝试重启和重试。

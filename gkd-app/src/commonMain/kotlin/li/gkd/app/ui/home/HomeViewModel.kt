@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
@@ -52,6 +53,13 @@ class HomeViewModel : BaseViewModel() {
 
     fun selectSubsId(id: Long) {
         selectedSubsId.value = id
+    }
+
+    init {
+        // 启动时对一次账：多个订阅开着就只留当前选中的（默认 667），其余关掉。
+        scope.launch {
+            SubscriptionRepository.reconcileSingleActiveSubscription(selectedSubsId.value)
+        }
     }
 
     val homeState =
@@ -125,6 +133,10 @@ class HomeViewModel : BaseViewModel() {
     suspend fun updateOrder(items: List<SubsItem>) = Db.subsItemDao.batchUpdateOrder(items)
 
     suspend fun requestSubscriptionEnabled(item: SubsItem, enabled: Boolean) {
+        if (enabled) {
+            // 一次只能开一个：开这个之前，先把其余远程订阅关掉。
+            SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
+        }
         if (!SubscriptionRepository.requestEnabled(item.id, enabled)) {
             powerWarningItemFlow.value = item
         }
@@ -137,6 +149,8 @@ class HomeViewModel : BaseViewModel() {
     suspend fun confirmPowerWarning() {
         val item = powerWarningItemFlow.value ?: return
         powerWarningItemFlow.value = null
+        // 提醒是关别人之前弹出来的：确认启用前，同样先把其余远程订阅关掉。
+        SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
         SubscriptionRepository.requestEnabled(item.id, true, confirmed = true)
     }
 }

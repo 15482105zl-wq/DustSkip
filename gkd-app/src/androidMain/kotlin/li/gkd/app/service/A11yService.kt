@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.view.Display
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -95,6 +96,8 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         get() = serviceInfo?.eventTypes
 
     override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = handleVolumeKeySilence(event)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (connected) matchHost.onA11yEvent(event)

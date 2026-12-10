@@ -62,6 +62,8 @@ data class SettingsStore(
     val snapshotDisplayMode: Int = SnapshotDisplayMode.ByTime.value,
     // 简化方案草稿 v1：首次打开自动进引导页的机会是否已消费过（只进一次）
     val setupGuideAutoShown: Boolean = false,
+    // 朗读页静音设置：音量静音开关，开着时按音量上/下键停止播报。
+    val volumeKeySilence: Boolean = true,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

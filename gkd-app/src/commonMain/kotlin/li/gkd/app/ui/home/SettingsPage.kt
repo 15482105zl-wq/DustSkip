@@ -16,9 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import li.gkd.app.model.findOption
+import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
-import li.gkd.app.settings.AutomatorMode
-import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
@@ -30,14 +29,15 @@ import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.AboutRoute
 import li.gkd.app.ui.navigation.AdvancedPageRoute
-import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.option.DarkThemeOption
 import li.gkd.app.ui.settings.InterfaceSettingsViewModel
 import li.gkd.app.ui.style.itemPadding
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 设置页只留五项：主题、工作模式、检查更新、导出日志、关于，外加一行“高级”。
+ * 设置页只留五项：主题、检查更新、导出日志、官方网站、关于，外加一行“高级”。
+ * 工作模式不在这里：首页的工作模式区和工作模式页本身还在，
+ * 工作模式页从首页跳广告开关的授权流程里进。
  * 点击提示、通知栏文字、从最近任务隐藏、保活策略、触摸优化、部分禁用与白名单、
  * 界面设置、备份与恢复都收进“高级”。
  */
@@ -47,9 +47,7 @@ fun settingsPage(
 ): ScaffoldExt {
     val mainVm = MainViewModel.requireCurrent()
     val interfaceVm = viewModel { InterfaceSettingsViewModel() }
-    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val selectedTheme by interfaceVm.selectedTheme.collectAsStateWithLifecycle()
-    val automatorMode: AutomatorMode = AutomatorMode.entries.findOption(store.automatorMode)
     val checkingUpdate =
         mainVm.updateStatus?.checkUpdatingFlow?.collectAsStateWithLifecycle()?.value ?: false
     val scroll = rememberColumnScrollState()
@@ -69,11 +67,6 @@ fun settingsPage(
                     title = stringResource(Res.string.theme_mode),
                     option = DarkThemeOption.objects.findOption(selectedTheme),
                     onOptionChange = { interfaceVm.setTheme(it.value) },
-                )
-                GkSettingItem(
-                    title = stringResource(Res.string.work_mode_title),
-                    subtitle = stringResource(automatorMode.labelResource),
-                    onClick = { mainVm.navigator.navigate(WorkModeRoute) },
                 )
                 if (mainVm.updateStatus != null) {
                     Row(
@@ -99,15 +92,21 @@ fun settingsPage(
                     },
                 )
                 GkSettingItem(
-                    title = stringResource(Res.string.about_title),
-                    onClick = {
-                        mainVm.navigator.navigate(AboutRoute)
-                    },
-                )
-                GkSettingItem(
                     title = stringResource(Res.string.advanced_settings),
                     onClick = {
                         mainVm.navigator.navigate(AdvancedPageRoute)
+                    },
+                )
+                GkSettingItem(
+                    title = stringResource(Res.string.official_website),
+                    onClick = {
+                        mainVm.navigator.openWebPage(AppLinks.OfficialSite)
+                    },
+                )
+                GkSettingItem(
+                    title = stringResource(Res.string.about_title),
+                    onClick = {
+                        mainVm.navigator.navigate(AboutRoute)
                     },
                 )
                 GkPageBottomSpace()

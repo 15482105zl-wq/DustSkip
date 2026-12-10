@@ -1,6 +1,9 @@
 package li.gkd.app.ui.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,11 +12,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import li.gkd.app.model.findOption
@@ -36,7 +40,7 @@ import li.gkd.app.ui.platform.RefreshPermissions
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 工作模式页：顶栏右上角是特权服务入口；两张卡和首页共用 GkWorkModeCards，
+ * 工作模式页：特权服务入口在两张卡下面（绿渐变文字）；两张卡和首页共用 GkWorkModeCards，
  * 只是这里自动化卡里不放“前往特权服务页面”那一行。
  */
 @Composable
@@ -65,25 +69,6 @@ fun WorkModePage() {
                 title = {
                     Text(text = stringResource(Res.string.work_mode_title))
                 },
-                actions = {
-                    // 小火箭是特权服务入口：图标 +“特权服务”文字，光一个图标别人不知道是干嘛的。
-                    TextButton(onClick = onPrivilege) {
-                        GkPrivilegeConnectionIcon(
-                            connected = privilegeConnected,
-                            contentDescription =
-                                stringResource(platform.privilegeStatus.labelResource),
-                            tint =
-                                if (
-                                    platform.privilegeStatus ==
-                                        DashboardPrivilegeStatus.DisconnectedDesired
-                                )
-                                    MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = stringResource(Res.string.privilege_service))
-                    }
-                },
             )
         },
     ) { contentPadding ->
@@ -98,6 +83,38 @@ fun WorkModePage() {
                 automatorMode = automatorMode,
                 showPrivilegeLink = false,
             )
+            // 特权服务入口挪到两张卡下面：小火箭 + 绿渐变文字，居中，点进特权服务页。
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .clickable(onClick = onPrivilege)
+                        .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GkPrivilegeConnectionIcon(
+                    connected = privilegeConnected,
+                    contentDescription =
+                        stringResource(platform.privilegeStatus.labelResource),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(Res.string.work_mode_privilege_entry),
+                    style =
+                        MaterialTheme.typography.titleMedium.copy(
+                            brush =
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF86EFAC),
+                                        Color(0xFF22C55E),
+                                        Color(0xFF15803D),
+                                    ),
+                                ),
+                        ),
+                )
+            }
             GkPageBottomSpace()
         }
     }

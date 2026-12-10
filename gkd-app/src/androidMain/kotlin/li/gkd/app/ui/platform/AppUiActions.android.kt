@@ -15,6 +15,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import androidx.core.app.NotificationManagerCompat
 import com.pilot51.voicenotify.Service
+import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
+import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
+import com.pilot51.voicenotify.prefs.PreferenceHelper.DEFAULT_SHAKE_SENSITIVITY
+import com.pilot51.voicenotify.prefs.PreferenceHelper.DEFAULT_SHAKE_THRESHOLD
+import com.pilot51.voicenotify.prefs.PreferenceHelper.KEY_SHAKE_SENSITIVITY
+import com.pilot51.voicenotify.prefs.PreferenceHelper.KEY_SHAKE_THRESHOLD
+import com.pilot51.voicenotify.prefs.PreferenceHelper.shakeThresholdForSensitivity
 import li.gkd.app.app
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.PlatformResult
@@ -57,6 +64,31 @@ actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = Service.isSuspend
 
 actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> =
     PlatformResult.Success(Service.toggleSuspend())
+
+// 摇动静音：阈值就是 VN 的 shake_threshold（默认 100，0 = 关），灵敏度滑条另存一个键。
+private val shakeThresholdFlow =
+    getPrefStateFlow(KEY_SHAKE_THRESHOLD, DEFAULT_SHAKE_THRESHOLD)
+private val shakeSensitivityFlow =
+    getPrefStateFlow(KEY_SHAKE_SENSITIVITY, DEFAULT_SHAKE_SENSITIVITY)
+
+actual fun observeShakeThreshold(): StateFlow<Int> = shakeThresholdFlow
+
+actual fun observeShakeSensitivity(): StateFlow<Int> = shakeSensitivityFlow
+
+actual fun setShakeMuteEnabled(enabled: Boolean) {
+    setPref(
+        KEY_SHAKE_THRESHOLD,
+        if (enabled) shakeThresholdForSensitivity(shakeSensitivityFlow.value) else 0,
+    )
+}
+
+actual fun setShakeSensitivity(sensitivity: Int) {
+    val value = sensitivity.coerceIn(0, 100)
+    setPref(KEY_SHAKE_SENSITIVITY, value)
+    if (shakeThresholdFlow.value > 0) {
+        setPref(KEY_SHAKE_THRESHOLD, shakeThresholdForSensitivity(value))
+    }
+}
 
 @Composable
 actual fun RefreshPermissions() {
