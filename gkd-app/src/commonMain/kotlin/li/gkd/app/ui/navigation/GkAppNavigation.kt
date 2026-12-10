@@ -12,9 +12,11 @@ import li.gkd.app.ui.home.BlockA11ySetupPage
 import li.gkd.app.ui.home.HomePage
 import li.gkd.app.ui.home.NotificationTextPage
 import li.gkd.app.ui.home.PermissionSetupPage
+import li.gkd.app.ui.home.RestrictedSettingsPage
 import li.gkd.app.ui.log.MatchDebugPage
 import li.gkd.app.ui.settings.AboutPage
 import li.gkd.app.ui.settings.AdvancedPage
+import li.gkd.app.ui.settings.PrivacyInfoPage
 import li.gkd.app.ui.settings.AppWhitelistPage
 import li.gkd.app.ui.settings.ServiceScopeAppListPage
 import li.gkd.app.ui.settings.ServiceScopeKind
@@ -65,8 +67,10 @@ fun GkAppNavigation() {
                 NotificationTextRoute -> NotificationTextPage()
                 WorkModeRoute -> WorkModePage()
                 AboutRoute -> AboutPage()
+                PrivacyInfoRoute -> PrivacyInfoPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()
                 PermissionSetupRoute -> PermissionSetupPage()
+                RestrictedSettingsRoute -> RestrictedSettingsPage()
                 AdvancedPageRoute -> AdvancedPage()
                 MatchDebugRoute -> MatchDebugPage()
                 PrivilegeServiceRoute -> PrivilegeServicePage()

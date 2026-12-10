@@ -2,6 +2,7 @@ package li.gkd.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import li.gkd.app.resources.*
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.navigation.RestrictedSettingsRoute
 import li.gkd.app.ui.component.GkExpandableSection
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
@@ -60,13 +62,14 @@ import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 引导页“开启 N 项权限”：三步文案按简化方案草稿 v1（DustanSkip 自写，不照 GKD / VoiceNotify 原版）：
- * - 每步一句话为什么要 + “去开启”主按钮 + 默认折叠的“怎么开？”和“出问题怎么办”
+ * 引导页“开启 N 项权限”：文案按 Cloud 复核结论第四节逐字写。
+ * - 每步一句话为什么要 + “去开启”主按钮 + 默认折叠的“怎么开？”（第 3 步是“怎么设？”）
  * - 无障碍那步只在工作模式选了“无障碍”时显示：选了“自动化”时点击滑动走特权服务，
  *   不需要开主无障碍服务，系统还会自动把它关掉，所以那步不显示、计数与标题都按 2 项算
- * - 第 1、2 步的“出问题怎么办”都是“受限设置”那三步；第 3 步写电池通用说法，不写品牌专属行
+ * - 第 1、2 步的“开关是灰色的？看这里”进受限制的设置帮助页；第 2 步另有一行页面名字提示；
+ *   第 3 步写电池通用说法，不写品牌专属行
  * - 首次打开且权限没齐时由 AppOverlayHost 直接进本页（见 setupGuideAutoShown），底部留“稍后再说”
- * - 底部“还有 %1$s 项条件未完成 / 使用条件已满足”是 BlockA11ySetupPage 的原话，保留
+ * - 底部没齐时显示“还有 %1$s 项条件未完成”，全齐了显示“全部就绪”加“返回首页”
  */
 @Composable
 fun PermissionSetupPage() {
@@ -115,7 +118,7 @@ fun PermissionSetupPage() {
                 Text(
                     text =
                         if (remaining == 0)
-                            stringResource(Res.string.partial_disable_ready)
+                            stringResource(Res.string.setup_all_ready)
                         else
                             stringResource(
                                 Res.string.partial_disable_remaining,
@@ -126,7 +129,13 @@ fun PermissionSetupPage() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TextButton(onClick = mainVm.navigator::pop) {
-                    Text(text = stringResource(Res.string.setup_later))
+                    Text(
+                        text =
+                            stringResource(
+                                if (remaining == 0) Res.string.setup_back_home
+                                else Res.string.setup_later,
+                            ),
+                    )
                 }
             }
         },
@@ -164,7 +173,10 @@ fun PermissionSetupPage() {
                     satisfied = platform.a11yEnabled,
                     onEnable = ::openA11ySettings,
                     howTo = stringResource(Res.string.setup_a11y_how),
-                    trouble = stringResource(Res.string.setup_restricted_help),
+                    howLabel = stringResource(Res.string.setup_how_to),
+                    onRestrictedClick = {
+                        mainVm.navigator.navigate(RestrictedSettingsRoute)
+                    },
                 )
             }
             SetupStepCard(
@@ -181,7 +193,11 @@ fun PermissionSetupPage() {
                     }
                 },
                 howTo = stringResource(Res.string.setup_listener_how),
-                trouble = stringResource(Res.string.setup_restricted_help),
+                howLabel = stringResource(Res.string.setup_how_to),
+                tip = stringResource(Res.string.setup_listener_tip),
+                onRestrictedClick = {
+                    mainVm.navigator.navigate(RestrictedSettingsRoute)
+                },
             )
             SetupStepCard(
                 step = if (a11yRequired) 3 else 2,
@@ -196,7 +212,7 @@ fun PermissionSetupPage() {
                         )
                     },
                 howTo = stringResource(Res.string.setup_battery_how),
-                trouble = stringResource(Res.string.setup_battery_trouble),
+                howLabel = stringResource(Res.string.setup_how_to_battery),
             )
             GkPageBottomSpace()
         }
@@ -212,10 +228,11 @@ private fun SetupStepCard(
     satisfied: Boolean,
     onEnable: () -> Unit,
     howTo: String,
-    trouble: String,
+    howLabel: String,
+    tip: String? = null,
+    onRestrictedClick: (() -> Unit)? = null,
 ) {
     var howExpanded by remember { mutableStateOf(false) }
-    var troubleExpanded by remember { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -295,7 +312,7 @@ private fun SetupStepCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(Res.string.setup_how_to),
+                                text = howLabel,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f),
@@ -311,29 +328,22 @@ private fun SetupStepCard(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                GkExpandableSection(
-                    expanded = troubleExpanded,
-                    onToggle = { troubleExpanded = !troubleExpanded },
-                    header = { indicator ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.setup_trouble),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            indicator()
-                        }
-                    },
-                ) {
+                if (tip != null) {
                     Text(
-                        text = trouble,
+                        text = tip,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (onRestrictedClick != null) {
+                    Text(
+                        text = stringResource(Res.string.setup_restricted_link),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clickable(onClick = onRestrictedClick)
+                                .padding(top = 4.dp),
                     )
                 }
             }

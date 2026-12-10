@@ -34,6 +34,7 @@ import java.time.format.DateTimeFormatter
 import li.gkd.app.app.AppSort
 import li.gkd.app.error.messageResource
 import li.gkd.app.model.findOption
+import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleConfigIndex
 import li.gkd.app.settings.SettingsRepository
@@ -70,7 +71,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * 跳广告页：只留订阅规则 667 的版本、更新时间、立即更新，按应用搜索和开关。
- * 添加订阅、规则类别、全局规则、本地订阅收进底部的“高级”。订阅列表、多选删除、
+ * 添加订阅、规则类别、全局规则、本地订阅、配置教程收进底部的“高级”。订阅列表、多选删除、
  * 拖拽排序、匹配开关这些入口都拿掉了，只留内置订阅本身。
  */
 @Composable
@@ -333,6 +334,12 @@ fun subsManagePage(
                                     mainVm.navigator.navigate(
                                         SubsAppListRoute(SubscriptionIds.LOCAL),
                                     )
+                                },
+                            )
+                            GkSettingItem(
+                                title = stringResource(Res.string.config_tutorial),
+                                onClick = {
+                                    mainVm.navigator.openWebPage(AppLinks.SubscriptionHelp)
                                 },
                             )
                         }

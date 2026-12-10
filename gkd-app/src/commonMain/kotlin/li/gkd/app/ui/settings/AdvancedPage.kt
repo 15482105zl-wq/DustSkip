@@ -17,11 +17,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import li.gkd.app.META
-import li.gkd.app.network.AppLinks
 import li.gkd.app.notif.formatNotificationTemplate
 import li.gkd.app.resources.*
 import li.gkd.app.rule.ruleGroupState
-import li.gkd.app.settings.GithubCookieStore
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
@@ -51,9 +49,9 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 高级页：只留日志与诊断、GitHub Cookie、教程查看，
+ * 高级页：只留日志与诊断，
  * 再加从设置页收进来的点击提示、通知栏文字、从最近任务隐藏、备份与恢复、部分禁用与白名单。
- * 快照、调试服务、悬浮窗开关、事件日志、通知栏磁贴、外部调用都已删除，不再出现。
+ * 快照、调试服务、悬浮窗开关、事件日志、通知栏磁贴、外部调用、上传分享都已删除，不再出现。
  */
 @Composable
 fun AdvancedPage() {
@@ -62,7 +60,6 @@ fun AdvancedPage() {
     val vm = viewModel { AdvancedViewModel() }
     val scope = rememberCoroutineScope()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
-    val cookie by GithubCookieStore.value.collectAsStateWithLifecycle()
     val backupDialog by vm.backupDialog.collectAsStateWithLifecycle()
     GkBackupDialogs(
         dialog = backupDialog,
@@ -212,21 +209,6 @@ fun AdvancedPage() {
                     },
                 )
             }
-            AdvancedSectionTitle(stringResource(Res.string.advanced_upload_share))
-            GkSettingItem(
-                title = stringResource(Res.string.github_cookie_label),
-                subtitle =
-                    stringResource(
-                        if (cookie.isNotEmpty()) Res.string.upload_configured
-                        else Res.string.upload_not_configured,
-                    ),
-                imageVector = GkIcons.Edit,
-                onClick = mainVm.githubUpload::editCookie,
-            )
-            GkSettingItem(
-                title = stringResource(Res.string.tutorial_view),
-                onClick = { mainVm.navigator.openWebPage(AppLinks.CookieHelp) },
-            )
             GkPageBottomSpace()
         }
     }

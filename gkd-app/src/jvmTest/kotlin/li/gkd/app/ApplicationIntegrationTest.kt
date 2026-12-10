@@ -39,7 +39,6 @@ import li.gkd.app.record.assertRuntimeRecords
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleSwitchPolicyTest
 import li.gkd.app.settings.AutomatorMode
-import li.gkd.app.settings.GithubCookieStore
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.settings.SettingsRepositoryChecks
 import li.gkd.app.state.Loadable
@@ -172,7 +171,6 @@ class ApplicationIntegrationTest {
                     assertUpdateClient(session.resolve("update-client"))
                     assertManualUpdateIgnoresStoredVersions(runtime.toast)
                     assertCrashReports()
-                    assertCookiePersistence(appStorage().privateStore)
                     RuleSwitchPolicyTest()
                         .profileReloadUsesSharedSelectionAndRecoversFromCorruptFile(
                             profileDir,
@@ -367,25 +365,6 @@ class ApplicationIntegrationTest {
         assertFalse(text.contains("log-capture-after"))
         assertTrue(text.contains(" ApplicationIntegrationTest, $caller, "), text)
         assertTrue(text.contains("assertLogCallerValues"), text)
-    }
-
-    private suspend fun assertCookiePersistence(directory: File) {
-        val store = GithubCookieStore
-        val original = store.value.value
-        val blocked = directory.resolve("github_cookie.txt.tmp")
-        try {
-            store.save("old")
-            check(blocked.mkdir())
-            assertFailsWith<IOException> { store.save("new") }
-            assertEquals("old", store.value.value)
-            blocked.delete()
-            store.save("  new\r\n  ")
-            assertEquals("new", store.value.value)
-            assertEquals("new", directory.resolve("github_cookie.txt").readText())
-        } finally {
-            blocked.delete()
-            store.save(original)
-        }
     }
 
     // Reordering persists array positions while preserving keys, order values and latest content.

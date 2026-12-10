@@ -22,7 +22,6 @@ import li.gkd.app.ui.subscription.RuleGroupState
 import li.gkd.app.ui.subscription.SubsLinkDialogState
 import li.gkd.app.ui.subscription.SubsSheetState
 import li.gkd.app.ui.update.UpdateStatus
-import li.gkd.app.ui.upload.GithubUploadState
 
 class MainViewModel(val permissions: PermissionRequester) : BaseViewModel() {
     companion object {
@@ -69,16 +68,9 @@ class MainViewModel(val permissions: PermissionRequester) : BaseViewModel() {
 
     val updateStatus = if (META.updateEnabled) UpdateStatus(scope) else null
 
-    val githubUpload =
-        GithubUploadState(
-            scope = scope,
-            navigator = navigator,
-        )
-
     val shareLog =
         ShareLogState(
             scope = scope,
-            githubUpload = githubUpload,
         )
 
     val textDialog = TextDialogState()

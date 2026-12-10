@@ -332,9 +332,6 @@ fun DesktopControls(
                 OutlinedButton(onClick = { session.state.mainVm.updateStatus?.checkUpdate(true) }) {
                     Text("更新")
                 }
-                OutlinedButton(onClick = session.state.mainVm.githubUpload::editCookie) {
-                    Text("Cookie")
-                }
             }
             Text("当前路由：${state.scenario.page}")
             Text("回退栈：${state.mainVm.navigator.backStack.joinToString(" → ")}")
