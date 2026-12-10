@@ -46,13 +46,16 @@ object SubscriptionRepository {
     val isBusy: Boolean
         get() = updating.value
 
+    private const val SUBS_667_PRIMARY_URL =
+        "https://gkd-subscription-667.pages.dev/gkd.json5"
+    private const val SUBS_667_LEGACY_URL = "https://gkd667.vv.ax/gkd.json5"
+
     /**
      * 667 订阅的后备更新地址（作者 Lin-arm 的 README 明示可用，按作者标注的顺序排）。
-     * 主地址 gkd667.vv.ax 打不开时按顺序依次尝试，只在运行时拉取，不随包分发文件。
+     * 主地址打不开时按顺序依次尝试，只在运行时拉取，不随包分发文件。
      */
     private val subs667FallbackUrls =
         listOf(
-            "https://gkd-subscription-667.pages.dev/gkd.json5",
             "https://fastly.jsdelivr.net/gh/Lin-arm/GKD_subscription@main/dist/gkd.json5",
             "https://xget.xi-xu.me/gh/Lin-arm/GKD_subscription/raw/main/dist/gkd.json5",
             "https://cdn.jsdelivr.net/gh/Lin-arm/GKD_subscription@main/dist/gkd.json5",
@@ -67,6 +70,7 @@ object SubscriptionRepository {
             updateMutex.withStateLock {
                 snapshotFlow.value = Loadable.Loading
                 try {
+                    migrate667UpdateUrl()
                     refreshRawSubscriptions(
                         items = Db.subsItemDao.queryAll(),
                         previous = SubscriptionSnapshot(),
@@ -82,6 +86,27 @@ object SubscriptionRepository {
             ensureLocalSubscription(defaults.localName)
             ensureEmbeddedSubscription()
         }
+
+    /**
+     * 存量迁移：库里 667 的链接还是已停用的 gkd667.vv.ax 时，换成直连地址。
+     * 只认准这一个死地址，用户自己改过的其它链接一概不动；换完下次启动就不再匹配，
+     * 所以是幂等的。迁移失败也不阻塞启动（兜底链本身也能让存量用户更新成功）。
+     * 调用方需已持有 updateMutex。
+     */
+    private suspend fun migrate667UpdateUrl() {
+        try {
+            Db.subsItemDao.queryAll()
+                .firstOrNull { it.id == 667L && it.updateUrl == SUBS_667_LEGACY_URL }
+                ?.let {
+                    Db.subsItemDao.update(it.copy(updateUrl = SUBS_667_PRIMARY_URL))
+                    LogUtils.i("667 订阅链接已从 vv.ax 迁移到 pages.dev")
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LogUtils.i("667 订阅链接迁移失败: ${e.message}")
+        }
+    }
 
     /**
      * 内嵌订阅 seeding：数据库里没有 id 667 时，把 APK 资产里的快照落盘并启用，
@@ -101,7 +126,7 @@ object SubscriptionRepository {
                         newItem =
                             SubsItem(
                                 id = 667L,
-                                updateUrl = "https://gkd667.vv.ax/gkd.json5",
+                                updateUrl = SUBS_667_PRIMARY_URL,
                                 order = 1,
                                 enable = true,
                             ),
@@ -781,7 +806,7 @@ object SubscriptionRepository {
     }
 
     /**
-     * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 5 个后备），全部失败才报错，
+     * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 4 个后备），全部失败才报错，
      * 这样主地址挂了也能更新。其它订阅只用自己的 updateUrl。
      */
     private suspend fun fetchUpdate(entry: UpdateEntry): RawSubscription? {
