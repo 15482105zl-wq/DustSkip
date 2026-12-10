@@ -327,12 +327,16 @@ fun dashboardPage(
                     title = stringResource(Res.string.skip_ads_title),
                     subtitle =
                         if (platform.serviceEnabled) {
-                            // 开关下面的副标题只换模式名：自动化写“自动化已开启”，
-                            // 无障碍写“无障碍已开启”；未开启时照旧用 hero 的状态文案。
-                            if (automatorMode == AutomatorMode.Automation)
-                                stringResource(Res.string.skip_ads_automation_enabled)
-                            else
-                                stringResource(Res.string.skip_ads_enabled)
+                            // 副标题按实际在跑的写：自动化已选且特权服务连上时写
+                            // “自动化已开启”；自动化已选但特权服务没连上时，实际
+                            // 跑的是无障碍，用 hero 的状态文案（“无障碍正在运行”）；
+                            // 无障碍模式写“无障碍已开启”；未开启时照旧用 hero 的状态文案。
+                            when {
+                                automatorMode == AutomatorMode.Automation && connected ->
+                                    stringResource(Res.string.skip_ads_automation_enabled)
+                                automatorMode == AutomatorMode.Automation -> serviceSubtitle
+                                else -> stringResource(Res.string.skip_ads_enabled)
+                            }
                         } else serviceSubtitle,
                     checked = platform.serviceEnabled,
                     onCheckedChange = { enabled ->
