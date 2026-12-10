@@ -150,6 +150,11 @@ fun AboutPage() {
                         text = META.versionName,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Text(
+                        text = stringResource(Res.string.about_based_on),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Spacer(modifier = Modifier.height(32.dp))
             }

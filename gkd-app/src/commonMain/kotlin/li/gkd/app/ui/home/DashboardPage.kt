@@ -66,7 +66,6 @@ import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
-import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -271,10 +270,9 @@ fun dashboardPage(
             )
         },
     ) { padding ->
-        val isDark = LocalDarkTheme.current
         Column(
             Modifier.fillMaxSize()
-                .then(if (isDark) Modifier else Modifier.lightGlassBackdrop())
+                .then(Modifier.glassBackdrop())
                 .verticalScroll(scroll.scrollState)
                 .padding(padding)
                 .padding(horizontal = itemHorizontalPadding),

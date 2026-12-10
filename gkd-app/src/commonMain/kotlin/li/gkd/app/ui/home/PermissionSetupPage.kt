@@ -53,7 +53,6 @@ import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openA11ySettings
 import li.gkd.app.ui.platform.openNotificationListenerSettings
-import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
@@ -132,10 +131,9 @@ fun PermissionSetupPage() {
             }
         },
     ) { contentPadding ->
-        val isDark = LocalDarkTheme.current
         Column(
             Modifier.fillMaxSize()
-                .then(if (isDark) Modifier else Modifier.lightGlassBackdrop())
+                .then(Modifier.glassBackdrop())
                 .padding(contentPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = itemHorizontalPadding),

@@ -51,6 +51,7 @@
     <string name="a11y_whitelist_follow_apps">Following the app allowlist</string>
     <string name="a11y_whitelist_independent">Using a separate accessibility allowlist</string>
     <string name="a11y_whitelist_open">Open accessibility allowlist</string>
+    <string name="about_based_on">Based on GKD and VoiceNotify</string>
     <string name="about_easter_egg">What are you doing? Oh!</string>
     <string name="about_title">About</string>
     <string name="action_add">Add</string>
@@ -327,7 +328,6 @@
     <string name="download_failed">Download failed</string>
     <string name="download_file_create_failed">Failed to create download file</string>
     <string name="download_file_open_failed">Failed to open downloaded file</string>
-    <string name="dynamic_colors">Dynamic colors</string>
     <string name="edit_discard">Discard edits</string>
     <string name="edit_discard_changes_confirmation">Discard unsaved changes?</string>
     <string name="edit_discard_confirmation">Content has not been saved. Discard edits?</string>

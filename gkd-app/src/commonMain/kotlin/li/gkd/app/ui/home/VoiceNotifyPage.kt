@@ -38,7 +38,6 @@ import li.gkd.app.ui.platform.openVoiceNotifyAppList
 import li.gkd.app.ui.platform.openVoiceNotifySettings
 import li.gkd.app.ui.platform.sendVoiceNotifyTestNotification
 import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
-import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.util.ToastUtils
@@ -85,10 +84,9 @@ fun voiceNotifyPage(): ScaffoldExt {
     val testOpenLabel = stringResource(Res.string.voice_notify_test)
     val settingsOpenLabel = stringResource(Res.string.voice_notify_more_settings)
     return ScaffoldExt(BottomNavItem.VoiceNotify) { padding ->
-        val isDark = LocalDarkTheme.current
         Column(
             Modifier.fillMaxSize()
-                .then(if (isDark) Modifier else Modifier.lightGlassBackdrop())
+                .then(Modifier.glassBackdrop())
                 .verticalScroll(rememberScrollState())
                 .padding(padding)
                 .padding(horizontal = itemHorizontalPadding),

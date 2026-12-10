@@ -51,6 +51,7 @@
     <string name="a11y_whitelist_follow_apps">已设置为跟随应用白名单</string>
     <string name="a11y_whitelist_independent">已设置为独立无障碍白名单</string>
     <string name="a11y_whitelist_open">进入无障碍白名单页面</string>
+    <string name="about_based_on">基于 GKD 和 VoiceNotify 开发</string>
     <string name="about_easter_egg">你干嘛~ 哎呦~</string>
     <string name="about_title">关于</string>
     <string name="action_add">添加</string>
@@ -327,7 +328,6 @@
     <string name="download_failed">下载失败</string>
     <string name="download_file_create_failed">创建下载文件失败</string>
     <string name="download_file_open_failed">打开下载文件失败</string>
-    <string name="dynamic_colors">动态配色</string>
     <string name="edit_discard">放弃编辑</string>
     <string name="edit_discard_changes_confirmation">当前修改未保存，是否放弃？</string>
     <string name="edit_discard_confirmation">当前内容未保存，是否放弃编辑？</string>
