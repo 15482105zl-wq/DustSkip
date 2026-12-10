@@ -75,45 +75,19 @@ data object NotificationTextRoute : AppRoute {
         get() = RouteTransition.Editor
 }
 
-@Serializable data object A11yEventLogRoute : AppRoute
-
 @Serializable
 data class ActionLogRoute(
     val subsId: Long? = null,
     val appId: String? = null,
 ) : AppRoute
 
-@Serializable data object ActivityLogRoute : AppRoute
-
 @Serializable data object AboutRoute : AppRoute
 
 @Serializable data object AdvancedPageRoute : AppRoute
 
-@Serializable data object DebugSettingsRoute : AppRoute
-
-@Serializable data object InterfaceSettingsRoute : AppRoute
-
-@Serializable data object KeepAliveRoute : AppRoute
-
-@Serializable data object TouchOptimizationRoute : AppRoute
-
 @Serializable data object MatchDebugRoute : AppRoute
 
-@Serializable data object ExternalCallsRoute : AppRoute
-
-@Serializable data object QuickSettingsTilesRoute : AppRoute
-
 @Serializable data object WorkModeRoute : AppRoute
-
-@Serializable data object SnapshotPageRoute : AppRoute
-
-@Serializable
-data class SnapshotPreviewRoute(
-    val snapshotId: Long,
-    val snapshotIds: List<Long>,
-) : AppRoute
-
-@Serializable data object SnapshotSettingsRoute : AppRoute
 
 @Serializable
 data class CategoryEditorRoute(val subsId: Long, val categoryKey: Int? = null) : AppRoute {

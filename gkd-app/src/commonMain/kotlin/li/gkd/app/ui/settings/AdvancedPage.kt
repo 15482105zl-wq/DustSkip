@@ -1,34 +1,30 @@
 package li.gkd.app.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import li.gkd.app.META
 import li.gkd.app.network.AppLinks
+import li.gkd.app.notif.formatNotificationTemplate
 import li.gkd.app.resources.*
+import li.gkd.app.rule.ruleGroupState
 import li.gkd.app.settings.GithubCookieStore
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
-import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
@@ -36,73 +32,60 @@ import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
-import li.gkd.app.ui.component.gkSettingsFocus
 import li.gkd.app.ui.component.gkTopAppBarScroll
-import li.gkd.app.ui.navigation.A11yEventLogRoute
-import li.gkd.app.ui.navigation.ActivityLogRoute
-import li.gkd.app.ui.navigation.AdvancedSection
-import li.gkd.app.ui.navigation.AppNavEntry
-import li.gkd.app.ui.navigation.DebugSettingsRoute
-import li.gkd.app.ui.navigation.ExternalCallsRoute
+import li.gkd.app.ui.home.dashboardSummary
+import li.gkd.app.ui.navigation.ActionToastRoute
+import li.gkd.app.ui.navigation.BlockA11yAppListRoute
+import li.gkd.app.ui.navigation.BlockA11ySetupRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
-import li.gkd.app.ui.navigation.QuickSettingsTilesRoute
-import li.gkd.app.ui.navigation.SnapshotPageRoute
-import li.gkd.app.ui.navigation.SnapshotSettingsRoute
+import li.gkd.app.ui.navigation.NotificationTextRoute
+import li.gkd.app.ui.page.BackupDialog
+import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
-import li.gkd.app.ui.platform.UiHost
-import li.gkd.app.ui.style.TABULAR_NUMBERS_FONT_FEATURE
-import li.gkd.app.ui.style.itemHorizontalPadding
-import li.gkd.app.ui.style.itemVerticalPadding
+import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.style.titleItemPadding
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
+/**
+ * 高级页：只留日志与诊断、GitHub Cookie、教程查看，
+ * 再加从设置页收进来的点击提示、通知栏文字、从最近任务隐藏、备份与恢复、部分禁用与白名单。
+ * 快照、调试服务、悬浮窗开关、事件日志、通知栏磁贴、外部调用都已删除，不再出现。
+ */
 @Composable
-fun AdvancedPage(
-    entry: AppNavEntry,
-) {
+fun AdvancedPage() {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
     val vm = viewModel { AdvancedViewModel() }
+    val scope = rememberCoroutineScope()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val cookie by GithubCookieStore.value.collectAsStateWithLifecycle()
-    val debugServiceRunning: Boolean = debugServiceRunning()
-
-    val serverAddresses: List<String> = httpServerAddresses()
-
-    val activityServiceRunning: Boolean = activityMonitorRunning()
-
-    val eventServiceRunning: Boolean = eventMonitorRunning()
-
-    val trackServiceRunning: Boolean = trackServiceRunning()
-
-    val showTrackNotice by vm.showTrackNotice.collectAsStateWithLifecycle()
-    if (showTrackNotice)
-        GkAlertDialog(
-            onDismissRequest = { vm.setShowTrackNotice(false) },
-            title = { Text(stringResource(Res.string.usage_notice)) },
-            text = { Text(stringResource(Res.string.track_overlay_usage_description)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.setShowTrackNotice(false)
-                        host.setTrackServiceEnabled(true)
-                    },
-                ) {
-                    Text(stringResource(Res.string.action_continue))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { vm.setShowTrackNotice(false) }) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
-            },
-        )
+    val backupDialog by vm.backupDialog.collectAsStateWithLifecycle()
+    GkBackupDialogs(
+        dialog = backupDialog,
+        onDismiss = { vm.setBackupDialog(null) },
+        onExport = { vm.setBackupDialog(BackupDialog.Export) },
+        onImport = host::importAppBackup,
+        onShare = host::shareAppBackup,
+        onSaveDownloads = host::saveAppBackup,
+    )
+    fun setExcludeFromRecents(enabled: Boolean) {
+        scope.launchUi {
+            if (
+                !enabled ||
+                    mainVm.dialogRequests.confirm(
+                        title = getString(Res.string.hide_from_recents),
+                        text =
+                            getString(Res.string.hide_from_recents_description) +
+                                "\n\n" +
+                                getString(Res.string.hide_from_recents_warning),
+                        confirmText = getString(Res.string.action_continue),
+                    )
+            )
+                SettingsRepository.updateSettings { it.copy(excludeFromRecents = enabled) }
+        }
+    }
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
-    val sectionRequest by entry.advancedSectionRequest.collectAsStateWithLifecycle()
-    @Composable
-    fun sectionFocusModifier(section: AdvancedSection): Modifier =
-        Modifier.gkSettingsFocus(sectionRequest == section, entry::consumeAdvancedSection)
-
     GkScaffold(
         modifier = Modifier.gkTopAppBarScroll(scrollBehavior),
         topBar = {
@@ -132,64 +115,100 @@ fun AdvancedPage(
                 title = stringResource(Res.string.advanced_logs_diagnostics),
                 onClick = { mainVm.navigator.navigate(MatchDebugRoute) },
             )
-            AdvancedSectionTitle(stringResource(Res.string.advanced_snapshot_capture))
+            AdvancedSectionTitle(stringResource(Res.string.settings_general))
             GkSettingItem(
-                title = stringResource(Res.string.snapshot_records),
-                onClick = { mainVm.navigator.navigate(SnapshotPageRoute) },
+                title = stringResource(Res.string.action_toast),
+                subtitle =
+                    listOf(
+                            if (!store.toastWhenClick) stringResource(Res.string.turned_off)
+                            else if (store.useSystemToast)
+                                stringResource(Res.string.action_toast_style_system)
+                            else "",
+                            store.actionToast.lineSequence().joinToString(" ").trim(),
+                        )
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" · "),
+                subtitleMaxLines = 1,
+                subtitleOverflow = TextOverflow.Ellipsis,
+                onClick = { mainVm.navigator.navigate(ActionToastRoute) },
             )
+            val rules by ruleGroupState.collectAsStateWithLifecycle()
+            val count by SettingsRepository.actionCount.collectAsStateWithLifecycle()
+            val groups = rules.value?.groups
+            val summary =
+                when (val state = rules) {
+                    Loadable.Loading -> null
+                    is Loadable.Failure -> stringResource(Res.string.data_load_failed)
+                    is Loadable.Ready -> {
+                        val ruleSummary =
+                            dashboardSummary(state.value.groups)
+                                ?: stringResource(Res.string.rules_empty)
+                        if (count > 0)
+                            stringResource(
+                                Res.string.action_count_summary,
+                                ruleSummary,
+                                count.toString(),
+                            )
+                        else ruleSummary
+                    }
+                }
+            fun format(text: String) =
+                formatNotificationTemplate(
+                    text,
+                    groups?.globalGroups?.size,
+                    groups?.appSize,
+                    groups?.appGroupSize,
+                    count,
+                )
+            val appName = META.appName
+            val notifTitle =
+                if (store.useCustomNotifText) format(store.customNotifTitle) else appName
+            val notifText =
+                if (store.useCustomNotifSubtitle) format(store.customNotifText) else summary
             GkSettingItem(
-                title = stringResource(Res.string.snapshot_settings),
-                modifier = sectionFocusModifier(AdvancedSection.SnapshotSettings),
-                onClick = { mainVm.navigator.navigate(SnapshotSettingsRoute) },
+                stringResource(Res.string.notification_text),
+                subtitle =
+                    listOfNotNull(notifTitle, notifText)
+                        .map {
+                            it.lineSequence().joinToString(" ").trim()
+                        }
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" · "),
+                subtitleMaxLines = 1,
+                subtitleOverflow = TextOverflow.Ellipsis,
+                onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
             )
-            AdvancedSectionTitle(stringResource(Res.string.advanced_live_debug))
-            DebugServiceItem(
-                modifier = sectionFocusModifier(AdvancedSection.Http),
-                running = debugServiceRunning,
-                port = store.httpServerPort,
-                serverAddresses = serverAddresses,
-                onSettingsClick = { mainVm.navigator.navigate(DebugSettingsRoute) },
-                onRunningChange = host::setDebugServiceEnabled,
-                onAddressClick = mainVm.textDialog::showUrl,
-            )
-            AdvancedSectionTitle(stringResource(Res.string.advanced_interface_debug))
             GkTextSwitch(
-                modifier = sectionFocusModifier(AdvancedSection.Activity),
-                title = stringResource(Res.string.activity_overlay_title),
-                checked = activityServiceRunning,
-                onCheckedChange = host::setActivityMonitorEnabled,
+                title = stringResource(Res.string.hide_from_recents),
+                checked = store.excludeFromRecents,
+                onCheckedChange = ::setExcludeFromRecents,
             )
             GkSettingItem(
-                title = stringResource(Res.string.activity_switch_logs),
-                onClick = { mainVm.navigator.navigate(ActivityLogRoute) },
-            )
-            GkTextSwitch(
-                modifier = sectionFocusModifier(AdvancedSection.Event),
-                title = stringResource(Res.string.event_overlay_title),
-                checked = eventServiceRunning,
-                onCheckedChange = host::setEventMonitorEnabled,
-            )
-            GkSettingItem(
-                title = stringResource(Res.string.a11y_event_logs),
-                onClick = { mainVm.navigator.navigate(A11yEventLogRoute) },
-            )
-            GkTextSwitch(
-                modifier = sectionFocusModifier(AdvancedSection.Track),
-                title = stringResource(Res.string.track_overlay),
-                checked = trackServiceRunning,
-                onCheckedChange = {
-                    if (it) vm.setShowTrackNotice(true) else host.setTrackServiceEnabled(false)
+                title = stringResource(Res.string.backup_restore),
+                onClick = {
+                    vm.setBackupDialog(BackupDialog.Main)
                 },
             )
-            AdvancedSectionTitle(stringResource(Res.string.integration_tools_title))
-            GkSettingItem(
-                title = stringResource(Res.string.quick_settings_tiles_title),
-                onClick = { mainVm.navigator.navigate(QuickSettingsTilesRoute) },
+            GkTextSwitch(
+                title = stringResource(Res.string.service_partial_disable),
+                checked = store.enableBlockA11yAppList,
+                onCheckedChange = {
+                    if (it) {
+                        mainVm.navigator.navigate(BlockA11ySetupRoute)
+                    } else {
+                        SettingsRepository.setBlockA11yAppListEnabled(false)
+                    }
+                },
             )
-            GkSettingItem(
-                title = stringResource(Res.string.external_calls_title),
-                onClick = { mainVm.navigator.navigate(ExternalCallsRoute) },
-            )
+            AnimatedVisibility(visible = store.enableBlockA11yAppList) {
+                GkSettingItem(
+                    title = stringResource(Res.string.whitelist_title),
+                    onClickLabel = stringResource(Res.string.a11y_whitelist_open),
+                    onClick = {
+                        mainVm.navigator.navigate(BlockA11yAppListRoute)
+                    },
+                )
+            }
             AdvancedSectionTitle(stringResource(Res.string.advanced_upload_share))
             GkSettingItem(
                 title = stringResource(Res.string.github_cookie_label),
@@ -206,114 +225,6 @@ fun AdvancedPage(
                 onClick = { mainVm.navigator.openWebPage(AppLinks.CookieHelp) },
             )
             GkPageBottomSpace()
-        }
-    }
-}
-
-expect fun UiHost.setSnapshotButtonEnabled(enabled: Boolean)
-
-expect fun UiHost.setDebugServiceEnabled(enabled: Boolean)
-
-expect fun httpServerPortChanged()
-
-expect fun UiHost.setActivityMonitorEnabled(enabled: Boolean)
-
-expect fun UiHost.setEventMonitorEnabled(enabled: Boolean)
-
-expect fun UiHost.setTrackServiceEnabled(enabled: Boolean)
-
-@Composable expect fun debugServiceRunning(): Boolean
-
-@Composable expect fun httpServerAddresses(): List<String>
-
-@Composable expect fun snapshotButtonRunning(): Boolean
-
-@Composable expect fun activityMonitorRunning(): Boolean
-
-@Composable expect fun eventMonitorRunning(): Boolean
-
-@Composable expect fun trackServiceRunning(): Boolean
-
-@Composable
-private fun DebugServiceItem(
-    modifier: Modifier,
-    running: Boolean,
-    port: Int,
-    serverAddresses: List<String>,
-    onSettingsClick: () -> Unit,
-    onRunningChange: (Boolean) -> Unit,
-    onAddressClick: (String) -> Unit,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        GkTextSwitch(
-            title = stringResource(Res.string.debug_service_compact_label),
-            checked = running,
-            onCheckedChange = onRunningChange,
-        )
-        GkSettingItem(
-            title = stringResource(Res.string.debug_settings_title),
-            onClick = onSettingsClick,
-        )
-        AnimatedVisibility(visible = running) {
-            DebugServerAddresses(
-                hosts = serverAddresses,
-                port = port,
-                onAddressClick = onAddressClick,
-                modifier =
-                    Modifier.padding(
-                        start = itemHorizontalPadding,
-                        top = 0.dp,
-                        end = itemHorizontalPadding,
-                        bottom = itemVerticalPadding,
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DebugServerAddresses(
-    hosts: List<String>,
-    port: Int,
-    onAddressClick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val addresses = hosts.map {
-        stringResource(Res.string.debug_address_description, it, port.toString())
-    }
-    val style =
-        MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMBERS_FONT_FEATURE)
-    val textMeasurer = rememberTextMeasurer()
-    val widestText = addresses.maxOf {
-        textMeasurer.measure(text = it, style = style, softWrap = false).size.width
-    }
-    val horizontalPadding = 4.dp
-    val spacing = 12.dp
-    val minItemWidth = with(LocalDensity.current) { widestText.toDp() } + horizontalPadding * 2
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val columns = ((maxWidth + spacing) / (minItemWidth + spacing)).toInt().coerceAtLeast(1)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing),
-            maxItemsInEachRow = columns,
-        ) {
-            addresses.forEachIndexed { index, address ->
-                Text(
-                    text = address,
-                    style = style,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier =
-                        Modifier.weight(1f)
-                            .clickable(
-                                onClickLabel =
-                                    stringResource(Res.string.debug_view_addresses, address),
-                                onClick = {
-                                    onAddressClick(AppLinks.localServer(hosts[index], port))
-                                },
-                            )
-                            .padding(horizontal = horizontalPadding, vertical = 6.dp),
-                )
-            }
         }
     }
 }

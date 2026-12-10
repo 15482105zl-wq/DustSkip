@@ -34,7 +34,9 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeVoiceNotifyRunning
 import li.gkd.app.ui.platform.observeVoiceNotifySuspended
 import li.gkd.app.ui.platform.openNotificationListenerSettings
+import li.gkd.app.ui.platform.openVoiceNotifyAppList
 import li.gkd.app.ui.platform.openVoiceNotifySettings
+import li.gkd.app.ui.platform.sendVoiceNotifyTestNotification
 import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
@@ -43,12 +45,12 @@ import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 朗读页：只显示 VoiceNotify 原版 MainScreen 的状态行 + 一个打开通知朗读设置的入口。
+ * 朗读页：开关、选择朗读哪些应用、试听、更多设置。
  * 状态标题/副标题、点按行为照 VN 原版 MainScreen.kt：
  * 运行中点状态行是暂停/激活（toggleSuspend），未运行时点状态行是打开通知使用权设置，
  * 长按状态行也是打开通知使用权设置（直达 Intent）。
- * 应用列表、TTS、音频焦点、摇动静音、安静时段、测试通知、日志、备份恢复这些细项
- * 不在这里另起一套，都在 VN 自己的设置页里，点下面那张卡进去就是原版。
+ * 选应用直接打开 VN 的应用列表，试听按原样发一条测试通知（5 秒后朗读），
+ * TTS、音频焦点、摇动静音、安静时段这些细项仍在 VN 自己的设置页里，点“更多设置”进去。
  * VN 原版没有“今天读了 X 条”这种计数，这里也不编数字。
  */
 @Composable
@@ -79,7 +81,9 @@ fun voiceNotifyPage(): ScaffoldExt {
                 else -> Res.string.voice_notify_status_disabled
             },
         )
-    val settingsOpenLabel = stringResource(Res.string.voice_notify_settings_open)
+    val appListOpenLabel = stringResource(Res.string.voice_notify_choose_apps)
+    val testOpenLabel = stringResource(Res.string.voice_notify_test)
+    val settingsOpenLabel = stringResource(Res.string.voice_notify_more_settings)
     return ScaffoldExt(BottomNavItem.VoiceNotify) { padding ->
         val isDark = LocalDarkTheme.current
         Column(
@@ -146,6 +150,93 @@ fun voiceNotifyPage(): ScaffoldExt {
                 modifier =
                     Modifier.fillMaxWidth().semantics {
                         this.onClick(
+                            label = appListOpenLabel,
+                            action = null,
+                        )
+                    },
+                shape = MaterialTheme.shapes.large,
+                colors = homeCardColors,
+                border = homeCardBorder,
+                onClick = {
+                    if (host.openVoiceNotifyAppList() == PlatformResult.Unsupported) {
+                        ToastUtils.show(Res.string.platform_action_unsupported.getSync())
+                    }
+                },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GkIcon(
+                        imageVector = GkIcons.Apps,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        contentDescription = null,
+                    )
+                    Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.voice_notify_choose_apps),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    GkIcon(
+                        imageVector = GkIcons.KeyboardArrowRight,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = null,
+                    )
+                }
+            }
+            Card(
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        this.onClick(
+                            label = testOpenLabel,
+                            action = null,
+                        )
+                    },
+                shape = MaterialTheme.shapes.large,
+                colors = homeCardColors,
+                border = homeCardBorder,
+                onClick = {
+                    if (host.sendVoiceNotifyTestNotification() == PlatformResult.Unsupported) {
+                        ToastUtils.show(Res.string.platform_action_unsupported.getSync())
+                    }
+                },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GkIcon(
+                        imageVector = GkIcons.PlayArrow,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        contentDescription = null,
+                    )
+                    Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.voice_notify_test),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(Res.string.voice_notify_test_sent),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    GkIcon(
+                        imageVector = GkIcons.KeyboardArrowRight,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = null,
+                    )
+                }
+            }
+            Card(
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        this.onClick(
                             label = settingsOpenLabel,
                             action = null,
                         )
@@ -172,7 +263,7 @@ fun voiceNotifyPage(): ScaffoldExt {
                     Spacer(modifier = Modifier.width(itemHorizontalPadding))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(Res.string.voice_notify_settings_open),
+                            text = stringResource(Res.string.voice_notify_more_settings),
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(

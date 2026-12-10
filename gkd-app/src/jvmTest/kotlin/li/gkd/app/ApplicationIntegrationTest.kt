@@ -28,7 +28,6 @@ import li.gkd.app.app.openAppCatalog
 import li.gkd.app.backup.BackupManager
 import li.gkd.app.backup.assertBackupSnapshotConsistency
 import li.gkd.app.crash.assertCrashReports
-import li.gkd.app.external.assertExternalCalls
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.model.AppInfo
 import li.gkd.app.model.AppInventory
@@ -43,9 +42,6 @@ import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.GithubCookieStore
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.settings.SettingsRepositoryChecks
-import li.gkd.app.snapshot.SnapshotCaptureRepositoryTest
-import li.gkd.app.snapshot.SnapshotStoreTest
-import li.gkd.app.snapshot.assertSnapshotSharing
 import li.gkd.app.state.Loadable
 import li.gkd.app.storage.AppStorageLayout
 import li.gkd.app.storage.FileSource
@@ -65,10 +61,10 @@ import li.gkd.app.ui.home.BottomNavItem
 import li.gkd.app.ui.home.HomeState
 import li.gkd.app.ui.home.HomeViewModel
 import li.gkd.app.ui.navigation.AboutRoute
+import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.AppConfigRoute
 import li.gkd.app.ui.navigation.HomeRoute
-import li.gkd.app.ui.navigation.SnapshotPageRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.subscription.ActionLogViewModel
 import li.gkd.app.ui.subscription.AppConfigViewModel
@@ -177,13 +173,7 @@ class ApplicationIntegrationTest {
                     assertManualUpdateIgnoresStoredVersions(runtime.toast)
                     assertCrashReports()
                     assertCookiePersistence(appStorage().privateStore)
-                    assertExternalCalls()
                     RuleSwitchPolicyTest()
-                        .requestRejectsChangedSwitchesButAcceptsConcurrentPageAndOtherAppEdits()
-                    SnapshotCaptureRepositoryTest(appStorage()).runAll()
-                    SnapshotStoreTest(appStorage()).runAll()
-                    assertSnapshotSharing(appStorage())
-                    DesktopAppCatalogTest()
                         .profileReloadUsesSharedSelectionAndRecoversFromCorruptFile(
                             profileDir,
                         )
@@ -552,9 +542,9 @@ class ApplicationIntegrationTest {
                     androidx.lifecycle.ViewModelProvider.create(state)[MainViewModel::class]
                 kotlin.test.assertSame(vm, retrieved)
                 vm.navigator.navigate(AboutRoute)
-                vm.navigator.navigate(SnapshotPageRoute, replaced = true)
+                vm.navigator.navigate(MatchDebugRoute, replaced = true)
                 assertEquals(
-                    listOf(HomeRoute, SnapshotPageRoute),
+                    listOf(HomeRoute, MatchDebugRoute),
                     vm.navigator.backStack.map { it.route },
                 )
                 vm.navigator.pop()

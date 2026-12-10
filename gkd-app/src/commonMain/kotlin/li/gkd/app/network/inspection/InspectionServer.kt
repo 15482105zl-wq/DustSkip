@@ -14,27 +14,15 @@ import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import java.io.IOException
-import kotlinx.coroutines.flow.first
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import li.gkd.app.inspection.InspectionException
-import li.gkd.app.inspection.InspectionFailure
-import li.gkd.app.logging.LogUtils
 import li.gkd.app.model.ActionResult
-import li.gkd.app.model.ComplexSnapshot
 import li.gkd.app.model.GkdAction
 import li.gkd.app.resources.*
-import li.gkd.app.snapshot.SnapshotCaptureOutcome
-import li.gkd.app.snapshot.SnapshotStore
-import li.gkd.app.storage.HistoryDirectory
-import li.gkd.app.storage.appStorage
 import li.gkd.app.subscription.RawSubscriptionParser
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.db.SubsItem
@@ -50,7 +38,6 @@ private val httpSubsItem =
 
 fun Application.configureInspectionServer(
     serverInfo: () -> ServerInfo,
-    captureSnapshot: suspend () -> SnapshotCaptureOutcome<ComplexSnapshot>,
     execSelector: suspend (GkdAction) -> ActionResult,
     scriptUrl: String,
     jsonFormat: Json,
@@ -67,57 +54,6 @@ fun Application.configureInspectionServer(
         route("/api") {
             registerSubscriptionRoutes(jsonFormat)
             post("/getServerInfo") { call.respond(serverInfo()) }
-            post("/getSnapshot") {
-                val data = call.receive<ReqId>()
-                appStorage().awaitHistoryMigration(HistoryDirectory.Snapshot)
-                val fp = SnapshotStore.snapshotFile(data.id)
-                if (!fp.exists()) {
-                    throw InspectionException(InspectionFailure.SnapshotNotFound)
-                }
-                call.respondFile(fp)
-            }
-            post("/getScreenshot") {
-                val data = call.receive<ReqId>()
-                appStorage().awaitHistoryMigration(HistoryDirectory.Snapshot)
-                val fp = SnapshotStore.screenshotFile(data.id)
-                if (!fp.exists()) {
-                    throw InspectionException(InspectionFailure.ScreenshotNotFound)
-                }
-                call.respondFile(fp)
-            }
-            post("/captureSnapshot") {
-                when (val result = captureSnapshot()) {
-                    is SnapshotCaptureOutcome.Captured -> call.respond(result.value)
-                    SnapshotCaptureOutcome.Busy ->
-                        call.respondBusinessFailure(SnapshotCaptureOutcome.Busy, jsonFormat)
-                }
-            }
-            post("/getSnapshots") {
-                val list =
-                    SnapshotStore.observeSnapshots().first().mapNotNull {
-                        try {
-                            SnapshotStore.getMinSnapshot(it.id)
-                        } catch (e: IOException) {
-                            LogUtils.e("Cannot read snapshot ${it.id}", e)
-                            null
-                        } catch (e: SerializationException) {
-                            LogUtils.e("Invalid snapshot ${it.id}", e)
-                            null
-                        }
-                    }
-                call.respond(list)
-            }
-            post("/deleteSnapshot") {
-                val data = call.receive<ReqId>()
-                val allSnapshots = SnapshotStore.observeSnapshots().first()
-                val snapshot = allSnapshots.find { it.id == data.id }
-                if (snapshot != null) {
-                    SnapshotStore.delete(snapshot)
-                    call.respond(rpcSuccess)
-                } else {
-                    throw InspectionException(InspectionFailure.SnapshotMissingOrDeleted)
-                }
-            }
             post("/updateSubscription") {
                 val source = call.receiveText()
                 val subscription =

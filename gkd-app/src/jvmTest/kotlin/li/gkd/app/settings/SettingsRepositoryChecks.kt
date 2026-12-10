@@ -373,43 +373,6 @@ object SettingsRepositoryChecks {
             settings.saveActionToast(true, false, "My draft")
             assertEquals("My draft", diskSettings().actionToast)
             assertFalse(diskSettings().enableDynamicColor)
-            val beforeInvalid = repo.settings.value
-            assertFalse(repo.saveHttpServerPort("65536"))
-            assertFalse(repo.saveHttpServerPort("text"))
-            assertEquals(
-                ScreenshotConfigResult.InvalidApp,
-                repo.saveCaptureScreenshotConfig("invalid-id", "[text='ok']"),
-            )
-            assertEquals(
-                ScreenshotConfigResult.InvalidSelector,
-                repo.saveCaptureScreenshotConfig("test.alpha", "["),
-            )
-            assertEquals(beforeInvalid, repo.settings.value)
-            // Installed-app visibility must not decide whether a package ID can be saved.
-            for (appId in listOf("missing.app", "android", "")) {
-                assertEquals(
-                    ScreenshotConfigResult.Saved,
-                    repo.saveCaptureScreenshotConfig(appId, "[text='ok']"),
-                )
-                repo.awaitPersistence()
-                assertEquals(appId, diskSettings().screenshotTargetAppId)
-            }
-            assertTrue(repo.saveHttpServerPort("17333"))
-            assertEquals(
-                ScreenshotConfigResult.Saved,
-                repo.saveCaptureScreenshotConfig("test.alpha", "[text='ok']"),
-            )
-            repo.updateSettings {
-                it.copy(
-                    captureVolumeChange = true,
-                    hideSnapshotStatusBar = true,
-                )
-            }
-            repo.awaitPersistence()
-            assertEquals(17333, diskSettings().httpServerPort)
-            assertEquals("test.alpha", diskSettings().screenshotTargetAppId)
-            assertTrue(diskSettings().captureVolumeChange)
-            assertTrue(diskSettings().hideSnapshotStatusBar)
 
             val whitelist = AppWhitelistViewModel().also { owner.put("whitelist", it) }
             val beforeWhitelistFailure = repo.blockMatchAppList.value

@@ -86,12 +86,6 @@ import li.gkd.app.ui.icon.Logo as SharedLogo
 import li.gkd.app.ui.icon.NetworkNode as SharedNetworkNode
 import li.gkd.app.ui.icon.PageInfo as SharedPageInfo
 import li.gkd.app.ui.icon.StackedDocuments as SharedStackedDocuments
-import li.gkd.app.ui.icon.TileActivity as SharedTileActivity
-import li.gkd.app.ui.icon.TileButton as SharedTileButton
-import li.gkd.app.ui.icon.TileCapture as SharedTileCapture
-import li.gkd.app.ui.icon.TileDebug as SharedTileDebug
-import li.gkd.app.ui.icon.TileEvent as SharedTileEvent
-import li.gkd.app.ui.icon.TileStatus as SharedTileStatus
 import li.songe.morph.compose.AnimatedMorphIcon
 import org.jetbrains.compose.resources.stringResource
 
@@ -181,24 +175,6 @@ object GkIcons {
 
     val Logo
         get() = SharedLogo
-
-    val TileStatus
-        get() = SharedTileStatus
-
-    val TileCapture
-        get() = SharedTileCapture
-
-    val TileDebug
-        get() = SharedTileDebug
-
-    val TileButton
-        get() = SharedTileButton
-
-    val TileActivity
-        get() = SharedTileActivity
-
-    val TileEvent
-        get() = SharedTileEvent
 
     val Stop
         get() = Icons.Filled.Stop

@@ -26,7 +26,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -40,12 +39,9 @@ import li.gkd.app.inspection.InspectionException
 import li.gkd.app.inspection.InspectionFailure
 import li.gkd.app.model.ActionResult
 import li.gkd.app.model.AppInfo
-import li.gkd.app.model.ComplexSnapshot
 import li.gkd.app.model.DeviceInfo
 import li.gkd.app.model.GkdAction
 import li.gkd.app.resources.*
-import li.gkd.app.snapshot.SnapshotCaptureOutcome
-import li.gkd.app.snapshot.SnapshotStore
 import li.gkd.app.storage.AppStorageLayout
 import li.gkd.app.storage.BackupIssue
 import li.gkd.app.storage.FileTooLargeException
@@ -54,7 +50,6 @@ import li.gkd.app.subscription.SubscriptionException
 import li.gkd.app.subscription.SubscriptionFailureReason
 import li.gkd.app.subscription.SubscriptionParseException
 import li.gkd.app.subscription.SubscriptionRepository
-import li.gkd.db.Db
 import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.getString
 
@@ -74,33 +69,18 @@ private class ProtocolBusinessException : Exception("diagnostic-only"), Business
 
 /** Runs inside the storage integration test's isolated database session. */
 suspend fun assertInspectionProtocol(layout: AppStorageLayout, repository: SubscriptionRepository) {
-    val snapshots = SnapshotStore
     val device = DeviceInfo("test", "model", "manufacturer", "brand", 33, "13")
     val app = AppInfo("test.app", "Test", 1, "1", false, 0, false, 0)
-    val snapshot = ComplexSnapshot(7, app.id, null, 800, 400, false, app, app, device, emptyList())
     val json = Json {
         encodeDefaults = true
         explicitNulls = true
     }
-    // Archived Android payloads must remain readable independently of a host Application.
-    val archived =
-        json.decodeFromString<ComplexSnapshot>(
-            """{"id":9,"appId":"legacy.app","activityId":null,"screenHeight":800,"screenWidth":400,"isLandscape":false,"appInfo":null,"gkdAppInfo":null,"device":{"device":"legacy","model":"phone","manufacturer":"vendor","brand":"brand","sdkInt":26,"release":"8"},"nodes":[]}""",
-        )
-    assertEquals("legacy.app", archived.toSnapshot().appId)
-    assertEquals(26, archived.device.sdkInt)
-    assertNull(archived.appInfo)
     var received: GkdAction? = null
-    var snapshotBusy = false
     val server =
         embeddedServer(CIO, host = "127.0.0.1", port = 0) {
             configureDebugAccess("test-token") { false }
             configureInspectionServer(
                 { ServerInfo(device, app) },
-                {
-                    if (snapshotBusy) SnapshotCaptureOutcome.Busy
-                    else SnapshotCaptureOutcome.Captured(snapshot)
-                },
                 {
                     received = it
                     when (it.selector) {
@@ -269,63 +249,10 @@ suspend fun assertInspectionProtocol(layout: AppStorageLayout, repository: Subsc
         // The replacement error response must contain exactly one RPC status, without a stale "ok".
         error("bytes-send-failure", "{}", "INTERNAL_ERROR")
         error("channel-send-failure", "{}", "INTERNAL_ERROR")
-        // These field names and nulls are the existing inspection HTTP / snapshot archive contract.
-        val captured = request("captureSnapshot")
-        assertEquals(JsonNull, captured["activityId"])
-        assertEquals(7, captured.getValue("id").jsonPrimitive.int)
-        assertEquals(snapshot, json.decodeFromJsonElement<ComplexSnapshot>(captured))
-        snapshots.save(
-            snapshot.id,
-            write = { files ->
-                files.snapshotFile.writeText(json.encodeToString(snapshot))
-                files.minSnapshotFile.writeText(
-                    json.encodeToString(snapshot.copy(nodes = emptyList())),
-                )
-                files.webpFile.writeText("image-bytes")
-            },
-            publish = { Db.snapshotDao.insert(snapshot.toSnapshot()) },
-        )
-        assertEquals(captured, request("getSnapshot", """{"id":7}"""))
-        assertEquals("image-bytes", response("getScreenshot", """{"id":7}""").body())
-        assertEquals(1, json.parseToJsonElement(response("getSnapshots").body()).jsonArray.size)
-        // One broken file must not hide healthy snapshots or prevent future retries.
-        val broken = snapshot.copy(id = 8)
-        snapshots.save(
-            8,
-            write = { files ->
-                files.snapshotFile.writeText("broken-json")
-                files.minSnapshotFile.writeText("broken-json")
-                files.webpFile.writeText("image-bytes")
-            },
-            publish = { Db.snapshotDao.insert(broken.toSnapshot()) },
-        )
-        try {
-            assertEquals(1, json.parseToJsonElement(response("getSnapshots").body()).jsonArray.size)
-            snapshots.snapshotFile(8).writeText(json.encodeToString(broken))
-            assertEquals(2, json.parseToJsonElement(response("getSnapshots").body()).jsonArray.size)
-            snapshots.snapshotFile(8).delete()
-            layout.snapshot.resolve("8/8.min.json").delete()
-            assertEquals(1, json.parseToJsonElement(response("getSnapshots").body()).jsonArray.size)
-        } finally {
-            snapshots.delete(broken.toSnapshot())
-        }
-        // Void RPC results share a fixed success message for debugging.
-        val deleted = response("deleteSnapshot", """{"id":7}""")
-        assertEquals("""{"message":"success"}""", deleted.body())
-        assertTrue(
-            deleted.headers().firstValue("Content-Type").orElse("").startsWith("application/json"),
-        )
-        assertFalse(snapshots.snapshotFile(7).exists())
-        error("getSnapshot", """{"id":7}""", "SNAPSHOT_NOT_FOUND")
-        error("getScreenshot", """{"id":7}""", "SCREENSHOT_NOT_FOUND")
-        error("deleteSnapshot", """{"id":7}""", "SNAPSHOT_NOT_FOUND")
         val action = request("execSelector", """{"selector":"[text=\"50% <&>\"]"}""")
         assertEquals(true, action.getValue("result").jsonPrimitive.boolean)
         assertEquals("[text=\"50% <&>\"]", received?.selector)
         error("execSelector", """{"selector":"fail"}""", "INVALID_SELECTOR")
-        snapshotBusy = true
-        error("captureSnapshot", "{}", "SNAPSHOT_CAPTURE_BUSY")
-        snapshotBusy = false
         error("execSelector", """{"selector":"unsupported"}""", "PLATFORM_UNSUPPORTED")
         // A newly introduced business exception needs no concrete-type branch in the RPC plugin.
         // Nested resources, literal parameters and the optional path survive the real HTTP
@@ -374,7 +301,6 @@ suspend fun assertInspectionProtocol(layout: AppStorageLayout, repository: Subsc
                 .jsonPrimitive
                 .content,
         )
-        error("getSnapshot", """{"id":"wrong-type"}""", "INVALID_REQUEST")
         error("execSelector", """{"selector":"stored-invalid"}""", "INTERNAL_ERROR")
         val storedError =
             error(

@@ -12,24 +12,13 @@ import li.gkd.app.ui.home.BlockA11ySetupPage
 import li.gkd.app.ui.home.HomePage
 import li.gkd.app.ui.home.NotificationTextPage
 import li.gkd.app.ui.home.PermissionSetupPage
-import li.gkd.app.ui.log.A11yEventLogPage
-import li.gkd.app.ui.log.ActivityLogPage
 import li.gkd.app.ui.log.MatchDebugPage
 import li.gkd.app.ui.settings.AboutPage
 import li.gkd.app.ui.settings.AdvancedPage
 import li.gkd.app.ui.settings.AppWhitelistPage
-import li.gkd.app.ui.settings.DebugSettingsPage
-import li.gkd.app.ui.settings.ExternalCallsPage
-import li.gkd.app.ui.settings.InterfaceSettingsPage
-import li.gkd.app.ui.settings.KeepAlivePage
-import li.gkd.app.ui.settings.QuickSettingsTilesPage
 import li.gkd.app.ui.settings.ServiceScopeAppListPage
 import li.gkd.app.ui.settings.ServiceScopeKind
-import li.gkd.app.ui.settings.TouchOptimizationPage
 import li.gkd.app.ui.settings.WorkModePage
-import li.gkd.app.ui.snapshot.SnapshotPage
-import li.gkd.app.ui.snapshot.SnapshotPreviewPage
-import li.gkd.app.ui.snapshot.SnapshotSettingsPage
 import li.gkd.app.ui.subscription.ActionLogPage
 import li.gkd.app.ui.subscription.AppConfigPage
 import li.gkd.app.ui.subscription.CategoryEditorPage
@@ -65,16 +54,12 @@ fun GkAppNavigation() {
                 is ActionLogRoute -> ActionLogPage(route)
                 is UpsertRuleGroupRoute -> UpsertRuleGroupPage(route)
                 is CategoryEditorRoute -> CategoryEditorPage(route)
-                is SnapshotPreviewRoute -> SnapshotPreviewPage(route)
                 is WebViewRoute -> WebViewPage(route)
                 is ImagePreviewRoute -> ImagePreviewPage(route)
 
-                ActivityLogRoute -> ActivityLogPage()
-                A11yEventLogRoute -> A11yEventLogPage()
                 BlockA11yAppListRoute -> ServiceScopeAppListPage(ServiceScopeKind.Disabled)
                 CompanionScopeAppListRoute -> ServiceScopeAppListPage(ServiceScopeKind.Companion)
                 EditBlockAppListRoute -> AppWhitelistPage()
-                SnapshotPageRoute -> SnapshotPage()
                 HomeRoute -> HomePage()
                 ActionToastRoute -> ActionToastPage()
                 NotificationTextRoute -> NotificationTextPage()
@@ -82,16 +67,9 @@ fun GkAppNavigation() {
                 AboutRoute -> AboutPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()
                 PermissionSetupRoute -> PermissionSetupPage()
-                AdvancedPageRoute -> AdvancedPage(entry)
-                DebugSettingsRoute -> DebugSettingsPage()
-                InterfaceSettingsRoute -> InterfaceSettingsPage()
-                KeepAliveRoute -> KeepAlivePage()
-                TouchOptimizationRoute -> TouchOptimizationPage()
+                AdvancedPageRoute -> AdvancedPage()
                 MatchDebugRoute -> MatchDebugPage()
-                ExternalCallsRoute -> ExternalCallsPage()
-                QuickSettingsTilesRoute -> QuickSettingsTilesPage()
                 PrivilegeServiceRoute -> PrivilegeServicePage()
-                SnapshotSettingsRoute -> SnapshotSettingsPage(entry)
                 CrashReportRoute -> CrashReportPage()
             }
         }

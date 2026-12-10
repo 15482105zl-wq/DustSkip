@@ -1,5 +1,6 @@
 package li.gkd.app.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +78,8 @@ fun WorkModePage() {
         platform.privilegeAvailable && platform.privilegeCapabilities?.restricted != true
     val privilegeConnected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
     val privilegeAction by vm.privilegeAction.collectAsStateWithLifecycle()
+    // 自动化卡片默认折叠：多数人只用无障碍模式。
+    var automationExpanded by remember { mutableStateOf(false) }
     if (privilegeAction != null)
         AutomationTutorialDialog(
             onDismiss = { vm.setPrivilegeAction(null) },
@@ -154,6 +160,12 @@ fun WorkModePage() {
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
+                Text(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    text = stringResource(Res.string.work_mode_a11y_enough),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (!platform.writeSecureSettings) {
                     WorkModeSectionTitle(
                         text = stringResource(Res.string.work_mode_basic),
@@ -268,36 +280,58 @@ fun WorkModePage() {
                         onClick = null,
                     )
                     Text(
-                        modifier = Modifier.padding(start = 12.dp),
+                        modifier = Modifier.padding(start = 12.dp).weight(1f),
                         text = stringResource(AutomatorMode.Automation.labelResource),
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    GkIconButton(
+                        imageVector =
+                            if (automationExpanded) GkIcons.ExpandLess
+                            else GkIcons.ExpandMore,
+                        onClick = { automationExpanded = !automationExpanded },
+                    )
                 }
-                TextListItem(
+                Row(
                     modifier = Modifier.padding(horizontal = 20.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    list =
-                        listOf(
-                            stringResource(Res.string.automation_a11y_description),
-                            stringResource(Res.string.automation_no_display_issues),
-                            stringResource(Res.string.automation_undetectable_a11y),
-                            stringResource(Res.string.automation_touch_optimization),
-                        ),
-                )
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = { mainVm.navigator.navigate(CompanionScopeAppListRoute) },
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.companion_scope),
-                            style = MaterialTheme.typography.bodyLarge,
+                    Text(
+                        text = stringResource(Res.string.work_mode_advanced_optional),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AnimatedVisibility(visible = automationExpanded) {
+                    Column {
+                        TextListItem(
+                            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            list =
+                                listOf(
+                                    stringResource(Res.string.automation_a11y_description),
+                                    stringResource(Res.string.automation_no_display_issues),
+                                    stringResource(Res.string.automation_undetectable_a11y),
+                                    stringResource(Res.string.automation_touch_optimization),
+                                ),
                         )
+                        FlowRow(
+                            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    mainVm.navigator.navigate(CompanionScopeAppListRoute)
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.companion_scope),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
             }
             GkPageBottomSpace()
         }

@@ -68,6 +68,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+	companion object {
+		/** Intent extra: which screen AppMain starts on ("APP_LIST" opens the app list). */
+		const val EXTRA_START_SCREEN = "voicenotify_start_screen"
+		const val SCREEN_APP_LIST = "APP_LIST"
+	}
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val vm: PreferencesViewModel by viewModels()
@@ -78,9 +84,10 @@ class MainActivity : ComponentActivity() {
 				}
 			}
 		}
+		val startScreen = intent?.getStringExtra(EXTRA_START_SCREEN)
 		setContent {
 			AppTheme {
-				AppMain()
+				AppMain(startDestination = startScreen)
 			}
 		}
 	}
@@ -153,7 +160,8 @@ private fun AppBar(
 
 @Composable
 fun AppMain(
-	vm: IPreferencesViewModel = viewModel<PreferencesViewModel>()
+	vm: IPreferencesViewModel = viewModel<PreferencesViewModel>(),
+	startDestination: String? = null,
 ) {
 	val navController = rememberNavController()
 	val backStackEntry by navController.currentBackStackEntryAsState()
@@ -164,6 +172,10 @@ fun AppMain(
 	val configApp = remember(appPkg) { appPkg?.let { vm.getApp(it) } }
 	LaunchedEffect(appPkg) {
 		vm.setCurrentConfigApp(configApp)
+	}
+	val initialScreen = remember(startDestination) {
+		runCatching { Screen.valueOf(startDestination ?: Screen.MAIN.name) }
+			.getOrDefault(Screen.MAIN)
 	}
 	val argsAppPkg = listOf(
 		navArgument("appPkg") {
@@ -183,7 +195,7 @@ fun AppMain(
 	) { innerPadding ->
 		NavHost(
 			navController = navController,
-			startDestination = Screen.MAIN.name,
+			startDestination = initialScreen.name,
 			modifier = Modifier.padding(innerPadding)
 		) {
 			composable(

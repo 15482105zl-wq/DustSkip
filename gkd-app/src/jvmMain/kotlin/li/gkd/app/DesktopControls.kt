@@ -30,12 +30,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import li.gkd.app.SimulatedService
+import li.gkd.app.network.NetworkAddresses
 import li.gkd.app.permission.AndroidPermissions
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.simulatedServiceRunning
 import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
-import li.gkd.app.ui.settings.httpServerAddresses
+import li.gkd.app.util.Constants
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -368,6 +371,12 @@ fun DesktopControls(
         }
     }
 }
+
+@Composable
+private fun httpServerAddresses(): List<String> =
+    remember(simulatedServiceRunning(SimulatedService.Debug)) {
+        listOf(Constants.loopbackHost) + NetworkAddresses.localIpv4Addresses()
+    }
 
 @Composable
 private fun GkControlSlider(

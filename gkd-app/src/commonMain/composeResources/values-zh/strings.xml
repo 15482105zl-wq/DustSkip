@@ -132,7 +132,7 @@
     <string name="activity_service_label">界面服务</string>
     <string name="activity_switch_logs">界面切换日志</string>
     <string name="add_success">添加成功</string>
-    <string name="advanced_settings">工具</string>
+    <string name="advanced_settings">高级</string>
     <string name="apk_continue_suffix">，或点击下方继续操作</string>
     <string name="apk_download_official_link">建议点此从官网下载</string>
     <string name="apk_google_services_required">当前导出的 APK 文件只能在已安装 Google 框架的设备上才能使用，否则安装打开后会提示报错，</string>
@@ -831,11 +831,13 @@
     <string name="snapshot_volume_trigger">音量快照</string>
     <string name="snapshot_volume_trigger_description">音量变化时保存快照</string>
     <string name="voice_notify_title">通知朗读</string>
+    <string name="voice_notify_choose_apps">选择朗读哪些应用</string>
     <string name="voice_notify_description">收到通知时朗读出来</string>
     <string name="voice_notify_disabled">通知使用权未开启</string>
     <string name="voice_notify_enabled">通知使用权已开启</string>
     <string name="voice_notify_open">打开通知朗读</string>
     <string name="voice_notify_running">语音通知服务正在运行</string>
+    <string name="voice_notify_more_settings">更多设置</string>
     <string name="voice_notify_settings_open">打开通知朗读设置</string>
     <string name="voice_notify_short_title">朗读</string>
     <string name="voice_notify_status_disabled">点击打开安卓通知访问设置以启用服务。</string>
@@ -843,6 +845,9 @@
     <string name="voice_notify_status_suspended">点击激活语音通知。\n长按打开安卓通知访问设置以禁用服务。</string>
     <string name="voice_notify_stopped">语音通知服务已禁用</string>
     <string name="voice_notify_suspended">语音通知服务已暂停</string>
+    <string name="voice_notify_test">试听</string>
+    <string name="voice_notify_test_need_notification">请先允许通知，再点试听</string>
+    <string name="voice_notify_test_sent">测试通知将于 5 秒后朗读</string>
     <string name="sort_filter">排序筛选</string>
     <string name="sort_title">排序</string>
     <string name="source_code">开源代码</string>
@@ -853,8 +858,13 @@
     <string name="skip_ads_enabled">无障碍已开启</string>
     <string name="skip_ads_automation_enabled">自动化已开启</string>
     <string name="skip_ads_title">跳广告</string>
+    <string name="subs_local">本地订阅</string>
+    <string name="subs_rule_667">订阅规则 667</string>
     <string name="subs_rule_667_updated_on">订阅规则 667·%1$s已更新</string>
     <string name="subs_rule_667_updated_today">订阅规则 667·今天已更新</string>
+    <string name="subs_update_now">立即更新</string>
+    <string name="subs_updated_today">今天已更新</string>
+    <string name="subs_version_update">版本 %1$s · %2$s</string>
     <string name="subscription_add">添加订阅</string>
     <string name="subscription_add_dialog_open">打开添加订阅弹窗</string>
     <string name="subscription_add_success">成功添加订阅</string>
@@ -1067,6 +1077,8 @@
     <string name="work_mode_privileged_a11y_description">由特权服务完成点击和滑动</string>
     <string name="work_mode_privileged_input_description">减少无障碍引起的触摸卡顿</string>
     <string name="work_mode_open">前往工作模式页面</string>
+    <string name="work_mode_a11y_enough">多数人用这个就够了</string>
+    <string name="work_mode_advanced_optional">高级（可选）</string>
     <string name="work_mode_title">工作模式</string>
     <string name="work_mode_ready">已就绪</string>
     <string name="touch_optimization_title">触摸优化</string>

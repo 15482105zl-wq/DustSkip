@@ -69,26 +69,21 @@ class AppNavigator(private val scope: CoroutineScope) {
     fun openWebPage(url: String) = navigate(WebViewRoute(url))
 
     fun openPage(link: GkdLink.Page) {
-        val section = link.section.takeIf { link.route == AdvancedPageRoute }
-        val route =
-            if (section == AdvancedSection.SnapshotButton) SnapshotSettingsRoute else link.route
-        if (link.route == MatchDebugRoute || section != null) {
+        if (link.route == MatchDebugRoute) {
             scope.launch {
+                val route = link.route
                 val index = backStack.indexOfLast { it.route == route }
-                val entry =
-                    if (index < 0) {
-                        if (route == MatchDebugRoute && topRoute != AdvancedPageRoute) {
-                            if (topRoute == HomeRoute) {
-                                selectHomeTab(BottomNavItem.Settings.key)
-                            }
-                            backStack.add(AppNavEntry(AdvancedPageRoute))
+                if (index < 0) {
+                    if (topRoute != AdvancedPageRoute) {
+                        if (topRoute == HomeRoute) {
+                            selectHomeTab(BottomNavItem.Settings.key)
                         }
-                        AppNavEntry(route).also { backStack.add(it) }
-                    } else {
-                        backStack.subList(index + 1, backStack.size).clear()
-                        backStack[index]
+                        backStack.add(AppNavEntry(AdvancedPageRoute))
                     }
-                section?.let(entry::requestAdvancedSection)
+                    backStack.add(AppNavEntry(route))
+                } else {
+                    backStack.subList(index + 1, backStack.size).clear()
+                }
             }
         } else {
             navigate(link.route)

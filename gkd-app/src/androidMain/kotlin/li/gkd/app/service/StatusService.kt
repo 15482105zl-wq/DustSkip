@@ -54,7 +54,7 @@ class StatusService : LifecycleHookService() {
                 META.appName
             }
         return if (PermissionStates.appOpsRestrictedFlow.value) {
-            Triple(title, getString(Res.string.permission_restricted_reauthorize), "gkd://page/3")
+            Triple(title, getString(Res.string.permission_restricted_reauthorize), "gkd://page/4")
         } else if (privilegeServiceStatus == PrivilegeServiceStatus.DisconnectedDesired) {
             Triple(title, getString(Res.string.privilege_service_connection_lost), "gkd://page/4")
         } else if (!automationRunning && !abRunning) {
