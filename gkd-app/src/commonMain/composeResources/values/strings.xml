@@ -902,7 +902,6 @@
     <string name="subscription_file_save_failed">Failed to save subscription file</string>
     <string name="subscription_global_count">Global: %1$s</string>
     <string name="subscription_global_rules_count">Total global rules: %1$s</string>
-    <string name="subscription_help">Subscription help</string>
     <string name="subscription_id_description">id=%1$s</string>
     <string name="subscription_id_immutable">Subscription ID cannot be changed: %1$s -&gt; %2$s</string>
     <string name="subscription_id_reserved">Subscription ID cannot be %1$s\nNegative IDs are reserved for internal use</string>

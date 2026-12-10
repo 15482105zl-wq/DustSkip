@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,7 +44,6 @@ import java.time.format.DateTimeFormatter
 import li.gkd.app.app.AppSort
 import li.gkd.app.error.messageResource
 import li.gkd.app.model.findOption
-import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleConfigIndex
 import li.gkd.app.settings.SettingsRepository
@@ -171,18 +169,7 @@ fun subsManagePage(
             text = {
                 Column {
                     Text(text = stringResource(Res.string.subscription_multiple_enabled_warning))
-                    Text(
-                        text = stringResource(Res.string.subscription_battery_help),
-                        modifier =
-                            Modifier.clickable(
-                                onClick = {
-                                    vm.dismissPowerWarning()
-                                    mainVm.navigator.openWebPage(AppLinks.BackgroundRunningHelp)
-                                },
-                            ),
-                        textDecoration = TextDecoration.Underline,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Text(text = stringResource(Res.string.subscription_battery_help))
                 }
             },
             onDismissRequest = {},

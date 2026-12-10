@@ -902,7 +902,6 @@
     <string name="subscription_file_save_failed">保存订阅文件失败</string>
     <string name="subscription_global_count">%1$s全局</string>
     <string name="subscription_global_rules_count">共 %1$s 全局规则</string>
-    <string name="subscription_help">订阅帮助</string>
     <string name="subscription_id_description">id=%1$s</string>
     <string name="subscription_id_immutable">订阅id不可修改: %1$s -&gt; %2$s</string>
     <string name="subscription_id_reserved">订阅id不可为%1$s\n负数id为内部使用</string>

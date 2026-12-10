@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
@@ -168,16 +167,6 @@ fun GkWorkModeCards(
                                         TextButton(onClick = requestA11yEnable) {
                                             Text(
                                                 text = stringResource(Res.string.a11y_enable),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                mainVm.navigator.openWebPage(AppLinks.WorkModeHelp)
-                                            },
-                                        ) {
-                                            Text(
-                                                text = stringResource(Res.string.help_view),
                                                 style = MaterialTheme.typography.bodyLarge,
                                             )
                                         }

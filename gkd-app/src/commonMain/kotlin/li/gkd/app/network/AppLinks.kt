@@ -16,9 +16,6 @@ object AppLinks {
     const val ServerScript =
         "https://registry.npmmirror.com/@gkd-kit/config/latest/files/dist/server.js"
     const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
-    const val WorkModeHelp = "https://gkd.li?r=2"
-    const val SubscriptionHelp = "https://gkd.li?r=5"
-    const val BackgroundRunningHelp = "https://gkd.li?r=6"
     const val GoogleServicesHelp = "https://gkd.li?r=13"
     const val SnapshotHelp = "https://gkd.li?r=15"
 

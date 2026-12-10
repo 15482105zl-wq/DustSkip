@@ -41,7 +41,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import li.gkd.app.network.AppLinks
 import li.gkd.app.network.LocalNetworkUrls
 import li.gkd.app.permission.AppPermission
 import li.gkd.app.permission.PermissionRequester
@@ -50,8 +49,6 @@ import li.gkd.app.subscription.SubscriptionAddStage
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.ui.component.GkAlertDialog
-import li.gkd.app.ui.component.GkIconButton
-import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.autoFocus
 import li.gkd.app.ui.navigation.AppNavigator
 import li.gkd.app.util.ToastUtils
@@ -135,11 +132,6 @@ class SubsLinkDialogState(
         complete(null)
     }
 
-    private fun openHelp() {
-        cancel()
-        navigator.openWebPage(AppLinks.SubscriptionHelp)
-    }
-
     suspend fun request(initialValue: String = ""): String? {
         val existingUrls =
             withContext(Dispatchers.IO) {
@@ -186,26 +178,14 @@ class SubsLinkDialogState(
                 properties =
                     DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = !saving),
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text =
-                                if (editing) {
-                                    stringResource(Res.string.subscription_link)
-                                } else {
-                                    stringResource(Res.string.subscription_add)
-                                },
-                        )
-                        GkIconButton(
-                            imageVector = GkIcons.HelpOutline,
-                            contentDescription = stringResource(Res.string.subscription_help),
-                            enabled = !busy,
-                            onClick = ::openHelp,
-                        )
-                    }
+                    Text(
+                        text =
+                            if (editing) {
+                                stringResource(Res.string.subscription_link)
+                            } else {
+                                stringResource(Res.string.subscription_add)
+                            },
+                    )
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
