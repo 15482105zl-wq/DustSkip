@@ -100,7 +100,9 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     override fun onKeyEvent(event: KeyEvent): Boolean = handleVolumeKeySilence(event)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (connected) matchHost.onA11yEvent(event)
+        if (!connected) return
+        matchHost.onA11yEvent(event)
+        runCatching { li.gkd.app.priv.PairingCodeReader.onEvent(this, scope, event) }
     }
 
     private var tempShutdownFlag = false
