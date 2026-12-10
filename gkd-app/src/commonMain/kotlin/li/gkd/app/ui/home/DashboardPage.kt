@@ -136,11 +136,12 @@ private fun HeroCard(
                 }
             }
             if (todayCount is Loadable.Ready) {
+                val actionLogLabel = stringResource(Res.string.action_log_open)
                 Column(
                     modifier =
                         Modifier.semantics(mergeDescendants = true) {
                                 this.onClick(
-                                    label = stringResource(Res.string.action_log_open),
+                                    label = actionLogLabel,
                                     action = null,
                                 )
                             }
