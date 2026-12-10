@@ -12,7 +12,6 @@ import li.gkd.app.permission.PermissionRequests
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.service.ServiceController
 import li.gkd.app.resources.*
-import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.storage.FileSource
 import li.gkd.app.storage.HistoryDirectory
 import li.gkd.app.storage.StorageMaintenance
@@ -93,7 +92,8 @@ class AndroidMainState(
             StorageMaintenance.clearExpired(AndroidStorage.storage)
         }
 
-        if (SettingsRepository.termsAccepted.value && mainVm.updateStatus?.canRecheck == true) {
+        // DustanSkip：使用声明弹窗已拿掉，更新检查不再以接受声明为前提
+        if (mainVm.updateStatus?.canRecheck == true) {
             mainVm.updateStatus.checkUpdate()
         }
 
