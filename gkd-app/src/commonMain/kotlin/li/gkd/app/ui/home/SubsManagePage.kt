@@ -47,6 +47,7 @@ import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleConfigIndex
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.settings.SubscriptionUpdateInterval
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
@@ -283,12 +284,22 @@ fun subsManagePage(
             }
             item("update-frequency") {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    // 已存的旧值（比如删掉的每年）显示时回落到每天。
+                    val effectiveInterval =
+                        SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
                     val currentInterval =
-                        UpdateTimeOption.objects.findOption(store.updateSubsInterval)
+                        UpdateTimeOption.objects.findOption(effectiveInterval)
                     GkSettingItem(
                         title = stringResource(Res.string.update_frequency),
-                        subtitle = stringResource(Res.string.update_check_on_open),
-                        suffix = stringResource(currentInterval.labelResource),
+                        subtitle =
+                            if (currentInterval == UpdateTimeOption.Pause) {
+                                stringResource(Res.string.update_auto_paused)
+                            } else {
+                                stringResource(
+                                    Res.string.update_auto_interval,
+                                    stringResource(currentInterval.labelResource),
+                                )
+                            },
                         imageVector =
                             if (frequencyExpanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
                         onClick = { frequencyExpanded = !frequencyExpanded },
@@ -310,7 +321,7 @@ fun subsManagePage(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     RadioButton(
-                                        selected = option.value == store.updateSubsInterval,
+                                        selected = option.value == effectiveInterval,
                                         onClick = null,
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))

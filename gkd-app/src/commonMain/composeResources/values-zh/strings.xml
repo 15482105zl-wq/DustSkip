@@ -1010,12 +1010,12 @@
     <string name="subscription_error_heading">%1$s · %2$s</string>
     <string name="subscription_error_details">查看完整错误</string>
     <string name="subscription_update_error_dismiss">关闭更新错误提示</string>
-    <string name="update_check_on_open">打开应用时检查</string>
     <string name="update_frequency">更新频率</string>
+    <string name="update_auto_interval">自动更新 %1$s</string>
+    <string name="update_auto_paused">已暂停</string>
     <string name="update_interval_daily">每天</string>
     <string name="update_interval_three_days">每3天</string>
     <string name="update_interval_weekly">每7天</string>
-    <string name="update_interval_yearly">每年</string>
     <string name="update_interval_monthly">每个月</string>
     <string name="update_new_version">新版本</string>
     <string name="update_ready_to_install">下载完成，是否安装？</string>

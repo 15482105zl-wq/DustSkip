@@ -57,6 +57,7 @@ import li.gkd.app.service.clearDebugSubscription
 import li.gkd.app.settings.syncSystemLanguage
 import li.gkd.app.subscription.SubscriptionDefaults
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.observeSubscriptionUpdateInterval
 import li.gkd.app.util.AndroidStorage
 import li.gkd.app.util.AndroidTarget
 import li.gkd.app.util.AndroidToastUtils
@@ -394,6 +395,8 @@ class App : Application() {
             SubscriptionRepository.initialize(SubscriptionDefaults.fromResources())
             clearDebugSubscription()
         }
+        // 订阅后台更新：跟随更新频率设置自动同步，不用打开应用。
+        appScope.observeSubscriptionUpdateInterval(this)
         RuntimeStateSynchronizer.requestSync()
     }
 

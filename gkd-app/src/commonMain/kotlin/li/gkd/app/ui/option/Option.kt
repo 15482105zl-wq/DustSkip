@@ -36,11 +36,8 @@ sealed class UpdateTimeOption(
     data object EveryMonth :
         UpdateTimeOption(SubscriptionUpdateInterval.Monthly, Res.string.update_interval_monthly)
 
-    data object EveryYear :
-        UpdateTimeOption(SubscriptionUpdateInterval.Yearly, Res.string.update_interval_yearly)
-
     companion object {
-        val objects by lazy { listOf(Pause, Everyday, Every3Days, Every7Days, EveryMonth, EveryYear) }
+        val objects by lazy { listOf(Pause, Everyday, Every3Days, Every7Days, EveryMonth) }
     }
 }
 

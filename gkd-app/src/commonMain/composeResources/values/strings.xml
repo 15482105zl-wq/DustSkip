@@ -1016,12 +1016,12 @@
     <string name="subscription_error_heading">%1$s · %2$s</string>
     <string name="subscription_error_details">View full error</string>
     <string name="subscription_update_error_dismiss">Dismiss update error</string>
-    <string name="update_check_on_open">Checked when the app opens</string>
     <string name="update_frequency">Update frequency</string>
+    <string name="update_auto_interval">Auto update %1$s</string>
+    <string name="update_auto_paused">Paused</string>
     <string name="update_interval_daily">Daily</string>
     <string name="update_interval_three_days">Every 3 days</string>
     <string name="update_interval_weekly">Every 7 days</string>
-    <string name="update_interval_yearly">Yearly</string>
     <string name="update_interval_monthly">Monthly</string>
     <string name="update_new_version">New version</string>
     <string name="update_ready_to_install">Download complete. Install now?</string>
