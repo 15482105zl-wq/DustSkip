@@ -24,9 +24,6 @@ object AppLinks {
     const val WorkModeHelp = "https://gkd.li?r=2"
     const val SubscriptionHelp = "https://gkd.li?r=5"
     const val BackgroundRunningHelp = "https://gkd.li?r=6"
-    const val Donate = "https://gkd.li?r=10"
-    const val PrivacyPolicy = "https://gkd.li?r=11"
-    const val TermsOfService = "https://gkd.li?r=12"
     const val GoogleServicesHelp = "https://gkd.li?r=13"
     const val SnapshotHelp = "https://gkd.li?r=15"
 

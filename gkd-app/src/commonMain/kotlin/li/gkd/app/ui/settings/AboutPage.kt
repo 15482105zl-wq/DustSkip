@@ -151,11 +151,6 @@ fun AboutPage() {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                Text(
-                    text = stringResource(Res.string.about_based_on),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Spacer(modifier = Modifier.height(32.dp))
             }
 
@@ -166,27 +161,18 @@ fun AboutPage() {
                     mainVm.textDialog.showUrl(AppLinks.Repository)
                 },
             )
-            if (META.isGkdChannel) {
-                GkSettingItem(
-                    imageVector = null,
-                    title = stringResource(Res.string.donate),
-                    onClick = {
-                        mainVm.navigator.openWebPage(AppLinks.Donate)
-                    },
-                )
-            }
             GkSettingItem(
                 imageVector = null,
                 title = stringResource(Res.string.terms_of_use),
                 onClick = {
-                    mainVm.navigator.openWebPage(AppLinks.TermsOfService)
+                    mainVm.textDialog.showText(Res.string.terms_statement.getSync())
                 },
             )
             GkSettingItem(
                 imageVector = null,
                 title = stringResource(Res.string.privacy_policy),
                 onClick = {
-                    mainVm.navigator.openWebPage(AppLinks.PrivacyPolicy)
+                    mainVm.textDialog.showText(Res.string.terms_statement.getSync())
                 },
             )
 

@@ -53,7 +53,6 @@
     <string name="a11y_whitelist_open">进入无障碍白名单页面</string>
     <string name="about_easter_egg">你干嘛~ 哎呦~</string>
     <string name="about_title">关于</string>
-    <string name="about_based_on">基于 GKD 和 VoiceNotify</string>
     <string name="action_add">添加</string>
     <string name="action_agree">同意</string>
     <string name="action_authorize">授权</string>
@@ -322,7 +321,6 @@
     <string name="disabled">已禁用</string>
     <string name="documentation_description">使用指南与常见问题 · GKD.LI</string>
     <string name="documentation_open">打开 GKD 文档页面</string>
-    <string name="donate">捐赠支持</string>
     <string name="download_abort">终止下载</string>
     <string name="download_complete">下载完毕</string>
     <string name="download_directory_create_failed">创建下载目录失败</string>
@@ -923,7 +921,7 @@
     <string name="terms_accept_prefix">感谢使用 GKD！您需要阅读并同意「</string>
     <string name="terms_accept_suffix">」才能继续使用, 请仔细阅读相关内容</string>
     <string name="terms_notice">使用声明</string>
-    <string name="terms_statement">DustanSkip 只做两件事：用无障碍服务读取屏幕内容、按订阅规则跳过开屏与弹窗广告；用通知使用权读取通知内容、朗读出来\n\n本应用每天最多自动同步一次订阅规则、每天最多自动检查一次应用更新，这两个请求只下载数据，不上传任何内容；打开站内文档时会从网上加载文档内容，调试服务只在你主动开启时才会联网\n\n快照只有在你主动点“生成链接”时才会上传到 GitHub，日志也只有在你主动分享时才会上传；上传用的是你自己填的 GitHub Cookie，上传前请检查内容。平时不会自动上传任何东西\n\n本应用基于 GKD（GPL-3.0）与 VoiceNotify（Apache-2.0）开发，源码见 https://github.com/15482105zl-wq/gkd、https://github.com/gkd-kit/gkd、https://github.com/pilot51/voicenotify</string>
+    <string name="terms_statement">DustanSkip 只做两件事：用无障碍服务读取屏幕内容、按订阅规则跳过开屏与弹窗广告；用通知使用权读取通知内容、朗读出来\n\n本应用每天最多自动同步一次订阅规则、每天最多自动检查一次应用更新，这两个请求只下载数据，不上传任何内容；打开站内文档时会从网上加载文档内容，调试服务只在你主动开启时才会联网\n\n快照只有在你主动点“生成链接”时才会上传到 GitHub，日志也只有在你主动分享时才会上传；上传用的是你自己填的 GitHub Cookie，上传前请检查内容。平时不会自动上传任何东西\n\n开源代码见 https://github.com/15482105zl-wq/gkd</string>
     <string name="terms_of_use">使用协议</string>
     <string name="text_copy">复制文本</string>
     <string name="text_edit">编辑文本</string>

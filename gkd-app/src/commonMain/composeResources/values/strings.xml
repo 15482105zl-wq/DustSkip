@@ -53,7 +53,6 @@
     <string name="a11y_whitelist_open">Open accessibility allowlist</string>
     <string name="about_easter_egg">What are you doing? Oh!</string>
     <string name="about_title">About</string>
-    <string name="about_based_on">Based on GKD and VoiceNotify</string>
     <string name="action_add">Add</string>
     <string name="action_agree">Agree</string>
     <string name="action_authorize">Authorize</string>
@@ -322,7 +321,6 @@
     <string name="disabled">Disabled</string>
     <string name="documentation_description">User guide and FAQ · GKD.LI</string>
     <string name="documentation_open">Open GKD documentation</string>
-    <string name="donate">Donate</string>
     <string name="download_abort">Cancel download</string>
     <string name="download_complete">Download complete</string>
     <string name="download_directory_create_failed">Failed to create download directory</string>
@@ -923,7 +921,7 @@
     <string name="terms_accept_prefix">Welcome to GKD! To continue, read and accept the </string>
     <string name="terms_accept_suffix">. Please read them carefully.</string>
     <string name="terms_notice">Usage notice</string>
-    <string name="terms_statement">DustanSkip does two things: it reads screen content through the accessibility service and skips splash and popup ads using subscription rules; it reads notifications through notification access and reads them aloud\n\nThe app automatically syncs subscription rules at most once a day and checks for app updates at most once a day; both requests only download data and upload nothing. Opening in-app documentation loads content from the network, and the debug service only connects when you turn it on\n\nSnapshots are uploaded to GitHub only when you tap “Generate link”, and logs only when you share them; the upload uses the GitHub Cookie you entered yourself, so check the content before uploading. Nothing is uploaded automatically\n\nThis app is based on GKD (GPL-3.0) and VoiceNotify (Apache-2.0); source code: https://github.com/15482105zl-wq/gkd, https://github.com/gkd-kit/gkd, https://github.com/pilot51/voicenotify</string>
+    <string name="terms_statement">DustanSkip does two things: it reads screen content through the accessibility service and skips splash and popup ads using subscription rules; it reads notifications through notification access and reads them aloud\n\nThe app automatically syncs subscription rules at most once a day and checks for app updates at most once a day; both requests only download data and upload nothing. Opening in-app documentation loads content from the network, and the debug service only connects when you turn it on\n\nSnapshots are uploaded to GitHub only when you tap “Generate link”, and logs only when you share them; the upload uses the GitHub Cookie you entered yourself, so check the content before uploading. Nothing is uploaded automatically\n\nSource code: https://github.com/15482105zl-wq/gkd</string>
     <string name="terms_of_use">Terms of use</string>
     <string name="text_copy">Copy text</string>
     <string name="text_edit">Edit text</string>
