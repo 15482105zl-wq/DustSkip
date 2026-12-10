@@ -7,8 +7,11 @@ name: release
 # 发版动作就是打 tag（v*）：构建 → 发 GitHub Release（body 取 RELEASE_NOTES.md）。
 # 前置条件（CHANGE_LIST F1/F2）：GkdSigning.kt 的签名配置前缀与
 # SKIPREAD_RENAME_PACKAGE_FLAG 须与本文件同步落地，否则构建回退 debug 签名。
-# 另：打 tag 之前先手动更新仓库根目录的 update/index.json（v1 手动，见 E2），
-# 否则 app 内更新检查读到的是旧版本。
+# 发版顺序（不要反了）：先打 tag，等 CI 出 Release；核对 APK 大小和签名；
+# 再把 update/index.json 改好合进 main；最后清 jsDelivr 缓存
+# （https://purge.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json），
+# 不清要等十几个小时。app 读的是 main 分支上的 index.json，
+# 先合 index.json、Release 还没出，用户会收到指向 404 的更新提示。
 
 on:
   push:

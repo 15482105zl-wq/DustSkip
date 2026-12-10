@@ -19,10 +19,10 @@
     <string name="global_rule_default_apps_disabled">Off by default</string>
     <string name="a11y_about">About accessibility</string>
     <string name="a11y_automation_mode_notice">This app uses automation. Accessibility will be turned off automatically.</string>
-    <string name="a11y_background_running_warning">Keep GKD running in the background after stopping the service. Otherwise, the system may suspend or terminate it and prevent the service from restarting.</string>
+    <string name="a11y_background_running_warning">Keep DustanSkip running in the background after stopping the service. Otherwise, the system may suspend or terminate it and prevent the service from restarting.</string>
     <string name="a11y_enable">Enable accessibility</string>
-    <string name="a11y_enable_guide_title">Enable GKD accessibility</string>
-    <string name="a11y_enable_guide_description">System accessibility settings will open. Follow these steps:\n\n1. Find GKD in the service list\n2. Turn it on and confirm the system prompt\n3. Return to GKD</string>
+    <string name="a11y_enable_guide_title">Enable DustanSkip accessibility</string>
+    <string name="a11y_enable_guide_description">System accessibility settings will open. Follow these steps:\n\n1. Find DustanSkip in the service list\n2. Turn it on and confirm the system prompt\n3. Return to DustanSkip</string>
     <string name="a11y_enable_failed">Failed to enable accessibility</string>
     <string name="a11y_event_logs">Accessibility event logs</string>
     <string name="a11y_events_recording">Recording accessibility events</string>
@@ -46,7 +46,7 @@
     <string name="a11y_not_running">Accessibility is not running</string>
     <string name="a11y_touch_stutter">Brief touch input interruption</string>
     <string name="a11y_unauthorized">Accessibility not authorized</string>
-    <string name="a11y_usage_description">GKD uses the system Accessibility API to read screen information and perform automated actions based on your subscription rules.</string>
+    <string name="a11y_usage_description">DustanSkip uses the system Accessibility API to read screen information and perform automated actions based on your subscription rules.</string>
     <string name="a11y_whitelist">Accessibility allowlist</string>
     <string name="a11y_whitelist_follow_apps">Following the app allowlist</string>
     <string name="a11y_whitelist_independent">Using a separate accessibility allowlist</string>
@@ -186,16 +186,16 @@
     <string name="automation_partially_disabled">Automation selectively disabled</string>
     <string name="automation_privilege_required_description">Automation mode requires a connection to the privileged service. Start it on the privileged service page, then return here to select automation mode.</string>
     <string name="automation_tutorial_title">Automation tutorial</string>
-    <string name="automation_tutorial_intro">Automation uses the privileged service for taps and swipes, and the service starts over ADB. Pair once with wireless debugging below; it stays paired afterwards</string>
+    <string name="automation_tutorial_intro">Automation uses the privileged service for taps and swipes, and the service starts over ADB. Pair with wireless debugging below; pairing is a one-time step — after restarting the phone or disconnecting from Wi-Fi, restart the privileged service</string>
     <string name="automation_tutorial_step_dev">Get ready: turn on developer mode — in Settings, tap the build number 7 times under About phone, then enable Developer options; the menu varies by brand</string>
     <string name="automation_tutorial_step_wireless">Turn on wireless debugging — connect the phone to Wi-Fi, search for Wireless debugging in Settings, open it in Developer options and turn it on; if the system asks, allow it on a trusted network</string>
     <string name="automation_tutorial_step_pair">Pair the app — go back to this app, open the privileged service page, tap ADB, then Pair, and allow notification permission; then open Use pairing code to pair a device in the system wireless debugging screen, keep the pairing code window open, pull down the notification shade and enter the six-digit code in this app's pairing notification</string>
     <string name="automation_tutorial_step_start">Tap Start — after pairing succeeds, go back to the privileged service page and tap Start; keep wireless debugging on until the service shows Connected</string>
     <string name="automation_tutorial_reuse">Reconnecting later: connect to Wi-Fi, turn on wireless debugging, then tap ADB, then Start in the app; pair again only if the app says it is not paired</string>
-    <string name="automation_tutorial_vivo">vivo / iQOO: turn on USB simulated clicks in Developer options</string>
+    <string name="automation_tutorial_vivo">vivo / iQOO: if Developer options has “USB simulated clicks” or a similar input switch, turn it on</string>
     <string name="automation_running">Automation is running</string>
     <string name="automation_service_occupied">Automation service is in use</string>
-    <string name="automation_service_occupied_description">Another process or app is using the automation service. Only one client can use it at a time.\n\nAndroid does not allow GKD to identify which process or app is using the service.\n\nStop automation tasks or test services in other tools, then try again. If you cannot identify the source, restart your device before starting GKD automation.</string>
+    <string name="automation_service_occupied_description">Another process or app is using the automation service. Only one client can use it at a time.\n\nAndroid does not allow DustanSkip to identify which process or app is using the service.\n\nStop automation tasks or test services in other tools, then try again. If you cannot identify the source, restart your device before starting DustanSkip automation.</string>
     <string name="automation_start_failed">Failed to start automation: %1$s</string>
     <string name="automation_started">Automation started</string>
     <string name="automation_state_check_failed">Failed to check automation status: %1$s</string>
@@ -223,7 +223,7 @@
     <string name="battery_optimization_settings_open">Open battery optimization settings</string>
     <string name="battery_unrestricted_label">Battery unrestricted</string>
     <string name="battery_optimization_ignore">Ignore battery optimization</string>
-    <string name="battery_optimization_dashboard_notice">Android may freeze GKD in the background and delay rule triggers</string>
+    <string name="battery_optimization_dashboard_notice">Android may freeze DustanSkip in the background and delay rule triggers</string>
     <string name="beta_channel_warning">Beta releases receive updates sooner\nbut may be unstable and contain more bugs.\nUse with caution.</string>
     <string name="build_channel">Build channel</string>
     <string name="categories_empty">No categories</string>
@@ -360,11 +360,11 @@
     <string name="external_call_notification_description">Closes automatically when the task finishes</string>
     <string name="external_call_processing">Processing external request</string>
     <string name="external_call_unknown">Unknown request: method=%1$s data=%2$s</string>
-    <string name="feedback_app_issue_prefix">If you are sure this is an issue with GKD itself</string>
+    <string name="feedback_app_issue_prefix">If you are sure this is an issue with DustanSkip itself</string>
     <string name="feedback_continue_suffix">, continue below to report it</string>
     <string name="feedback_notice">Before reporting</string>
     <string name="feedback_report">Report an issue</string>
-    <string name="feedback_scope">GKD does not include any rules by default. This channel only accepts feedback about the app itself.</string>
+    <string name="feedback_scope">Subscription rules come from the subscription author. This channel only accepts feedback about the app itself.</string>
     <string name="feedback_subscription_notice">First check whether the issue comes from a third-party rule subscription. If so, report it to the rule provider instead.</string>
     <string name="feedback_thanks_prefix">Thank you for taking the time to report an issue. </string>
     <string name="feedback_title">Feedback</string>
@@ -563,7 +563,7 @@
     <string name="progress_fraction">%1$s / %2$s</string>
     <string name="query_apps_permission_notice">Grant “Read app list” permission\nto display all apps</string>
     <string name="recents_open">Open recent tasks</string>
-    <string name="recents_lock_manual_hint">Open recent tasks and lock the GKD task card manually</string>
+    <string name="recents_lock_manual_hint">Open recent tasks and lock the DustanSkip task card manually</string>
     <string name="recents_lock">Lock in recent tasks</string>
     <string name="recents_lock_manual_description">Device support and the current setting cannot be detected. If recent tasks supports locking apps, lock this app manually. Otherwise, skip this step.</string>
     <string name="remote_category_delete_unsupported">Cannot delete categories in remote subscriptions</string>
@@ -924,6 +924,7 @@
     <string name="terms_accept_prefix">Welcome to GKD! To continue, read and accept the </string>
     <string name="terms_accept_suffix">. Please read them carefully.</string>
     <string name="terms_notice">Usage notice</string>
+    <string name="terms_statement">DustanSkip does two things: it reads screen content through the accessibility service and skips splash and popup ads using subscription rules; it reads notifications through notification access and reads them aloud\n\nThe app automatically syncs subscription rules at most once a day and checks for app updates at most once a day; both requests only download data and upload nothing. Opening in-app documentation loads content from the network, and the debug service only connects when you turn it on\n\nSnapshots are uploaded to GitHub only when you tap “Generate link”, and logs only when you share them; the upload uses the GitHub Cookie you entered yourself, so check the content before uploading. Nothing is uploaded automatically\n\nThis app is based on GKD (GPL-3.0) and VoiceNotify (Apache-2.0); source code: https://github.com/15482105zl-wq/gkd, https://github.com/gkd-kit/gkd, https://github.com/pilot51/voicenotify</string>
     <string name="terms_of_use">Terms of use</string>
     <string name="text_copy">Copy text</string>
     <string name="text_edit">Edit text</string>
@@ -1042,7 +1043,7 @@
     <string name="version_info">Version information</string>
     <string name="version_name">Version name</string>
     <string name="version_prefixed">v%1$s</string>
-    <string name="webview_outdated_notice">Your system WebView version (%1$s) is outdated and may not display the documentation correctly.\n\nUpdate WebView and restart GKD, or use the top-right menu to open the page in an external browser.\n\nIgnore this notice if the documentation displays correctly.</string>
+    <string name="webview_outdated_notice">Your system WebView version (%1$s) is outdated and may not display the documentation correctly.\n\nUpdate WebView and restart DustanSkip, or use the top-right menu to open the page in an external browser.\n\nIgnore this notice if the documentation displays correctly.</string>
     <string name="webview_reload">Reload page</string>
     <string name="wechat_unavailable">Check whether WeChat is installed and enabled</string>
     <string name="whitelist_add">Add to allowlist</string>
@@ -1078,9 +1079,9 @@
     <string name="touch_optimization_service_impact">Features that depend on this service may be affected</string>
     <string name="touch_optimization_confirm_multiple">Stop %1$s gesture services?</string>
     <string name="touch_optimization_close_count">Stop %1$s</string>
-    <string name="touch_optimization_keep_gkd">GKD services will keep running</string>
+    <string name="touch_optimization_keep_gkd">DustanSkip services will keep running</string>
     <string name="touch_optimization_privilege_title">Privileged service recommended</string>
-    <string name="touch_optimization_privilege_description">Connect the privileged service to let GKD run rules without accessibility gestures, reducing touch stutter.</string>
+    <string name="touch_optimization_privilege_description">Connect the privileged service to let DustanSkip run rules without accessibility gestures, reducing touch stutter.</string>
     <string name="touch_optimization_system_settings">Open system settings</string>
     <string name="touch_optimization_close_failed">Could not stop the selected gesture services</string>
     <string name="partial_disable_intro">Automatically stop accessibility in allowlisted apps</string>
@@ -1186,7 +1187,7 @@
     <string name="simulation_accessibility_enabled">System accessibility toggle (simulated; may be enabled while disconnected)</string>
     <string name="snapshot_share_preparing">Preparing to share</string>
     <string name="external_calls_title">External calls</string>
-    <string name="external_calls_notice">Call GKD with shell commands. Copy the command for the action you need.</string>
+    <string name="external_calls_notice">Call DustanSkip with shell commands. Copy the command for the action you need.</string>
     <string name="external_calls_snapshot">Capture snapshot</string>
     <string name="external_calls_snapshot_hint">Save node information and a screenshot of the current screen</string>
     <string name="external_calls_token_title">Access token</string>
@@ -1196,7 +1197,7 @@
     <string name="external_calls_reset_notice">Resetting immediately invalidates the old token and any copied commands</string>
     <string name="external_calls_invalid_token">External call rejected: token missing or invalid</string>
     <string name="quick_settings_tiles_title">Quick Settings tiles</string>
-    <string name="quick_settings_tiles_guide">Pull down the notification shade, expand Quick Settings, enter edit mode, and drag the GKD tiles you need into the panel</string>
+    <string name="quick_settings_tiles_guide">Pull down the notification shade, expand Quick Settings, enter edit mode, and drag the DustanSkip tiles you need into the panel</string>
     <string name="quick_settings_tile_toggle">Toggle</string>
     <string name="quick_settings_tile_single_action">Single action</string>
     <string name="quick_settings_tile_capture_title">Capture snapshot</string>
@@ -1251,7 +1252,7 @@
     <string name="companion_scope">Companion accessibility</string>
     <string name="companion_paused_apps_title">Pause companion</string>
     <string name="companion_paused_apps_description">In automation mode, pause companion accessibility in the selected apps to avoid accessibility detection notices caused by the companion service</string>
-    <string name="companion_help_description">Companion accessibility helps automation work in some apps and helps keep GKD running in the background. GKD starts and stops it automatically.\n\nIt is a specially configured lightweight accessibility service with negligible overhead in everyday use.\n\nIn automation mode, if an app detects accessibility, select it under Pause companion. The companion service pauses when you enter that app and resumes when you leave.</string>
+    <string name="companion_help_description">Companion accessibility helps automation work in some apps and helps keep DustanSkip running in the background. DustanSkip starts and stops it automatically.\n\nIt is a specially configured lightweight accessibility service with negligible overhead in everyday use.\n\nIn automation mode, if an app detects accessibility, select it under Pause companion. The companion service pauses when you enter that app and resumes when you leave.</string>
     <string name="snapshot_node_overlap">%1$s overlapping nodes</string>
     <string name="snapshot_node_overlap_details">#%1$s · %2$s</string>
     <string name="snapshot_node_show_tree">Show node tree</string>

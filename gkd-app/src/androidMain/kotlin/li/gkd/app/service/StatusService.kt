@@ -150,10 +150,12 @@ class StatusService : LifecycleHookService() {
             if (needRestart) {
                 start()
                 lastAutoStart = System.currentTimeMillis()
-            } else if (!settings.value.enableStatusService && !isRunning.value) {
+            } else if (!isRunning.value && !needRestart) {
                 // 常驻通知由旧版本进程发出后, 服务不再运行时它会一直留在通知栏并保持
-                // 首次渲染时的旧图标, 而此前没有任何代码清理它; 服务已关闭时直接取消,
-                // 不留过期通知. 服务运行中时不碰它, 避免干扰前台服务自己的通知.
+                // 首次渲染时的旧图标, 而此前没有任何代码清理它; 服务不在运行且不需要
+                // 重启时直接取消, 不留过期通知. needRestart 为假时本函数不会启动服务,
+                // 设置切换/特权连接等直接启动路径在启动时都会重新发布通知, 所以取消旧
+                // 通知是自愈的; 服务运行中时不碰它, 避免干扰前台服务自己的通知.
                 NotificationManagerCompat.from(app).cancel(ForegroundNotificationKey.Status.id)
             }
         }
