@@ -3,7 +3,6 @@ package li.gkd.app.ui.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +56,7 @@ import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.component.rememberColumnScrollState
+import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -71,7 +70,6 @@ import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.app.util.ToastUtils
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -94,7 +92,7 @@ fun dashboardSummary(groups: RuleGroupSummary): String? =
         .joinToString("/")
         .takeIf { it.isNotEmpty() }
 
-/** 首页顶部 hero 卡：两个模式下都保持暗色（黑底 + 银色 D 原图 + 白字，不改色）。今日跳过次数可点，点进触发记录。 */
+/** 首页顶部 hero 卡：浅绿磨砂卡 + 绿渐变 D + 深绿字（按批准的设计预览）。今日跳过次数可点，点进触发记录。 */
 @Composable
 private fun HeroCard(
     appName: String,
@@ -107,7 +105,8 @@ private fun HeroCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = Color.Black),
+        colors = homeCardColors,
+        border = homeCardBorder,
     ) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -118,21 +117,17 @@ private fun HeroCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Image(
-                    painter = painterResource(Res.drawable.dustan_d),
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                )
+                GkDustanLogo(modifier = Modifier.size(64.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = appName,
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = status,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -152,25 +147,25 @@ private fun HeroCard(
                     Text(
                         text = stringResource(Res.string.today_skipped_label),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = todayCount.value.toString(),
                             style = MaterialTheme.typography.displayMedium,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = stringResource(Res.string.count_times_suffix),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                         GkIcon(
                             imageVector = GkIcons.KeyboardArrowRight,
                             modifier = Modifier.padding(bottom = 8.dp).size(20.dp),
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             contentDescription = null,
                         )
                     }
@@ -185,7 +180,7 @@ private fun HeroCard(
                             subsUpdateText(heroSubItem.mtime),
                         ),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
