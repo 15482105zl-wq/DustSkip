@@ -393,12 +393,6 @@ fun subsManagePage(
                                     )
                                 },
                             )
-                            GkSettingItem(
-                                title = stringResource(Res.string.config_tutorial),
-                                onClick = {
-                                    mainVm.navigator.openWebPage(AppLinks.SubscriptionHelp)
-                                },
-                            )
                         }
                     }
                 }

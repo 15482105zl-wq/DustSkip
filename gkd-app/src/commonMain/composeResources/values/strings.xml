@@ -289,7 +289,6 @@
     <string name="compatibility_notice">Compatibility notice</string>
     <string name="config_edit">Edit configuration</string>
     <string name="config_loading">Loading configuration</string>
-    <string name="config_tutorial">Setup tutorial (external page)</string>
     <string name="copy_success">Copied</string>
     <string name="crash_app_description">App: %1$s (%2$s)</string>
     <string name="crash_details">Crash details</string>

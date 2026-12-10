@@ -289,7 +289,6 @@
     <string name="compatibility_notice">兼容性提示</string>
     <string name="config_edit">编辑配置</string>
     <string name="config_loading">配置加载中</string>
-    <string name="config_tutorial">配置教程（外部网页）</string>
     <string name="copy_success">复制成功</string>
     <string name="crash_app_description">应用：%1$s (%2$s)</string>
     <string name="crash_details">崩溃详情</string>

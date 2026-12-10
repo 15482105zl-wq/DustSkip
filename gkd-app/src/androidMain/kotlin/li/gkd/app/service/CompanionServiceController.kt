@@ -13,7 +13,6 @@ import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.input.topTaskAppId
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
-import li.gkd.app.priv.uiAutomationFlow
 import li.gkd.app.settings.AppScopePolicy
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.util.componentName
@@ -61,11 +60,15 @@ object CompanionServiceController {
     fun update() = launchServiceControl {
         val settings = SettingsRepository.settings.value
         val appId = topTaskAppId
+        // 配套服务是否启用只看模式、开关和屏蔽名单，不看特权会话在不在：
+        // 音量键拦截不依赖会话；会话还没连上只是暂时的（开机、应用更新、
+        // 特权重连的空档），不能因此把配套服务关掉，否则每次都得等重连
+        // 才加回来，空档里音量键就拦不到。应用启动时 fixRestartAutomatorService
+        // 就会调 update()，自动化模式在跑就直接把配套服务加回来，不等重连。
         val stopReason =
             when {
                 !settings.useAutomation -> "not_automation_mode"
                 !settings.enableAutomator -> "automator_disabled"
-                uiAutomationFlow.value == null -> "no_automator_session"
                 AppScopePolicy.blocksCompanion(
                     settings,
                     SettingsRepository.companionScopeAppList.value,
@@ -82,7 +85,9 @@ object CompanionServiceController {
                 return@launchServiceControl
             }
         }
-        if (!PermissionStates.writeSecureSettings.value) return@launchServiceControl
+        // 权限状态现查现取，不读缓存的旧值：特权刚连上时缓存还是旧的，
+        // 读旧值会直接 return、配套服务加不回来。
+        if (!PermissionStates.writeSecureSettings.updateAndGet()) return@launchServiceControl
         val names = app.getSecureA11yServices()
         val changed = if (shouldRun) names.add(component) else names.remove(component)
         if (shouldRun) {
