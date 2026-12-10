@@ -180,7 +180,7 @@ fun voiceNotifyPage(): ScaffoldExt {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             GkIcon(
-                                imageVector = GkIcons.VolumeUp,
+                                imageVector = GkIcons.VolumeOff,
                                 modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.primary,
                                 contentDescription = null,

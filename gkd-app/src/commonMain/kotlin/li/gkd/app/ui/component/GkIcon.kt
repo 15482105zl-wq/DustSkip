@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Add
@@ -385,4 +386,7 @@ object GkIcons {
 
     val VolumeUp
         get() = Icons.Filled.VolumeUp
+
+    val VolumeOff
+        get() = Icons.Filled.VolumeOff
 }
