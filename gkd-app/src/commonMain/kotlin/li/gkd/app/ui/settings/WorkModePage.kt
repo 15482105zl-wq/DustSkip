@@ -388,10 +388,6 @@ private fun AutomationTutorialDialog(
                     text = stringResource(Res.string.automation_tutorial_reuse),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Text(
-                    text = stringResource(Res.string.automation_tutorial_vivo),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
             }
         },
         dismissButton = {

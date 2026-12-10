@@ -192,7 +192,6 @@
     <string name="automation_tutorial_step_pair">Pair the app — go back to this app, open the privileged service page, tap ADB, then Pair, and allow notification permission; then open Use pairing code to pair a device in the system wireless debugging screen, keep the pairing code window open, pull down the notification shade and enter the six-digit code in this app's pairing notification</string>
     <string name="automation_tutorial_step_start">Tap Start — after pairing succeeds, go back to the privileged service page and tap Start; keep wireless debugging on until the service shows Connected</string>
     <string name="automation_tutorial_reuse">Reconnecting later: connect to Wi-Fi, turn on wireless debugging, then tap ADB, then Start in the app; pair again only if the app says it is not paired</string>
-    <string name="automation_tutorial_vivo">vivo / iQOO: if Developer options has “USB simulated clicks” or a similar input switch, turn it on</string>
     <string name="automation_running">Automation is running</string>
     <string name="automation_service_occupied">Automation service is in use</string>
     <string name="automation_service_occupied_description">Another process or app is using the automation service. Only one client can use it at a time.\n\nAndroid does not allow DustanSkip to identify which process or app is using the service.\n\nStop automation tasks or test services in other tools, then try again. If you cannot identify the source, restart your device before starting DustanSkip automation.</string>
@@ -818,7 +817,6 @@
     <string name="snapshot_view_time">By time</string>
     <string name="snapshot_volume_trigger">Volume trigger</string>
     <string name="snapshot_volume_trigger_description">Save a snapshot when the volume changes</string>
-    <string name="vivo_autostart_tip">On vivo phones, also allow autostart and high background battery use in Settings</string>
     <string name="voice_notify_title">Notification reading</string>
     <string name="voice_notify_description">Read notifications aloud when they arrive</string>
     <string name="voice_notify_disabled">Notification access not enabled</string>

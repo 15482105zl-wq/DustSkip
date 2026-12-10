@@ -75,7 +75,6 @@ import org.jetbrains.compose.resources.stringResource
  *   “允许忽略电池优化？”确认框（ensurePermissions，和 BlockA11ySetupPage 同款）。
  * - 底部“还有 %1$s 项条件未完成 / 使用条件已满足”是 BlockA11ySetupPage 的原话。
  * - 后台运行建议（允许自启动、在「最近任务」锁定）是 BlockA11ySetupPage 的可选段，原样搬过来。
- * - vivo 那行是参考图里的原话。
  * 只作首页入口（权限没齐时显示），GKD 没有首次打开强制引导流程，这里也不做。
  */
 @Composable
@@ -268,12 +267,6 @@ fun PermissionSetupPage() {
                     )
                 }
             }
-            Text(
-                text = stringResource(Res.string.vivo_autostart_tip),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
             GkPageBottomSpace()
         }
     }
