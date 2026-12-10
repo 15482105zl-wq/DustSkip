@@ -46,6 +46,19 @@ object SubscriptionRepository {
     val isBusy: Boolean
         get() = updating.value
 
+    /**
+     * 667 订阅的后备更新地址（作者 Lin-arm 的 README 明示可用，按作者标注的顺序排）。
+     * 主地址 gkd667.vv.ax 打不开时按顺序依次尝试，只在运行时拉取，不随包分发文件。
+     */
+    private val subs667FallbackUrls =
+        listOf(
+            "https://gkd-subscription-667.pages.dev/gkd.json5",
+            "https://fastly.jsdelivr.net/gh/Lin-arm/GKD_subscription@main/dist/gkd.json5",
+            "https://xget.xi-xu.me/gh/Lin-arm/GKD_subscription/raw/main/dist/gkd.json5",
+            "https://cdn.jsdelivr.net/gh/Lin-arm/GKD_subscription@main/dist/gkd.json5",
+            "https://raw.githubusercontent.com/Lin-arm/GKD_subscription/main/dist/gkd.json5",
+        )
+
     suspend fun existingUpdateUrls(): Set<String> =
         Db.subsItemDao.queryAll().mapNotNullTo(mutableSetOf()) { it.updateUrl }
 
@@ -742,14 +755,41 @@ object SubscriptionRepository {
                 ))
     }
 
+    /**
+     * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 5 个后备），全部失败才报错，
+     * 这样主地址挂了也能更新。其它订阅只用自己的 updateUrl。
+     */
     private suspend fun fetchUpdate(entry: UpdateEntry): RawSubscription? {
         val item = entry.subsItem
         val current = entry.subscription
         val itemUpdateUrl = item.updateUrl ?: return null
         if (!SubscriptionIds.isRemote(item.id)) return null
+        val candidates =
+            if (item.id == 667L) listOf(itemUpdateUrl) + subs667FallbackUrls
+            else listOf(itemUpdateUrl)
+        var lastError: Exception? = null
+        for (url in candidates) {
+            try {
+                return fetchUpdateFromUrl(item, current, url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                LogUtils.w("Subscription update fallback subsId=${item.id} url=$url: ${e.message}")
+            }
+        }
+        throw lastError
+            ?: SubscriptionException(SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed)
+    }
+
+    private suspend fun fetchUpdateFromUrl(
+        item: SubsItem,
+        current: RawSubscription?,
+        updateUrl: String,
+    ): RawSubscription? {
         val checkUrl =
             current?.checkUpdateUrl?.let { check ->
-                runCatching { URI(itemUpdateUrl).resolve(check).toString() }.getOrNull()
+                runCatching { URI(updateUrl).resolve(check).toString() }.getOrNull()
             }
         if (checkUrl != null) {
             val operation = "Subscription version check failed subsId=${item.id}"
@@ -768,7 +808,7 @@ object SubscriptionRepository {
             }
         }
         val subscription =
-            fetchRemoteSubscription(itemUpdateUrl, "Subscription update failed subsId=${item.id}") {
+            fetchRemoteSubscription(updateUrl, "Subscription update failed subsId=${item.id}") {
                 RawSubscriptionParser.parse(it)
             }
         if (subscription.id != item.id) {

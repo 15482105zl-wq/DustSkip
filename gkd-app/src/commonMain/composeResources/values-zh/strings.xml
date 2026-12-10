@@ -95,6 +95,7 @@
     <string name="action_ok">确定</string>
     <string name="action_open">打开</string>
     <string name="action_pause">暂停</string>
+    <string name="action_retry">重试</string>
     <string name="action_reload">重新加载</string>
     <string name="action_reload_latest">载入最新内容</string>
     <string name="action_save">保存</string>
@@ -179,12 +180,11 @@
     <string name="archive_total_size_exceeded">压缩包解压总量超过限制</string>
     <string name="author_description">作者 %1$s</string>
     <string name="author_label">作者</string>
-    <string name="automation_a11y_description">自动化驱动的无障碍</string>
     <string name="automation_label">自动化</string>
-    <string name="automation_no_display_issues">不会导致界面显示异常</string>
-    <string name="automation_touch_optimization">自带「触摸优化」</string>
     <string name="automation_partially_disabled">自动化局部关闭</string>
     <string name="automation_privilege_required_description">自动化模式需要连接特权服务才能使用。请前往特权服务页面开启服务，完成后返回此页选择自动化模式</string>
+    <string name="automation_pairing_note">配对只需一次；之后每次重启手机或断开 Wi-Fi，需要重新启动特权服务</string>
+    <string name="automation_pairing_tutorial">查看配对教程</string>
     <string name="automation_tutorial_title">自动化教程</string>
     <string name="automation_tutorial_intro">自动化由特权服务完成点击和滑动，特权服务要通过 ADB 启动。按下面的无线调试配对流程开通，配对只需一次；之后每次重启手机或断开 Wi-Fi，需要重新启动特权服务</string>
     <string name="automation_tutorial_step_dev">准备：开启开发者模式 — 在设置的「关于手机」中连续点击版本号 7 次，再回到设置开启开发者选项，菜单因品牌而异</string>
@@ -201,7 +201,6 @@
     <string name="automation_stopped">自动化已关闭</string>
     <string name="automation_not_running">自动化未运行</string>
     <string name="automation_unauthorized">自动化未授权</string>
-    <string name="automation_undetectable_a11y">不会被应用检测为无障碍</string>
     <string name="autostart_allow">允许自启动</string>
     <string name="autostart_manual_description">无法检测设备是否支持及当前设置状态。若系统提供自启动管理，请手动允许本应用自启动；没有此选项可跳过。</string>
     <string name="background_running">持续后台运行</string>
@@ -319,8 +318,6 @@
     <string name="dialog_close">关闭弹窗</string>
     <string name="dialog_close_description">关闭%1$s</string>
     <string name="disabled">已禁用</string>
-    <string name="documentation_description">使用指南与常见问题 · GKD.LI</string>
-    <string name="documentation_open">打开 GKD 文档页面</string>
     <string name="download_abort">终止下载</string>
     <string name="download_complete">下载完毕</string>
     <string name="download_directory_create_failed">创建下载目录失败</string>
@@ -373,7 +370,6 @@
     <string name="display_title">显示</string>
     <string name="format_invalid_detail">非法格式\n%1$s</string>
     <string name="fullscreen_dialog">全局弹窗</string>
-    <string name="gkd_learn_more">了解 GKD</string>
     <string name="global_rule_add">添加全局规则</string>
     <string name="global_rule_app_switch_batch_confirmation">是否对所选 %1$s 个应用执行%2$s？</string>
     <string name="global_rule_app_switch_set">设置应用开关</string>
@@ -853,12 +849,15 @@
     <string name="skip_ads_enabled">无障碍已开启</string>
     <string name="skip_ads_automation_enabled">自动化已开启</string>
     <string name="skip_ads_title">跳广告</string>
+    <string name="subs_disabled_hint">此订阅已停用</string>
+    <string name="subs_empty">暂无可用订阅</string>
     <string name="subs_local">本地订阅</string>
     <string name="subs_rule_667">订阅规则 667</string>
-    <string name="subs_rule_667_updated_on">订阅规则 667·%1$s已更新</string>
-    <string name="subs_rule_667_updated_today">订阅规则 667·今天已更新</string>
+    <string name="subs_update_line">%1$s · %2$s</string>
     <string name="subs_update_now">立即更新</string>
     <string name="subs_updated_today">今天已更新</string>
+    <string name="subs_use">使用</string>
+    <string name="subs_updated_on">更新于 %1$s</string>
     <string name="subs_version_update">版本 %1$s · %2$s</string>
     <string name="subscription_add">添加订阅</string>
     <string name="subscription_add_dialog_open">打开添加订阅弹窗</string>
@@ -937,7 +936,6 @@
     <string name="target_app_id_hint">请输入目标应用ID</string>
     <string name="template_text_input_hint">请输入内容，支持变量替换</string>
     <string name="terms_accept_conjunction">」和「</string>
-    <string name="terms_accept_prefix">感谢使用 GKD！您需要阅读并同意「</string>
     <string name="terms_accept_suffix">」才能继续使用, 请仔细阅读相关内容</string>
     <string name="terms_notice">使用声明</string>
     <string name="terms_statement">DustanSkip 只做两件事：用无障碍服务识别屏幕上的「跳过」按钮并点击；用通知使用权读取通知内容、朗读出来\n\n屏幕内容和通知内容只在你的手机上处理\n\n联网的地方：下载订阅规则、检查软件更新；打开站内文档或帮助链接时加载网页内容\n\n跳广告规则由第三方订阅作者提供，可以在「跳广告」页查看和停用\n\n基于 GKD（GPL-3.0）和 VoiceNotify（Apache-2.0）开发，源码：github.com/15482105zl-wq/gkd</string>
@@ -1012,9 +1010,13 @@
     <string name="subscription_error_heading">%1$s · %2$s</string>
     <string name="subscription_error_details">查看完整错误</string>
     <string name="subscription_update_error_dismiss">关闭更新错误提示</string>
+    <string name="update_check_on_open">打开应用时检查</string>
+    <string name="update_frequency">更新频率</string>
     <string name="update_interval_daily">每天</string>
     <string name="update_interval_three_days">每3天</string>
     <string name="update_interval_weekly">每7天</string>
+    <string name="update_interval_yearly">每年</string>
+    <string name="update_interval_monthly">每个月</string>
     <string name="update_new_version">新版本</string>
     <string name="update_ready_to_install">下载完成，是否安装？</string>
     <string name="update_system_install">外部安装</string>
@@ -1056,6 +1058,8 @@
     <string name="work_mode_privileged_optimization">触摸优化</string>
     <string name="work_mode_privileged_a11y_description">由特权服务完成点击和滑动</string>
     <string name="work_mode_privileged_input_description">减少无障碍引起的触摸卡顿</string>
+    <string name="work_mode_privilege_connected">特权服务已连接 ✓</string>
+    <string name="work_mode_privilege_open">前往特权服务页面 ›</string>
     <string name="work_mode_open">前往工作模式页面</string>
     <string name="work_mode_a11y_enough">多数人用这个就够了</string>
     <string name="work_mode_advanced_optional">高级（可选）</string>

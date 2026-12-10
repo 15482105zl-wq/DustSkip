@@ -46,6 +46,14 @@ class HomeViewModel : BaseViewModel() {
         showRestrictionDetails.value = value
     }
 
+    /** 跳广告页当前选中的订阅 id：默认 667，删了就由页面回落到 667 或空态。 */
+    val selectedSubsId: StateFlow<Long>
+        field = MutableStateFlow(667L)
+
+    fun selectSubsId(id: Long) {
+        selectedSubsId.value = id
+    }
+
     val homeState =
         HomeState(
             onTabChanged = { tab ->
@@ -108,6 +116,8 @@ class HomeViewModel : BaseViewModel() {
     }
 
     suspend fun refreshSubscriptions() = SubscriptionRepository.refresh()
+
+    suspend fun refreshSubscription(id: Long) = SubscriptionRepository.refresh(id)
 
     suspend fun deleteSubscriptions(ids: Set<Long>): SubscriptionResult =
         SubscriptionRepository.delete(*(ids - SubscriptionIds.LOCAL).toLongArray())

@@ -36,11 +36,12 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import li.gkd.app.META
+import li.gkd.app.model.findOption
+import li.gkd.app.network.AppLinks
+import li.gkd.app.subscription.RawSubscription
+import li.gkd.app.ui.component.GkWorkModeCards
+import li.gkd.db.SubsItem
 import li.gkd.app.model.findOption
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
@@ -99,7 +100,8 @@ private fun HeroCard(
     appName: String,
     status: String,
     todayCount: Loadable<Int>,
-    subscriptionsState: Loadable<SubsManageUiState>,
+    heroSubItem: SubsItem?,
+    heroSubRaw: RawSubscription?,
     onOpenActionLog: () -> Unit,
 ) {
     Card(
@@ -174,31 +176,19 @@ private fun HeroCard(
                     }
                 }
             }
-            val sub667 =
-                subscriptionsState.value?.subItems?.firstOrNull { it.id == 667L }
-            if (sub667 != null) {
+            if (heroSubItem != null) {
                 Text(
-                    text = subscriptionUpdateLine(sub667.mtime),
+                    text =
+                        stringResource(
+                            Res.string.subs_update_line,
+                            subsDisplayName(heroSubItem, heroSubRaw),
+                            subsUpdateText(heroSubItem.mtime),
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.7f),
                 )
             }
         }
-    }
-}
-
-/** 订阅规则 667 的更新时间：是今天就写“今天已更新”，否则写真实日期。 */
-@Composable
-private fun subscriptionUpdateLine(mtime: Long): String {
-    val zone = ZoneId.systemDefault()
-    val updateDate = Instant.ofEpochMilli(mtime).atZone(zone).toLocalDate()
-    return if (updateDate == LocalDate.now(zone)) {
-        stringResource(Res.string.subs_rule_667_updated_today)
-    } else {
-        stringResource(
-            Res.string.subs_rule_667_updated_on,
-            updateDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
-        )
     }
 }
 
@@ -260,6 +250,11 @@ fun dashboardPage(
                 batteryUnrestricted,
             )
             .count { !it }
+    val selectedSubsId by vm.selectedSubsId.collectAsStateWithLifecycle()
+    val heroSubItem =
+        subscriptionsState.value?.subItems?.firstOrNull { it.id == selectedSubsId }
+            ?: subscriptionsState.value?.subItems?.firstOrNull { it.id == 667L }
+    val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
     return ScaffoldExt(
         BottomNavItem.Dashboard,
         modifier = Modifier.gkTopAppBarScroll(scroll.scrollBehavior),
@@ -282,7 +277,8 @@ fun dashboardPage(
                 appName = appName,
                 status = serviceSubtitle,
                 todayCount = todayCount,
-                subscriptionsState = subscriptionsState,
+                heroSubItem = heroSubItem,
+                heroSubRaw = heroSubRaw,
                 onOpenActionLog = { mainVm.navigator.navigate(ActionLogRoute()) },
             )
             AnimatedVisibility(
@@ -349,6 +345,12 @@ fun dashboardPage(
             PermissionGuideCard(
                 remainingPermissions = remainingPermissions,
                 onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+            )
+            // 工作模式卡：和工作模式页同一份组件，这里自动化卡里留“前往特权服务页面”。
+            GkWorkModeCards(
+                platform = platform,
+                automatorMode = automatorMode,
+                showPrivilegeLink = true,
             )
             GkPageBottomSpace()
         }

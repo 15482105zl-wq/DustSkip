@@ -95,6 +95,7 @@
     <string name="action_ok">OK</string>
     <string name="action_open">Open</string>
     <string name="action_pause">Pause</string>
+    <string name="action_retry">Retry</string>
     <string name="action_reload">Reload</string>
     <string name="action_reload_latest">Load latest content</string>
     <string name="action_save">Save</string>
@@ -179,12 +180,11 @@
     <string name="archive_total_size_exceeded">Archive exceeds the total extracted size limit</string>
     <string name="author_description">Author: %1$s</string>
     <string name="author_label">Author</string>
-    <string name="automation_a11y_description">Accessibility driven by automation</string>
     <string name="automation_label">Automation</string>
-    <string name="automation_no_display_issues">Does not cause display issues</string>
-    <string name="automation_touch_optimization">Includes touch optimization</string>
     <string name="automation_partially_disabled">Automation selectively disabled</string>
     <string name="automation_privilege_required_description">Automation mode requires a connection to the privileged service. Start it on the privileged service page, then return here to select automation mode.</string>
+    <string name="automation_pairing_note">Pairing is a one-time step — after restarting the phone or disconnecting from Wi-Fi, restart the privileged service</string>
+    <string name="automation_pairing_tutorial">View pairing tutorial</string>
     <string name="automation_tutorial_title">Automation tutorial</string>
     <string name="automation_tutorial_intro">Automation uses the privileged service for taps and swipes, and the service starts over ADB. Pair with wireless debugging below; pairing is a one-time step — after restarting the phone or disconnecting from Wi-Fi, restart the privileged service</string>
     <string name="automation_tutorial_step_dev">Get ready: turn on developer mode — in Settings, tap the build number 7 times under About phone, then enable Developer options; the menu varies by brand</string>
@@ -201,7 +201,6 @@
     <string name="automation_stopped">Automation stopped</string>
     <string name="automation_not_running">Automation is not running</string>
     <string name="automation_unauthorized">Automation not authorized</string>
-    <string name="automation_undetectable_a11y">Not detected by apps as accessibility</string>
     <string name="autostart_allow">Allow autostart</string>
     <string name="autostart_manual_description">Device support and the current setting cannot be detected. If your system provides autostart management, allow this app to start automatically. Otherwise, skip this step.</string>
     <string name="background_running">Keep running in background</string>
@@ -319,8 +318,6 @@
     <string name="dialog_close">Close dialog</string>
     <string name="dialog_close_description">Close %1$s</string>
     <string name="disabled">Disabled</string>
-    <string name="documentation_description">User guide and FAQ · GKD.LI</string>
-    <string name="documentation_open">Open GKD documentation</string>
     <string name="download_abort">Cancel download</string>
     <string name="download_complete">Download complete</string>
     <string name="download_directory_create_failed">Failed to create download directory</string>
@@ -373,7 +370,6 @@
     <string name="display_title">Display</string>
     <string name="format_invalid_detail">Invalid format\n%1$s</string>
     <string name="fullscreen_dialog">Global dialog</string>
-    <string name="gkd_learn_more">Learn about GKD</string>
     <string name="global_rule_add">Add global rules</string>
     <string name="global_rule_app_switch_batch_confirmation">Apply “%2$s” to the %1$s selected apps?</string>
     <string name="global_rule_app_switch_set">Set app toggles</string>
@@ -853,12 +849,15 @@
     <string name="skip_ads_enabled">Accessibility enabled</string>
     <string name="skip_ads_automation_enabled">Automation enabled</string>
     <string name="skip_ads_title">Skip ads</string>
+    <string name="subs_disabled_hint">This subscription is disabled</string>
+    <string name="subs_empty">No subscriptions available</string>
     <string name="subs_local">Local subscription</string>
     <string name="subs_rule_667">Subscription 667</string>
-    <string name="subs_rule_667_updated_on">Subscription 667 · Updated %1$s</string>
-    <string name="subs_rule_667_updated_today">Subscription 667 · Updated today</string>
+    <string name="subs_update_line">%1$s · %2$s</string>
     <string name="subs_update_now">Update now</string>
     <string name="subs_updated_today">Updated today</string>
+    <string name="subs_use">Use</string>
+    <string name="subs_updated_on">Updated %1$s</string>
     <string name="subs_version_update">Version %1$s · %2$s</string>
     <string name="subscription_add">Add subscription</string>
     <string name="subscription_add_dialog_open">Open add subscription dialog</string>
@@ -937,7 +936,6 @@
     <string name="target_app_id_hint">Enter target app ID</string>
     <string name="template_text_input_hint">Enter text; template variables are supported</string>
     <string name="terms_accept_conjunction"> and </string>
-    <string name="terms_accept_prefix">Welcome to GKD! To continue, read and accept the </string>
     <string name="terms_accept_suffix">. Please read them carefully.</string>
     <string name="terms_notice">Usage notice</string>
     <string name="terms_statement">DustanSkip does two things: it uses the accessibility service to find the “Skip” button on screen and tap it, and it uses notification access to read notifications aloud\n\nScreen content and notification content are only handled on your phone\n\nNetwork use: downloading subscription rules and checking for app updates; loading web content when you open in-app docs or help links\n\nAd-skipping rules come from third-party subscription authors. You can view and disable them on the “Skip ads” page\n\nBuilt on GKD (GPL-3.0) and VoiceNotify (Apache-2.0). Source code: github.com/15482105zl-wq/gkd</string>
@@ -1018,9 +1016,13 @@
     <string name="subscription_error_heading">%1$s · %2$s</string>
     <string name="subscription_error_details">View full error</string>
     <string name="subscription_update_error_dismiss">Dismiss update error</string>
+    <string name="update_check_on_open">Checked when the app opens</string>
+    <string name="update_frequency">Update frequency</string>
     <string name="update_interval_daily">Daily</string>
     <string name="update_interval_three_days">Every 3 days</string>
     <string name="update_interval_weekly">Every 7 days</string>
+    <string name="update_interval_yearly">Yearly</string>
+    <string name="update_interval_monthly">Monthly</string>
     <string name="update_new_version">New version</string>
     <string name="update_ready_to_install">Download complete. Install now?</string>
     <string name="update_system_install">Install externally</string>
@@ -1062,6 +1064,8 @@
     <string name="work_mode_privileged_optimization">Touch optimization</string>
     <string name="work_mode_privileged_a11y_description">Use the privileged service for clicks and swipes</string>
     <string name="work_mode_privileged_input_description">Reduce touch stutter caused by accessibility</string>
+    <string name="work_mode_privilege_connected">Privileged service connected ✓</string>
+    <string name="work_mode_privilege_open">Open privileged service page ›</string>
     <string name="work_mode_open">Open working mode</string>
     <string name="work_mode_a11y_enough">Enough for most people</string>
     <string name="work_mode_advanced_optional">Advanced (optional)</string>
