@@ -49,6 +49,7 @@ import li.gkd.app.ui.page.feedbackNotice
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.UiHost
 import li.gkd.app.ui.share.LocalDarkTheme
+import li.gkd.app.ui.style.itemPadding
 import li.gkd.app.ui.style.titleItemPadding
 import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.getString
