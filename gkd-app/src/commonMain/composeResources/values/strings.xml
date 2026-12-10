@@ -829,7 +829,7 @@
     <string name="snapshot_volume_trigger_description">Save a snapshot when the volume changes</string>
     <string name="voice_notify_title">Notification reading</string>
     <string name="voice_notify_choose_apps">Choose apps to read aloud</string>
-    <string name="voice_notify_description">Read notifications aloud when they arrive</string>
+    <string name="voice_notify_description">TTS engine, audio focus, quiet hours, and more</string>
     <string name="voice_notify_disabled">Notification access not enabled</string>
     <string name="voice_notify_enabled">Notification access enabled</string>
     <string name="voice_notify_open">Open notification reading</string>
@@ -844,7 +844,7 @@
     <string name="voice_notify_suspended">Notification reading service is suspended</string>
     <string name="voice_notify_test">Test playback</string>
     <string name="voice_notify_test_need_notification">Allow notifications first, then tap Test playback</string>
-    <string name="voice_notify_test_sent">Test notification will be read aloud in 5 seconds</string>
+    <string name="voice_notify_test_sent">Tap to read a test notification in 5 seconds</string>
     <string name="volume_key_mute">Volume key mute</string>
     <string name="volume_key_mute_summary">Press volume up or down to stop playback</string>
     <string name="sort_filter">Sort and filter</string>

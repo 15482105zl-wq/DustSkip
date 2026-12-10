@@ -829,7 +829,7 @@
     <string name="snapshot_volume_trigger_description">音量变化时保存快照</string>
     <string name="voice_notify_title">通知朗读</string>
     <string name="voice_notify_choose_apps">选择朗读哪些应用</string>
-    <string name="voice_notify_description">收到通知时朗读出来</string>
+    <string name="voice_notify_description">语音引擎、音频焦点、安静时段等</string>
     <string name="voice_notify_disabled">通知使用权未开启</string>
     <string name="voice_notify_enabled">通知使用权已开启</string>
     <string name="voice_notify_open">打开通知朗读</string>
@@ -844,7 +844,7 @@
     <string name="voice_notify_suspended">语音通知服务已暂停</string>
     <string name="voice_notify_test">试听</string>
     <string name="voice_notify_test_need_notification">请先允许通知，再点试听</string>
-    <string name="voice_notify_test_sent">测试通知将于 5 秒后朗读</string>
+    <string name="voice_notify_test_sent">点一下，5 秒后朗读一条测试通知</string>
     <string name="volume_key_mute">音量静音</string>
     <string name="volume_key_mute_summary">按音量上键或下键，停止播报</string>
     <string name="sort_filter">排序筛选</string>
