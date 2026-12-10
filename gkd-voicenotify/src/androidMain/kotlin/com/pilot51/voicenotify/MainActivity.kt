@@ -82,9 +82,6 @@ class MainActivity : ComponentActivity() {
 		const val EXTRA_DARK_THEME = "voicenotify_dark_theme"
 	}
 
-	/** Host-provided dark-theme override, read once from the launch Intent. */
-	private val LocalVnDarkThemeOverride = staticCompositionLocalOf<Boolean?> { null }
-
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val vm: PreferencesViewModel by viewModels()
@@ -114,6 +111,9 @@ private enum class Screen(@StringRes val title: Int) {
 	APP_LIST(R.string.app_list),
 	TTS(R.string.tts)
 }
+
+/** Host-provided dark-theme override, read once from the launch Intent. */
+private val LocalVnDarkThemeOverride = staticCompositionLocalOf<Boolean?> { null }
 
 /**
  * DustanSkip 绿色两套，和 gkd-app Theme.kt 同值（voicenotify 模块不能反向依赖 gkd-app，
