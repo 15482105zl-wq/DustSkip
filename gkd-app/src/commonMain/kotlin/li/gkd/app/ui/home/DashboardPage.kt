@@ -544,11 +544,12 @@ private fun WorkModeCard(
             if (automatorMode == AutomatorMode.Automation) Res.string.home_work_mode_automation
             else Res.string.home_work_mode_a11y,
         )
+    val title = stringResource(Res.string.work_mode_title)
     Card(
         modifier =
             Modifier.fillMaxWidth().semantics {
                 this.onClick(
-                    label = stringResource(Res.string.work_mode_title),
+                    label = title,
                     action = null,
                 )
             },
@@ -560,7 +561,7 @@ private fun WorkModeCard(
         IconTextCard(imageVector = GkIcons.AutoMode) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(Res.string.work_mode_title),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
