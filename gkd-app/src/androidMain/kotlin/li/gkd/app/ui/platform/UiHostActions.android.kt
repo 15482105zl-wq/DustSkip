@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -23,9 +24,20 @@ import li.gkd.app.app
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.platform.service.ServiceController
 import li.gkd.app.resources.*
+import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.androidState
 import li.gkd.app.ui.share.launchUi
+import li.gkd.app.ui.theme.AppearanceState
 import li.gkd.app.util.ToastUtils
+
+/** 应用内“主题模式”算出的深浅，传给朗读子页面（VN 模块不能反向读本应用的设置）。 */
+private fun resolvedDarkTheme(): Boolean {
+    val systemDark =
+        (app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    return AppearanceState(SettingsRepository.settings.value.enableDarkTheme, false)
+        .isDark(systemDark)
+}
 
 actual fun UiHost.setStatusServiceEnabled(enabled: Boolean) {
     if (enabled) mainVm.scope.launchUi { mainVm.androidState.enableStatusService() }
@@ -41,6 +53,7 @@ actual fun UiHost.openVoiceNotifySettings(): PlatformResult<Unit> {
                     packageName,
                     "com.pilot51.voicenotify.MainActivity",
                 )
+            putExtra(MainActivity.EXTRA_DARK_THEME, resolvedDarkTheme())
         }
     startActivity(intent)
     return PlatformResult.Success(Unit)
@@ -56,6 +69,7 @@ actual fun UiHost.openVoiceNotifyAppList(): PlatformResult<Unit> {
                     "com.pilot51.voicenotify.MainActivity",
                 )
             putExtra(MainActivity.EXTRA_START_SCREEN, MainActivity.SCREEN_APP_LIST)
+            putExtra(MainActivity.EXTRA_DARK_THEME, resolvedDarkTheme())
         }
     startActivity(intent)
     return PlatformResult.Success(Unit)

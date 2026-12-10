@@ -35,9 +35,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -72,7 +74,16 @@ class MainActivity : ComponentActivity() {
 		/** Intent extra: which screen AppMain starts on ("APP_LIST" opens the app list). */
 		const val EXTRA_START_SCREEN = "voicenotify_start_screen"
 		const val SCREEN_APP_LIST = "APP_LIST"
+		/**
+		 * Intent extra: host-resolved dark theme (from the app's theme mode setting).
+		 * Absent means follow the system. The host (gkd-app) passes this; this
+		 * module cannot depend on gkd-app, so the value arrives via Intent.
+		 */
+		const val EXTRA_DARK_THEME = "voicenotify_dark_theme"
 	}
+
+	/** Host-provided dark-theme override, read once from the launch Intent. */
+	private val LocalVnDarkThemeOverride = staticCompositionLocalOf<Boolean?> { null }
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -85,9 +96,14 @@ class MainActivity : ComponentActivity() {
 			}
 		}
 		val startScreen = intent?.getStringExtra(EXTRA_START_SCREEN)
+		val darkThemeOverride =
+			if (intent.hasExtra(EXTRA_DARK_THEME)) intent.getBooleanExtra(EXTRA_DARK_THEME, false)
+			else null
 		setContent {
-			AppTheme {
-				AppMain(startDestination = startScreen)
+			CompositionLocalProvider(LocalVnDarkThemeOverride provides darkThemeOverride) {
+				AppTheme {
+					AppMain(startDestination = startScreen)
+				}
 			}
 		}
 	}
@@ -99,14 +115,74 @@ private enum class Screen(@StringRes val title: Int) {
 	TTS(R.string.tts)
 }
 
+/**
+ * DustanSkip 绿色两套，和 gkd-app Theme.kt 同值（voicenotify 模块不能反向依赖 gkd-app，
+ * 这里照抄常量，改 Theme.kt 时同步改这里）。深浅跟随宿主传入的主题模式：
+ * 启动 Intent 带 EXTRA_DARK_THEME 时用它，否则跟随系统。
+ */
+private val LightColorScheme =
+	lightColorScheme(
+		primary = Color(0xFF15803D),
+		onPrimary = Color.White,
+		primaryContainer = Color(0xFFBBF7D0),
+		onPrimaryContainer = Color(0xFF052E16),
+		secondary = Color(0xFF16A34A),
+		onSecondary = Color.White,
+		secondaryContainer = Color(0xFFDCFCE7),
+		onSecondaryContainer = Color(0xFF052E16),
+		tertiary = Color(0xFF0D9488),
+		onTertiary = Color.White,
+		tertiaryContainer = Color(0xFFCCFBF1),
+		onTertiaryContainer = Color(0xFF042F2E),
+		background = Color(0xFFEEF6F1),
+		onBackground = Color(0xFF0F2A1D),
+		surface = Color(0xFFEEF6F1),
+		onSurface = Color(0xFF0F2A1D),
+		surfaceVariant = Color(0xFFDCEDE1),
+		onSurfaceVariant = Color(0xFF4B6657),
+		surfaceContainer = Color(0xFFE8F3EB),
+		surfaceContainerLow = Color(0xFFF2F8F3),
+		surfaceContainerHigh = Color(0xFFDFF0E3),
+		surfaceContainerHighest = Color(0xFFD5EADD),
+		surfaceContainerLowest = Color.White,
+		outline = Color(0xFF8AA892),
+		outlineVariant = Color(0xFFC4D8C9),
+	)
+
+private val DarkColorScheme =
+	darkColorScheme(
+		primary = Color(0xFF4ADE80),
+		onPrimary = Color(0xFF04170D),
+		primaryContainer = Color(0xFF166534),
+		onPrimaryContainer = Color(0xFFDCFCE7),
+		secondary = Color(0xFF22C55E),
+		onSecondary = Color(0xFF04170D),
+		secondaryContainer = Color(0xFF14532D),
+		onSecondaryContainer = Color(0xFFBBF7D0),
+		tertiary = Color(0xFF14B8A6),
+		onTertiary = Color(0xFF04170D),
+		tertiaryContainer = Color(0xFF134E4A),
+		onTertiaryContainer = Color(0xFFCCFBF1),
+		background = Color(0xFF07140E),
+		onBackground = Color(0xFFE8F5EC),
+		surface = Color(0xFF0B1F15),
+		onSurface = Color(0xFFE8F5EC),
+		surfaceVariant = Color(0xFF122B1E),
+		onSurfaceVariant = Color(0xFF9DB8A8),
+		surfaceContainer = Color(0xFF0E2418),
+		surfaceContainerLow = Color(0xFF0A1C12),
+		surfaceContainerHigh = Color(0xFF142E21),
+		surfaceContainerHighest = Color(0xFF1A3828),
+		surfaceContainerLowest = Color(0xFF050F0A),
+		outline = Color(0xFF2E4B3C),
+		outlineVariant = Color(0xFF1D3327),
+	)
+
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
+	val darkTheme = LocalVnDarkThemeOverride.current ?: isSystemInDarkTheme()
 	MaterialTheme(
-		colorScheme = if (isSystemInDarkTheme()) {
-			darkColorScheme(primary = Color(0xFF1CB7D5), primaryContainer = Color(0xFF1E4696))
-		} else {
-			lightColorScheme(primary = Color(0xFF2A54A5), primaryContainer = Color(0xFF64F0FF))
-		},
+		colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
 		typography = MaterialTheme.typography.copy(
 			// Increased font size for dialog buttons
 			labelLarge = TextStyle(
