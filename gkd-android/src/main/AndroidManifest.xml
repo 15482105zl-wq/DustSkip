@@ -190,7 +190,7 @@
         <service
             android:name="li.gkd.app.service.GkdTileService"
             android:exported="true"
-            android:icon="@drawable/ic_status"
+            android:icon="@drawable/ic_notification_small"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <meta-data
