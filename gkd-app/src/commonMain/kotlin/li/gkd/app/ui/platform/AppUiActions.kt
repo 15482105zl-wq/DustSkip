@@ -27,10 +27,10 @@ expect fun observeVoiceNotifySuspended(): StateFlow<Boolean>
 /** Toggles VoiceNotify's suspended state, as its own status row does. */
 expect fun toggleVoiceNotifySuspend(): PlatformResult<Boolean>
 
-/** VoiceNotify shake-to-silence effective threshold (shake_threshold, default 100, 0 = off). */
+/** VoiceNotify shake-to-silence switch state (shake_threshold, 0 = off; only on/off matters). */
 expect fun observeShakeThreshold(): StateFlow<Int>
 
-/** Shake sensitivity slider position (0..100, default 50); threshold = 150 - sensitivity. */
+/** Shake sensitivity slider position (0..100, default 70); threshold = 100 - sensitivity, min 10. */
 expect fun observeShakeSensitivity(): StateFlow<Int>
 
 /** Enables/disables shake-to-silence; enabling restores the threshold from the sensitivity slider. */

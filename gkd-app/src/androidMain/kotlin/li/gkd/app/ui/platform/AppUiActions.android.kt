@@ -59,7 +59,7 @@ actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = Service.isSuspend
 actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> =
     PlatformResult.Success(Service.toggleSuspend())
 
-// 摇动静音：阈值就是 VN 的 shake_threshold（默认 100，0 = 关），灵敏度滑条另存一个键；
+// 摇动静音：shake_threshold 只表示开关（0 = 关），生效阈值由灵敏度滑条现算（默认灵敏度 70 → 阈值 30）；
 // DataStore 的键和流都留在 VN 模块里，这里只调它暴露的纯类型接口（不碰 Preferences.Key）。
 actual fun observeShakeThreshold(): StateFlow<Int> =
     PreferenceHelper.observeShakeThreshold()

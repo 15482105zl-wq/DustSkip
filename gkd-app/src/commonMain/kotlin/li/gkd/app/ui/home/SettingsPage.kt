@@ -30,6 +30,7 @@ import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.AboutRoute
 import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.option.DarkThemeOption
+import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.settings.InterfaceSettingsViewModel
 import li.gkd.app.ui.style.itemPadding
 import org.jetbrains.compose.resources.stringResource
@@ -100,7 +101,7 @@ fun settingsPage(
                 GkSettingItem(
                     title = stringResource(Res.string.official_website),
                     onClick = {
-                        mainVm.navigator.openWebPage(AppLinks.OfficialSite)
+                        SystemActionFeedback.openExternal(AppLinks.OfficialSite)
                     },
                 )
                 GkSettingItem(

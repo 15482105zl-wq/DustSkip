@@ -266,6 +266,14 @@ fun voiceNotifyPage(): ScaffoldExt {
                                     if (shakeEnabled) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Text(
+                                text = sliderPosition.roundToInt().toString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color =
+                                    if (shakeEnabled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp),
+                            )
                         }
                         Slider(
                             value = sliderPosition,

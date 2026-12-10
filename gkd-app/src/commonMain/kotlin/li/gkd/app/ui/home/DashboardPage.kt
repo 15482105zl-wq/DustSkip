@@ -58,6 +58,7 @@ import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.icon.GkDustanLogo
+import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -260,7 +261,7 @@ fun dashboardPage(
                 title = { Text(appName) },
                 actions = {
                     TextButton(
-                        onClick = { mainVm.navigator.openWebPage(AppLinks.OfficialSite) },
+                        onClick = { SystemActionFeedback.openExternal(AppLinks.OfficialSite) },
                     ) {
                         Text(
                             text = stringResource(Res.string.official_website),

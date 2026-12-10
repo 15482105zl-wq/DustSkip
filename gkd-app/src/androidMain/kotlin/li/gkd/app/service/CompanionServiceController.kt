@@ -28,11 +28,10 @@ object CompanionServiceController {
         field = MutableStateFlow(null)
 
     fun onConnected(service: SelectToSpeakServiceCompanion) {
-        if (!requested) {
-            LogUtils.i("Companion connected without an enable request, disabling")
-            service.disableSelf()
-            return
-        }
+        // 系统会在开机、应用更新后自行重绑已启用的配套服务，那时本进程刚启动，
+        // 内存里的 requested 还是 false——不能凭它直接 disableSelf，否则配套服务
+        // 每次重启/更新后都会把自己关掉，音量键也就再也拦不到。
+        // 只登记实例、让 update() 按实时状态决定去留；不想要时 update() 自己会关。
         instanceFlow.value = service
         overlayJob?.cancel()
         overlayJob =
@@ -43,6 +42,7 @@ object CompanionServiceController {
                 )
             }
         LogUtils.i("Companion connected")
+        update()
     }
 
     fun onDisconnected(service: SelectToSpeakServiceCompanion) {
