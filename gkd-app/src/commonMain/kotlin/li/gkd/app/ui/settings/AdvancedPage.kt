@@ -34,6 +34,9 @@ import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.dashboardSummary
+import li.gkd.app.ui.home.importAppBackup
+import li.gkd.app.ui.home.saveAppBackup
+import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.navigation.ActionToastRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
