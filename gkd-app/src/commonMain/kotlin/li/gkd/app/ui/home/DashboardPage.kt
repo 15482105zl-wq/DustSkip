@@ -66,8 +66,11 @@ import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeVoiceNotifyRunning
+import li.gkd.app.ui.platform.observeVoiceNotifySuspended
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
+import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -202,6 +205,8 @@ fun dashboardPage(
     val platform = dashboardPlatformState()
     RefreshPermissions()
     val listenerEnabled = notificationListenerEnabled()
+    val isRunning by observeVoiceNotifyRunning().collectAsStateWithLifecycle()
+    val isSuspended by observeVoiceNotifySuspended().collectAsStateWithLifecycle()
     val batteryUnrestricted = ignoresBatteryOptimizations() == true
     val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
     if (showRestrictionDetails) {
@@ -342,11 +347,27 @@ fun dashboardPage(
                     imageVector = GkIcons.VolumeUp,
                     title = stringResource(Res.string.voice_notify_title),
                     subtitle =
-                        if (listenerEnabled) stringResource(Res.string.voice_notify_enabled)
-                        else stringResource(Res.string.voice_notify_disabled),
-                    checked = listenerEnabled,
-                    // 系统通知使用权应用内改不了：开和关都跳系统设置页。
-                    onCheckedChange = { openListenerSettings() },
+                        when {
+                            isSuspended && isRunning ->
+                                stringResource(Res.string.voice_notify_suspended)
+                            listenerEnabled ->
+                                stringResource(Res.string.voice_notify_enabled)
+                            else -> stringResource(Res.string.voice_notify_disabled)
+                        },
+                    // 开关表示“运行中且未暂停”：未授权时显示关，点开去系统授权页；
+                    // 已授权且在跑时点按切换暂停/恢复；还没跑起来时点开去系统设置页。
+                    checked = listenerEnabled && isRunning && !isSuspended,
+                    onCheckedChange = {
+                        if (!listenerEnabled || !isRunning) {
+                            openListenerSettings()
+                        } else if (
+                            toggleVoiceNotifySuspend() == PlatformResult.Unsupported
+                        ) {
+                            ToastUtils.show(
+                                Res.string.platform_action_unsupported.getSync(),
+                            )
+                        }
+                    },
                 )
             }
             PermissionGuideCard(
