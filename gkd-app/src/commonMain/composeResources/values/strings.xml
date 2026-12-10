@@ -1077,6 +1077,8 @@
     <string name="work_mode_a11y_enough">Enough for most people</string>
     <string name="work_mode_advanced_optional">Advanced (optional)</string>
     <string name="work_mode_title">Working mode</string>
+    <string name="home_work_mode_a11y">Accessibility mode</string>
+    <string name="home_work_mode_automation">Automation mode</string>
     <string name="work_mode_ready">Ready</string>
     <string name="touch_optimization_title">Touch optimization</string>
     <string name="touch_optimization_description">Gesture services may cause touch stutter on some devices. Stop them or switch to a service that does not use accessibility gestures to reduce the impact.</string>

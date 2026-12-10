@@ -1071,6 +1071,8 @@
     <string name="work_mode_a11y_enough">多数人用这个就够了</string>
     <string name="work_mode_advanced_optional">高级（可选）</string>
     <string name="work_mode_title">工作模式</string>
+    <string name="home_work_mode_a11y">无障碍模式</string>
+    <string name="home_work_mode_automation">自动模式</string>
     <string name="work_mode_ready">已就绪</string>
     <string name="touch_optimization_title">触摸优化</string>
     <string name="touch_optimization_description">部分设备开启手势服务后可能出现触摸卡顿。关闭手势服务或切换到无需无障碍手势的服务可减少影响</string>

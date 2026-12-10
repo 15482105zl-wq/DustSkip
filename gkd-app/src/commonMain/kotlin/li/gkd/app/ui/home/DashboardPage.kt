@@ -41,7 +41,6 @@ import li.gkd.app.META
 import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
 import li.gkd.app.subscription.RawSubscription
-import li.gkd.app.ui.component.GkWorkModeCards
 import li.gkd.db.SubsItem
 import li.gkd.app.model.findOption
 import li.gkd.app.platform.PlatformResult
@@ -64,6 +63,7 @@ import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
+import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
@@ -381,11 +381,10 @@ fun dashboardPage(
                 remainingPermissions = remainingPermissions,
                 onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
             )
-            // 工作模式卡：和工作模式页同一份组件，这里自动化卡里留“前往特权服务页面”。
-            GkWorkModeCards(
-                platform = platform,
+            // 首页只留一张工作模式卡，显示当前模式，点开进工作模式页切换。
+            WorkModeCard(
                 automatorMode = automatorMode,
-                showPrivilegeLink = true,
+                onClick = { mainVm.navigator.navigate(WorkModeRoute) },
             )
             GkPageBottomSpace()
         }
@@ -530,6 +529,51 @@ private fun PermissionGuideCard(
                     contentDescription = null,
                 )
             }
+        }
+    }
+}
+
+/** 首页工作模式卡：只显示当前选的工作模式，点开进工作模式页切换。 */
+@Composable
+private fun WorkModeCard(
+    automatorMode: AutomatorMode,
+    onClick: () -> Unit,
+) {
+    val modeName =
+        stringResource(
+            if (automatorMode == AutomatorMode.Automation) Res.string.home_work_mode_automation
+            else Res.string.home_work_mode_a11y,
+        )
+    Card(
+        modifier =
+            Modifier.fillMaxWidth().semantics {
+                this.onClick(
+                    label = stringResource(Res.string.work_mode_title),
+                    action = null,
+                )
+            },
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+        onClick = onClick,
+    ) {
+        IconTextCard(imageVector = GkIcons.AutoMode) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.work_mode_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = modeName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GkIcon(
+                imageVector = GkIcons.KeyboardArrowRight,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = null,
+            )
         }
     }
 }
