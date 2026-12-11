@@ -55,6 +55,13 @@ class HomeViewModel : BaseViewModel() {
         selectedSubsId.value = id
     }
 
+    /** 刚加好的订阅直接选中，省得用户加完还要再点一行去找它。 */
+    suspend fun selectSubsByUrl(url: String) {
+        Db.subsItemDao.queryAll().firstOrNull { it.updateUrl == url }?.let {
+            selectSubsId(it.id)
+        }
+    }
+
     init {
         // 启动时对一次账：多个订阅开着就只留当前选中的（默认 667），其余关掉。
         scope.launch {

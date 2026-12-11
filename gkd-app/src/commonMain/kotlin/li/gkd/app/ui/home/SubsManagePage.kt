@@ -379,7 +379,14 @@ fun subsManagePage(
                                 GkSettingItem(
                                     title = stringResource(Res.string.subscription_add),
                                     onClick = {
-                                        vm.scope.launchUi { mainVm.subsLinkDialog.request() }
+                                        vm.scope.launchUi {
+                                            // 加完直接选中新订阅：不选它，页面还停在旧的选中项（删了 667 后甚至是空的），
+                                            // 新订阅就算已启用，应用列表也不显示。
+                                            val url =
+                                                mainVm.subsLinkDialog.request()
+                                                    ?: return@launchUi
+                                            vm.selectSubsByUrl(url)
+                                        }
                                     },
                                 )
                                 if (selectedId != null) {
