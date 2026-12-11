@@ -407,6 +407,8 @@
     <string name="home_permissions_battery_missing">Battery optimization not ignored</string>
     <string name="home_permissions_ready">All permissions granted</string>
     <string name="home_permissions_remaining">%1$s more to enable</string>
+    <string name="home_permissions_first_step">Step 1: Enable permissions</string>
+    <string name="home_permissions_remaining_prompt">%1$s more to go, tap here to enable them one by one</string>
     <string name="home_title">Home</string>
     <string name="debug_address_description">%1$s:%2$s</string>
     <string name="debug_clear_subscription">Clear subscription</string>
@@ -537,10 +539,12 @@
     <string name="shake_sensitivity">Sensitivity</string>
     <string name="setup_a11y_how">1. Tap “Go to enable” to open system accessibility settings\n2. Find DustSkip in the list (on some phones it is under “Downloaded apps” or “Installed services”)\n3. Turn it on and tap “Allow” in the prompt\n4. Press back to return to this app; this step checks itself off</string>
     <string name="setup_a11y_why">Reads on-screen content to find the skip button on ads. Recognition happens only on this device</string>
+    <string name="setup_purpose_a11y">Needed for ad skipping</string>
     <string name="setup_all_ready">All ready</string>
     <string name="setup_back_home">Back to home</string>
-    <string name="setup_battery_how">1. Tap “Go to enable” and choose “Allow” in the system prompt\n2. If the system also has “High background power usage”, allow it too\n3. Lock this app’s card in Recents (long-press the card or pull it down; it varies by system)\n4. If you cannot find these options, search system settings for “Background power usage”. Skip this if it is not there</string>
+    <string name="setup_battery_how">1. Tap “Go to enable” and choose “Allow” in the system prompt\n2. If you cannot find these options, skip this step</string>
     <string name="setup_battery_why">Keeps the system from removing this app in the background. If it is removed, ad skipping and reading aloud both stop</string>
+    <string name="setup_purpose_battery">Recommended for both features</string>
     <string name="setup_autostart_title">Allow autostart (recommended)</string>
     <string name="setup_autostart_why">Keeps the features working after a phone restart or after the system clears background apps</string>
     <string name="setup_autostart_tip">Turn on “Autostart” in the app details or permission settings; on some phones it is called “Background launch”. Skip this if you cannot find it</string>
@@ -551,9 +555,12 @@
     <string name="setup_listener_how">1. Tap “Go to enable” to open the notification access page\n2. Find DustSkip and turn it on\n3. Tap “Allow” in the prompt\n4. Return to this app; it checks itself off</string>
     <string name="setup_listener_tip">On different systems this page may be called “Notification listener access”, “Notification access” or “Device and app notifications”</string>
     <string name="setup_listener_why">Reading aloud needs it to read notifications from other apps and speak them. Notification content is only handled on this device</string>
+    <string name="setup_purpose_listener">Needed for reading notifications aloud</string>
     <string name="setup_permissions_subtitle">All of these are needed for ad skipping and notification reading to work. Each step can wait until later</string>
+    <string name="setup_try_it_title">Try it out</string>
+    <string name="setup_try_it_text">Open any app with a splash ad and see if the ad gets skipped automatically. To try reading aloud, go to the Reading page and tap “Test playback”</string>
     <string name="setup_permissions_title">Enable %1$s permissions</string>
-    <string name="setup_restricted_link">The switch is greyed out? See here</string>
+    <string name="setup_restricted_link">Greyed out or no response after opening? Check here first</string>
     <string name="pairing_code_autofill_failed">Pairing code was not submitted automatically. Enter the 6-digit code from the notification manually</string>
     <string name="permission_write_secure_settings">Write secure settings</string>
     <string name="persistent_notification">Persistent notification</string>
@@ -1084,6 +1091,7 @@
     <string name="work_mode_advanced_optional">Advanced (optional)</string>
     <string name="work_mode_title">Working mode</string>
     <string name="home_work_mode_a11y">Accessibility mode</string>
+    <string name="home_work_mode_a11y_hint">No need to change anything — the default just works</string>
     <string name="home_work_mode_automation">Automation mode</string>
     <string name="work_mode_ready">Ready</string>
     <string name="touch_optimization_title">Touch optimization</string>

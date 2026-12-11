@@ -392,6 +392,13 @@ fun dashboardPage(
                     onClick = { vm.setShowRestrictionDetails(true) },
                 )
             }
+            // 权限没齐时把权限卡提到开关卡上方当第一步；齐了放回开关卡下面。
+            if (remainingPermissions > 0) {
+                PermissionGuideCard(
+                    remainingPermissions = remainingPermissions,
+                    onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+                )
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
@@ -465,11 +472,12 @@ fun dashboardPage(
                     },
                 )
             }
-            PermissionGuideCard(
-                remainingPermissions = remainingPermissions,
-                batteryMissing = batteryUnrestricted == false,
-                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
-            )
+            if (remainingPermissions == 0) {
+                PermissionGuideCard(
+                    remainingPermissions = remainingPermissions,
+                    onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+                )
+            }
             // 首页只留一张工作模式卡，显示当前模式，点开进工作模式页切换。
             WorkModeCard(
                 automatorMode = automatorMode,
@@ -579,19 +587,14 @@ private fun HomeToggleCard(
     }
 }
 
-/** 首页权限卡：权限状态卡和去引导入口卡合成一张，没齐显示“还差 N 项，去开启”，齐了缩成一行“权限已齐”，点开都进引导页。电池优化没忽略时单独点出一行，免得用户不点进引导页就不知道还差这一项。 */
+/** 首页权限卡：没齐时标题“第一步：开启权限”、副标题“还差 N 项，点这里一步步开启”；齐了缩成一行“权限已齐”，点开都进引导页。 */
 @Composable
 private fun PermissionGuideCard(
     remainingPermissions: Int,
-    batteryMissing: Boolean,
     onClick: () -> Unit,
 ) {
     val label =
-        if (remainingPermissions > 0)
-            stringResource(
-                Res.string.home_permissions_remaining,
-                remainingPermissions.toString(),
-            )
+        if (remainingPermissions > 0) stringResource(Res.string.home_permissions_first_step)
         else stringResource(Res.string.home_permissions_ready)
     Card(
         modifier =
@@ -612,9 +615,13 @@ private fun PermissionGuideCard(
                     text = label,
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                if (remainingPermissions > 0 && batteryMissing) {
+                if (remainingPermissions > 0) {
                     Text(
-                        text = stringResource(Res.string.home_permissions_battery_missing),
+                        text =
+                            stringResource(
+                                Res.string.home_permissions_remaining_prompt,
+                                remainingPermissions.toString(),
+                            ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -667,6 +674,13 @@ private fun WorkModeCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (automatorMode == AutomatorMode.A11y) {
+                    Text(
+                        text = stringResource(Res.string.home_work_mode_a11y_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             GkIcon(
                 imageVector = GkIcons.KeyboardArrowRight,

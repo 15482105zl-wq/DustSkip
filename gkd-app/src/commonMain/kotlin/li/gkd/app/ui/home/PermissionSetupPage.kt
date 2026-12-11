@@ -153,6 +153,9 @@ fun PermissionSetupPage() {
                 .padding(horizontal = itemHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
         ) {
+            if (remaining == 0) {
+                SetupTryItCard(modifier = Modifier.padding(top = 16.dp))
+            }
             Text(
                 text = stringResource(Res.string.setup_permissions_subtitle),
                 style = MaterialTheme.typography.titleMedium,
@@ -175,6 +178,7 @@ fun PermissionSetupPage() {
                     imageVector = GkIcons.Memory,
                     title = stringResource(Res.string.a11y_service_label),
                     description = stringResource(Res.string.setup_a11y_why),
+                    purpose = stringResource(Res.string.setup_purpose_a11y),
                     satisfied = platform.a11yEnabled,
                     onEnable = ::openA11ySettings,
                     howTo = stringResource(Res.string.setup_a11y_how),
@@ -189,6 +193,7 @@ fun PermissionSetupPage() {
                 imageVector = GkIcons.Notifications,
                 title = stringResource(Res.string.notification_listener_label),
                 description = stringResource(Res.string.setup_listener_why),
+                purpose = stringResource(Res.string.setup_purpose_listener),
                 satisfied = listenerEnabled,
                 onEnable = {
                     if (
@@ -209,6 +214,7 @@ fun PermissionSetupPage() {
                 imageVector = GkIcons.Bolt,
                 title = stringResource(Res.string.battery_unrestricted_label),
                 description = stringResource(Res.string.setup_battery_why),
+                purpose = stringResource(Res.string.setup_purpose_battery),
                 // 电池状态还没回来（null）时不计入未完成数，步骤卡也先不打勾。
                 satisfied = batteryUnrestricted == true,
                 onEnable =
@@ -234,6 +240,7 @@ private fun SetupStepCard(
     imageVector: ImageVector,
     title: String,
     description: String,
+    purpose: String,
     satisfied: Boolean,
     onEnable: () -> Unit,
     howTo: String,
@@ -284,6 +291,11 @@ private fun SetupStepCard(
                         text = "$step $title",
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    Text(
+                        text = purpose,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     if (satisfied) {
                         Text(
                             text = stringResource(Res.string.permission_done),
@@ -300,6 +312,17 @@ private fun SetupStepCard(
                 }
             }
             if (!satisfied) {
+                if (onRestrictedClick != null) {
+                    Text(
+                        text = stringResource(Res.string.setup_restricted_link),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clickable(onClick = onRestrictedClick)
+                                .padding(top = 4.dp),
+                    )
+                }
                 Button(
                     onClick = onEnable,
                     modifier = Modifier.fillMaxWidth(),
@@ -338,15 +361,47 @@ private fun SetupStepCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (onRestrictedClick != null) {
+            }
+        }
+    }
+}
+
+/** “试一试”卡：权限全齐时出现在引导页顶部，告诉用户怎么验证功能生效。 */
+@Composable
+private fun SetupTryItCard(modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GkIcon(
+                    imageVector = GkIcons.PlayArrow,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(8.dp)
+                            .size(24.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    contentDescription = null,
+                )
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(Res.string.setup_restricted_link),
+                        text = stringResource(Res.string.setup_try_it_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(Res.string.setup_try_it_text),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clickable(onClick = onRestrictedClick)
-                                .padding(top = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

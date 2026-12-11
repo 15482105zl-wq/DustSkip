@@ -407,6 +407,8 @@
     <string name="home_permissions_battery_missing">电池优化未忽略</string>
     <string name="home_permissions_ready">权限已齐</string>
     <string name="home_permissions_remaining">还差 %1$s 项，去开启</string>
+    <string name="home_permissions_first_step">第一步：开启权限</string>
+    <string name="home_permissions_remaining_prompt">还差 %1$s 项，点这里一步步开启</string>
     <string name="home_title">首页</string>
     <string name="debug_address_description">%1$s:%2$s</string>
     <string name="debug_clear_subscription">清除订阅</string>
@@ -537,10 +539,12 @@
     <string name="shake_sensitivity">灵敏度</string>
     <string name="setup_a11y_how">1. 点「去开启」，进入系统的无障碍设置\n2. 在列表里找到 DustSkip（有的手机在「已下载的应用」或「已安装的服务」里）\n3. 打开开关，在弹窗里点「允许」\n4. 按返回键回到本应用，这一步会自动打勾</string>
     <string name="setup_a11y_why">用来读取屏幕内容，找到广告上的「跳过」按钮。识别只在本机进行</string>
+    <string name="setup_purpose_a11y">跳广告需要</string>
     <string name="setup_all_ready">全部就绪</string>
     <string name="setup_back_home">返回首页</string>
-    <string name="setup_battery_how">1. 点「去开启」，在系统弹窗里选「允许」\n2. 如果系统里还有「后台高耗电」，也一并允许\n3. 在「最近任务」里把本应用的卡片锁定（长按卡片或下拉卡片，各系统不同）\n4. 找不到这些选项，就在系统设置顶部搜索「后台耗电」。没有就跳过</string>
+    <string name="setup_battery_how">1. 点「去开启」，在系统弹窗里选「允许」\n2. 找不到这些选项，就跳过</string>
     <string name="setup_battery_why">防止系统在后台把本应用清掉。被清掉后，跳广告和朗读都会停</string>
+    <string name="setup_purpose_battery">两个功能都建议开</string>
     <string name="setup_autostart_title">允许自启动（建议）</string>
     <string name="setup_autostart_why">避免重启手机或清理后台后功能停掉</string>
     <string name="setup_autostart_tip">在应用详情或权限管理里打开「自启动」，有的手机叫「后台启动」。找不到就跳过</string>
@@ -551,9 +555,12 @@
     <string name="setup_listener_how">1. 点「去开启」，进入通知使用权页面\n2. 找到 DustSkip，打开开关\n3. 在弹窗里点「允许」\n4. 返回本应用，自动打勾</string>
     <string name="setup_listener_tip">不同系统里这个页面的名字可能是「通知使用权」「通知访问」或「设备和应用通知」</string>
     <string name="setup_listener_why">朗读功能需要它，用来读取其他应用发来的通知并读出来。通知内容只在本机处理</string>
+    <string name="setup_purpose_listener">通知朗读需要</string>
     <string name="setup_permissions_subtitle">全部开启后才能正常跳广告和朗读通知。每一步都可以稍后再做</string>
+    <string name="setup_try_it_title">试一试</string>
+    <string name="setup_try_it_text">打开任意一个带开屏广告的 App，看广告会不会被自动跳过。想试朗读，到朗读页点「试听」</string>
     <string name="setup_permissions_title">开启 %1$s 项权限</string>
-    <string name="setup_restricted_link">开关是灰色的？看这里</string>
+    <string name="setup_restricted_link">点开了是灰色，或者没反应？先看这里</string>
     <string name="pairing_code_autofill_failed">配对码没有自动提交，请在通知里手动输入六位配对码</string>
     <string name="permission_write_secure_settings">写入安全设置权限</string>
     <string name="persistent_notification">常驻通知</string>
@@ -1078,6 +1085,7 @@
     <string name="work_mode_advanced_optional">高级（可选）</string>
     <string name="work_mode_title">工作模式</string>
     <string name="home_work_mode_a11y">无障碍模式</string>
+    <string name="home_work_mode_a11y_hint">不懂就不用动，默认就能用</string>
     <string name="home_work_mode_automation">自动模式</string>
     <string name="work_mode_ready">已就绪</string>
     <string name="touch_optimization_title">触摸优化</string>
