@@ -293,9 +293,9 @@ fun dashboardPage(
                 batteryUnrestricted,
             )
             .count { !it }
-    val selectedSubsId by vm.selectedSubsId.collectAsStateWithLifecycle()
+    // 首页订阅行显示开着的那个订阅；没开着的就回落到 667。
     val heroSubItem =
-        subscriptionsState.value?.subItems?.firstOrNull { it.id == selectedSubsId }
+        subscriptionsState.value?.subItems?.firstOrNull { it.enable && !it.isLocal }
             ?: subscriptionsState.value?.subItems?.firstOrNull { it.id == 667L }
     val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
     return ScaffoldExt(

@@ -47,25 +47,10 @@ class HomeViewModel : BaseViewModel() {
         showRestrictionDetails.value = value
     }
 
-    /** 跳广告页当前选中的订阅 id：默认 667，删了就由页面回落到 667 或空态。 */
-    val selectedSubsId: StateFlow<Long>
-        field = MutableStateFlow(667L)
-
-    fun selectSubsId(id: Long) {
-        selectedSubsId.value = id
-    }
-
-    /** 刚加好的订阅直接选中，省得用户加完还要再点一行去找它。 */
-    suspend fun selectSubsByUrl(url: String) {
-        Db.subsItemDao.queryAll().firstOrNull { it.updateUrl == url }?.let {
-            selectSubsId(it.id)
-        }
-    }
-
     init {
-        // 启动时对一次账：多个订阅开着就只留当前选中的（默认 667），其余关掉。
+        // 启动时对一次账：多个订阅开着就只留 667，667 没开就留第一个开着的，其余关掉。
         scope.launch {
-            SubscriptionRepository.reconcileSingleActiveSubscription(selectedSubsId.value)
+            SubscriptionRepository.reconcileSingleActiveSubscription(667L)
         }
     }
 
@@ -143,8 +128,6 @@ class HomeViewModel : BaseViewModel() {
         if (enabled) {
             // 一次只能开一个：开这个之前，先把其余远程订阅关掉。
             SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
-            // 开哪个就显示哪个：列表显示的是选中的订阅，不选中它，列表还停在原来那个上面。
-            selectSubsId(item.id)
         }
         if (!SubscriptionRepository.requestEnabled(item.id, enabled)) {
             powerWarningItemFlow.value = item

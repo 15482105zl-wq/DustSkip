@@ -25,7 +25,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,8 +86,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
- * 配置教程），搜索框，选中订阅的应用列表。订阅列表、多选删除、拖拽排序这些入口都拿掉了，
- * 只留订阅本身；选中哪个订阅存在 ViewModel 里，删了就回落到 667，667 也不在就显示空态。
+ * 配置教程），搜索框，开着那个订阅的应用列表。订阅列表、多选删除、拖拽排序这些入口都拿掉了，
+ * 只留订阅本身；下面列表显示开着的那个远程订阅，没有开着的就显示空态；点订阅行打开它的详情。
  */
 @Composable
 fun subsManagePage(
@@ -103,26 +101,9 @@ fun subsManagePage(
     val loadErrors = state?.loadErrors.orEmpty()
     val refreshErrors = state?.refreshErrors.orEmpty()
     val remoteItems = remember(subItems) { subItems.filter { !it.isLocal } }
-    val selectedSubsId by vm.selectedSubsId.collectAsStateWithLifecycle()
-    val selectedId =
-        remember(selectedSubsId, remoteItems) {
-            when {
-                remoteItems.any { it.id == selectedSubsId } -> selectedSubsId
-                remoteItems.any { it.id == 667L } -> 667L
-                else -> null
-            }
-        }
-    val selectedItem = remoteItems.firstOrNull { it.id == selectedId }
-
-    // 原码逻辑兜底：页面进来状态就绪时，选中是关的（或没选中），另有开着的远程订阅，
-    // 就切到开着的上面——开着的才是该显示的。只在这一种情况下切。
-    val stateReady = state != null
-    LaunchedEffect(stateReady) {
-        if (!stateReady) return@LaunchedEffect
-        if (selectedItem?.enable != true) {
-            remoteItems.firstOrNull { it.enable }?.let { vm.selectSubsId(it.id) }
-        }
-    }
+    // 原码逻辑：没有单独的选中状态，下面列表显示开着的那个远程订阅。
+    val enabledItem = remoteItems.firstOrNull { it.enable }
+    val enabledId = enabledItem?.id
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
     val powerWarningItem by vm.powerWarningItemFlow.collectAsStateWithLifecycle()
@@ -203,8 +184,8 @@ fun subsManagePage(
     }
 
     val appListVm =
-        viewModel(key = "subs-app-list-$selectedId") {
-            SubsAppListViewModel(SubsAppListRoute(selectedId ?: 667L))
+        viewModel(key = "subs-app-list-$enabledId") {
+            SubsAppListViewModel(SubsAppListRoute(enabledId ?: 667L))
         }
     val scope = appListVm.scope
     val appListState by appListVm.uiState.collectAsStateWithLifecycle()
@@ -294,9 +275,9 @@ fun subsManagePage(
                                 raw = subsIdToRaw[item.id],
                                 loadError = loadErrors[item.id],
                                 refreshError = refreshErrors[item.id],
-                                selected = item.id == selectedId,
+                                selected = item.id == enabledId,
                                 refreshing = refreshing,
-                                onSelect = { vm.selectSubsId(item.id) },
+                                onSelect = { mainVm.subsSheet.show(item.id) },
                                 onRefresh = { refreshSub(item.id) },
                                 onToggleUse = { enabled -> toggleUse(item, enabled) },
                                 onDelete = { deleteSub(item) },
@@ -391,27 +372,23 @@ fun subsManagePage(
                                     title = stringResource(Res.string.subscription_add),
                                     onClick = {
                                         vm.scope.launchUi {
-                                            // 加完直接选中新订阅：不选它，页面还停在旧的选中项（删了 667 后甚至是空的），
-                                            // 新订阅就算已启用，应用列表也不显示。
-                                            val url =
-                                                mainVm.subsLinkDialog.request()
-                                                    ?: return@launchUi
-                                            vm.selectSubsByUrl(url)
+                                            // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
+                                            mainVm.subsLinkDialog.request()
                                         }
                                     },
                                 )
-                                if (selectedId != null) {
+                                if (enabledId != null) {
                                     GkSettingItem(
                                         title = stringResource(Res.string.rule_categories),
                                         onClick = {
-                                            mainVm.navigator.navigate(SubsCategoryRoute(selectedId))
+                                            mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
                                         },
                                     )
                                     GkSettingItem(
                                         title = stringResource(Res.string.global_rules),
                                         onClick = {
                                             mainVm.navigator.navigate(
-                                                SubsGlobalGroupListRoute(selectedId),
+                                                SubsGlobalGroupListRoute(enabledId),
                                             )
                                         },
                                     )
@@ -429,7 +406,7 @@ fun subsManagePage(
                     }
                 }
             }
-            if (selectedItem != null) {
+            if (enabledItem != null) {
                 item("app-search") {
                     Card(
                         modifier =
@@ -467,26 +444,10 @@ fun subsManagePage(
                         }
                     }
                 }
-                if (!selectedItem.enable) {
-                    item("subs-disabled") {
-                        Text(
-                            text = stringResource(Res.string.subs_disabled_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(
-                                        horizontal = itemHorizontalPadding,
-                                        vertical = itemVerticalPadding,
-                                    ),
-                        )
-                    }
-                }
                 if (appListState is Loadable.Loading) {
                     item("apps-loading") { GkLoadingState() }
                 }
                 if (appState != null && configIndex != null) {
-                    val subsDisabled = !selectedItem.enable
                     items(apps, { it.id }) { app ->
                         val enabledGroupCount =
                             remember(app, appState, environment) {
@@ -502,36 +463,27 @@ fun subsManagePage(
                                         .configuredEnabled
                                 }
                             }
-                        // 停用的订阅：列表灰显，开关点不了，只能看。
                         Box(
-                            modifier =
-                                Modifier.padding(horizontal = itemHorizontalPadding)
-                                    .graphicsLayer {
-                                        alpha = if (subsDisabled) 0.5f else 1f
-                                    },
+                            modifier = Modifier.padding(horizontal = itemHorizontalPadding),
                         ) {
                             GkSubsAppCard(
                                 appIcon = { GkAppIcon(app.id, 32.dp) },
                                 appName = { GkAppNameText(app.id, app.name) },
-                                subsId = selectedItem.id,
+                                subsId = enabledItem.id,
                                 rawApp = app,
                                 enabledGroupCount = enabledGroupCount,
                                 triggerSummary = appState.triggerStats?.app(app.id),
                                 appInfo = appInfoMap[app.id],
                                 control =
-                                    environment
-                                        .app(
-                                            selectedItem.id,
-                                            app.id,
-                                            appState.configs,
-                                            configIndex,
-                                        )
-                                        .let {
-                                            if (subsDisabled) it.copy(canEnable = false) else it
-                                        },
+                                    environment.app(
+                                        enabledItem.id,
+                                        app.id,
+                                        appState.configs,
+                                        configIndex,
+                                    ),
                                 onClick = {
                                     mainVm.navigator.navigate(
-                                        SubsAppGroupListRoute(selectedItem.id, app.id),
+                                        SubsAppGroupListRoute(enabledItem.id, app.id),
                                     )
                                 },
                                 onSettingChange = { setting ->
@@ -556,6 +508,11 @@ fun subsManagePage(
                                 else stringResource(Res.string.rules_empty),
                         )
                     }
+                }
+            } else if (remoteItems.isNotEmpty()) {
+                // 没有开着的订阅：走现成的空状态。
+                item("subs-none-enabled") {
+                    GkEmptyState(text = stringResource(Res.string.subs_empty))
                 }
             }
             gkPageBottomSpace()
