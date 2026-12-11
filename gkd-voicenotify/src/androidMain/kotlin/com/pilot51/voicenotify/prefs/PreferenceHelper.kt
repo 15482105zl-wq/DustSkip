@@ -30,12 +30,16 @@ import com.pilot51.voicenotify.BuildConfig
 import com.pilot51.voicenotify.R
 import com.pilot51.voicenotify.VNApplication
 import com.pilot51.voicenotify.prefs.PreferenceHelper.LogIgnoredValue.entries
+import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
+import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
 import com.pilot51.voicenotify.prefs.db.AppDatabase
 import com.pilot51.voicenotify.prefs.db.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -58,6 +62,7 @@ object PreferenceHelper {
 
 	// Main
 	val KEY_SHAKE_THRESHOLD = intPreferencesKey("shake_threshold")
+	val KEY_SHAKE_SENSITIVITY = intPreferencesKey("shake_sensitivity")
 	val KEY_LOG_IGNORED = intPreferencesKey("log_ignored")
 	val KEY_LOG_IGNORED_APPS = intPreferencesKey("log_ignored_apps")
 
@@ -69,6 +74,59 @@ object PreferenceHelper {
 
 	// Defaults
 	const val DEFAULT_SHAKE_THRESHOLD = 100
+	const val DEFAULT_SHAKE_SENSITIVITY = 70
+
+	/**
+	 * 灵敏度滑条（0..100）换算成摇动阈值：滑条越往右阈值越小（越灵敏），
+	 * 往左阈值越大（越迟钝）；默认灵敏度 70 对应阈值 30，正常晃一下就能停。
+	 * 旧的 150 - 灵敏度在默认 50 时阈值 100，要加速度变化 10 才触发，正常晃根本停不了。
+	 * 下限 15 对应合加速度变化 1.5 m/s²，顶端仍有区分度；走路误触率需真机实测再定。
+	 */
+	fun shakeThresholdForSensitivity(sensitivity: Int) =
+		(100 - sensitivity).coerceIn(15, 100)
+
+	private val shakeThresholdFlow = getPrefStateFlow(KEY_SHAKE_THRESHOLD, DEFAULT_SHAKE_THRESHOLD)
+	private val shakeSensitivityFlow = getPrefStateFlow(KEY_SHAKE_SENSITIVITY, DEFAULT_SHAKE_SENSITIVITY)
+
+	/**
+	 * 实际生效的摇动阈值：只看 shake_threshold 开没开（>0 为开），
+	 * 数值一律由灵敏度滑条现算。改映射、改默认值后，老用户不用动任何开关就生效，
+	 * 不用等存量阈值被改写。
+	 */
+	private val shakeEffectiveThresholdFlow =
+		combine(shakeThresholdFlow, shakeSensitivityFlow) { threshold, sensitivity ->
+			if (threshold > 0) shakeThresholdForSensitivity(sensitivity) else 0
+		}.stateIn(
+			scope = CoroutineScope(Dispatchers.IO),
+			started = SharingStarted.Companion.Eagerly,
+			initialValue = shakeThresholdForSensitivity(DEFAULT_SHAKE_SENSITIVITY),
+		)
+
+	/** Shake-to-silence switch state (shake_threshold, 0 = off; only on/off matters). */
+	fun observeShakeThreshold(): StateFlow<Int> = shakeThresholdFlow
+
+	/** Shake-to-silence effective threshold actually used by [Shake] (0 = off). */
+	fun observeShakeEffectiveThreshold(): StateFlow<Int> = shakeEffectiveThresholdFlow
+
+	/** Shake sensitivity slider position flow (0..100, default 70). */
+	fun observeShakeSensitivity(): StateFlow<Int> = shakeSensitivityFlow
+
+	/** Enables/disables shake-to-silence; enabling restores the threshold from the sensitivity slider. */
+	fun setShakeMuteEnabled(enabled: Boolean) {
+		setPref(
+			KEY_SHAKE_THRESHOLD,
+			if (enabled) shakeThresholdForSensitivity(shakeSensitivityFlow.value) else 0,
+		)
+	}
+
+	/** Sets the shake sensitivity slider position (0..100); updates the threshold when enabled. */
+	fun setShakeSensitivity(sensitivity: Int) {
+		val value = sensitivity.coerceIn(0, 100)
+		setPref(KEY_SHAKE_SENSITIVITY, value)
+		if (shakeThresholdFlow.value > 0) {
+			setPref(KEY_SHAKE_THRESHOLD, shakeThresholdForSensitivity(value))
+		}
+	}
 	const val DEFAULT_APP_DEFAULT_ENABLE = true
 	const val DEFAULT_IS_SUSPENDED = false
 	private val DEFAULT_LOG_IGNORED = LogIgnoredValue.SHOW

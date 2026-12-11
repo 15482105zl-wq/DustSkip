@@ -27,6 +27,7 @@ import li.gkd.app.rule.RuleSetting
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.matchesSearch
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAppBarTextField
 import li.gkd.app.ui.component.GkAppFilterContent
@@ -112,10 +113,13 @@ fun SubsAppListPage(
             )
         }
     val apps =
-        remember(sortedApps, searchStr, appInfoMap) {
+        remember(sortedApps, searchStr, appInfoMap, state) {
             sortedApps.filter { app ->
-                app.id.contains(searchStr, true) ||
-                    (appInfoMap[app.id]?.name ?: app.name).orEmpty().contains(searchStr, true)
+                app.matchesSearch(
+                    searchStr,
+                    (appInfoMap[app.id]?.name ?: app.name).orEmpty(),
+                    state?.subscription,
+                )
             }
         }
     val selection = vm.selection
@@ -177,7 +181,7 @@ fun SubsAppListPage(
                         )
                     } else {
                         GkTwoLineText(
-                            title = subscription?.name ?: subsItemId.toString(),
+                            title = subsDisplayName(subsItemId, subscription),
                             subtitle = stringResource(Res.string.app_rules),
                         )
                     }

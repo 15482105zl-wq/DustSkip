@@ -30,7 +30,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.model.AppInventory
-import li.gkd.app.snapshot.SnapshotCaptureOutcome
 import li.gkd.app.window.DesktopWindowGeometry
 
 private object Edt : CoroutineDispatcher() {
@@ -144,21 +143,6 @@ fun Route.desktopControlRoutes(
                 DesktopStorage.profile.absolutePath.takeIf { DesktopStorage.isolated },
             ),
         )
-    }
-    post("/snapshot-capture/replay") {
-        call.validated {
-            val request = call.receive<DesktopSnapshotCaptureRequest>()
-            val result = withContext(Edt) { runtime.replaySnapshot(request) }
-            awaitFrame()
-            when (result) {
-                is SnapshotCaptureOutcome.Captured -> call.respond(result.value)
-                SnapshotCaptureOutcome.Busy ->
-                    call.respond(
-                        io.ktor.http.HttpStatusCode.Conflict,
-                        mapOf("error" to "SNAPSHOT_CAPTURE_BUSY"),
-                    )
-            }
-        }
     }
     post("/runtime-records/replay") {
         call.validated {

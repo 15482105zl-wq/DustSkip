@@ -35,10 +35,10 @@ class AppStorageLayoutTest {
             assertTrue(external.resolve("files/subscription/-2.json").isFile)
             FileSettingsStorage(layout.privateStore)
                 .writeAtomically(
-                    "github_cookie.txt",
+                    "private-note.txt",
                     "test-only",
                 )
-            assertFalse(external.walkTopDown().any { it.name == "github_cookie.txt" })
+            assertFalse(external.walkTopDown().any { it.name == "private-note.txt" })
             assertFalse(external.resolve("store.json").exists())
         } finally {
             root.deleteRecursively()

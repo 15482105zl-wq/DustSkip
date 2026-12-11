@@ -23,10 +23,13 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SyncProblem
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
@@ -84,12 +87,6 @@ import li.gkd.app.ui.icon.Logo as SharedLogo
 import li.gkd.app.ui.icon.NetworkNode as SharedNetworkNode
 import li.gkd.app.ui.icon.PageInfo as SharedPageInfo
 import li.gkd.app.ui.icon.StackedDocuments as SharedStackedDocuments
-import li.gkd.app.ui.icon.TileActivity as SharedTileActivity
-import li.gkd.app.ui.icon.TileButton as SharedTileButton
-import li.gkd.app.ui.icon.TileCapture as SharedTileCapture
-import li.gkd.app.ui.icon.TileDebug as SharedTileDebug
-import li.gkd.app.ui.icon.TileEvent as SharedTileEvent
-import li.gkd.app.ui.icon.TileStatus as SharedTileStatus
 import li.songe.morph.compose.AnimatedMorphIcon
 import org.jetbrains.compose.resources.stringResource
 
@@ -180,29 +177,14 @@ object GkIcons {
     val Logo
         get() = SharedLogo
 
-    val TileStatus
-        get() = SharedTileStatus
-
-    val TileCapture
-        get() = SharedTileCapture
-
-    val TileDebug
-        get() = SharedTileDebug
-
-    val TileButton
-        get() = SharedTileButton
-
-    val TileActivity
-        get() = SharedTileActivity
-
-    val TileEvent
-        get() = SharedTileEvent
-
     val Stop
         get() = Icons.Filled.Stop
 
     val PlayArrow
         get() = Icons.Filled.PlayArrow
+
+    val SkipNext
+        get() = Icons.Filled.SkipNext
 
     val Link
         get() = Icons.Outlined.Link
@@ -401,4 +383,10 @@ object GkIcons {
 
     val Check
         get() = Icons.Outlined.Check
+
+    val VolumeUp
+        get() = Icons.Filled.VolumeUp
+
+    val VolumeOff
+        get() = Icons.Filled.VolumeOff
 }

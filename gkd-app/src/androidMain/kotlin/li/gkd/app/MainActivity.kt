@@ -31,6 +31,7 @@ import li.gkd.app.platform.lifecycle.useMainActivityLifecycle
 import li.gkd.app.resources.*
 import li.gkd.app.service.StatusService
 import li.gkd.app.settings.SettingsRepository.settings
+import li.gkd.app.storage.appStorage
 import li.gkd.app.storage.saveToDownloads
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.androidState
@@ -113,6 +114,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         fixTransparentNavigationBar()
         super.onCreate(savedInstanceState)
+        // DustSkip：上传功能已撤掉，删掉以前保存的 GitHub Cookie，不再留存。
+        appStorage().privateStore.resolve("github_cookie.txt").takeIf { it.exists() }?.delete()
         activityResultHost.bind(mainVm.androidState.activityResults)
         permissionRequestHost.bind(mainVm.androidState.permissionRequests)
         mainVm.registerCurrent()

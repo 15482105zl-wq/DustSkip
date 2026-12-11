@@ -1,5 +1,6 @@
 package li.gkd.app.service
 
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.data.subscription.SubscriptionState
 import li.gkd.app.matching.input.topTaskAppId
 import li.gkd.app.matching.input.topTaskAppIdFlow
+import li.gkd.app.notif.ForegroundNotificationKey
 import li.gkd.app.notif.NotificationCatalog
 import li.gkd.app.notif.replaceNotificationTemplate
 import li.gkd.app.permission.PermissionStates
@@ -52,7 +54,7 @@ class StatusService : LifecycleHookService() {
                 META.appName
             }
         return if (PermissionStates.appOpsRestrictedFlow.value) {
-            Triple(title, getString(Res.string.permission_restricted_reauthorize), "gkd://page/3")
+            Triple(title, getString(Res.string.permission_restricted_reauthorize), "gkd://page/4")
         } else if (privilegeServiceStatus == PrivilegeServiceStatus.DisconnectedDesired) {
             Triple(title, getString(Res.string.privilege_service_connection_lost), "gkd://page/4")
         } else if (!automationRunning && !abRunning) {
@@ -148,6 +150,13 @@ class StatusService : LifecycleHookService() {
             if (needRestart) {
                 start()
                 lastAutoStart = System.currentTimeMillis()
+            } else if (!isRunning.value) {
+                // 常驻通知由旧版本进程发出后, 服务不再运行时它会一直留在通知栏并保持
+                // 首次渲染时的旧图标, 而此前没有任何代码清理它; 服务不在运行且不需要
+                // 重启时直接取消, 不留过期通知. needRestart 为假时本函数不会启动服务,
+                // 设置切换/特权连接等直接启动路径在启动时都会重新发布通知, 所以取消旧
+                // 通知是自愈的; 服务运行中时不碰它, 避免干扰前台服务自己的通知.
+                NotificationManagerCompat.from(app).cancel(ForegroundNotificationKey.Status.id)
             }
         }
     }

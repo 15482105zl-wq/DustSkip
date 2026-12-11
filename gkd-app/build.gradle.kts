@@ -98,6 +98,7 @@ kotlin {
             api(libs.priv.kit.input)
             api(project(":gkd-aidl"))
             api(libs.androidx.lifecycle.service)
+            implementation(libs.androidx.work.runtime.ktx)
             api(libs.compose.activity)
             api(libs.rikka.shizuku.api)
             api(libs.rikka.shizuku.provider)

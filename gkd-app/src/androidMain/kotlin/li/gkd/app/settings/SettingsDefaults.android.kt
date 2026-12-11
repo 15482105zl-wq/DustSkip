@@ -8,7 +8,6 @@ actual fun defaultSettings() =
     SettingsStore(
         actionToast = META.appName,
         customNotifTitle = META.appName,
-        updateChannel = if (META.isBeta) 1 else 0,
     )
 
 actual fun defaultBlockMatchAppList(): Set<String> = DefaultBlockedApps.query()

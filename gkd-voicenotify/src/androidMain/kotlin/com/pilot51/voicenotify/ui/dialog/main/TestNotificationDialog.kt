@@ -21,13 +21,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationCompat
 import com.pilot51.voicenotify.MainActivity
 import com.pilot51.voicenotify.R
-import com.pilot51.voicenotify.prefs.db.AppRepository
 import com.pilot51.voicenotify.ui.dialog.TextEditDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
-private const val NOTIFICATION_CHANNEL_ID = "test"
+// 测试通知的频道：Service.kt 靠它认出测试通知，让它绕过自静音；别改名、别复用到别的通知上。
+internal const val NOTIFICATION_CHANNEL_ID = "test"
 
 @Composable
 fun TestNotificationDialog(onDismiss: () -> Unit) {
@@ -47,12 +46,6 @@ fun TestNotificationDialog(onDismiss: () -> Unit) {
 		onDismiss = onDismiss
 	) { content ->
 		CoroutineScope(Dispatchers.IO).launch {
-			val vnApp = AppRepository.findOrAddApp(context.packageName)!!
-			if (!vnApp.isEnabled) {
-				launch(Dispatchers.Main) {
-					Toast.makeText(context, context.getString(R.string.test_ignored), Toast.LENGTH_LONG).show()
-				}
-			}
 			val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 			val intent = Intent(context, MainActivity::class.java)
 			delay(5.seconds)

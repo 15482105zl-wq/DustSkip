@@ -2,14 +2,21 @@ package li.gkd.app.ui.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import androidx.core.app.NotificationManagerCompat
+import com.pilot51.voicenotify.Service
+import com.pilot51.voicenotify.prefs.PreferenceHelper
+import li.gkd.app.app
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.priv.privilegeContextFlow
@@ -26,6 +33,65 @@ actual fun privilegeAvailable() = privilegeContextFlow.collectAsStateWithLifecyc
 actual fun ignoresBatteryOptimizations() =
     PermissionStates.ignoreBatteryOptimizations.checks.collectAsStateWithLifecycle().value?.granted
 
+/** Notification-listener access, kept in a flow so it refreshes with [RefreshPermissions]. */
+private object NotificationListenerState {
+    private val mutableFlow = MutableStateFlow(check())
+    val flow: StateFlow<Boolean> = mutableFlow
+
+    fun refresh() {
+        mutableFlow.value = check()
+    }
+
+    private fun check(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
+}
+
+@Composable
+actual fun notificationListenerEnabled(): Boolean {
+    val enabled by NotificationListenerState.flow.collectAsStateWithLifecycle()
+    return enabled
+}
+
+/** Companion-service list state, kept in a flow so it refreshes with [RefreshPermissions]. */
+private object CompanionServiceState {
+    private val mutableFlow = MutableStateFlow(check())
+    val flow: StateFlow<Boolean> = mutableFlow
+
+    fun refresh() {
+        mutableFlow.value = check()
+    }
+
+    private fun check(): Boolean =
+        li.gkd.app.service.CompanionServiceController.isListed()
+}
+
+@Composable
+actual fun companionServiceEnabled(): Boolean {
+    val enabled by CompanionServiceState.flow.collectAsStateWithLifecycle()
+    return enabled
+}
+
+actual fun observeVoiceNotifyRunning(): StateFlow<Boolean> = Service.isRunning
+
+actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = Service.isSuspendedFlow
+
+actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> =
+    PlatformResult.Success(Service.toggleSuspend())
+
+// 摇动静音：shake_threshold 只表示开关（0 = 关），生效阈值由灵敏度滑条现算（默认灵敏度 70 → 阈值 30）；
+// DataStore 的键和流都留在 VN 模块里，这里只调它暴露的纯类型接口（不碰 Preferences.Key）。
+actual fun observeShakeThreshold(): StateFlow<Int> =
+    PreferenceHelper.observeShakeThreshold()
+
+actual fun observeShakeSensitivity(): StateFlow<Int> =
+    PreferenceHelper.observeShakeSensitivity()
+
+actual fun setShakeMuteEnabled(enabled: Boolean) =
+    PreferenceHelper.setShakeMuteEnabled(enabled)
+
+actual fun setShakeSensitivity(sensitivity: Int) =
+    PreferenceHelper.setShakeSensitivity(sensitivity)
+
 @Composable
 actual fun RefreshPermissions() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -34,6 +100,8 @@ actual fun RefreshPermissions() {
             withContext(Dispatchers.IO) {
                 while (isActive) {
                     PermissionStates.refreshAll()
+                    NotificationListenerState.refresh()
+                    CompanionServiceState.refresh()
                     delay(1000)
                 }
             }

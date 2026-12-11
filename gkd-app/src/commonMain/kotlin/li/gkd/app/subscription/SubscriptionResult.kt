@@ -64,7 +64,9 @@ sealed interface SubscriptionResult {
         Parse(Res.string.subscription_file_parsing_failed),
         AlreadyExists(Res.string.subscription_exists),
         InvalidId(Res.string.subscription_id_reserved),
+        IdMismatch(Res.string.subscription_file_id_mismatch),
         Save(Res.string.subscription_file_save_failed),
         NetworkUnavailable(Res.string.network_unavailable),
+        NotFound(Res.string.subscription_not_found),
     }
 }

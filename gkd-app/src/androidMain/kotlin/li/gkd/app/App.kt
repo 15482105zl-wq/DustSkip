@@ -55,9 +55,9 @@ import li.gkd.app.priv.initPrivilege
 import li.gkd.app.priv.requestPrivilegeRecovery
 import li.gkd.app.service.clearDebugSubscription
 import li.gkd.app.settings.syncSystemLanguage
-import li.gkd.app.snapshot.initVolumeSnapshotTrigger
 import li.gkd.app.subscription.SubscriptionDefaults
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.observeSubscriptionUpdateInterval
 import li.gkd.app.util.AndroidStorage
 import li.gkd.app.util.AndroidTarget
 import li.gkd.app.util.AndroidToastUtils
@@ -68,6 +68,7 @@ import li.gkd.db.initialize
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import priv.kit.ui.PrivilegeUi
 import com.pilot51.voicenotify.VNApplication
+import com.pilot51.voicenotify.prefs.db.SelfMute
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -317,11 +318,20 @@ class App : Application() {
     }
 
     // VoiceNotify (gkd-voicenotify) runs inside this app, so its Application
-    // subclass is never instantiated: hand it our context, and start the same
-    // logcat capture its VNApplication.startLoggingToFile does, writing to the
-    // same debug.log its log viewer / email share reads.
+    // subclass is never instantiated: hand it our context.
     private fun initVoiceNotify() {
         VNApplication.appContext = applicationContext
+        // 只在库里还没有自己这条记录时才写入，用户之后手动改过的开关不会被覆盖。
+        SelfMute.muteAppIfAbsent(
+            packageName,
+            applicationInfo.loadLabel(packageManager).toString(),
+        )
+    }
+
+    private val vnLogStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun startVoiceNotifyLogging() {
+        if (!vnLogStarted.compareAndSet(false, true)) return
         CoroutineScope(Dispatchers.IO).launch {
             val dir = withTimeoutOrNull(2.seconds) { getExternalFilesDir(null) } ?: return@launch
             try {
@@ -334,10 +344,11 @@ class App : Application() {
                     }
                 val reader = BufferedReader(InputStreamReader(process.inputStream))
                 FileOutputStream(logFile, true).use { outStream ->
+                    var n = 0
                     try {
                         reader.forEachLine {
                             outStream.write("$it\n".toByteArray())
-                            limitVoiceNotifyLogFile(logFile)
+                            if (++n % 200 == 0) limitVoiceNotifyLogFile(logFile)
                         }
                     } catch (e: IOException) {
                         e.printStackTrace()
@@ -374,7 +385,6 @@ class App : Application() {
         NotificationChannels.initialize()
         PackageAppCatalog.initialize()
         initMatchingRuleObservers()
-        initVolumeSnapshotTrigger()
         initScreenEvents()
         initPrivilege()
         appScope.launchLogged(Dispatchers.IO) {
@@ -385,6 +395,8 @@ class App : Application() {
             SubscriptionRepository.initialize(SubscriptionDefaults.fromResources())
             clearDebugSubscription()
         }
+        // 订阅后台更新：跟随更新频率设置自动同步，不用打开应用。
+        appScope.observeSubscriptionUpdateInterval(this)
         RuntimeStateSynchronizer.requestSync()
     }
 

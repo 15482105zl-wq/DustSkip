@@ -26,7 +26,7 @@ import kotlinx.serialization.json.Json
 import li.gkd.app.META
 import li.gkd.app.backup.BackupManager
 import li.gkd.app.error.displayMessage
-import li.gkd.app.model.findOption
+import li.gkd.app.network.AppLinks
 import li.gkd.app.network.NewVersion
 import li.gkd.app.network.UpdateClient
 import li.gkd.app.network.isNetworkRequestAllowed
@@ -38,8 +38,6 @@ import li.gkd.app.platform.privilegedPackageInstallCapability
 import li.gkd.app.platform.requestPackageInstall
 import li.gkd.app.resources.*
 import li.gkd.app.settings.FileSettingsStorage
-import li.gkd.app.settings.SettingsRepository
-import li.gkd.app.settings.UpdateChannel
 import li.gkd.app.storage.FileExports
 import li.gkd.app.storage.StorageMaintenance
 import li.gkd.app.storage.appStorage
@@ -79,7 +77,26 @@ class UpdateStatus(
 
     private var versionUrl = ""
     private var lastManual = false
-    private var lastCheckTime = 0L
+
+    /**
+     * 上次自动/手动检查的时间，落盘保存：只放内存里进程一重启就归零，
+     * 每次冷启动都会判定可查、每次都联网查一次。
+     */
+    private var lastCheckTime: Long = readLastCheckTime()
+
+    private fun readLastCheckTime(): Long =
+        runCatching { storage.read("last_update_check_time.txt")?.trim()?.toLong() }
+            .getOrNull()
+            ?: 0L
+
+    private suspend fun persistLastCheckTime(value: Long) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                storage.writeAtomically("last_update_check_time.txt", value.toString())
+            }
+        }
+    }
+
     private val ignoreMutex = Mutex()
 
     private fun readIgnored(): Set<Int> =
@@ -97,6 +114,7 @@ class UpdateStatus(
         scope.launch {
             try {
                 lastCheckTime = System.currentTimeMillis()
+                persistLastCheckTime(lastCheckTime)
                 val ignored =
                     if (manual) emptySet()
                     else ignoreMutex.withLock { withContext(Dispatchers.IO) { readIgnored() } }
@@ -104,10 +122,7 @@ class UpdateStatus(
                     if (manual) ToastUtils.show(getString(Res.string.network_unavailable))
                     return@launch
                 }
-                val url =
-                    UpdateChannel.entries
-                        .findOption(SettingsRepository.settings.value.updateChannel)
-                        .url
+                val url = AppLinks.StableUpdate
                 val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
                 if (result.versionCode <= META.versionCode) {
                     if (manual) ToastUtils.show(getString(Res.string.updates_none))

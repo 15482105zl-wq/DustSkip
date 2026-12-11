@@ -11,14 +11,12 @@ import li.gkd.app.ui.component.GkPlatformWarningDialogs
 import li.gkd.app.ui.component.GkTermsAcceptDialog
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.LocalUiHost
-import li.gkd.app.util.copyText
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun DesktopOverlays(state: DesktopState) {
     val session = LocalUiHost.current
     session.state.mainVm.shareLog.Render(session)
-    session.state.mainVm.githubUpload.Render(onCopy = ::copyText)
     session.state.mainVm.updateStatus?.UpgradeDialog()
     val simulatorSettings by state.simulator.settings.collectAsStateWithLifecycle()
     val awaiting =

@@ -4,8 +4,6 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowInsetsControllerCompat
 import li.gkd.app.app
@@ -22,10 +21,68 @@ import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.share.LocalIsTalkbackEnabled
 import li.gkd.app.ui.theme.GkTheme
 import li.gkd.app.ui.theme.rememberAppearance
-import li.gkd.app.util.AndroidTarget
 
-private val LightColorScheme = lightColorScheme()
-private val DarkColorScheme = darkColorScheme()
+/**
+ * DustSkip 绿色主题：深浅两端都按绿色做，不跟随壁纸取色。
+ * 动态取色已彻底关闭：这里不再读取 enableDynamicColor 设置值，已存了 true 的用户也不生效。
+ */
+private val LightColorScheme =
+    lightColorScheme(
+        primary = Color(0xFF15803D),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFBBF7D0),
+        onPrimaryContainer = Color(0xFF052E16),
+        secondary = Color(0xFF16A34A),
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFDCFCE7),
+        onSecondaryContainer = Color(0xFF052E16),
+        tertiary = Color(0xFF0D9488),
+        onTertiary = Color.White,
+        tertiaryContainer = Color(0xFFCCFBF1),
+        onTertiaryContainer = Color(0xFF042F2E),
+        background = Color(0xFFEEF6F1),
+        onBackground = Color(0xFF0F2A1D),
+        surface = Color(0xFFEEF6F1),
+        onSurface = Color(0xFF0F2A1D),
+        surfaceVariant = Color(0xFFDCEDE1),
+        onSurfaceVariant = Color(0xFF4B6657),
+        surfaceContainer = Color(0xFFE8F3EB),
+        surfaceContainerLow = Color(0xFFF2F8F3),
+        surfaceContainerHigh = Color(0xFFDFF0E3),
+        surfaceContainerHighest = Color(0xFFD5EADD),
+        surfaceContainerLowest = Color.White,
+        outline = Color(0xFF8AA892),
+        outlineVariant = Color(0xFFC4D8C9),
+    )
+
+private val DarkColorScheme =
+    darkColorScheme(
+        primary = Color(0xFF4ADE80),
+        onPrimary = Color(0xFF04170D),
+        primaryContainer = Color(0xFF166534),
+        onPrimaryContainer = Color(0xFFDCFCE7),
+        secondary = Color(0xFF22C55E),
+        onSecondary = Color(0xFF04170D),
+        secondaryContainer = Color(0xFF14532D),
+        onSecondaryContainer = Color(0xFFBBF7D0),
+        tertiary = Color(0xFF14B8A6),
+        onTertiary = Color(0xFF04170D),
+        tertiaryContainer = Color(0xFF134E4A),
+        onTertiaryContainer = Color(0xFFCCFBF1),
+        background = Color(0xFF07140E),
+        onBackground = Color(0xFFE8F5EC),
+        surface = Color(0xFF0B1F15),
+        onSurface = Color(0xFFE8F5EC),
+        surfaceVariant = Color(0xFF122B1E),
+        onSurfaceVariant = Color(0xFF9DB8A8),
+        surfaceContainer = Color(0xFF0E2418),
+        surfaceContainerLow = Color(0xFF0A1C12),
+        surfaceContainerHigh = Color(0xFF142E21),
+        surfaceContainerHighest = Color(0xFF1A3828),
+        surfaceContainerLowest = Color(0xFF050F0A),
+        outline = Color(0xFF2E4B3C),
+        outlineVariant = Color(0xFF1D3327),
+    )
 
 @Composable
 fun AppTheme(
@@ -34,14 +91,7 @@ fun AppTheme(
 ) {
     val appearance by rememberAppearance()
     val darkTheme = appearance.isDark(isSystemInDarkTheme(), invertedTheme)
-    val enableDynamicColor = appearance.dynamicColor
-    val colorScheme =
-        when {
-            AndroidTarget.S && enableDynamicColor && darkTheme -> dynamicDarkColorScheme(app)
-            AndroidTarget.S && enableDynamicColor && !darkTheme -> dynamicLightColorScheme(app)
-            darkTheme -> DarkColorScheme
-            else -> LightColorScheme
-        }
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
     val activity = LocalActivity.current
     if (activity != null) {

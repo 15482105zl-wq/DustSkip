@@ -134,9 +134,6 @@ class DesktopDebugService(
                             ),
                         )
                     },
-                    captureSnapshot = {
-                        throw InspectionException(InspectionFailure.PlatformUnsupported)
-                    },
                     execSelector = {
                         throw InspectionException(InspectionFailure.PlatformUnsupported)
                     },

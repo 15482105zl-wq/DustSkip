@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import li.gkd.app.META
-import li.gkd.app.a11y.observeEnabledGestureServices
 import li.gkd.app.crash.CrashData
 import li.gkd.app.permission.PermissionRequester
 import li.gkd.app.rule.RuleGroupTarget
@@ -23,7 +22,6 @@ import li.gkd.app.ui.subscription.RuleGroupState
 import li.gkd.app.ui.subscription.SubsLinkDialogState
 import li.gkd.app.ui.subscription.SubsSheetState
 import li.gkd.app.ui.update.UpdateStatus
-import li.gkd.app.ui.upload.GithubUploadState
 
 class MainViewModel(val permissions: PermissionRequester) : BaseViewModel() {
     companion object {
@@ -70,16 +68,9 @@ class MainViewModel(val permissions: PermissionRequester) : BaseViewModel() {
 
     val updateStatus = if (META.updateEnabled) UpdateStatus(scope) else null
 
-    val githubUpload =
-        GithubUploadState(
-            scope = scope,
-            navigator = navigator,
-        )
-
     val shareLog =
         ShareLogState(
             scope = scope,
-            githubUpload = githubUpload,
         )
 
     val textDialog = TextDialogState()
@@ -118,8 +109,6 @@ class MainViewModel(val permissions: PermissionRequester) : BaseViewModel() {
     }
 
     val ruleControlDialog = RuleControlDialogState()
-
-    val gestureServices = observeEnabledGestureServices().stateLoadable()
 
     private var pendingCrashes = emptyList<CrashData>()
 

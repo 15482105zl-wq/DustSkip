@@ -10,3 +10,11 @@ actual fun UiHost.setStatusServiceEnabled(enabled: Boolean) {
 
 // VoiceNotify is Android only; there is no Desktop equivalent.
 actual fun UiHost.openVoiceNotifySettings(): PlatformResult<Unit> = PlatformResult.Unsupported
+
+actual fun UiHost.openVoiceNotifyAppList(): PlatformResult<Unit> = PlatformResult.Unsupported
+
+actual fun UiHost.sendVoiceNotifyTestNotification(): PlatformResult<Unit> =
+    PlatformResult.Unsupported
+
+actual fun UiHost.openNotificationListenerSettings(): PlatformResult<Unit> =
+    PlatformResult.Unsupported

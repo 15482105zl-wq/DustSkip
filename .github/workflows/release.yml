@@ -4,11 +4,14 @@ name: release
 # 改动（见 README.md 的差异表）：只留 build-android，删 play keystore、
 # bundlePlayRelease、gkd-play-aab 与整个 build-windows job；
 # 签名 secrets 前缀 GKD_* → SKIPREAD_*；产物名前缀 gkd- → skipread-。
-# 发版动作就是打 tag（v*）：构建 → 发 GitHub Release（body 取 CHANGELOG.md）。
+# 发版动作就是打 tag（v*）：构建 → 发 GitHub Release（body 取 RELEASE_NOTES.md）。
 # 前置条件（CHANGE_LIST F1/F2）：GkdSigning.kt 的签名配置前缀与
 # SKIPREAD_RENAME_PACKAGE_FLAG 须与本文件同步落地，否则构建回退 debug 签名。
-# 另：打 tag 之前先手动更新仓库根目录的 update/index.json（v1 手动，见 E2），
-# 否则 app 内更新检查读到的是旧版本。
+# 发版顺序（不要反了）：先打 tag，等 CI 出 Release；核对 APK 大小和签名；
+# 再把 update/index.json 改好合进 main；最后清 jsDelivr 缓存
+# （https://purge.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json），
+# 不清要等十几个小时。app 读的是 main 分支上的 index.json，
+# 先合 index.json、Release 还没出，用户会收到指向 404 的更新提示。
 
 on:
   push:
@@ -33,7 +36,12 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
       - name: write skipread keystore
-        run: echo ${{ secrets.SKIPREAD_STORE_FILE_BASE64 }} | base64 --decode > ${{ github.workspace }}/skipread.jks
+        run: |
+          LEN=$(printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | wc -c)
+          echo "keystore base64 length: $LEN (expected 3512)"
+          [ "$LEN" -eq 3512 ] || { echo "keystore length mismatch"; exit 1; }
+          printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > ${{ github.workspace }}/skipread.jks
+          keytool -list -keystore ${{ github.workspace }}/skipread.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" > /dev/null
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:
@@ -42,6 +50,12 @@ jobs:
           SKIPREAD_KEY_ALIAS: ${{ secrets.SKIPREAD_KEY_ALIAS }}
           SKIPREAD_KEY_PASSWORD: ${{ secrets.SKIPREAD_KEY_PASSWORD }}
           SKIPREAD_RENAME_PACKAGE_FLAG: "1"
+
+      - name: verify signing certificate
+        run: |
+          APK=$(ls gkd-android/build/outputs/apk/gkd/release/skipread-v*.apk)
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
+          grep -qi "a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e" /tmp/cert.txt
 
       - uses: actions/upload-artifact@v7
         with:
@@ -62,7 +76,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
-          body_path: ./CHANGELOG.md
+          body_path: ./RELEASE_NOTES.md
           prerelease: ${{ contains(github.ref_name, 'beta') }}
           fail_on_unmatched_files: true
           files: |

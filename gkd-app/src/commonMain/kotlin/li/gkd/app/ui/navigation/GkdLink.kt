@@ -6,7 +6,7 @@ import java.net.URLDecoder
 sealed interface GkdLink {
     data class Home(val tab: Int?) : GkdLink
 
-    data class Page(val route: AppRoute, val section: AdvancedSection? = null) : GkdLink
+    data class Page(val route: AppRoute) : GkdLink
 
     data object WeChatScanner : GkdLink
 
@@ -29,21 +29,7 @@ sealed interface GkdLink {
                                     query("tab")?.toIntOrNull(),
                                 )
 
-                            "/1" ->
-                                if (query("section") == "diagnostics") Page(MatchDebugRoute)
-                                else
-                                    Page(
-                                        AdvancedPageRoute,
-                                        section =
-                                            query("section")?.let { value ->
-                                                AdvancedSection.entries.firstOrNull {
-                                                    it.linkValue == value
-                                                }
-                                            },
-                                    )
-                            "/2" -> Page(SnapshotPageRoute)
                             "/matching-diagnostics" -> Page(MatchDebugRoute)
-                            "/3",
                             "/4" -> Page(PrivilegeServiceRoute)
                             else -> null
                         }

@@ -10,7 +10,7 @@
 
     <style name="SplashScreenLightTheme" parent="Theme.SplashScreen">
         <!-- Match Material3 lightColorScheme().background. -->
-        <item name="windowSplashScreenBackground">#FEF7FF</item>
+        <item name="windowSplashScreenBackground">#EEF6F1</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/gkd_black</item>
@@ -20,7 +20,7 @@
 
     <style name="SplashScreenNightTheme" parent="Theme.SplashScreen">
         <!-- Match Material3 darkColorScheme().background. -->
-        <item name="windowSplashScreenBackground">#141218</item>
+        <item name="windowSplashScreenBackground">#07140E</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/gkd_white</item>

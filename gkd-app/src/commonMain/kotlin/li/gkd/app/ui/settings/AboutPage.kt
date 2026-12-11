@@ -2,11 +2,10 @@ package li.gkd.app.ui.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,31 +30,27 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import li.gkd.app.META
 import li.gkd.app.error.displayMessage
-import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
-import li.gkd.app.settings.SettingsRepository
-import li.gkd.app.settings.SettingsRepository.settings
-import li.gkd.app.settings.UpdateChannel
 import li.gkd.app.time.format
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.DialogRequests
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
-import li.gkd.app.ui.component.GkRotatingLoadingIcon
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkSettingItem
-import li.gkd.app.ui.component.GkTextMenu
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
-import li.gkd.app.ui.icon.GkAnimatedLogoIcon
+import li.gkd.app.ui.home.glassBackdrop
+import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.CrashReportRoute
+import li.gkd.app.ui.navigation.PrivacyInfoRoute
 import li.gkd.app.ui.page.GkVersionInfoDialog
 import li.gkd.app.ui.page.feedbackNotice
 import li.gkd.app.ui.platform.LocalUiHost
+import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.platform.UiHost
-import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemPadding
 import li.gkd.app.ui.style.titleItemPadding
 import li.gkd.app.util.ToastUtils
@@ -69,11 +64,6 @@ fun AboutPage() {
     val vm = viewModel { AboutViewModel() }
     val showVersionInfoDialog by vm.showVersionInfoDialog.collectAsStateWithLifecycle()
     val showShareAppDialog by vm.showShareAppDialog.collectAsStateWithLifecycle()
-    val store by settings.collectAsStateWithLifecycle()
-
-    val checkingUpdate: Boolean =
-        mainVm.updateStatus?.checkUpdatingFlow?.collectAsStateWithLifecycle()?.value ?: false
-
     val scope = rememberCoroutineScope()
     val primary = MaterialTheme.colorScheme.primary
     fun launchAction(action: suspend () -> Unit) {
@@ -90,13 +80,17 @@ fun AboutPage() {
             }
         }
     }
-    val updateChannel = UpdateChannel.entries.findOption(store.updateChannel)
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     GkScaffold(
         modifier = Modifier.gkTopAppBarScroll(scrollBehavior),
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scrollBehavior,
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                 navigationIcon = {
                     GkIconButton(
                         imageVector = GkIcons.ArrowBack,
@@ -117,7 +111,8 @@ fun AboutPage() {
     ) { contentPadding ->
         Column(
             modifier =
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxSize()
+                    .then(Modifier.glassBackdrop())
                     .verticalScroll(rememberScrollState())
                     .padding(contentPadding),
         ) {
@@ -125,8 +120,7 @@ fun AboutPage() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                GkAnimatedLogoIcon(
-                    tint = Color(if (LocalDarkTheme.current) 0xFFFCFCFC else 0xFF111111),
+                GkDustanLogo(
                     modifier =
                         Modifier.clickable(
                                 indication = null,
@@ -150,6 +144,11 @@ fun AboutPage() {
                         text = META.versionName,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Text(
+                        text = stringResource(Res.string.about_based_on),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Spacer(modifier = Modifier.height(32.dp))
             }
@@ -158,30 +157,14 @@ fun AboutPage() {
                 imageVector = null,
                 title = stringResource(Res.string.source_code),
                 onClick = {
-                    mainVm.textDialog.showUrl(AppLinks.Repository)
-                },
-            )
-            if (META.isGkdChannel) {
-                GkSettingItem(
-                    imageVector = null,
-                    title = stringResource(Res.string.donate),
-                    onClick = {
-                        mainVm.navigator.openWebPage(AppLinks.Donate)
-                    },
-                )
-            }
-            GkSettingItem(
-                imageVector = null,
-                title = stringResource(Res.string.terms_of_use),
-                onClick = {
-                    mainVm.navigator.openWebPage(AppLinks.TermsOfService)
+                    SystemActionFeedback.openExternal(AppLinks.Repository)
                 },
             )
             GkSettingItem(
                 imageVector = null,
-                title = stringResource(Res.string.privacy_policy),
+                title = stringResource(Res.string.privacy_info_title),
                 onClick = {
-                    mainVm.navigator.openWebPage(AppLinks.PrivacyPolicy)
+                    mainVm.navigator.navigate(PrivacyInfoRoute)
                 },
             )
 
@@ -202,54 +185,6 @@ fun AboutPage() {
                 title = stringResource(Res.string.crash_reports),
                 onClick = { mainVm.navigator.navigate(CrashReportRoute) },
             )
-            GkSettingItem(
-                title = stringResource(Res.string.logs_export),
-                imageVector = GkIcons.Share,
-                onClick = {
-                    mainVm.shareLog.show()
-                },
-            )
-            if (mainVm.updateStatus != null) {
-                Text(
-                    text = stringResource(Res.string.action_update),
-                    modifier = Modifier.titleItemPadding(),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                GkTextMenu(
-                    title = stringResource(Res.string.update_channel),
-                    option = updateChannel,
-                    onOptionChange = { option ->
-                        launchAction {
-                            if (
-                                option != UpdateChannel.Beta ||
-                                    mainVm.dialogRequests.confirm(
-                                        title = getString(Res.string.version_channel),
-                                        text = getString(Res.string.beta_channel_warning),
-                                    )
-                            )
-                                SettingsRepository.updateSettings {
-                                    it.copy(updateChannel = option.value)
-                                }
-                        }
-                    },
-                )
-
-                Row(
-                    modifier =
-                        Modifier.clickable(onClick = { mainVm.updateStatus.checkUpdate(true) })
-                            .fillMaxWidth()
-                            .itemPadding(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.update_check),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    GkRotatingLoadingIcon(loading = checkingUpdate)
-                }
-            }
             GkPageBottomSpace()
         }
     }

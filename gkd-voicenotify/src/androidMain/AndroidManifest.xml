@@ -4,7 +4,7 @@
   Adapted from the author's app/src/main/AndroidManifest.xml:
   - application attributes (name/icon/label/theme) removed; the host app owns them
   - MainActivity keeps no intent-filter and is not exported; opened only by an
-    explicit intent from the DustanSkip home page
+    explicit intent from the DustSkip home page
   - tile service and app widget declarations not carried over (out of scope)
   - FileProvider paths file renamed to vn_file_paths.xml (see S4)
 -->

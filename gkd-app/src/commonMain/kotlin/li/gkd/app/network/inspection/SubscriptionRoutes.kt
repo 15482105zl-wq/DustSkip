@@ -208,6 +208,10 @@ fun Route.registerSubscriptionRoutes(json: Json) {
     post("/setSubscriptionEnabled") {
         val data = call.receive<SubscriptionEnabledRequest>()
         requireSupportedSubscription(data.subsId)
+        if (data.enabled) {
+            // 和页面开关同一逻辑：一次只能开一个，开这个之前先把其余远程订阅关掉。
+            SubscriptionRepository.disableOtherRemoteSubscriptions(data.subsId)
+        }
         SubscriptionRepository.requestEnabled(data.subsId, data.enabled)
         call.respond(rpcSuccess)
     }

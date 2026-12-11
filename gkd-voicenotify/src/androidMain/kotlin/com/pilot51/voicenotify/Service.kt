@@ -46,6 +46,7 @@ import com.pilot51.voicenotify.NotifyList.notifyListMutex
 import com.pilot51.voicenotify.PermissionHelper.isPermissionGranted
 import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
 import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
+import com.pilot51.voicenotify.prefs.PreferenceHelper
 import com.pilot51.voicenotify.prefs.PreferenceHelper.DEFAULT_IS_SUSPENDED
 import com.pilot51.voicenotify.prefs.PreferenceHelper.KEY_IS_SUSPENDED
 import com.pilot51.voicenotify.prefs.db.App
@@ -53,6 +54,7 @@ import com.pilot51.voicenotify.prefs.db.AppDatabase
 import com.pilot51.voicenotify.prefs.db.AppDatabase.Companion.db
 import com.pilot51.voicenotify.prefs.db.AppRepository
 import com.pilot51.voicenotify.prefs.db.Settings
+import com.pilot51.voicenotify.ui.dialog.main.NOTIFICATION_CHANNEL_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -120,6 +122,7 @@ class Service : NotificationListenerService() {
 	private val ttsQueue = linkedMapOf<Long, NotificationInfo>()
 
 	override fun onCreate() {
+		instance = this
 		ioScope.launch {
 			isSuspendedFlow.collect {
 				if (!it) return@collect
@@ -133,6 +136,21 @@ class Service : NotificationListenerService() {
 				}
 			}
 		}
+		ioScope.launch {
+			// 摇动开关播报中途才打开时，本次播报也要能摇停：有效阈值由 0 变成
+			// 正数就注册监听，变回 0 就注销。队列为空时 speak() /
+			// onDoneSpeaking() 自己管开关，这里只管播报中的变化。
+			PreferenceHelper.observeShakeEffectiveThreshold().collect { threshold ->
+				val speaking = ttsQueueMutex.withLock { ttsQueue.isNotEmpty() }
+				if (!speaking) return@collect
+				if (threshold > 0) shake.enable() else shake.disable()
+			}
+		}
+	}
+
+	override fun onDestroy() {
+		if (instance === this) instance = null
+		super.onDestroy()
 	}
 
 	private suspend fun initTts(onInit: (initSuccess: Boolean) -> Unit)  {
@@ -302,7 +320,9 @@ class Service : NotificationListenerService() {
 			}
 			val info = NotificationInfo(app, sbn, settings)
 			val ttsMsg = info.ttsMessage
-			if (app?.isEnabled == false) {
+			// DustSkip 的自静音（SelfMute）把本包记为忽略，真实的自家通知仍不播报；
+			// 但语音通知页的测试通知就是本包在测试频道上发的，必须绕过这一条，否则测试永远不播报。
+			if (app?.isEnabled == false && !isTestNotification(sbn)) {
 				info.addIgnoreReasons(IgnoreReason.APP)
 			}
 			if (info.isEmpty && settings.ignoreEmpty!!) {
@@ -363,11 +383,15 @@ class Service : NotificationListenerService() {
 				}
 				launch prepSpeak@{
 					delay(delay.seconds)
-					val ignoreReasons = ignore(info.settings)
-					if (ignoreReasons.isNotEmpty()) {
-						Log.i(TAG, "Notification ignored for reason(s): ${ignoreReasons.joinToString()}")
-						info.addIgnoreReasons(*ignoreReasons.toTypedArray())
-						return@prepSpeak
+					// 测试通知绕过全部 ignore()：试听就是用来验证能不能读的，
+					// 安静时段、静音模式、灭屏等都不拦，否则 5 秒后没声、又没有任何提示。
+					if (!isTestNotification(sbn)) {
+						val ignoreReasons = ignore(info.settings)
+						if (ignoreReasons.isNotEmpty()) {
+							Log.i(TAG, "Notification ignored for reason(s): ${ignoreReasons.joinToString()}")
+							info.addIgnoreReasons(*ignoreReasons.toTypedArray())
+							return@prepSpeak
+						}
 					}
 					speak(info)
 				}
@@ -378,6 +402,15 @@ class Service : NotificationListenerService() {
 	}
 
 	override fun onNotificationRemoved(sbn: StatusBarNotification) {}
+
+	/**
+	 * VoiceNotify 的测试通知：本应用自己在测试频道上发的（TestNotificationDialog），
+	 * 用来验证当前播报设置，不是普通的自家通知，不受自静音影响。
+	 * 频道由 TestNotificationDialog 独占，其它通知不会走这条频道。
+	 */
+	private fun isTestNotification(sbn: StatusBarNotification): Boolean =
+		sbn.packageName == appContext.packageName &&
+			sbn.notification.channelId == NOTIFICATION_CHANNEL_ID
 
 	/**
 	 * Send a notification to be spoken by TTS.
@@ -438,6 +471,12 @@ class Service : NotificationListenerService() {
 					info.isInterrupted = false
 					if (restartingTts) {
 						info.addIgnoreReasons(IgnoreReason.TTS_RESTARTED)
+						// 提交失败的这条永远不会有 onDone/onError 回调：直接移出队列，
+						// 空了就走 onDoneSpeaking()，否则摇动监听、TTS 与音频焦点一直占着。
+						ttsQueueMutex.withLock {
+							ttsQueue.remove(utteranceId)
+							if (ttsQueue.isEmpty()) onDoneSpeaking()
+						}
 					} else {
 						info.addIgnoreReasons(IgnoreReason.TTS_FAILED)
 						restartTts()
@@ -532,17 +571,30 @@ class Service : NotificationListenerService() {
 		registerReceiver(stateReceiver, filter)
 		shake.onShake = {
 			Log.i(TAG, "TTS silenced by shake")
-			ioScope.launch {
-				ttsQueueMutex.withLock {
-					ttsQueue.values.forEach { info ->
-						info.addIgnoreReasons(IgnoreReason.SHAKE)
-						NotifyList.updateInfo(info)
-					}
-				}
-				tts?.stop()
-			}
+			silenceAll(IgnoreReason.SHAKE)
 		}
 		setInitialized(true)
+	}
+
+	/**
+	 * Silences the current playback: marks every queued message with [reason]
+	 * and stops TTS. Does nothing when nothing is being spoken.
+	 */
+	private fun silenceAll(reason: IgnoreReason) {
+		ioScope.launch {
+			val speaking = ttsQueueMutex.withLock {
+				if (ttsQueue.isEmpty()) {
+					false
+				} else {
+					ttsQueue.values.forEach { info ->
+						info.addIgnoreReasons(reason)
+						NotifyList.updateInfo(info)
+					}
+					true
+				}
+			}
+			if (speaking) tts?.stop()
+		}
 	}
 
 	override fun onListenerDisconnected() {
@@ -679,6 +731,13 @@ class Service : NotificationListenerService() {
 		val isRunning: StateFlow<Boolean> = isInitialized
 		val isSuspendedFlow = getPrefStateFlow(KEY_IS_SUSPENDED, DEFAULT_IS_SUSPENDED)
 		val isSuspended get() = isSuspendedFlow.value
+
+		@Volatile private var instance: Service? = null
+
+		/** Stops the current read-aloud (volume key). No-op when nothing is being spoken. */
+		fun stopSpeaking() {
+			instance?.silenceAll(IgnoreReason.VOLUME_KEY)
+		}
 
 		private fun getTtsParams(settings: Settings) = Bundle().apply {
 			putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, settings.ttsStream!!)

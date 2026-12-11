@@ -22,9 +22,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.util.Log
-import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
-import com.pilot51.voicenotify.prefs.PreferenceHelper.DEFAULT_SHAKE_THRESHOLD
-import com.pilot51.voicenotify.prefs.PreferenceHelper.KEY_SHAKE_THRESHOLD
+import com.pilot51.voicenotify.prefs.PreferenceHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
@@ -34,7 +32,9 @@ class Shake(context: Context) : SensorEventListener {
 	private val manager = context.getSystemService(SENSOR_SERVICE) as SensorManager
 	private val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 	var onShake: (() -> Unit)? = null
-	private val _threshold = getPrefStateFlow(KEY_SHAKE_THRESHOLD, DEFAULT_SHAKE_THRESHOLD)
+	// 生效阈值由灵敏度滑条现算（PreferenceHelper.observeShakeEffectiveThreshold），
+	// 存量 shake_threshold 只表示开关（>0 为开），数值不再直接用。
+	private val _threshold = PreferenceHelper.observeShakeEffectiveThreshold()
 	private val threshold get() = _threshold.value
 	private var accelCurrent = 0f
 	private var accelLast = 0f

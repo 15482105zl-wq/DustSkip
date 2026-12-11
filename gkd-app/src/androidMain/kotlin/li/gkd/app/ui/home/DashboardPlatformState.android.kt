@@ -14,7 +14,6 @@ import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.priv.privilegeServiceStatusFlow
 import li.gkd.app.priv.uiAutomationFlow
 import li.gkd.app.service.A11yService
-import li.gkd.app.service.ActivityService
 import li.gkd.app.service.StatusService
 import li.gkd.app.settings.AppScopePolicy
 import li.gkd.app.settings.SettingsRepository
@@ -40,7 +39,6 @@ actual fun dashboardPlatformState(): DashboardPlatformState {
     val blockA11yApps by SettingsRepository.blockA11yAppList.collectAsStateWithLifecycle()
     val partial = topApp in AppScopePolicy.blockedA11y(settings, blockMatchApps, blockA11yApps)
     val restrictions by PermissionStates.appRestrictionsFlow.collectAsStateWithLifecycle()
-    val activity by ActivityService.isRunning.collectAsStateWithLifecycle()
     return DashboardPlatformState(
         a11y,
         automation != null,
@@ -55,7 +53,7 @@ actual fun dashboardPlatformState(): DashboardPlatformState {
             PrivilegeServiceStatus.Disconnected -> DashboardPrivilegeStatus.Disconnected
         },
         status,
-        activity,
+        false,
         restrictions.isNotEmpty(),
         topApp,
         capabilities,

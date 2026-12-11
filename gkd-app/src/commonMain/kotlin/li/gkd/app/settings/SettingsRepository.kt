@@ -22,12 +22,9 @@ import li.gkd.app.app.applicationScope
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.MatchInvalidationReason
 import li.gkd.app.matching.MatchingRuntime
-import li.gkd.app.model.isValidAppId
 import li.gkd.app.platform.requestAutomatorRestart
 import li.gkd.app.platform.requestCompanionServiceUpdate
 import li.gkd.app.storage.appStorage
-import li.gkd.selector.Selector
-import li.gkd.selector.SelectorCompileResult
 
 private class PreparedValueRestore(
     val begin: suspend () -> Unit,
@@ -162,46 +159,7 @@ private class PersistedValue<T>(
     }
 }
 
-enum class ScreenshotConfigResult {
-    Unchanged,
-    Saved,
-    InvalidApp,
-    InvalidSelector,
-}
-
 object SettingsRepository {
-    fun saveHttpServerPort(value: String): Boolean {
-        val port = value.toIntOrNull()?.takeIf { it in 1000..65535 } ?: return false
-        if (settings.value.httpServerPort != port) updateSettings { it.copy(httpServerPort = port) }
-        return true
-    }
-
-    fun saveCaptureScreenshotConfig(appId: String, eventSelector: String): ScreenshotConfigResult {
-        val current = settings.value
-        if (
-            appId == current.screenshotTargetAppId &&
-                eventSelector == current.screenshotEventSelector
-        ) {
-            return ScreenshotConfigResult.Unchanged
-        }
-        if (appId.isNotEmpty() && !appId.isValidAppId()) {
-            return ScreenshotConfigResult.InvalidApp
-        }
-        if (
-            eventSelector.isNotEmpty() &&
-                Selector.compile(eventSelector) is SelectorCompileResult.Failure
-        ) {
-            return ScreenshotConfigResult.InvalidSelector
-        }
-        updateSettings {
-            it.copy(
-                screenshotTargetAppId = appId,
-                screenshotEventSelector = eventSelector,
-            )
-        }
-        return ScreenshotConfigResult.Saved
-    }
-
     suspend fun saveActionToast(enabled: Boolean, useSystemToast: Boolean, text: String): Boolean {
         require(text.isNotEmpty() && text.length <= 64)
         val store = settings.value
@@ -275,7 +233,7 @@ object SettingsRepository {
                     .encodeToJsonElement(SettingsStore.serializer(), defaultSettings())
                     .jsonObject
                     .filterKeys { key ->
-                        key in setOf("actionToast", "customNotifTitle", "updateChannel")
+                        key in setOf("actionToast", "customNotifTitle")
                     } + json.parseToJsonElement(text).jsonObject,
             ),
         )

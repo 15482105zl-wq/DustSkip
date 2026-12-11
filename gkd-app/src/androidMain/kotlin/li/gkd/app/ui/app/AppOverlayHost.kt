@@ -2,19 +2,27 @@ package li.gkd.app.ui.app
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import li.gkd.app.MainActivity
+import li.gkd.app.model.findOption
 import li.gkd.app.priv.AutomationService
 import li.gkd.app.priv.uiAutomationOccupiedFlow
 import li.gkd.app.resources.*
 import li.gkd.app.service.A11yService
+import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkPlatformWarningDialogs
-import li.gkd.app.ui.component.GkTermsAcceptDialog
+import li.gkd.app.ui.home.dashboardPlatformState
+import li.gkd.app.ui.navigation.HomeRoute
+import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.LocalUiHost
+import li.gkd.app.ui.platform.ignoresBatteryOptimizations
+import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.util.ToastUtils
 import li.gkd.app.util.copyText
 
@@ -22,31 +30,55 @@ import li.gkd.app.util.copyText
 fun AppOverlayHost() {
     val activity = LocalUiHost.current
     val mainVm = activity.mainVm
-    if (!SettingsRepository.termsAccepted.collectAsStateWithLifecycle().value) {
-        GkTermsAcceptDialog(
-            onAccept = SettingsRepository::acceptTerms,
-            onError = { ToastUtils.show(it.message ?: it.toString()) },
-            onDisagree = { activity.finish() },
-        )
-    } else {
-        // Sheet
-        mainVm.subsSheet.Render()
+    // DustSkip：打开软件不弹使用声明（boss 定），条款在关于页可见
+    SetupGuideAutoOpen(mainVm)
+    // Sheet
+    mainVm.subsSheet.Render()
 
-        // Dialog
-        PlatformWarnings()
-        mainVm.dialogRequests.Render()
-        mainVm.githubUpload.Render(onCopy = ::copyText)
-        mainVm.updateStatus?.UpgradeDialog()
-        mainVm.subsLinkDialog.Render()
-        mainVm.ruleGroupState.Render(
-            navigator = mainVm.navigator,
-            openSubscription = mainVm.subsSheet::show,
-            ruleControl = mainVm.ruleControlDialog,
-            confirmDelete = mainVm::confirmDelete,
-        )
-        mainVm.ruleControlDialog.Render()
-        mainVm.textDialog.Render(onCopy = ::copyText)
-        mainVm.shareLog.Render(activity)
+    // Dialog
+    PlatformWarnings()
+    mainVm.dialogRequests.Render()
+    mainVm.updateStatus?.UpgradeDialog()
+    mainVm.subsLinkDialog.Render()
+    mainVm.ruleGroupState.Render(
+        navigator = mainVm.navigator,
+        openSubscription = mainVm.subsSheet::show,
+        ruleControl = mainVm.ruleControlDialog,
+        confirmDelete = mainVm::confirmDelete,
+    )
+    mainVm.ruleControlDialog.Render()
+    mainVm.textDialog.Render(onCopy = ::copyText)
+    mainVm.shareLog.Render(activity)
+}
+
+/**
+ * DustSkip 简化第一批（草稿 v1）：首次打开且权限没齐时直接进引导页。
+ * 电池状态首次刷新前是 null，等它有值再算，避免首帧误判。
+ * 只消费一次：不管这次权限齐不齐都把 setupGuideAutoShown 置 true，之后权限再被撤回也不自动跳，
+ * 首页权限卡仍是入口。
+ */
+@Composable
+private fun SetupGuideAutoOpen(mainVm: MainViewModel) {
+    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    val platform = dashboardPlatformState()
+    val listenerEnabled = notificationListenerEnabled()
+    val battery = ignoresBatteryOptimizations()
+    // 和首页权限卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
+    val a11yRequired =
+        AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
+    val remaining =
+        listOfNotNull(
+                if (a11yRequired) platform.a11yEnabled else null,
+                listenerEnabled,
+                battery,
+            )
+            .count { !it }
+    LaunchedEffect(store.setupGuideAutoShown, battery, remaining) {
+        if (store.setupGuideAutoShown || battery == null) return@LaunchedEffect
+        SettingsRepository.updateSettings { it.copy(setupGuideAutoShown = true) }
+        if (remaining > 0 && mainVm.navigator.topRoute is HomeRoute) {
+            mainVm.navigator.navigate(PermissionSetupRoute)
+        }
     }
 }
 

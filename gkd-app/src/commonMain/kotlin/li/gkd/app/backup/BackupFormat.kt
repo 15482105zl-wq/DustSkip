@@ -58,7 +58,6 @@ data class BackupSubsItem(
     val ctime: Long,
     val mtime: Long,
     val enable: Boolean = false,
-    val enableUpdate: Boolean = true,
     val order: Int,
     val updateUrl: String? = null,
 ) {
@@ -68,7 +67,6 @@ data class BackupSubsItem(
             ctime = ctime,
             mtime = mtime,
             enable = enable,
-            enableUpdate = enableUpdate,
             order = order,
             updateUrl = updateUrl,
         )
@@ -80,7 +78,6 @@ data class BackupSubsItem(
                 ctime = entity.ctime,
                 mtime = entity.mtime,
                 enable = entity.enable,
-                enableUpdate = entity.enableUpdate,
                 order = entity.order,
                 updateUrl = entity.updateUrl,
             )

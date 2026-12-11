@@ -24,7 +24,6 @@ import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.core.content.FileProvider
@@ -34,10 +33,6 @@ import com.pilot51.voicenotify.BuildConfig
 import com.pilot51.voicenotify.Constants.DEV_EMAIL
 import com.pilot51.voicenotify.R
 import com.pilot51.voicenotify.VNApplication.Companion.logFile
-import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
-import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
-import com.pilot51.voicenotify.prefs.PreferenceHelper.DEFAULT_SHAKE_THRESHOLD
-import com.pilot51.voicenotify.prefs.PreferenceHelper.KEY_SHAKE_THRESHOLD
 import com.pilot51.voicenotify.prefs.PreferenceHelper.dataFiles
 import com.pilot51.voicenotify.prefs.db.App
 import com.pilot51.voicenotify.prefs.db.AppDatabase
@@ -82,19 +77,6 @@ class PreferencesViewModel : ViewModel(), IPreferencesViewModel {
 				}
 			}
 		}
-	}
-
-	@Composable
-	override fun getShakeThreshold(): State<Int> {
-		return if (isPreview) {
-			remember { mutableIntStateOf(DEFAULT_SHAKE_THRESHOLD) }
-		} else {
-			getPrefStateFlow(KEY_SHAKE_THRESHOLD, 0).collectAsState()
-		}
-	}
-
-	override fun setShakeThreshold(threshold: Int?) {
-		setPref(KEY_SHAKE_THRESHOLD, threshold)
 	}
 
 	override fun getApp(appPkg: String) = runBlocking(Dispatchers.IO) {
@@ -309,11 +291,6 @@ interface IPreferencesViewModel {
 	val configuringSettingsComboState: MutableStateFlow<Settings>
 		get() = MutableStateFlow(Settings.defaults)
 
-	@Composable
-	fun getShakeThreshold(): State<Int> =
-		remember { mutableIntStateOf(DEFAULT_SHAKE_THRESHOLD) }
-
-	fun setShakeThreshold(threshold: Int?) {}
 
 	fun getApp(appPkg: String): App = App("app.package", "App Label", true)
 

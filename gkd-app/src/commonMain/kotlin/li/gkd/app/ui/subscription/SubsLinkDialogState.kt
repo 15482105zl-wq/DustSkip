@@ -41,7 +41,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import li.gkd.app.network.AppLinks
 import li.gkd.app.network.LocalNetworkUrls
 import li.gkd.app.permission.AppPermission
 import li.gkd.app.permission.PermissionRequester
@@ -50,8 +49,6 @@ import li.gkd.app.subscription.SubscriptionAddStage
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.ui.component.GkAlertDialog
-import li.gkd.app.ui.component.GkIconButton
-import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.autoFocus
 import li.gkd.app.ui.navigation.AppNavigator
 import li.gkd.app.util.ToastUtils
@@ -93,7 +90,10 @@ class SubsLinkDialogState(
     private fun submit(request: SubsLinkDialogRequest) {
         val value = request.value
         if (!LocalNetworkUrls.isNetworkUrl(value)) {
-            ToastUtils.show(Res.string.link_invalid.getSync())
+            // 非法链接：Toast + 行内红字双通道，和下载/解析失败一致。
+            val message = Res.string.link_invalid.getSync()
+            requestFlow.value = request.copy(error = message)
+            ToastUtils.show(message)
             return
         }
         if (value in request.existingUrls) {
@@ -124,7 +124,10 @@ class SubsLinkDialogState(
                 result.message()?.let { ToastUtils.show(it) }
                 complete(value)
             } else {
-                requestFlow.value = request.copy(error = result.message())
+                // 下载/解析失败：行内红字 + Toast 双通道，和非法链接一致。
+                val message = result.message()
+                requestFlow.value = request.copy(error = message)
+                message?.let { ToastUtils.show(it) }
             }
         }
     }
@@ -133,11 +136,6 @@ class SubsLinkDialogState(
         if (requestFlow.value?.stage == SubscriptionAddStage.Saving) return
         addingJob?.cancel()
         complete(null)
-    }
-
-    private fun openHelp() {
-        cancel()
-        navigator.openWebPage(AppLinks.SubscriptionHelp)
     }
 
     suspend fun request(initialValue: String = ""): String? {
@@ -186,26 +184,14 @@ class SubsLinkDialogState(
                 properties =
                     DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = !saving),
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text =
-                                if (editing) {
-                                    stringResource(Res.string.subscription_link)
-                                } else {
-                                    stringResource(Res.string.subscription_add)
-                                },
-                        )
-                        GkIconButton(
-                            imageVector = GkIcons.HelpOutline,
-                            contentDescription = stringResource(Res.string.subscription_help),
-                            enabled = !busy,
-                            onClick = ::openHelp,
-                        )
-                    }
+                    Text(
+                        text =
+                            if (editing) {
+                                stringResource(Res.string.subscription_link)
+                            } else {
+                                stringResource(Res.string.subscription_add)
+                            },
+                    )
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -6,9 +6,6 @@ import li.gkd.app.resources.*
 import org.jetbrains.compose.resources.StringResource
 
 enum class InspectionFailure(val errorCode: String, val messageResource: StringResource) {
-    SnapshotNotFound("SNAPSHOT_NOT_FOUND", Res.string.snapshot_not_found),
-    ScreenshotNotFound("SCREENSHOT_NOT_FOUND", Res.string.screenshot_not_found),
-    SnapshotMissingOrDeleted("SNAPSHOT_NOT_FOUND", Res.string.snapshot_missing_or_deleted),
     InvalidSelector("INVALID_SELECTOR", Res.string.selector_invalid),
     SelectorTypeError("INVALID_SELECTOR", Res.string.selector_type_error),
     AccessibilityUnavailable("ACCESSIBILITY_UNAVAILABLE", Res.string.service_not_connected),

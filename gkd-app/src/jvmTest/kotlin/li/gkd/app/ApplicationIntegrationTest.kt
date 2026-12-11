@@ -13,6 +13,7 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,6 @@ import li.gkd.app.app.openAppCatalog
 import li.gkd.app.backup.BackupManager
 import li.gkd.app.backup.assertBackupSnapshotConsistency
 import li.gkd.app.crash.assertCrashReports
-import li.gkd.app.external.assertExternalCalls
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.model.AppInfo
 import li.gkd.app.model.AppInventory
@@ -40,12 +40,8 @@ import li.gkd.app.record.assertRuntimeRecords
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleSwitchPolicyTest
 import li.gkd.app.settings.AutomatorMode
-import li.gkd.app.settings.GithubCookieStore
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.settings.SettingsRepositoryChecks
-import li.gkd.app.snapshot.SnapshotCaptureRepositoryTest
-import li.gkd.app.snapshot.SnapshotStoreTest
-import li.gkd.app.snapshot.assertSnapshotSharing
 import li.gkd.app.state.Loadable
 import li.gkd.app.storage.AppStorageLayout
 import li.gkd.app.storage.FileSource
@@ -65,10 +61,10 @@ import li.gkd.app.ui.home.BottomNavItem
 import li.gkd.app.ui.home.HomeState
 import li.gkd.app.ui.home.HomeViewModel
 import li.gkd.app.ui.navigation.AboutRoute
+import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.AppConfigRoute
 import li.gkd.app.ui.navigation.HomeRoute
-import li.gkd.app.ui.navigation.SnapshotPageRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.subscription.ActionLogViewModel
 import li.gkd.app.ui.subscription.AppConfigViewModel
@@ -176,14 +172,7 @@ class ApplicationIntegrationTest {
                     assertUpdateClient(session.resolve("update-client"))
                     assertManualUpdateIgnoresStoredVersions(runtime.toast)
                     assertCrashReports()
-                    assertCookiePersistence(appStorage().privateStore)
-                    assertExternalCalls()
                     RuleSwitchPolicyTest()
-                        .requestRejectsChangedSwitchesButAcceptsConcurrentPageAndOtherAppEdits()
-                    SnapshotCaptureRepositoryTest(appStorage()).runAll()
-                    SnapshotStoreTest(appStorage()).runAll()
-                    assertSnapshotSharing(appStorage())
-                    DesktopAppCatalogTest()
                         .profileReloadUsesSharedSelectionAndRecoversFromCorruptFile(
                             profileDir,
                         )
@@ -379,25 +368,6 @@ class ApplicationIntegrationTest {
         assertTrue(text.contains("assertLogCallerValues"), text)
     }
 
-    private suspend fun assertCookiePersistence(directory: File) {
-        val store = GithubCookieStore
-        val original = store.value.value
-        val blocked = directory.resolve("github_cookie.txt.tmp")
-        try {
-            store.save("old")
-            check(blocked.mkdir())
-            assertFailsWith<IOException> { store.save("new") }
-            assertEquals("old", store.value.value)
-            blocked.delete()
-            store.save("  new\r\n  ")
-            assertEquals("new", store.value.value)
-            assertEquals("new", directory.resolve("github_cookie.txt").readText())
-        } finally {
-            blocked.delete()
-            store.save(original)
-        }
-    }
-
     // Reordering persists array positions while preserving keys, order values and latest content.
     private suspend fun assertAppRuleReorderPersistence() {
         val id = SubscriptionIds.LOCAL
@@ -552,9 +522,9 @@ class ApplicationIntegrationTest {
                     androidx.lifecycle.ViewModelProvider.create(state)[MainViewModel::class]
                 kotlin.test.assertSame(vm, retrieved)
                 vm.navigator.navigate(AboutRoute)
-                vm.navigator.navigate(SnapshotPageRoute, replaced = true)
+                vm.navigator.navigate(MatchDebugRoute, replaced = true)
                 assertEquals(
-                    listOf(HomeRoute, SnapshotPageRoute),
+                    listOf(HomeRoute, MatchDebugRoute),
                     vm.navigator.backStack.map { it.route },
                 )
                 vm.navigator.pop()
@@ -567,9 +537,9 @@ class ApplicationIntegrationTest {
                 vm.navigator.bindHomeState(nextHome)
                 assertEquals(BottomNavItem.Settings, nextHome.selectedTab.value)
                 vm.navigator.navigate(AboutRoute)
-                state.handleGkdUri("gkd://page?tab=${BottomNavItem.AppList.key}")
+                state.handleGkdUri("gkd://page?tab=${BottomNavItem.VoiceNotify.key}")
                 assertEquals(HomeRoute, vm.navigator.topRoute)
-                assertEquals(BottomNavItem.AppList, nextHome.selectedTab.value)
+                assertEquals(BottomNavItem.VoiceNotify, nextHome.selectedTab.value)
                 kotlin.test.assertSame(vm, state.mainVm)
                 kotlin.test.assertSame(vm, MainViewModel.requireCurrent())
                 assertTrue(rootJob.isActive)
@@ -637,37 +607,23 @@ class ApplicationIntegrationTest {
 
     private suspend fun assertHomeLifecycle() {
         val owner = ViewModelStore()
-        val originalPowerWarning = SettingsRepository.settings.value.subsPowerWarn
         val first = SubsItem(id = 900001, order = 100, enable = true)
         val second = SubsItem(id = 900002, order = 101)
         try {
             val vm = HomeViewModel().also { owner.put("home", it) }
-            // A retained page keeps selection; both user and host tab changes clear it.
-            vm.homeState.selectTab(BottomNavItem.SubsManage)
-            vm.selection.select(first.id)
-            vm.homeState.clickTab(BottomNavItem.SubsManage)
-            assertEquals(setOf(first.id), vm.selection.state.value.selectedKeys)
-            assertEquals(
-                setOf(first.id),
-                (owner["home"] as HomeViewModel).selection.state.value.selectedKeys,
-            )
+            // 跳广告页的多选删除已拿掉，HomeViewModel 不再持有 selection；
+            // 这里只验订阅启用流程与 ViewModel 生命周期。
+            vm.homeState.selectTab(BottomNavItem.SkipAds)
             vm.homeState.clickTab(BottomNavItem.Settings)
-            assertFalse(vm.selection.state.value.active)
-            vm.homeState.selectTab(BottomNavItem.SubsManage)
-            vm.selection.select(second.id)
-            vm.homeState.selectTab(BottomNavItem.AppList)
-            assertFalse(vm.selection.state.value.active)
-            withTimeout(5_000) { vm.appsState.first { it.value?.apps?.size == 2 } }
-            withTimeout(5_000) { vm.latestState.first { it is Loadable.Ready } }
+            vm.homeState.selectTab(BottomNavItem.SkipAds)
+            vm.homeState.selectTab(BottomNavItem.VoiceNotify)
             withTimeout(5_000) { vm.subscriptionsState.first { it is Loadable.Ready } }
-            SettingsRepository.updateSettings { it.copy(subsPowerWarn = true) }
             // Do not wait for the presentation flow: commands must consult current persisted items.
             Db.subsItemDao.upsert(first, second)
             vm.requestSubscriptionEnabled(second, true)
-            assertEquals(second, vm.powerWarningItemFlow.value)
-            assertFalse(Db.subsItemDao.queryAll().single { it.id == second.id }.enable)
-            vm.confirmPowerWarning()
+            // 耗电提醒已删：开订阅不再弹提醒，直接启用，同时把其余远程订阅关掉（一次只能开一个）。
             assertTrue(Db.subsItemDao.queryAll().single { it.id == second.id }.enable)
+            assertFalse(Db.subsItemDao.queryAll().single { it.id == first.id }.enable)
             vm.requestSubscriptionEnabled(second, false)
             assertFalse(Db.subsItemDao.queryAll().single { it.id == second.id }.enable)
             assertTrue(vm.scope.coroutineContext[kotlinx.coroutines.Job]!!.isActive)
@@ -676,7 +632,6 @@ class ApplicationIntegrationTest {
         } finally {
             owner.clear()
             Db.subsItemDao.deleteById(first.id, second.id)
-            SettingsRepository.updateSettings { it.copy(subsPowerWarn = originalPowerWarning) }
         }
     }
 

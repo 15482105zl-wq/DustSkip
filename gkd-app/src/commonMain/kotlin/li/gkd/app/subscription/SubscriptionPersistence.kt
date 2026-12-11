@@ -29,6 +29,17 @@ object SubscriptionPersistence {
         insertItem: Boolean = false,
     ) {
         val previousBytes = files.readBytes(subscription.id)
+        // mtime 只在版本号真正前进时更新：同版本重保存（改链接、改规则内容）
+        // 不刷新时间，否则行里一直显示“今天已更新”，看不出规则是不是最新的。
+        // 没有旧文件（首次保存）也更新，mtime 就是这版规则的获得时间。
+        val previousVersion =
+            previousBytes?.let {
+                runCatching {
+                        RawSubscriptionParser.parse(it.decodeToString(), json5 = false).version
+                    }
+                    .getOrNull()
+            }
+        val versionAdvanced = previousVersion == null || subscription.version > previousVersion
         files.write(subscription)
         try {
             Db.withTransaction {
@@ -39,7 +50,9 @@ object SubscriptionPersistence {
                         Db.subsItemDao.update(newItem)
                     }
                 }
-                Db.subsItemDao.updateMtime(subscription.id, System.currentTimeMillis())
+                if (versionAdvanced) {
+                    Db.subsItemDao.updateMtime(subscription.id, System.currentTimeMillis())
+                }
                 cleanupConfigs(subscription)
             }
         } catch (e: Throwable) {

@@ -46,38 +46,83 @@ object SubscriptionRepository {
     val isBusy: Boolean
         get() = updating.value
 
+    private const val SUBS_667_PRIMARY_URL =
+        "https://gkd-subscription-667.pages.dev/gkd.json5"
+    private const val SUBS_667_LEGACY_URL = "https://gkd667.vv.ax/gkd.json5"
+
+    /**
+     * 667 订阅的后备更新地址（作者 Lin-arm 的 README 明示可用，按作者标注的顺序排）。
+     * 主地址打不开时按顺序依次尝试，只在运行时拉取，不随包分发文件。
+     */
+    private val subs667FallbackUrls =
+        listOf(
+            "https://fastly.jsdelivr.net/gh/Lin-arm/GKD_subscription@main/dist/gkd.json5",
+            "https://xget.xi-xu.me/gh/Lin-arm/GKD_subscription/raw/main/dist/gkd.json5",
+            "https://cdn.jsdelivr.net/gh/Lin-arm/GKD_subscription@main/dist/gkd.json5",
+            "https://raw.githubusercontent.com/Lin-arm/GKD_subscription/main/dist/gkd.json5",
+        )
+
     suspend fun existingUpdateUrls(): Set<String> =
         Db.subsItemDao.queryAll().mapNotNullTo(mutableSetOf()) { it.updateUrl }
 
     suspend fun initialize(defaults: SubscriptionDefaults) =
         withContext(Dispatchers.IO) {
-            updateMutex.withStateLock {
-                snapshotFlow.value = Loadable.Loading
-                try {
-                    refreshRawSubscriptions(
-                        items = Db.subsItemDao.queryAll(),
-                        previous = SubscriptionSnapshot(),
-                        creationDefaults = defaults,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    snapshotFlow.value = Loadable.Failure(e)
-                    throw e
+            // 首次安装时订阅表是空的：先记下来，后面只在首次安装种内置 667。
+            // 用户明确删掉 667 后表里还有本地订阅，不会重种。
+            val isFirstInstall =
+                updateMutex.withStateLock {
+                    snapshotFlow.value = Loadable.Loading
+                    try {
+                        migrate667UpdateUrl()
+                        val items = Db.subsItemDao.queryAll()
+                        refreshRawSubscriptions(
+                            items = items,
+                            previous = SubscriptionSnapshot(),
+                            creationDefaults = defaults,
+                        )
+                        items.isEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snapshotFlow.value = Loadable.Failure(e)
+                        throw e
+                    }
                 }
-            }
             ensureLocalSubscription(defaults.localName)
-            ensureEmbeddedSubscription()
+            ensureEmbeddedSubscription(isFirstInstall)
         }
 
     /**
-     * 内嵌订阅 seeding：数据库里没有 id 667 时，把 APK 资产里的快照落盘并启用，
-     * 开箱即跳广告。之后每天按 updateUrl 自动同步（运行时已有机制）。
+     * 存量迁移：库里 667 的链接还是已停用的 gkd667.vv.ax 时，换成直连地址。
+     * 只认准这一个死地址，用户自己改过的其它链接一概不动；换完下次启动就不再匹配，
+     * 所以是幂等的。迁移失败也不阻塞启动（兜底链本身也能让存量用户更新成功）。
+     * 调用方需已持有 updateMutex。
      */
-    private suspend fun ensureEmbeddedSubscription() =
+    private suspend fun migrate667UpdateUrl() {
+        try {
+            Db.subsItemDao.queryAll()
+                .firstOrNull { it.id == 667L && it.updateUrl == SUBS_667_LEGACY_URL }
+                ?.let {
+                    Db.subsItemDao.update(it.copy(updateUrl = SUBS_667_PRIMARY_URL))
+                    LogUtils.i("667 订阅链接已从 vv.ax 迁移到 pages.dev")
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LogUtils.i("667 订阅链接迁移失败: ${e.message}")
+        }
+    }
+
+    /**
+     * 内嵌订阅 seeding：只在首次安装种一次——数据库里没有 id 667 时，把 APK 资产里的快照
+     * 落盘并启用，开箱即跳广告。之后每天按 updateUrl 自动同步（运行时已有机制）。
+     * 用户明确删掉 667 后不再重种（那时表里已有本地订阅，不是首次安装）。
+     */
+    private suspend fun ensureEmbeddedSubscription(isFirstInstall: Boolean) =
         withContext(Dispatchers.IO) {
             updateMutex.withStateLock {
                 try {
+                    if (!isFirstInstall) return@withStateLock
                     val items = Db.subsItemDao.queryAll()
                     if (items.any { it.id == 667L }) return@withStateLock
                     val text = loadEmbeddedSubscriptionText() ?: return@withStateLock
@@ -88,7 +133,7 @@ object SubscriptionRepository {
                         newItem =
                             SubsItem(
                                 id = 667L,
-                                updateUrl = "https://gkd667.vv.ax/gkd.json5",
+                                updateUrl = SUBS_667_PRIMARY_URL,
                                 order = 1,
                                 enable = true,
                             ),
@@ -206,36 +251,42 @@ object SubscriptionRepository {
             }
         }
 
-    /** Returns false when enabling requires the user's power warning confirmation. */
-    suspend fun requestEnabled(id: Long, enabled: Boolean, confirmed: Boolean = false): Boolean =
+    /** Enables or disables a subscription. Always returns true. */
+    suspend fun requestEnabled(id: Long, enabled: Boolean): Boolean =
         updateMutex.withStateLock {
             val items = Db.subsItemDao.queryAll()
-            val item =
-                items.firstOrNull { it.id == id }
-                    ?: throw SubscriptionException(
-                        SubscriptionFailureReason.SubscriptionMissingId,
-                        listOf(id.toString()),
-                    )
-            if (
-                enabled &&
-                    !confirmed &&
-                    SettingsRepository.settings.value.subsPowerWarn &&
-                    !item.isLocal
-            ) {
-                val subscriptions = snapshotFlow.value.value?.subscriptions.orEmpty()
-                if (
-                    items.any {
-                        it.id != id &&
-                            it.enable &&
-                            !it.isLocal &&
-                            subscriptions[it.id]?.hasRule != false
-                    }
-                ) {
-                    return@withStateLock false
-                }
+            if (items.none { it.id == id }) {
+                throw SubscriptionException(
+                    SubscriptionFailureReason.SubscriptionMissingId,
+                    listOf(id.toString()),
+                )
             }
             Db.subsItemDao.updateEnable(id, enabled)
             true
+        }
+
+    /**
+     * 一次只能开一个：开某个订阅之前，先把其余已开的远程订阅关掉。
+     */
+    suspend fun disableOtherRemoteSubscriptions(exceptId: Long) =
+        updateMutex.withStateLock {
+            Db.subsItemDao.queryAll()
+                .filter { it.id != exceptId && it.enable && !it.isLocal }
+                .forEach { Db.subsItemDao.updateEnable(it.id, false) }
+        }
+
+    /**
+     * 启动时对一次账：多个远程订阅开着，就只留 keepId（默认 667）；
+     * 选中的那个没开时留第一个开着的，不会把订阅全关掉。
+     */
+    suspend fun reconcileSingleActiveSubscription(keepId: Long) =
+        updateMutex.withStateLock {
+            val enabledRemote = Db.subsItemDao.queryAll().filter { it.enable && !it.isLocal }
+            if (enabledRemote.size <= 1) return@withStateLock
+            val keep = enabledRemote.firstOrNull { it.id == keepId } ?: enabledRemote.first()
+            enabledRemote
+                .filter { it.id != keep.id }
+                .forEach { Db.subsItemDao.updateEnable(it.id, false) }
         }
 
     suspend fun saveWithItem(
@@ -448,7 +499,46 @@ object SubscriptionRepository {
                     return@tryWithStateLock
                 }
                 if (id != null) {
-                    val item = items.first { it.id == id }
+                    val item = items.firstOrNull { it.id == id }
+                    if (item == null) {
+                        result =
+                            SubscriptionResult.Failure(
+                                SubscriptionResult.FailureReason.NotFound,
+                            )
+                        return@tryWithStateLock
+                    }
+                    // 先下载校验新链接，通过后再写库：失败（下载不到、解析失败、
+                    // 指到别的订阅）不覆盖旧 URL，旧的好链接丢不了。
+                    onStage(SubscriptionAddStage.Downloading)
+                    val subscription =
+                        try {
+                            fetchRemoteSubscription(
+                                url,
+                                "Subscription edit failed",
+                                onParsing = { onStage(SubscriptionAddStage.Parsing) },
+                            ) {
+                                RawSubscriptionParser.parse(it)
+                            }
+                        } catch (e: SubscriptionException) {
+                            val reason =
+                                when (e.reason) {
+                                    SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed ->
+                                        SubscriptionResult.FailureReason.Download
+                                    SubscriptionFailureReason.TextParseFailed ->
+                                        SubscriptionResult.FailureReason.Parse
+                                    else -> throw e
+                                }
+                            result =
+                                SubscriptionResult.Failure(reason = reason, cause = e.cause)
+                            return@tryWithStateLock
+                        }
+                    if (subscription.id != id) {
+                        result =
+                            SubscriptionResult.Failure(
+                                reason = SubscriptionResult.FailureReason.IdMismatch,
+                            )
+                        return@tryWithStateLock
+                    }
                     Db.subsItemDao.update(item.copy(updateUrl = url))
                     result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Modified)
                     return@tryWithStateLock
@@ -493,7 +583,14 @@ object SubscriptionRepository {
                     SubsItem(
                         id = subscription.id,
                         updateUrl = url,
-                        order = if (items.isEmpty()) 1 else items.maxOf { it.order } + 1,
+                        // 667 重加时 order 回 1，回到最上面。
+                        order =
+                            if (subscription.id == 667L) 1
+                            else if (items.isEmpty()) 1
+                            else items.maxOf { it.order } + 1,
+                        // 新加的订阅加完就能用：内置 667 种子时就是启用状态，新加的不能一生下来就关着，
+                        // 否则跳广告页整页灰掉、规则全不可用，用户还得自己去找“使用”开关。
+                        enable = true,
                     )
                 onStage(SubscriptionAddStage.Saving)
                 try {
@@ -511,6 +608,11 @@ object SubscriptionRepository {
                         )
                     return@tryWithStateLock
                 }
+                // 一次只能开一个：新订阅已启用，把其余开着的远程订阅关掉。
+                // 放保存成功之后，保存失败时不动旧状态。已在 updateMutex 锁里，直接调 DAO，
+                // 不能再调 disableOtherRemoteSubscriptions（它自己又加锁，会死锁）。
+                items.filter { it.enable && !it.isLocal }
+                    .forEach { Db.subsItemDao.updateEnable(it.id, false) }
                 result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Added)
             }
             if (!acquired) return@withContext SubscriptionResult.Busy
@@ -742,14 +844,46 @@ object SubscriptionRepository {
                 ))
     }
 
+    /**
+     * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 4 个后备），全部失败才报错，
+     * 这样主地址挂了也能更新。其它订阅只用自己的 updateUrl。
+     * 后备链只在 updateUrl 仍是官方主地址时挂：用户改成自定义链接后，主链失败就
+     * 直接报错，不再静默从官方上游拉回官方内容。
+     */
     private suspend fun fetchUpdate(entry: UpdateEntry): RawSubscription? {
         val item = entry.subsItem
         val current = entry.subscription
         val itemUpdateUrl = item.updateUrl ?: return null
         if (!SubscriptionIds.isRemote(item.id)) return null
+        val candidates =
+            if (item.id == 667L && itemUpdateUrl == SUBS_667_PRIMARY_URL) {
+                listOf(itemUpdateUrl) + subs667FallbackUrls
+            } else {
+                listOf(itemUpdateUrl)
+            }
+        var lastError: Exception? = null
+        for (url in candidates) {
+            try {
+                return fetchUpdateFromUrl(item, current, url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                LogUtils.w("Subscription update fallback subsId=${item.id} url=$url: ${e.message}")
+            }
+        }
+        throw lastError
+            ?: SubscriptionException(SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed)
+    }
+
+    private suspend fun fetchUpdateFromUrl(
+        item: SubsItem,
+        current: RawSubscription?,
+        updateUrl: String,
+    ): RawSubscription? {
         val checkUrl =
             current?.checkUpdateUrl?.let { check ->
-                runCatching { URI(itemUpdateUrl).resolve(check).toString() }.getOrNull()
+                runCatching { URI(updateUrl).resolve(check).toString() }.getOrNull()
             }
         if (checkUrl != null) {
             val operation = "Subscription version check failed subsId=${item.id}"
@@ -768,7 +902,7 @@ object SubscriptionRepository {
             }
         }
         val subscription =
-            fetchRemoteSubscription(itemUpdateUrl, "Subscription update failed subsId=${item.id}") {
+            fetchRemoteSubscription(updateUrl, "Subscription update failed subsId=${item.id}") {
                 RawSubscriptionParser.parse(it)
             }
         if (subscription.id != item.id) {

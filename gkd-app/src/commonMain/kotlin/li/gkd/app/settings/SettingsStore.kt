@@ -29,13 +29,13 @@ data class SettingsStore(
     val autoSaveSnapshotToDownloads: Boolean = false,
     val enableDarkTheme: Boolean? = null,
     val languageTag: String? = null,
+    // 仅桌面端使用：Android 侧固定绿色主题，不读这个值（见 Theme.kt）。
     val enableDynamicColor: Boolean = true,
     val useSystemToast: Boolean = false,
     val useCustomNotifText: Boolean = false,
     val useCustomNotifSubtitle: Boolean = false,
     val customNotifTitle: String = "GKD",
     val customNotifText: String = "",
-    val updateChannel: Int = UpdateChannel.Stable.value,
     val appSort: Int = AppSort.ByUsedTime.value,
     val showBlockApp: Boolean = true,
     val appRuleSort: Int = RuleSort.ByDefault.value,
@@ -51,7 +51,6 @@ data class SettingsStore(
     val subsExcludeSort: Int = AppSort.ByUsedTime.value,
     val subsExcludeShowBlockApp: Boolean = true,
     val subsExcludeShowInnerDisabledApp: Boolean = true,
-    val subsPowerWarn: Boolean = true,
     val enableBlockA11yAppList: Boolean = false,
     val blockA11yAppListFollowMatch: Boolean = true,
     @SerialName("a11yAppSort") val serviceScopeAppSort: Int = AppSort.ByUsedTime.value,
@@ -60,6 +59,10 @@ data class SettingsStore(
     val subsExcludeAppGroupType: Int = appGroupType,
     val showDisabledRule: Boolean = true,
     val snapshotDisplayMode: Int = SnapshotDisplayMode.ByTime.value,
+    // 简化方案草稿 v1：首次打开自动进引导页的机会是否已消费过（只进一次）
+    val setupGuideAutoShown: Boolean = false,
+    // 朗读页静音设置：音量静音开关，开着时按音量上/下键停止播报。
+    val volumeKeySilence: Boolean = true,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

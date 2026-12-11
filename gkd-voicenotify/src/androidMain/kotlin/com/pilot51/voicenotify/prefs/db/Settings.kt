@@ -149,7 +149,7 @@ data class Settings(
 		const val DEFAULT_TTS_STRING = "${TTS_APP_LABEL}\n${TTS_CONTENT_TITLE}\n${TTS_CONTENT_TEXT}"
 		const val DEFAULT_SPEAK_EMOJIS = true
 		const val DEFAULT_MAX_LENGTH = 500
-		const val DEFAULT_TTS_STREAM = AudioManager.STREAM_MUSIC
+		const val DEFAULT_TTS_STREAM = AudioManager.STREAM_NOTIFICATION
 		val defaults get() = Settings(
 			id = 1,
 			appPackage = null,

@@ -18,7 +18,6 @@ import li.gkd.app.model.ActionResult
 import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.priv.toHidden
 import li.gkd.app.service.A11yService
-import li.gkd.app.service.TrackService
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.subscription.PositionCalculationException
 import li.gkd.app.subscription.PositionError
@@ -75,7 +74,6 @@ sealed class ActionPerformer(val action: String) {
             locationProps: RawSubscription.LocationProps,
             captureInputs: Boolean,
         ): ActionResult {
-            TrackService.addA11yNodePosition(node)
             return ActionResult(
                 action = action,
                 result =
@@ -97,7 +95,6 @@ sealed class ActionPerformer(val action: String) {
             coordinateBoundsFailure(action, position, "position")?.let {
                 return it
             }
-            TrackService.addXyPosition(x, y)
             val durationMillis = ViewConfiguration.getTapTimeout().toLong()
             return ActionResult(
                 action = action,
@@ -148,7 +145,6 @@ sealed class ActionPerformer(val action: String) {
             locationProps: RawSubscription.LocationProps,
             captureInputs: Boolean,
         ): ActionResult {
-            TrackService.addA11yNodePosition(node)
             return ActionResult(
                 action = action,
                 result =
@@ -178,7 +174,6 @@ sealed class ActionPerformer(val action: String) {
             coordinateBoundsFailure(action, position, "position")?.let {
                 return it
             }
-            TrackService.addXyPosition(x, y)
             return ActionResult(
                 action = action,
                 result =
@@ -260,7 +255,6 @@ sealed class ActionPerformer(val action: String) {
             coordinateBoundsFailure(action, endP, "swipeArg.end")?.let {
                 return it
             }
-            TrackService.addSwipePosition(startX, startY, endX, endY, swipeArg.duration)
             val injected =
                 privilegeContextFlow.value?.let { privilege ->
                     observeActionOperation("PrivilegedSwipe") {

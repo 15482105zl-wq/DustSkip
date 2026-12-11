@@ -5,21 +5,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import li.gkd.app.app.AppInfoRepository
-import li.gkd.app.rule.ruleGroupState
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
-import li.gkd.app.ui.component.MultiSelectionState
 import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.state.BaseViewModel
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -36,8 +30,6 @@ class HomeViewModel : BaseViewModel() {
         settingsDialogVisible.value = value
     }
 
-    val selection = MultiSelectionState<Long>()
-
     val backupDialog: StateFlow<BackupDialog?>
         field = MutableStateFlow(null)
 
@@ -52,76 +44,17 @@ class HomeViewModel : BaseViewModel() {
         showRestrictionDetails.value = value
     }
 
-    val appListState: StateFlow<AppListPageState>
-        field = MutableStateFlow(AppListPageState())
-
     init {
+        // 启动时对一次账：多个订阅开着就只留 667，667 没开就留第一个开着的，其余关掉。
         scope.launch {
-            appListState
-                .map { it.search }
-                .distinctUntilChanged()
-                .debounce(200)
-                .collect { query ->
-                    appListState.update { it.copy(query = query.trim()) }
-                }
+            SubscriptionRepository.reconcileSingleActiveSubscription(667L)
         }
     }
 
-    fun setAppSearchText(value: String) {
-        appListState.update { it.copy(search = value) }
-    }
-
-    fun closeAppSearch() {
-        appListState.update { it.copy(search = "", searchOpen = false) }
-    }
-
-    fun toggleAppSearch() {
-        appListState.update {
-            if (!it.searchOpen) it.copy(searchOpen = true)
-            else if (it.search.isEmpty()) it.copy(searchOpen = false) else it.copy(search = "")
-        }
-    }
-
-    fun toggleAppListEdit(blocked: Set<String>) {
-        appListState.update {
-            it.copy(editingFilter = if (it.editingFilter == null) blocked else null)
-        }
-    }
-
-    fun closeAppListEdit() {
-        appListState.update { it.copy(editingFilter = null) }
-    }
-
-    fun leaveAppList() {
-        appListState.update {
-            it.copy(searchOpen = it.searchOpen && it.search.isNotEmpty(), editingFilter = null)
-        }
-    }
-
-    val homeState =
-        HomeState(
-            onTabChanged = { tab ->
-                if (tab != BottomNavItem.SubsManage) selection.clear()
-            },
-        )
-    val latestState =
-        HomeDataSources.observeLatest()
+    val homeState = HomeState()
+    val todayCountState =
+        HomeDataSources.observeTodayCount()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
-
-    val appsState =
-        AppListSources.observe(
-                AppInfoRepository.state,
-                ruleGroupState,
-                Db.actionLogDao.queryLatestUniqueAppIds(),
-                Db.appLastVisitDao.query(),
-                Db.ruleTriggerStatsDao.observe(),
-                globalGroupCounts = { it.groups.appIdToGlobalGroupCount },
-                appGroups = { it.groups.appIdToAllGroups },
-            )
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
-
-    val powerWarningItemFlow: StateFlow<SubsItem?>
-        field = MutableStateFlow(null)
 
     val subscriptionsState: StateFlow<Loadable<SubsManageUiState>> =
         SubscriptionRepository.snapshotFlow
@@ -159,10 +92,6 @@ class HomeViewModel : BaseViewModel() {
         SettingsRepository.updateSettings { it.copy(updateSubsInterval = value) }
     }
 
-    fun setPowerWarningEnabled(enabled: Boolean) {
-        SettingsRepository.updateSettings { it.copy(subsPowerWarn = enabled) }
-    }
-
     fun toggleMatching() {
         SettingsRepository.updateSettings { it.copy(enableMatch = !it.enableMatch) }
     }
@@ -173,24 +102,20 @@ class HomeViewModel : BaseViewModel() {
 
     suspend fun refreshSubscriptions() = SubscriptionRepository.refresh()
 
+    suspend fun refreshSubscription(id: Long) = SubscriptionRepository.refresh(id)
+
     suspend fun deleteSubscriptions(ids: Set<Long>): SubscriptionResult =
-        SubscriptionRepository.delete(*(ids - SubscriptionIds.LOCAL).toLongArray())
+        SubscriptionRepository.delete(
+            *(ids.filter { !SubscriptionIds.isLocal(it) }.toLongArray()),
+        )
 
     suspend fun updateOrder(items: List<SubsItem>) = Db.subsItemDao.batchUpdateOrder(items)
 
     suspend fun requestSubscriptionEnabled(item: SubsItem, enabled: Boolean) {
-        if (!SubscriptionRepository.requestEnabled(item.id, enabled)) {
-            powerWarningItemFlow.value = item
+        if (enabled) {
+            // 一次只能开一个：开这个之前，先把其余远程订阅关掉。
+            SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
         }
-    }
-
-    fun dismissPowerWarning() {
-        powerWarningItemFlow.value = null
-    }
-
-    suspend fun confirmPowerWarning() {
-        val item = powerWarningItemFlow.value ?: return
-        powerWarningItemFlow.value = null
-        SubscriptionRepository.requestEnabled(item.id, true, confirmed = true)
+        SubscriptionRepository.requestEnabled(item.id, enabled)
     }
 }

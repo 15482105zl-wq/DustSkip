@@ -66,10 +66,7 @@ import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.record.addActionLog
 import li.gkd.app.rule.*
 import li.gkd.app.rule.ResolvedRule
-import li.gkd.app.service.EventService
 import li.gkd.app.settings.SettingsRepository
-import li.gkd.app.snapshot.captureScreenshotOnEvent
-import li.gkd.app.subscription.refreshSubscriptionsOnLauncher
 import li.gkd.app.util.AndroidTarget
 import li.gkd.app.util.AndroidToastUtils
 import li.gkd.app.util.Constants
@@ -259,10 +256,6 @@ class AndroidMatchHost(private val service: AndroidAutomationSession) {
             )
         val now = monotonicTimeMillis()
         val primaryDisplay = !AndroidTarget.TIRAMISU || event.displayId == Display.DEFAULT_DISPLAY
-        if (primaryDisplay) {
-            if (event.eventType == STATE_CHANGED) captureScreenshotOnEvent(event)
-            if (event.packageName == launcherAppId) refreshSubscriptionsOnLauncher()
-        }
         val accepted =
             MatchingRuntime.inputs.acceptAccessibility(
                 key,
@@ -287,7 +280,6 @@ class AndroidMatchHost(private val service: AndroidAutomationSession) {
                     coordinator.diagnostics.entry("event", "event_metadata_unavailable")
                     return
                 }
-        EventService.logEvent(event)
         if (META.debuggable) {
             Log.d(
                 "onNewA11yEvent",

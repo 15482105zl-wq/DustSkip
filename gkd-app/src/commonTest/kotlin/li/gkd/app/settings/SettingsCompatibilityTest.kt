@@ -77,7 +77,6 @@ class SettingsCompatibilityTest {
         assertEquals(0, defaults.appRuleSort)
         assertEquals(0, defaults.appRuleSummaryDisplayMode)
         assertEquals(0, defaults.subsAppRuleDisplayMode)
-        assertEquals(0, defaults.updateChannel)
         assertEquals(1, defaults.snapshotDisplayMode)
         val inherited = Json.decodeFromString<SettingsStore>("""{"appGroupType":7}""")
         assertEquals(7, inherited.serviceScopeAppGroupType)

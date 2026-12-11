@@ -56,3 +56,4 @@ private class GkdPrivilegeUiViewModel(
         return true
     }
 }
+
