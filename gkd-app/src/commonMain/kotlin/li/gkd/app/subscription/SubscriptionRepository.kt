@@ -564,9 +564,6 @@ object SubscriptionRepository {
                         id = subscription.id,
                         updateUrl = url,
                         order = if (items.isEmpty()) 1 else items.maxOf { it.order } + 1,
-                        // 新加的订阅加完就能用：内置 667 种子时就是启用状态，新加的不能一生下来就关着，
-                        // 否则跳广告页整页灰掉、规则全不可用，用户还得自己去找“使用”开关。
-                        enable = true,
                     )
                 onStage(SubscriptionAddStage.Saving)
                 try {
@@ -584,11 +581,6 @@ object SubscriptionRepository {
                         )
                     return@tryWithStateLock
                 }
-                // 一次只能开一个：新订阅已启用，把其余开着的远程订阅关掉。
-                // 放保存成功之后，保存失败时不动旧状态。已在 updateMutex 锁里，直接调 DAO，
-                // 不能再调 disableOtherRemoteSubscriptions（它自己又加锁，会死锁）。
-                items.filter { it.enable && !it.isLocal }
-                    .forEach { Db.subsItemDao.updateEnable(it.id, false) }
                 result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Added)
             }
             if (!acquired) return@withContext SubscriptionResult.Busy
