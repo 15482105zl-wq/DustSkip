@@ -3,12 +3,12 @@ package li.gkd.app.network
 object AppLinks {
     const val Home = "https://gkd.li"
     const val OfficialSite = "https://dustan.lovable.app"
-    const val Repository = "https://github.com/15482105zl-wq/gkd"
-    const val Issues = "https://github.com/15482105zl-wq/gkd/issues"
+    const val Repository = "https://github.com/15482105zl-wq/DustSkip"
+    const val Issues = "https://github.com/15482105zl-wq/DustSkip/issues"
     const val Github = "https://github.com"
     const val PrivilegeRepository = "$Github/priv-kit/priv-kit"
     const val WebView2Download = "https://developer.microsoft.com/microsoft-edge/webview2/"
-    const val StableUpdate = "https://cdn.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json"
+    const val StableUpdate = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json"
     const val DocConfig = "https://registry.npmmirror.com/@gkd-kit/docs/latest/files/_config.json"
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =

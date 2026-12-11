@@ -108,5 +108,7 @@ jobs:
           git commit -m "update/index.json 升到 ${TAG}（${version_name}）"
           git push origin main
           curl -s "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/update/index.json"
+          # 旧仓库名也要清：已发布的 1.1.0 读的是旧地址，这行长期保留
+          curl -s "https://purge.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json"
           echo
           echo "已提交并清缓存"
