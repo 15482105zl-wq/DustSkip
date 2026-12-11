@@ -35,10 +35,6 @@ fun GkVersionInfoDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column {
-                        Text(text = stringResource(Res.string.build_channel))
-                        Text(text = channel)
-                    }
-                    Column {
                         Text(text = stringResource(Res.string.version_code))
                         Text(text = versionCode)
                     }

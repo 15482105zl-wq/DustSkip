@@ -34,7 +34,7 @@ actual fun UiHost.GkShareAppDialog(
             append(stringResource(Res.string.apk_google_services_required))
             withLink(
                 LinkAnnotation.Url(
-                    AppLinks.GoogleServicesHelp,
+                    AppLinks.OfficialSite,
                     TextLinkStyles(
                         style =
                             SpanStyle(

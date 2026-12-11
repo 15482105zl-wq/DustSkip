@@ -52,11 +52,11 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 首页和工作模式页共用的两张工作模式卡：无障碍在上，自动化在下。
+ * 工作模式页的两张工作模式卡：无障碍在上，自动化在下。
  * 两张卡默认都收起，点开才展开；当前模式用卡头的单选钮标记。
  * 点卡身只展开/收起，切换只走卡头的单选钮；特权服务入口在工作模式页两张卡下面，不在卡里。
  * 点选自动化时要先走特权服务配对教程，无障碍卡里的“去开启”先弹确认再进系统设置，
- * 这两个弹窗都归这份组件管，两处用法完全一样。
+ * 这两个弹窗都归这份组件管。
  */
 @Composable
 fun GkWorkModeCards(

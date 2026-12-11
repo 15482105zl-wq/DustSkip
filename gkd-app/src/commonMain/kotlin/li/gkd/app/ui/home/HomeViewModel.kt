@@ -56,9 +56,6 @@ class HomeViewModel : BaseViewModel() {
         HomeDataSources.observeTodayCount()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
 
-    val powerWarningItemFlow: StateFlow<SubsItem?>
-        field = MutableStateFlow(null)
-
     val subscriptionsState: StateFlow<Loadable<SubsManageUiState>> =
         SubscriptionRepository.snapshotFlow
             .flatMapLatest { snapshotState ->
@@ -95,10 +92,6 @@ class HomeViewModel : BaseViewModel() {
         SettingsRepository.updateSettings { it.copy(updateSubsInterval = value) }
     }
 
-    fun setPowerWarningEnabled(enabled: Boolean) {
-        SettingsRepository.updateSettings { it.copy(subsPowerWarn = enabled) }
-    }
-
     fun toggleMatching() {
         SettingsRepository.updateSettings { it.copy(enableMatch = !it.enableMatch) }
     }
@@ -112,7 +105,9 @@ class HomeViewModel : BaseViewModel() {
     suspend fun refreshSubscription(id: Long) = SubscriptionRepository.refresh(id)
 
     suspend fun deleteSubscriptions(ids: Set<Long>): SubscriptionResult =
-        SubscriptionRepository.delete(*(ids - SubscriptionIds.LOCAL).toLongArray())
+        SubscriptionRepository.delete(
+            *(ids.filter { !SubscriptionIds.isLocal(it) }.toLongArray()),
+        )
 
     suspend fun updateOrder(items: List<SubsItem>) = Db.subsItemDao.batchUpdateOrder(items)
 
@@ -121,20 +116,6 @@ class HomeViewModel : BaseViewModel() {
             // 一次只能开一个：开这个之前，先把其余远程订阅关掉。
             SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
         }
-        if (!SubscriptionRepository.requestEnabled(item.id, enabled)) {
-            powerWarningItemFlow.value = item
-        }
-    }
-
-    fun dismissPowerWarning() {
-        powerWarningItemFlow.value = null
-    }
-
-    suspend fun confirmPowerWarning() {
-        val item = powerWarningItemFlow.value ?: return
-        powerWarningItemFlow.value = null
-        // 提醒是关别人之前弹出来的：确认启用前，同样先把其余远程订阅关掉。
-        SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
-        SubscriptionRepository.requestEnabled(item.id, true, confirmed = true)
+        SubscriptionRepository.requestEnabled(item.id, enabled)
     }
 }

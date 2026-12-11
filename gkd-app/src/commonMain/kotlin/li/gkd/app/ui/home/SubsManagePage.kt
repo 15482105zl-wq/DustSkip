@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +39,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -58,7 +58,6 @@ import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.subscription.matchesSearch
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
-import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkAppBarTextField
 import li.gkd.app.ui.component.GkAppFilterContent
 import li.gkd.app.ui.component.GkAppNameText
@@ -75,7 +74,6 @@ import li.gkd.app.ui.component.GkSubscriptionActions
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTextMenu
-import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkPageBottomSpace
 import li.gkd.app.ui.component.rememberPinnedListScrollState
@@ -91,6 +89,7 @@ import li.gkd.app.ui.option.UpdateTimeOption
 import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
+import li.gkd.app.ui.subscription.SubsAppListUiState
 import li.gkd.app.ui.subscription.SubsAppListViewModel
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.app.ui.subscription.filterSubsApps
@@ -102,8 +101,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除，长按可拖拽排序），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
- * 配置教程），搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
+ * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除，长按可拖拽排序），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅），搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
  * 下面列表显示开着的那个远程订阅，没有开着的就显示空态；点订阅行打开它的详情。
  */
 @Composable
@@ -123,7 +121,6 @@ fun subsManagePage(
     val enabledId = enabledItem?.id
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
-    val powerWarningItem by vm.powerWarningItemFlow.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val settingsDialogVisible by vm.settingsDialogVisible.collectAsStateWithLifecycle()
 
@@ -136,12 +133,6 @@ fun subsManagePage(
                 title = stringResource(Res.string.subscriptions_update),
                 option = UpdateTimeOption.objects.findOption(store.updateSubsInterval),
                 onOptionChange = { vm.setUpdateInterval(it.value) },
-            )
-            GkTextSwitch(
-                title = stringResource(Res.string.subscription_battery_warning),
-                subtitle = stringResource(Res.string.subscription_battery_warning_setting),
-                checked = store.subsPowerWarn,
-                onCheckedChange = vm::setPowerWarningEnabled,
             )
         }
     }
@@ -189,47 +180,24 @@ fun subsManagePage(
         }
     }
 
-    // 耗电提醒（上游原有的）：一次只能开一个，开之前先把其余的关掉，
-    // 所以一般不再出现；万一出现了，确认了才真的启用。
-    powerWarningItem?.let { item ->
-        GkAlertDialog(
-            title = { Text(text = stringResource(Res.string.subscription_battery_warning)) },
-            text = {
-                Column {
-                    Text(text = stringResource(Res.string.subscription_multiple_enabled_warning))
-                    Text(text = stringResource(Res.string.subscription_battery_help))
-                }
-            },
-            onDismissRequest = {},
-            confirmButton = {
-                TextButton(
-                    onClick = { vm.scope.launchUi { vm.confirmPowerWarning() } },
-                    colors =
-                        ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                ) {
-                    Text(text = stringResource(Res.string.enable_anyway))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = vm::dismissPowerWarning) {
-                    Text(text = stringResource(Res.string.action_cancel))
-                }
-            },
-        )
-    }
-
+    // 没开着的订阅就不建应用列表 VM：之前这里用 667 兜底，667 已删时 VM 走失败态、关着时白白加载一份。
     val appListVm =
-        viewModel(key = "subs-app-list-$enabledId") {
-            SubsAppListViewModel(SubsAppListRoute(enabledId ?: 667L))
+        if (enabledId != null) {
+            viewModel(key = "subs-app-list-$enabledId") {
+                SubsAppListViewModel(SubsAppListRoute(enabledId))
+            }
+        } else {
+            null
         }
-    val scope = appListVm.scope
-    val appListState by appListVm.uiState.collectAsStateWithLifecycle()
+    val scope = appListVm?.scope
+    val appListState by (appListVm?.uiState
+        ?: remember { MutableStateFlow<Loadable<SubsAppListUiState>>(Loadable.Loading) })
+        .collectAsStateWithLifecycle()
     val environment = rememberRuleControlEnvironment()
     val appInfoMap = environment.apps
     val visits = rememberVisitOrder()
-    val searchStr by appListVm.searchStr.collectAsStateWithLifecycle()
+    val searchStr by appListVm?.searchStr?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf("") }
     val appState = appListState.value
     val configIndex = remember(appState?.configs) { appState?.configs?.let(::RuleConfigIndex) }
     val sortedApps =
@@ -596,14 +564,14 @@ fun subsManagePage(
                             Spacer(modifier = Modifier.width(8.dp))
                             GkAppBarTextField(
                                 value = searchStr,
-                                onValueChange = appListVm::setSearchStr,
+                                onValueChange = { appListVm?.setSearchStr(it) },
                                 hint = stringResource(Res.string.app_search_hint),
                                 modifier = Modifier.weight(1f),
                             )
                             if (searchStr.isNotEmpty()) {
                                 GkIconButton(
                                     imageVector = GkIcons.Close,
-                                    onClick = { appListVm.setSearchStr("") },
+                                    onClick = { appListVm?.setSearchStr("") },
                                 )
                             }
                             GkFilterIconButton(
@@ -676,11 +644,13 @@ fun subsManagePage(
                                 },
                                 onSettingChange = { setting ->
                                     val request =
-                                        appListVm.prepareSwitches(appState, setOf(app.id))
-                                    scope.launchUi {
-                                        appListVm.applySwitches(request, setting)
-                                            .failureMessage()
-                                            ?.let { ToastUtils.show(it) }
+                                        appListVm?.prepareSwitches(appState, setOf(app.id))
+                                    scope?.launchUi {
+                                        if (request != null) {
+                                            appListVm?.applySwitches(request, setting)
+                                                ?.failureMessage()
+                                                ?.let { ToastUtils.show(it) }
+                                        }
                                     }
                                 },
                             )
@@ -691,7 +661,9 @@ fun subsManagePage(
                     item("apps-empty") {
                         GkEmptyState(
                             text =
-                                if (searchStr.isNotEmpty())
+                                if (appListState is Loadable.Failure)
+                                    stringResource(Res.string.subscription_load_failed)
+                                else if (searchStr.isNotEmpty())
                                     stringResource(Res.string.search_no_results)
                                 else stringResource(Res.string.rules_empty),
                         )
@@ -703,7 +675,7 @@ fun subsManagePage(
     }
 }
 
-/** 一行一个订阅：名字、版本和更新时间、小的立即更新、使用开关、编辑；非内置的还有红色删除。长按卡片可拖拽排序。 */
+/** 一行一个订阅：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除。长按卡片可拖拽排序。 */
 @Composable
 private fun SubsRow(
     item: SubsItem,

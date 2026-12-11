@@ -51,7 +51,6 @@ import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
 import li.gkd.app.subscription.RawSubscription
 import li.gkd.db.SubsItem
-import li.gkd.app.model.findOption
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleGroupSummary
@@ -110,7 +109,7 @@ fun dashboardSummary(groups: RuleGroupSummary): String? =
         .joinToString("/")
         .takeIf { it.isNotEmpty() }
 
-/** 首页顶部 hero 卡：浅绿磨砂卡 + 绿渐变 D + 深绿字（按批准的设计预览）。上半部分是状态和订阅，下半部分是今日跳过次数和省下的时间，次数没加载出来时下半部分和分隔线都不显示。 */
+/** 首页顶部 hero 卡：浅绿磨砂卡 + 绿渐变 D + 深绿字（按批准的设计预览）。上半部分是状态和订阅，下半部分是今日跳过次数和省下的时间，加载中时下半部分和分隔线都不显示，加载失败时显示占位“—”。 */
 @Composable
 private fun HeroCard(
     status: String,
@@ -156,7 +155,8 @@ private fun HeroCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (heroSubItem != null) {
+                    // 快照缺失时不显示裸 id：667 有固定名可以显示，其余订阅等快照回来再显示这行。
+                    if (heroSubItem != null && (heroSubItem.id == 667L || heroSubRaw != null)) {
                         Text(
                             text =
                                 stringResource(
@@ -170,12 +170,16 @@ private fun HeroCard(
                     }
                 }
             }
-            if (todayCount is Loadable.Ready) {
+            if (todayCount is Loadable.Ready || todayCount is Loadable.Failure) {
                 val actionLogLabel = stringResource(Res.string.action_log_open)
                 // 省下的时间：每次跳过按 5 秒算，不足 60 秒显示秒，否则显示分钟（向下取整）。
-                val savedSeconds = todayCount.value * 5
+                // 加载失败时次数和省下的时间都显示占位“—”。
+                val countValue = (todayCount as? Loadable.Ready)?.value
+                val savedSeconds = (countValue ?: 0) * 5
                 val savedText =
-                    if (savedSeconds < 60) {
+                    if (countValue == null) {
+                        "—"
+                    } else if (savedSeconds < 60) {
                         stringResource(
                             Res.string.today_saved_seconds,
                             savedSeconds.toString(),
@@ -204,7 +208,7 @@ private fun HeroCard(
                             text =
                                 stringResource(
                                     Res.string.today_skipped_count,
-                                    todayCount.value.toString(),
+                                    countValue?.toString() ?: "—",
                                 ),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -249,7 +253,7 @@ fun dashboardPage(
     val listenerEnabled = notificationListenerEnabled()
     val isRunning by observeVoiceNotifyRunning().collectAsStateWithLifecycle()
     val isSuspended by observeVoiceNotifySuspended().collectAsStateWithLifecycle()
-    val batteryUnrestricted = ignoresBatteryOptimizations() == true
+    val batteryUnrestricted = ignoresBatteryOptimizations()
     val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
     if (showRestrictionDetails) {
         GkPermissionRestrictionDialog(
@@ -398,15 +402,14 @@ fun dashboardPage(
                     title = stringResource(Res.string.skip_ads_title),
                     subtitle =
                         if (platform.serviceEnabled) {
-                            // 副标题按实际在跑的写：自动化已选且特权服务连上时写
-                            // “自动化已开启”；自动化已选但特权服务没连上时，实际
-                            // 跑的是无障碍，用 hero 的状态文案（“无障碍正在运行”）；
-                            // 无障碍模式写“无障碍已开启”；未开启时照旧用 hero 的状态文案。
+                            // 副标题按实际在跑的服务写：自动化在跑写“自动化已开启”，
+                            // 无障碍在跑写“无障碍已开启”，避免过渡期与 hero 的状态文案打架。
                             when {
-                                automatorMode == AutomatorMode.Automation && connected ->
+                                platform.automationRunning ->
                                     stringResource(Res.string.skip_ads_automation_enabled)
-                                automatorMode == AutomatorMode.Automation -> serviceSubtitle
-                                else -> stringResource(Res.string.skip_ads_enabled)
+                                platform.a11yRunning ->
+                                    stringResource(Res.string.skip_ads_enabled)
+                                else -> serviceSubtitle
                             }
                         } else serviceSubtitle,
                     checked = platform.serviceEnabled,

@@ -33,7 +33,6 @@ private val httpSubsItem =
     SubsItem(
         id = SubscriptionIds.LOCAL_HTTP,
         order = -1,
-        enableUpdate = false,
     )
 
 fun Application.configureInspectionServer(

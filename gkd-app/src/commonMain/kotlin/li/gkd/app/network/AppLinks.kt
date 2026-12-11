@@ -9,15 +9,11 @@ object AppLinks {
     const val PrivilegeRepository = "$Github/priv-kit/priv-kit"
     const val WebView2Download = "https://developer.microsoft.com/microsoft-edge/webview2/"
     const val StableUpdate = "https://cdn.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json"
-    const val BetaUpdate =
-        "https://cdn.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json"
     const val DocConfig = "https://registry.npmmirror.com/@gkd-kit/docs/latest/files/_config.json"
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =
         "https://registry.npmmirror.com/@gkd-kit/config/latest/files/dist/server.js"
     const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
-    const val GoogleServicesHelp = "https://gkd.li?r=13"
-    const val SnapshotHelp = "https://gkd.li?r=15"
 
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"

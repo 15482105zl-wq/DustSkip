@@ -126,7 +126,7 @@ class BackupFormatTest {
             """
             {
               "formatVersion":2,
-              "subsItems":[{"id":7,"ctime":1,"mtime":2,"enable":true,"enableUpdate":true,"order":0}],
+              "subsItems":[{"id":7,"ctime":1,"mtime":2,"enable":true,"order":0}],
               "appConfigs":[{"subsId":7,"appId":"app.one","enable":false}],
               "categoryConfigs":[{"subsId":7,"categoryKey":3}],
               "appGroupConfigs":[{"subsId":7,"appId":"app.one","groupKey":4,"exclude":"app-exclude"}],

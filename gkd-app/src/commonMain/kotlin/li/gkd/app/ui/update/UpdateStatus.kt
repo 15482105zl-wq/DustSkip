@@ -26,7 +26,7 @@ import kotlinx.serialization.json.Json
 import li.gkd.app.META
 import li.gkd.app.backup.BackupManager
 import li.gkd.app.error.displayMessage
-import li.gkd.app.model.findOption
+import li.gkd.app.network.AppLinks
 import li.gkd.app.network.NewVersion
 import li.gkd.app.network.UpdateClient
 import li.gkd.app.network.isNetworkRequestAllowed
@@ -38,8 +38,6 @@ import li.gkd.app.platform.privilegedPackageInstallCapability
 import li.gkd.app.platform.requestPackageInstall
 import li.gkd.app.resources.*
 import li.gkd.app.settings.FileSettingsStorage
-import li.gkd.app.settings.SettingsRepository
-import li.gkd.app.settings.UpdateChannel
 import li.gkd.app.storage.FileExports
 import li.gkd.app.storage.StorageMaintenance
 import li.gkd.app.storage.appStorage
@@ -124,10 +122,7 @@ class UpdateStatus(
                     if (manual) ToastUtils.show(getString(Res.string.network_unavailable))
                     return@launch
                 }
-                val url =
-                    UpdateChannel.entries
-                        .findOption(SettingsRepository.settings.value.updateChannel)
-                        .url
+                val url = AppLinks.StableUpdate
                 val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
                 if (result.versionCode <= META.versionCode) {
                     if (manual) ToastUtils.show(getString(Res.string.updates_none))

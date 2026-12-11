@@ -41,7 +41,7 @@ import li.gkd.app.ui.platform.RefreshPermissions
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 工作模式页：特权服务入口在两张卡下面（绿渐变文字）；两张卡和首页共用 GkWorkModeCards。
+ * 工作模式页：特权服务入口在两张卡下面（绿渐变文字）；两张卡只在工作模式页用。
  */
 @Composable
 fun WorkModePage() {

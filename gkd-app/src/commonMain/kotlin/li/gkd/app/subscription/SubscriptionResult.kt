@@ -67,5 +67,6 @@ sealed interface SubscriptionResult {
         IdMismatch(Res.string.subscription_file_id_mismatch),
         Save(Res.string.subscription_file_save_failed),
         NetworkUnavailable(Res.string.network_unavailable),
+        NotFound(Res.string.subscription_not_found),
     }
 }

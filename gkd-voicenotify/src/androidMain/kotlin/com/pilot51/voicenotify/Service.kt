@@ -471,6 +471,12 @@ class Service : NotificationListenerService() {
 					info.isInterrupted = false
 					if (restartingTts) {
 						info.addIgnoreReasons(IgnoreReason.TTS_RESTARTED)
+						// 提交失败的这条永远不会有 onDone/onError 回调：直接移出队列，
+						// 空了就走 onDoneSpeaking()，否则摇动监听、TTS 与音频焦点一直占着。
+						ttsQueueMutex.withLock {
+							ttsQueue.remove(utteranceId)
+							if (ttsQueue.isEmpty()) onDoneSpeaking()
+						}
 					} else {
 						info.addIgnoreReasons(IgnoreReason.TTS_FAILED)
 						restartTts()

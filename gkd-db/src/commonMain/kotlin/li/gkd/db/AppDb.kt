@@ -9,7 +9,7 @@ import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
 import androidx.room3.migration.AutoMigrationSpec
 
-internal const val AppDbVersion = 19
+internal const val AppDbVersion = 20
 
 @Database(
     version = AppDbVersion,
@@ -47,6 +47,7 @@ internal const val AppDbVersion = 19
             AutoMigration(from = 16, to = 17),
             AutoMigration(from = 17, to = 18),
             AutoMigration(from = 18, to = 19),
+            AutoMigration(from = 19, to = 20, spec = Migration19To20Spec::class),
         ],
 )
 @ConstructedBy(AppDbConstructor::class)
@@ -106,3 +107,9 @@ class Migration9To10Spec : AutoMigrationSpec
     columnName = "app_version_name",
 )
 class Migration10To11Spec : AutoMigrationSpec
+
+@DeleteColumn(
+    tableName = "subs_item",
+    columnName = "enable_update",
+)
+class Migration19To20Spec : AutoMigrationSpec

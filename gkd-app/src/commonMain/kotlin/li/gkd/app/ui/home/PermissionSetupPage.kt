@@ -79,7 +79,7 @@ fun PermissionSetupPage() {
     RefreshPermissions()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val listenerEnabled = notificationListenerEnabled()
-    val batteryUnrestricted = ignoresBatteryOptimizations() == true
+    val batteryUnrestricted = ignoresBatteryOptimizations()
     // 和首页权限卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
     val a11yRequired =
         AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
@@ -209,7 +209,8 @@ fun PermissionSetupPage() {
                 imageVector = GkIcons.Bolt,
                 title = stringResource(Res.string.battery_unrestricted_label),
                 description = stringResource(Res.string.setup_battery_why),
-                satisfied = batteryUnrestricted,
+                // 电池状态还没回来（null）时不计入未完成数，步骤卡也先不打勾。
+                satisfied = batteryUnrestricted == true,
                 onEnable =
                     mainVm.scope.launchUiAction {
                         mainVm.permissions.ensurePermissions(

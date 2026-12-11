@@ -97,7 +97,6 @@ import li.gkd.app.util.copyText
 import li.gkd.db.Db
 import li.gkd.db.RuleTriggerStats
 import li.gkd.db.SubsItem
-import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.stringResource
 
 private data class SubsSheetSnapshot(
@@ -599,7 +598,7 @@ class SubsSheetState(
                                     navigator.navigate(ActionLogRoute(subsId = subsItem.id))
                                 },
                         )
-                        if (subsItem.id != SubscriptionIds.LOCAL) {
+                        if (!subsItem.isLocal) {
                             GkIconButton(
                                 imageVector = GkIcons.Delete,
                                 onClick = click@{

@@ -13,6 +13,7 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -606,26 +607,23 @@ class ApplicationIntegrationTest {
 
     private suspend fun assertHomeLifecycle() {
         val owner = ViewModelStore()
-        val originalPowerWarning = SettingsRepository.settings.value.subsPowerWarn
         val first = SubsItem(id = 900001, order = 100, enable = true)
         val second = SubsItem(id = 900002, order = 101)
         try {
             val vm = HomeViewModel().also { owner.put("home", it) }
             // 跳广告页的多选删除已拿掉，HomeViewModel 不再持有 selection；
-            // 这里只验耗电提醒流程与 ViewModel 生命周期。
+            // 这里只验订阅启用流程与 ViewModel 生命周期。
             vm.homeState.selectTab(BottomNavItem.SkipAds)
             vm.homeState.clickTab(BottomNavItem.Settings)
             vm.homeState.selectTab(BottomNavItem.SkipAds)
             vm.homeState.selectTab(BottomNavItem.VoiceNotify)
             withTimeout(5_000) { vm.subscriptionsState.first { it is Loadable.Ready } }
-            SettingsRepository.updateSettings { it.copy(subsPowerWarn = true) }
             // Do not wait for the presentation flow: commands must consult current persisted items.
             Db.subsItemDao.upsert(first, second)
             vm.requestSubscriptionEnabled(second, true)
-            assertEquals(second, vm.powerWarningItemFlow.value)
-            assertFalse(Db.subsItemDao.queryAll().single { it.id == second.id }.enable)
-            vm.confirmPowerWarning()
+            // 耗电提醒已删：开订阅不再弹提醒，直接启用，同时把其余远程订阅关掉（一次只能开一个）。
             assertTrue(Db.subsItemDao.queryAll().single { it.id == second.id }.enable)
+            assertFalse(Db.subsItemDao.queryAll().single { it.id == first.id }.enable)
             vm.requestSubscriptionEnabled(second, false)
             assertFalse(Db.subsItemDao.queryAll().single { it.id == second.id }.enable)
             assertTrue(vm.scope.coroutineContext[kotlinx.coroutines.Job]!!.isActive)
@@ -634,7 +632,6 @@ class ApplicationIntegrationTest {
         } finally {
             owner.clear()
             Db.subsItemDao.deleteById(first.id, second.id)
-            SettingsRepository.updateSettings { it.copy(subsPowerWarn = originalPowerWarning) }
         }
     }
 

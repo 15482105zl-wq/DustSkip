@@ -90,7 +90,10 @@ class SubsLinkDialogState(
     private fun submit(request: SubsLinkDialogRequest) {
         val value = request.value
         if (!LocalNetworkUrls.isNetworkUrl(value)) {
-            ToastUtils.show(Res.string.link_invalid.getSync())
+            // 非法链接：Toast + 行内红字双通道，和下载/解析失败一致。
+            val message = Res.string.link_invalid.getSync()
+            requestFlow.value = request.copy(error = message)
+            ToastUtils.show(message)
             return
         }
         if (value in request.existingUrls) {
@@ -121,7 +124,10 @@ class SubsLinkDialogState(
                 result.message()?.let { ToastUtils.show(it) }
                 complete(value)
             } else {
-                requestFlow.value = request.copy(error = result.message())
+                // 下载/解析失败：行内红字 + Toast 双通道，和非法链接一致。
+                val message = result.message()
+                requestFlow.value = request.copy(error = message)
+                message?.let { ToastUtils.show(it) }
             }
         }
     }

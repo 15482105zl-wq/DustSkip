@@ -233,7 +233,7 @@ object SettingsRepository {
                     .encodeToJsonElement(SettingsStore.serializer(), defaultSettings())
                     .jsonObject
                     .filterKeys { key ->
-                        key in setOf("actionToast", "customNotifTitle", "updateChannel")
+                        key in setOf("actionToast", "customNotifTitle")
                     } + json.parseToJsonElement(text).jsonObject,
             ),
         )

@@ -251,33 +251,15 @@ object SubscriptionRepository {
             }
         }
 
-    /** Returns false when enabling requires the user's power warning confirmation. */
-    suspend fun requestEnabled(id: Long, enabled: Boolean, confirmed: Boolean = false): Boolean =
+    /** Enables or disables a subscription. Always returns true. */
+    suspend fun requestEnabled(id: Long, enabled: Boolean): Boolean =
         updateMutex.withStateLock {
             val items = Db.subsItemDao.queryAll()
-            val item =
-                items.firstOrNull { it.id == id }
-                    ?: throw SubscriptionException(
-                        SubscriptionFailureReason.SubscriptionMissingId,
-                        listOf(id.toString()),
-                    )
-            if (
-                enabled &&
-                    !confirmed &&
-                    SettingsRepository.settings.value.subsPowerWarn &&
-                    !item.isLocal
-            ) {
-                val subscriptions = snapshotFlow.value.value?.subscriptions.orEmpty()
-                if (
-                    items.any {
-                        it.id != id &&
-                            it.enable &&
-                            !it.isLocal &&
-                            subscriptions[it.id]?.hasRule != false
-                    }
-                ) {
-                    return@withStateLock false
-                }
+            if (items.none { it.id == id }) {
+                throw SubscriptionException(
+                    SubscriptionFailureReason.SubscriptionMissingId,
+                    listOf(id.toString()),
+                )
             }
             Db.subsItemDao.updateEnable(id, enabled)
             true
@@ -285,7 +267,6 @@ object SubscriptionRepository {
 
     /**
      * 一次只能开一个：开某个订阅之前，先把其余已开的远程订阅关掉。
-     * 在 requestEnabled 之前调，这样耗电提醒一般不再出现（没有第二个开着的订阅可提醒）。
      */
     suspend fun disableOtherRemoteSubscriptions(exceptId: Long) =
         updateMutex.withStateLock {
@@ -518,7 +499,14 @@ object SubscriptionRepository {
                     return@tryWithStateLock
                 }
                 if (id != null) {
-                    val item = items.first { it.id == id }
+                    val item = items.firstOrNull { it.id == id }
+                    if (item == null) {
+                        result =
+                            SubscriptionResult.Failure(
+                                SubscriptionResult.FailureReason.NotFound,
+                            )
+                        return@tryWithStateLock
+                    }
                     // 先下载校验新链接，通过后再写库：失败（下载不到、解析失败、
                     // 指到别的订阅）不覆盖旧 URL，旧的好链接丢不了。
                     onStage(SubscriptionAddStage.Downloading)
@@ -595,7 +583,11 @@ object SubscriptionRepository {
                     SubsItem(
                         id = subscription.id,
                         updateUrl = url,
-                        order = if (items.isEmpty()) 1 else items.maxOf { it.order } + 1,
+                        // 667 重加时 order 回 1，回到最上面。
+                        order =
+                            if (subscription.id == 667L) 1
+                            else if (items.isEmpty()) 1
+                            else items.maxOf { it.order } + 1,
                         // 新加的订阅加完就能用：内置 667 种子时就是启用状态，新加的不能一生下来就关着，
                         // 否则跳广告页整页灰掉、规则全不可用，用户还得自己去找“使用”开关。
                         enable = true,

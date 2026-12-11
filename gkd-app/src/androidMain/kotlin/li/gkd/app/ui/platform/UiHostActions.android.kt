@@ -148,7 +148,7 @@ actual fun UiHost.sendVoiceNotifyTestNotification(): PlatformResult<Unit> {
                 )
         notificationManager.notify(0, builder.build())
     }
-    ToastUtils.show(Res.string.voice_notify_test_sent.getSync())
+    ToastUtils.show(Res.string.voice_notify_test_sent_toast.getSync())
     return PlatformResult.Success(Unit)
 }
 
