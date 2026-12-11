@@ -205,6 +205,24 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name="li.gkd.app.service.MatchTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_flash_on"
+            android:label="@string/rule_match"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="QS_TILE_URI"
+                android:value="gkd://page?tab=1" />
+
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service android:name="li.gkd.app.service.MatchDiagnosticService"
             android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

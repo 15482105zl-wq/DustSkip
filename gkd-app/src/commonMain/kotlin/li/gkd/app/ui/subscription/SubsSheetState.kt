@@ -67,6 +67,7 @@ import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionException
 import li.gkd.app.subscription.SubscriptionFailureReason
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.time.format
 import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkIcon
@@ -520,14 +521,18 @@ class SubsSheetState(
                                                 requestUrl(
                                                     updateUrl,
                                                 ) ?: return@launchUi
-                                            SubscriptionRepository.addOrModifyRemote(
+                                            val result =
+                                                SubscriptionRepository.addOrModifyRemote(
                                                     url,
                                                     subsItem.id,
                                                 )
-                                                .message()
-                                                ?.let {
-                                                    ToastUtils.show(it)
-                                                }
+                                            result.message()?.let { ToastUtils.show(it) }
+                                            if (result is SubscriptionResult.Success) {
+                                                // 链接改完立即重新下载校验，和跳广告页行内编辑同一流程。
+                                                SubscriptionRepository.refresh(subsItem.id)
+                                                    .message()
+                                                    ?.let { ToastUtils.show(it) }
+                                            }
                                         }
                                     },
                             )

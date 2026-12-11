@@ -52,6 +52,25 @@ actual fun notificationListenerEnabled(): Boolean {
     return enabled
 }
 
+/** Companion-service list state, kept in a flow so it refreshes with [RefreshPermissions]. */
+private object CompanionServiceState {
+    private val mutableFlow = MutableStateFlow(check())
+    val flow: StateFlow<Boolean> = mutableFlow
+
+    fun refresh() {
+        mutableFlow.value = check()
+    }
+
+    private fun check(): Boolean =
+        li.gkd.app.service.CompanionServiceController.isListed()
+}
+
+@Composable
+actual fun companionServiceEnabled(): Boolean {
+    val enabled by CompanionServiceState.flow.collectAsStateWithLifecycle()
+    return enabled
+}
+
 actual fun observeVoiceNotifyRunning(): StateFlow<Boolean> = Service.isRunning
 
 actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = Service.isSuspendedFlow
@@ -82,6 +101,7 @@ actual fun RefreshPermissions() {
                 while (isActive) {
                     PermissionStates.refreshAll()
                     NotificationListenerState.refresh()
+                    CompanionServiceState.refresh()
                     delay(1000)
                 }
             }

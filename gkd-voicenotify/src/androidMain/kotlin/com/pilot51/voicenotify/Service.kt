@@ -46,6 +46,7 @@ import com.pilot51.voicenotify.NotifyList.notifyListMutex
 import com.pilot51.voicenotify.PermissionHelper.isPermissionGranted
 import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
 import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
+import com.pilot51.voicenotify.prefs.PreferenceHelper
 import com.pilot51.voicenotify.prefs.PreferenceHelper.DEFAULT_IS_SUSPENDED
 import com.pilot51.voicenotify.prefs.PreferenceHelper.KEY_IS_SUSPENDED
 import com.pilot51.voicenotify.prefs.db.App
@@ -133,6 +134,16 @@ class Service : NotificationListenerService() {
 					}
 					stop()
 				}
+			}
+		}
+		ioScope.launch {
+			// 摇动开关播报中途才打开时，本次播报也要能摇停：有效阈值由 0 变成
+			// 正数就注册监听，变回 0 就注销。队列为空时 speak() /
+			// onDoneSpeaking() 自己管开关，这里只管播报中的变化。
+			PreferenceHelper.observeShakeEffectiveThreshold().collect { threshold ->
+				val speaking = ttsQueueMutex.withLock { ttsQueue.isNotEmpty() }
+				if (!speaking) return@collect
+				if (threshold > 0) shake.enable() else shake.disable()
 			}
 		}
 	}

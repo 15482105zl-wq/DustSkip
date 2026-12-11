@@ -519,6 +519,38 @@ object SubscriptionRepository {
                 }
                 if (id != null) {
                     val item = items.first { it.id == id }
+                    // 先下载校验新链接，通过后再写库：失败（下载不到、解析失败、
+                    // 指到别的订阅）不覆盖旧 URL，旧的好链接丢不了。
+                    onStage(SubscriptionAddStage.Downloading)
+                    val subscription =
+                        try {
+                            fetchRemoteSubscription(
+                                url,
+                                "Subscription edit failed",
+                                onParsing = { onStage(SubscriptionAddStage.Parsing) },
+                            ) {
+                                RawSubscriptionParser.parse(it)
+                            }
+                        } catch (e: SubscriptionException) {
+                            val reason =
+                                when (e.reason) {
+                                    SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed ->
+                                        SubscriptionResult.FailureReason.Download
+                                    SubscriptionFailureReason.TextParseFailed ->
+                                        SubscriptionResult.FailureReason.Parse
+                                    else -> throw e
+                                }
+                            result =
+                                SubscriptionResult.Failure(reason = reason, cause = e.cause)
+                            return@tryWithStateLock
+                        }
+                    if (subscription.id != id) {
+                        result =
+                            SubscriptionResult.Failure(
+                                reason = SubscriptionResult.FailureReason.IdMismatch,
+                            )
+                        return@tryWithStateLock
+                    }
                     Db.subsItemDao.update(item.copy(updateUrl = url))
                     result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Modified)
                     return@tryWithStateLock

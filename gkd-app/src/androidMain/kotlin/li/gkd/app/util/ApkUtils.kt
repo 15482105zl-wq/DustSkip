@@ -6,7 +6,7 @@ import li.gkd.app.app
 
 object ApkUtils {
     fun createShareFile(): File =
-        AndroidStorage.storage.sharedCache.resolve("gkd-v${META.versionName}.apk").apply {
+        AndroidStorage.storage.sharedCache.resolve("dustskip-v${META.versionName}.apk").apply {
             File(app.packageCodePath).copyTo(this, overwrite = true)
         }
 }

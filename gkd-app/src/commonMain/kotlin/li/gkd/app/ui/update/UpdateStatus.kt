@@ -79,7 +79,26 @@ class UpdateStatus(
 
     private var versionUrl = ""
     private var lastManual = false
-    private var lastCheckTime = 0L
+
+    /**
+     * 上次自动/手动检查的时间，落盘保存：只放内存里进程一重启就归零，
+     * 每次冷启动都会判定可查、每次都联网查一次。
+     */
+    private var lastCheckTime: Long = readLastCheckTime()
+
+    private fun readLastCheckTime(): Long =
+        runCatching { storage.read("last_update_check_time.txt")?.trim()?.toLong() }
+            .getOrNull()
+            ?: 0L
+
+    private suspend fun persistLastCheckTime(value: Long) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                storage.writeAtomically("last_update_check_time.txt", value.toString())
+            }
+        }
+    }
+
     private val ignoreMutex = Mutex()
 
     private fun readIgnored(): Set<Int> =
@@ -97,6 +116,7 @@ class UpdateStatus(
         scope.launch {
             try {
                 lastCheckTime = System.currentTimeMillis()
+                persistLastCheckTime(lastCheckTime)
                 val ignored =
                     if (manual) emptySet()
                     else ignoreMutex.withLock { withContext(Dispatchers.IO) { readIgnored() } }

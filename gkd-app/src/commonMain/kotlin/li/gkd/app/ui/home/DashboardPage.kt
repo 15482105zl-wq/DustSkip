@@ -293,10 +293,11 @@ fun dashboardPage(
                 batteryUnrestricted,
             )
             .count { !it }
-    // 首页订阅行显示开着的那个订阅；没开着的就回落到 667。
+    // 首页订阅行只显示开着的订阅；多个开着时优先取 667；
+    // 一个都没开着时不显示订阅行（HeroCard 里 heroSubItem 为空就不画这行）。
+    val enabledSubItems = subscriptionsState.value?.subItems?.filter { it.enable }.orEmpty()
     val heroSubItem =
-        subscriptionsState.value?.subItems?.firstOrNull { it.enable && !it.isLocal }
-            ?: subscriptionsState.value?.subItems?.firstOrNull { it.id == 667L }
+        enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
     val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
     return ScaffoldExt(
         BottomNavItem.Dashboard,

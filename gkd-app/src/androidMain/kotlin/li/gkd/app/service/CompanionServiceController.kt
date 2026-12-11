@@ -26,6 +26,9 @@ object CompanionServiceController {
     val instanceFlow: StateFlow<SelectToSpeakServiceCompanion?>
         field = MutableStateFlow(null)
 
+    /** 配套服务在不在系统已启用的无障碍服务列表里（特权从未连上过时就不在）。 */
+    fun isListed(): Boolean = component in app.getSecureA11yServices()
+
     fun onConnected(service: SelectToSpeakServiceCompanion) {
         // 系统会在开机、应用更新后自行重绑已启用的配套服务，那时本进程刚启动，
         // 内存里的 requested 还是 false——不能凭它直接 disableSelf，否则配套服务
@@ -65,9 +68,13 @@ object CompanionServiceController {
         // 特权重连的空档），不能因此把配套服务关掉，否则每次都得等重连
         // 才加回来，空档里音量键就拦不到。应用启动时 fixRestartAutomatorService
         // 就会调 update()，自动化模式在跑就直接把配套服务加回来，不等重连。
+        // 例外：无障碍模式进了屏蔽名单 App，主服务会被整个关掉，两个按键
+        // 接收方同时没了、音量键静音失效；这时把配套服务顶上来，只接音量键。
+        val blockedInA11yMode =
+            !settings.useAutomation && settings.enableAutomator && currentAppBlocked
         val stopReason =
             when {
-                !settings.useAutomation -> "not_automation_mode"
+                !settings.useAutomation && !blockedInA11yMode -> "not_automation_mode"
                 !settings.enableAutomator -> "automator_disabled"
                 AppScopePolicy.blocksCompanion(
                     settings,

@@ -13,6 +13,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import li.gkd.app.logging.LogUtils
+import li.gkd.app.resources.*
+import li.gkd.app.util.ToastUtils
 
 /**
  * 配对时从系统设置的弹窗里读 6 位配对码，填进本应用配对通知的回复框。
@@ -30,7 +32,12 @@ object PairingCodeReader {
     fun onEvent(service: AccessibilityService, scope: CoroutineScope, event: AccessibilityEvent?) {
         val packageName = event?.packageName?.toString() ?: return
         if (!packageName.contains("settings", ignoreCase = true)) return
-        if (replyAction(service) == null) return
+        if (replyAction(service) == null) {
+            // 配对通知不再等输入：本轮配对已结束（成功、手动输完或被滑掉），
+            // 下次同一码再出现时允许重新自动填，不再被 lastCode 拦住。
+            lastCode = null
+            return
+        }
         val root = service.rootInActiveWindow ?: return
         val code = findCode(root) ?: return
         if (code == lastCode) return
@@ -42,6 +49,14 @@ object PairingCodeReader {
                 delay(wait)
                 val action = replyAction(service) ?: return@launch
                 submit(service, action, code)
+            }
+            // 三次都提交了，通知还在等输入：自动填没落袋（比如对方的
+            // result key 对不上），别静默失败，提示用户手动输；
+            // 同时清掉 lastCode，配对弹窗再出现时同一码可以重试。
+            delay(3000L)
+            if (replyAction(service) != null) {
+                lastCode = null
+                ToastUtils.show(Res.string.pairing_code_autofill_failed.getSync())
             }
         }
     }

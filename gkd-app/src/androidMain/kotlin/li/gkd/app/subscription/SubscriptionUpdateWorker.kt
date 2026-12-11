@@ -74,12 +74,12 @@ fun scheduleSubscriptionUpdateWork(
 }
 
 /**
- * 跟随更新频率设置，安排订阅后台更新。启动时用 KEEP（不重置已有任务的计时），
- * 频率真的变了才用 UPDATE 替换。后台更新靠引导页已让用户开的电池不限制，不新加权限。
+ * 跟随更新频率设置，安排订阅后台更新。每次收集（包括启动时第一次）都用 UPDATE：
+ * 之前排好的旧周期任务（比如已删掉的“每年”）必须被替换掉，KEEP 会把它原样保留，
+ * 界面显示每天、后台仍按旧周期跑。distinctUntilChanged 保证频率没变时不重复排期。
  */
 fun CoroutineScope.observeSubscriptionUpdateInterval(context: Context) =
     launchLogged {
-        var first = true
         SettingsRepository.settings
             .map { it.updateSubsInterval }
             .distinctUntilChanged()
@@ -87,9 +87,7 @@ fun CoroutineScope.observeSubscriptionUpdateInterval(context: Context) =
                 scheduleSubscriptionUpdateWork(
                     context,
                     interval,
-                    if (first) ExistingPeriodicWorkPolicy.KEEP
-                    else ExistingPeriodicWorkPolicy.UPDATE,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                 )
-                first = false
             }
     }

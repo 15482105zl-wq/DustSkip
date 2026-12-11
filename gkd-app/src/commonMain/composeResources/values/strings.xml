@@ -555,6 +555,7 @@
     <string name="setup_permissions_subtitle">All of these are needed for ad skipping and notification reading to work. Each step can wait until later</string>
     <string name="setup_permissions_title">Enable %1$s permissions</string>
     <string name="setup_restricted_link">The switch is greyed out? See here</string>
+    <string name="pairing_code_autofill_failed">Pairing code was not submitted automatically. Enter the 6-digit code from the notification manually</string>
     <string name="permission_write_secure_settings">Write secure settings</string>
     <string name="persistent_notification">Persistent notification</string>
     <string name="persistent_notification_enable">Enable persistent notification</string>
@@ -850,9 +851,12 @@
     <string name="voice_notify_card_paused_title">Notification reading is paused</string>
     <string name="voice_notify_test">Test playback</string>
     <string name="voice_notify_test_need_notification">Allow notifications first, then tap Test playback</string>
+    <string name="voice_notify_test_need_listener">Enable notification access first, then tap Test playback</string>
     <string name="voice_notify_test_sent">Tap to read a test notification in 5 seconds</string>
     <string name="volume_key_mute">Volume key mute</string>
     <string name="volume_key_mute_summary">Press volume up or down to stop playback</string>
+    <string name="volume_key_companion_missing_title">Companion service not enabled</string>
+    <string name="volume_key_companion_missing_text">In automation mode, volume keys stop playback through the companion service. It was never added, so volume keys cannot stop playback right now. Open the privilege service page and reconnect to add it</string>
     <string name="sort_filter">Sort and filter</string>
     <string name="sort_title">Sort</string>
     <string name="source_code">Source code</string>

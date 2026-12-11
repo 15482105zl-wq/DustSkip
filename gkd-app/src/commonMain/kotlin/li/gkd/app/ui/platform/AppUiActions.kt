@@ -18,6 +18,14 @@ import li.gkd.app.platform.PlatformResult
  */
 @Composable expect fun notificationListenerEnabled(): Boolean
 
+/**
+ * Whether the companion accessibility service is in the system's enabled list.
+ * In automation mode it is the only volume-key receiver: if it was never added
+ * (privilege never connected), volume-key silence has no receiver at all.
+ * Read through a flow so the value refreshes when [RefreshPermissions] runs.
+ */
+@Composable expect fun companionServiceEnabled(): Boolean
+
 /** VoiceNotify service running state, read-only (Service.isRunning). */
 expect fun observeVoiceNotifyRunning(): StateFlow<Boolean>
 

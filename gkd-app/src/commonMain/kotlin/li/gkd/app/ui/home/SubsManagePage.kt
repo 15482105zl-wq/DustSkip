@@ -60,9 +60,14 @@ import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkLoadingState
+import li.gkd.app.ui.component.GkMatchingBanner
 import li.gkd.app.ui.component.GkSettingItem
+import li.gkd.app.ui.component.GkSettingsDialog
+import li.gkd.app.ui.component.GkSubscriptionActions
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkSwitch
+import li.gkd.app.ui.component.GkTextMenu
+import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkPageBottomSpace
 import li.gkd.app.ui.component.rememberPinnedListScrollState
@@ -72,6 +77,7 @@ import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.navigation.SubsAppListRoute
 import li.gkd.app.ui.navigation.SubsCategoryRoute
 import li.gkd.app.ui.navigation.SubsGlobalGroupListRoute
+import li.gkd.app.ui.navigation.UpsertRuleGroupRoute
 import li.gkd.app.ui.option.UpdateTimeOption
 import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.style.itemHorizontalPadding
@@ -108,6 +114,26 @@ fun subsManagePage(
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
     val powerWarningItem by vm.powerWarningItemFlow.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    val settingsDialogVisible by vm.settingsDialogVisible.collectAsStateWithLifecycle()
+
+    if (settingsDialogVisible) {
+        GkSettingsDialog(
+            onDismissRequest = { vm.setSettingsDialogVisible(false) },
+            title = stringResource(Res.string.subscription_settings),
+        ) {
+            GkTextMenu(
+                title = stringResource(Res.string.subscriptions_update),
+                option = UpdateTimeOption.objects.findOption(store.updateSubsInterval),
+                onOptionChange = { vm.setUpdateInterval(it.value) },
+            )
+            GkTextSwitch(
+                title = stringResource(Res.string.subscription_battery_warning),
+                subtitle = stringResource(Res.string.subscription_battery_warning_setting),
+                checked = store.subsPowerWarn,
+                onCheckedChange = vm::setPowerWarningEnabled,
+            )
+        }
+    }
 
     val refreshSub: (Long) -> Unit = { id ->
         vm.scope.launchUi { vm.refreshSubscription(id).message()?.let { ToastUtils.show(it) } }
@@ -240,6 +266,38 @@ fun subsManagePage(
                         scrolledContainerColor = Color.Transparent,
                     ),
                 title = { Text(text = BottomNavItem.SkipAds.label) },
+                actions = {
+                    GkSubscriptionActions(
+                        matching = store.enableMatch,
+                        onToggleMatching = vm::toggleMatching,
+                        onSettings = { vm.setSettingsDialogVisible(true) },
+                        onMenuOpen = {
+                            if (refreshing)
+                                ToastUtils.show(Res.string.subscription_refresh_wait.getSync())
+                            !refreshing
+                        },
+                        onAddAppRule = {
+                            mainVm.navigator.navigate(
+                                UpsertRuleGroupRoute(
+                                    subsId = SubscriptionIds.LOCAL,
+                                    groupKey = null,
+                                    appId = "",
+                                    forward = true,
+                                ),
+                            )
+                        },
+                        onAddGlobalRule = {
+                            mainVm.navigator.navigate(
+                                UpsertRuleGroupRoute(
+                                    subsId = SubscriptionIds.LOCAL,
+                                    groupKey = null,
+                                    appId = null,
+                                    forward = true,
+                                ),
+                            )
+                        },
+                    )
+                },
             )
         },
     ) { contentPadding ->
@@ -250,6 +308,7 @@ fun subsManagePage(
                     .fillMaxSize()
                     .then(Modifier.glassBackdrop()),
         ) {
+            item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
             if (loadableState is Loadable.Failure) {
                 item("load-error") {
                     Text(

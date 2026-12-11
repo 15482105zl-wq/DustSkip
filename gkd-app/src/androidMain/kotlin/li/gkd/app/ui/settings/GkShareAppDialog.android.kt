@@ -78,9 +78,6 @@ actual fun UiHost.GkShareAppDialog(
                     }
                     context.saveFileToDownloads(ApkUtils.createShareFile())
                 },
-            onPlay = {
-                onOpenUrl(AppLinks.PlayStore)
-            },
         )
     }
 }

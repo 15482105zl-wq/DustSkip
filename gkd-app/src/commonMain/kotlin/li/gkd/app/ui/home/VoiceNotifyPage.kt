@@ -32,13 +32,16 @@ import kotlin.math.roundToInt
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkExpandableSection
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkSwitch
+import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
+import li.gkd.app.ui.platform.companionServiceEnabled
 import li.gkd.app.ui.platform.observeShakeSensitivity
 import li.gkd.app.ui.platform.observeShakeThreshold
 import li.gkd.app.ui.platform.observeVoiceNotifyRunning
@@ -159,6 +162,7 @@ fun voiceNotifyPage(): ScaffoldExt {
             // 静音设置组：默认收起，只显示组标题行，点开才展开。
             // 音量静音（开关）+ 摇动静音（开关）+ 灵敏度滑条。
             val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+            val companionEnabled = companionServiceEnabled()
             val shakeThreshold by observeShakeThreshold().collectAsStateWithLifecycle()
             val shakeSensitivity by observeShakeSensitivity().collectAsStateWithLifecycle()
             val shakeEnabled = shakeThreshold > 0
@@ -298,6 +302,54 @@ fun voiceNotifyPage(): ScaffoldExt {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+            // 自动化模式下音量键静音全靠配套服务接键：配套服务一次都没加进来过
+            // （特权从未连上），音量键就没人接、静音全程失效，页面上又看不出异常。
+            // 出现这种情况时直接提示，点开进特权服务页重新连接。
+            if (store.useAutomation && !companionEnabled) {
+                val mainVm = MainViewModel.requireCurrent()
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = homeCardColors,
+                    border = homeCardBorder,
+                    onClick = { mainVm.navigator.navigate(PrivilegeServiceRoute) },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GkIcon(
+                            imageVector = GkIcons.WarningAmber,
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                            contentDescription = null,
+                        )
+                        Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        Res.string.volume_key_companion_missing_title,
+                                    ),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text =
+                                    stringResource(
+                                        Res.string.volume_key_companion_missing_text,
+                                    ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        GkIcon(
+                            imageVector = GkIcons.KeyboardArrowRight,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = null,
+                        )
                     }
                 }
             }

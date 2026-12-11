@@ -86,6 +86,16 @@ actual fun UiHost.sendVoiceNotifyTestNotification(): PlatformResult<Unit> {
         ToastUtils.show(Res.string.voice_notify_test_need_notification.getSync())
         return PlatformResult.Success(Unit)
     }
+    if (
+        !NotificationManagerCompat.getEnabledListenerPackages(context)
+            .contains(context.packageName)
+    ) {
+        // 没开通知使用权时 VoiceNotify 的 Service 根本收不到这条通知，
+        // 试听注定不读：别发通知，先去授权页，Toast 明说。
+        openNotificationListenerSettings()
+        ToastUtils.show(Res.string.voice_notify_test_need_listener.getSync())
+        return PlatformResult.Success(Unit)
+    }
     // 和 VoiceNotify 自己的试听行同一条通知：5 秒后发到 "test" 频道，
     // Service 靠频道认出它是测试通知，绕过自静音直接朗读。
     CoroutineScope(Dispatchers.IO).launch {

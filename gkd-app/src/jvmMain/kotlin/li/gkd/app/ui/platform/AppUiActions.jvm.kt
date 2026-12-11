@@ -36,6 +36,9 @@ actual fun ignoresBatteryOptimizations(): Boolean? =
 // VoiceNotify is Android only; there is no Desktop equivalent.
 @Composable actual fun notificationListenerEnabled(): Boolean = false
 
+// No companion service on Desktop; never show the missing-companion prompt.
+@Composable actual fun companionServiceEnabled(): Boolean = true
+
 actual fun observeVoiceNotifyRunning(): StateFlow<Boolean> = MutableStateFlow(false)
 
 actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = MutableStateFlow(false)

@@ -555,6 +555,7 @@
     <string name="setup_permissions_subtitle">全部开启后才能正常跳广告和朗读通知。每一步都可以稍后再做</string>
     <string name="setup_permissions_title">开启 %1$s 项权限</string>
     <string name="setup_restricted_link">开关是灰色的？看这里</string>
+    <string name="pairing_code_autofill_failed">配对码没有自动提交，请在通知里手动输入六位配对码</string>
     <string name="permission_write_secure_settings">写入安全设置权限</string>
     <string name="persistent_notification">常驻通知</string>
     <string name="persistent_notification_enable">开启「常驻通知」</string>
@@ -850,9 +851,12 @@
     <string name="voice_notify_card_paused_title">通知朗读已暂停</string>
     <string name="voice_notify_test">试听</string>
     <string name="voice_notify_test_need_notification">请先允许通知，再点试听</string>
+    <string name="voice_notify_test_need_listener">请先开启通知使用权，再点试听</string>
     <string name="voice_notify_test_sent">点一下，5 秒后朗读一条测试通知</string>
     <string name="volume_key_mute">音量静音</string>
     <string name="volume_key_mute_summary">按音量上键或下键，停止播报</string>
+    <string name="volume_key_companion_missing_title">配套服务未启用</string>
+    <string name="volume_key_companion_missing_text">自动化模式下，音量键静音靠配套服务实现。配套服务还没加进来，音量键现在停不掉朗读。打开特权服务页重新连接即可加回来</string>
     <string name="sort_filter">排序筛选</string>
     <string name="sort_title">排序</string>
     <string name="source_code">开源代码</string>
