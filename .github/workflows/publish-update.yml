@@ -45,7 +45,7 @@ jobs:
             *beta*) echo "tag 含 beta，拒绝发布"; exit 1 ;;
           esac
           gh release view "$TAG" --json tagName --jq '.tagName' >/dev/null || { echo "Release $TAG 不存在"; exit 1; }
-          gh release view "$TAG" --json assets --jq -r '.assets[].name' | grep -qx "dustskip-${TAG}.apk" || { echo "附件 dustskip-${TAG}.apk 不存在"; exit 1; }
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "dustskip-${TAG}.apk" || { echo "附件 dustskip-${TAG}.apk 不存在"; exit 1; }
           echo "校验通过：Release $TAG 存在，附件 dustskip-${TAG}.apk 存在"
 
       - name: download apk and verify
@@ -55,9 +55,10 @@ jobs:
         run: |
           gh release download "$TAG" --pattern "dustskip-${TAG}.apk" --dir . --clobber
           APK="dustskip-${TAG}.apk"
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
           grep -qi "a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e" /tmp/cert.txt || { echo "签名指纹不对"; exit 1; }
-          BADGING=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | grep -m1 '^package:')
+          BADGING=$("$BT/aapt2" dump badging "$APK" | grep -m1 '^package:')
           VERSION_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p")
           VERSION_NAME=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
           [ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || { echo "读不到 versionCode/versionName"; exit 1; }
