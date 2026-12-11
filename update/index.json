@@ -1,1 +1,1 @@
-{"downloadUrl":"https://github.com/15482105zl-wq/gkd/releases/download/v1.0.1/skipread-v1.0.1.apk","fileSize":0,"versionCode":10001,"versionLogs":[{"code":10001,"desc":"通知朗读不再读自己应用的通知；通知朗读日志改为按需记录；发布流程增加签名校验","name":"1.0.1"}],"versionName":"1.0.1"}
+{"downloadUrl":"https://github.com/15482105zl-wq/DustSkip/releases/download/v1.1.0/skipread-v1.1.0.apk","fileSize":5246992,"versionCode":10100,"versionLogs":[{"code":10000,"desc":"首版发布：跳广告 + 通知朗读","name":"1.0.0"},{"code":10100,"desc":"正式版：应用名改为 DustSkip，68 项问题修复，通知朗读默认走通知音量","name":"1.1.0"}],"versionName":"1.1.0"}
