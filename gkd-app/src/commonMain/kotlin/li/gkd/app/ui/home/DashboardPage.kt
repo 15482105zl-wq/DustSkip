@@ -467,7 +467,7 @@ fun dashboardPage(
             }
             PermissionGuideCard(
                 remainingPermissions = remainingPermissions,
-                batteryMissing = !batteryUnrestricted,
+                batteryMissing = batteryUnrestricted == false,
                 onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
             )
             // 首页只留一张工作模式卡，显示当前模式，点开进工作模式页切换。

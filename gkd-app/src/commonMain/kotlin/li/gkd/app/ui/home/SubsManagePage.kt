@@ -591,9 +591,9 @@ fun subsManagePage(
                                         sort = store.subsAppSort,
                                         groupType = store.subsAppGroupType,
                                         showBlockApps = store.subsAppShowBlock,
-                                        onSort = appListVm::setSortType,
-                                        onAppGroup = appListVm::setAppGroupType,
-                                        onToggleBlock = appListVm::toggleShowBlockApps,
+                                        onSort = { appListVm?.setSortType(it) },
+                                        onAppGroup = { appListVm?.setAppGroupType(it) },
+                                        onToggleBlock = { appListVm?.toggleShowBlockApps() },
                                     )
                                 }
                             }
