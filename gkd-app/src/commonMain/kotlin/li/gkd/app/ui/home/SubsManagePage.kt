@@ -56,7 +56,7 @@ import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.subscription.matchesSearch
-import li.gkd.app.subscription.subsDisplayName
+import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkAppBarTextField
@@ -99,7 +99,6 @@ import li.gkd.db.SubsItem
 import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.longPressDraggableHandle
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
