@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         fixTransparentNavigationBar()
         super.onCreate(savedInstanceState)
-        // DustanSkip：上传功能已撤掉，删掉以前保存的 GitHub Cookie，不再留存。
+        // DustSkip：上传功能已撤掉，删掉以前保存的 GitHub Cookie，不再留存。
         appStorage().privateStore.resolve("github_cookie.txt").takeIf { it.exists() }?.delete()
         activityResultHost.bind(mainVm.androidState.activityResults)
         permissionRequestHost.bind(mainVm.androidState.permissionRequests)

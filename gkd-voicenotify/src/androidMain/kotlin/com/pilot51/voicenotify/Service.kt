@@ -309,7 +309,7 @@ class Service : NotificationListenerService() {
 			}
 			val info = NotificationInfo(app, sbn, settings)
 			val ttsMsg = info.ttsMessage
-			// DustanSkip 的自静音（SelfMute）把本包记为忽略，真实的自家通知仍不播报；
+			// DustSkip 的自静音（SelfMute）把本包记为忽略，真实的自家通知仍不播报；
 			// 但语音通知页的测试通知就是本包在测试频道上发的，必须绕过这一条，否则测试永远不播报。
 			if (app?.isEnabled == false && !isTestNotification(sbn)) {
 				info.addIgnoreReasons(IgnoreReason.APP)

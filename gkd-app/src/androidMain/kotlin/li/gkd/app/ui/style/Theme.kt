@@ -23,7 +23,7 @@ import li.gkd.app.ui.theme.GkTheme
 import li.gkd.app.ui.theme.rememberAppearance
 
 /**
- * DustanSkip 绿色主题：深浅两端都按绿色做，不跟随壁纸取色。
+ * DustSkip 绿色主题：深浅两端都按绿色做，不跟随壁纸取色。
  * 动态取色已彻底关闭：这里不再读取 enableDynamicColor 设置值，已存了 true 的用户也不生效。
  */
 private val LightColorScheme =

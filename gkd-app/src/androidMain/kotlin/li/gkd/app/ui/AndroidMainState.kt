@@ -92,7 +92,7 @@ class AndroidMainState(
             StorageMaintenance.clearExpired(AndroidStorage.storage)
         }
 
-        // DustanSkip：使用声明弹窗已拿掉，更新检查不再以接受声明为前提
+        // DustSkip：使用声明弹窗已拿掉，更新检查不再以接受声明为前提
         if (mainVm.updateStatus?.canRecheck == true) {
             mainVm.updateStatus.checkUpdate()
         }

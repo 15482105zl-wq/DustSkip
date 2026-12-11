@@ -116,7 +116,7 @@ private enum class Screen(@StringRes val title: Int) {
 private val LocalVnDarkThemeOverride = staticCompositionLocalOf<Boolean?> { null }
 
 /**
- * DustanSkip 绿色两套，和 gkd-app Theme.kt 同值（voicenotify 模块不能反向依赖 gkd-app，
+ * DustSkip 绿色两套，和 gkd-app Theme.kt 同值（voicenotify 模块不能反向依赖 gkd-app，
  * 这里照抄常量，改 Theme.kt 时同步改这里）。深浅跟随宿主传入的主题模式：
  * 启动 Intent 带 EXTRA_DARK_THEME 时用它，否则跟随系统。
  */

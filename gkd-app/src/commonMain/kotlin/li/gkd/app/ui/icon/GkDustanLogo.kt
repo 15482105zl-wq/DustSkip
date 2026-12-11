@@ -13,7 +13,7 @@ import li.gkd.app.resources.*
 import org.jetbrains.compose.resources.painterResource
 
 /**
- * DustanSkip 的 D 标：透明底 PNG 当遮罩，再叠绿渐变，首页和关于页共用。
+ * DustSkip 的 D 标：透明底 PNG 当遮罩，再叠绿渐变，首页和关于页共用。
  * 渐变色按批准的设计预览：#86EFAC → #22C55E → #15803D，对角线。
  * 桌面图标和通知栏图标不动（银黑），不在这里改。
  */

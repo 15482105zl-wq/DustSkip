@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * DustanSkip 专用：把指定包名以忽略（isEnabled=false）记进 VoiceNotify 的应用列表，
+ * DustSkip 专用：把指定包名以忽略（isEnabled=false）记进 VoiceNotify 的应用列表，
  * 让通知朗读跳过我们自己的通知。
  *
  * 只在库里还没有这条记录时才写：用户之后在 VoiceNotify 里手动改过的开关不会被覆盖。

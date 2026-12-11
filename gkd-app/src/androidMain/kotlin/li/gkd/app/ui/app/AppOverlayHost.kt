@@ -30,7 +30,7 @@ import li.gkd.app.util.copyText
 fun AppOverlayHost() {
     val activity = LocalUiHost.current
     val mainVm = activity.mainVm
-    // DustanSkip：打开软件不弹使用声明（boss 定），条款在关于页可见
+    // DustSkip：打开软件不弹使用声明（boss 定），条款在关于页可见
     SetupGuideAutoOpen(mainVm)
     // Sheet
     mainVm.subsSheet.Render()
@@ -52,7 +52,7 @@ fun AppOverlayHost() {
 }
 
 /**
- * DustanSkip 简化第一批（草稿 v1）：首次打开且权限没齐时直接进引导页。
+ * DustSkip 简化第一批（草稿 v1）：首次打开且权限没齐时直接进引导页。
  * 电池状态首次刷新前是 null，等它有值再算，避免首帧误判。
  * 只消费一次：不管这次权限齐不齐都把 setupGuideAutoShown 置 true，之后权限再被撤回也不自动跳，
  * 首页权限卡仍是入口。
