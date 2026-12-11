@@ -3,13 +3,13 @@ name: release
 # 来源：GKD v1.13.2 .github/workflows/release.yml 原文改编。
 # 改动（见 README.md 的差异表）：只留 build-android，删 play keystore、
 # bundlePlayRelease、gkd-play-aab 与整个 build-windows job；
-# 签名 secrets 前缀 GKD_* → SKIPREAD_*；产物名前缀 gkd- → skipread-。
+# 签名 secrets 前缀 GKD_* → SKIPREAD_*；产物名前缀 gkd- → dustskip-。
 # 发版动作就是打 tag（v*）：构建 → 发 GitHub Release（body 取 RELEASE_NOTES.md）。
 # 前置条件（CHANGE_LIST F1/F2）：GkdSigning.kt 的签名配置前缀与
 # SKIPREAD_RENAME_PACKAGE_FLAG 须与本文件同步落地，否则构建回退 debug 签名。
 # 发版顺序（不要反了）：先打 tag，等 CI 出 Release；核对 APK 大小和签名；
 # 再把 update/index.json 改好合进 main；最后清 jsDelivr 缓存
-# （https://purge.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json），
+# （https://purge.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json），
 # 不清要等十几个小时。app 读的是 main 分支上的 index.json，
 # 先合 index.json、Release 还没出，用户会收到指向 404 的更新提示。
 
@@ -59,17 +59,17 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: skipread-apk
+          name: dustskip-apk
           path: gkd-android/build/outputs/apk/gkd/release
 
       - uses: actions/upload-artifact@v7
         with:
-          name: skipread-${{ github.ref_name }}.outputs
+          name: dustskip-${{ github.ref_name }}.outputs
           path: gkd-android/build/outputs
 
       - run: |
-          cp outputs/apk/gkd/release/*.apk "${GITHUB_WORKSPACE}/skipread-${GITHUB_REF_NAME}.apk"
-          zip -r "${GITHUB_WORKSPACE}/skipread-${GITHUB_REF_NAME}.outputs.zip" outputs
+          cp outputs/apk/gkd/release/*.apk "${GITHUB_WORKSPACE}/dustskip-${GITHUB_REF_NAME}.apk"
+          zip -r "${GITHUB_WORKSPACE}/dustskip-${GITHUB_REF_NAME}.outputs.zip" outputs
         working-directory: gkd-android/build
 
       - uses: softprops/action-gh-release@v3
@@ -80,5 +80,5 @@ jobs:
           prerelease: ${{ contains(github.ref_name, 'beta') }}
           fail_on_unmatched_files: true
           files: |
-            skipread-*.apk
-            skipread-v*.outputs.zip
+            dustskip-*.apk
+            dustskip-v*.outputs.zip
