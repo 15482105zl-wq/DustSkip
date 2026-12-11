@@ -67,24 +67,29 @@ object SubscriptionRepository {
 
     suspend fun initialize(defaults: SubscriptionDefaults) =
         withContext(Dispatchers.IO) {
-            updateMutex.withStateLock {
-                snapshotFlow.value = Loadable.Loading
-                try {
-                    migrate667UpdateUrl()
-                    refreshRawSubscriptions(
-                        items = Db.subsItemDao.queryAll(),
-                        previous = SubscriptionSnapshot(),
-                        creationDefaults = defaults,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    snapshotFlow.value = Loadable.Failure(e)
-                    throw e
+            // 首次安装时订阅表是空的：先记下来，后面只在首次安装种内置 667。
+            // 用户明确删掉 667 后表里还有本地订阅，不会重种。
+            val isFirstInstall =
+                updateMutex.withStateLock {
+                    snapshotFlow.value = Loadable.Loading
+                    try {
+                        migrate667UpdateUrl()
+                        val items = Db.subsItemDao.queryAll()
+                        refreshRawSubscriptions(
+                            items = items,
+                            previous = SubscriptionSnapshot(),
+                            creationDefaults = defaults,
+                        )
+                        items.isEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snapshotFlow.value = Loadable.Failure(e)
+                        throw e
+                    }
                 }
-            }
             ensureLocalSubscription(defaults.localName)
-            ensureEmbeddedSubscription()
+            ensureEmbeddedSubscription(isFirstInstall)
         }
 
     /**
@@ -109,13 +114,15 @@ object SubscriptionRepository {
     }
 
     /**
-     * 内嵌订阅 seeding：数据库里没有 id 667 时，把 APK 资产里的快照落盘并启用，
-     * 开箱即跳广告。之后每天按 updateUrl 自动同步（运行时已有机制）。
+     * 内嵌订阅 seeding：只在首次安装种一次——数据库里没有 id 667 时，把 APK 资产里的快照
+     * 落盘并启用，开箱即跳广告。之后每天按 updateUrl 自动同步（运行时已有机制）。
+     * 用户明确删掉 667 后不再重种（那时表里已有本地订阅，不是首次安装）。
      */
-    private suspend fun ensureEmbeddedSubscription() =
+    private suspend fun ensureEmbeddedSubscription(isFirstInstall: Boolean) =
         withContext(Dispatchers.IO) {
             updateMutex.withStateLock {
                 try {
+                    if (!isFirstInstall) return@withStateLock
                     val items = Db.subsItemDao.queryAll()
                     if (items.any { it.id == 667L }) return@withStateLock
                     val text = loadEmbeddedSubscriptionText() ?: return@withStateLock

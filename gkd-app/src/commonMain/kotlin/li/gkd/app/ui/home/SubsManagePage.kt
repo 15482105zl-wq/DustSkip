@@ -86,8 +86,7 @@ import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑，
- * 非内置的还有删除），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
+ * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
  * 配置教程），搜索框，选中订阅的应用列表。订阅列表、多选删除、拖拽排序这些入口都拿掉了，
  * 只留订阅本身；选中哪个订阅存在 ViewModel 里，删了就回落到 667，667 也不在就显示空态。
  */
@@ -638,13 +637,11 @@ private fun SubsRow(
                         Text(text = stringResource(Res.string.action_edit))
                     }
                 }
-                if (item.id != 667L) {
-                    TextButton(onClick = onDelete) {
-                        Text(
-                            text = stringResource(Res.string.action_delete),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
+                TextButton(onClick = onDelete) {
+                    Text(
+                        text = stringResource(Res.string.action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 if (raw != null) {
                     TextButton(
