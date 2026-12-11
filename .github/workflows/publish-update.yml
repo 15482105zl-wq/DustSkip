@@ -1,0 +1,111 @@
+name: publish-update
+
+# 手动发布站内更新索引：把某 tag 的 Release 附件写进 main 上的 update/index.json。
+# 只用 workflow_dispatch 手动触发；不接在 release.yml 里，不自动跑。
+# 输入：tag（如 v1.2.0）、更新说明（写入 versionLogs 的 desc）。
+# 校验（任一不满足直接失败）：tag 含 beta；对应 Release 不存在；
+# 无 dustskip-<tag>.apk 附件；签名指纹不对；apk 的 versionCode 不大于 index.json 现有值。
+# 成功后：更新 main 上的 update/index.json（downloadUrl、fileSize、版本号、追加 versionLogs），
+# 提交到 main，并清 jsDelivr 缓存。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag，例如 v1.2.0'
+        required: true
+        type: string
+      notes:
+        description: '更新说明，写入 versionLogs 的 desc'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish-update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: validate tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in
+            *beta*) echo "tag 含 beta，拒绝发布"; exit 1 ;;
+          esac
+          gh release view "$TAG" --json tagName --jq '.tagName' >/dev/null || { echo "Release $TAG 不存在"; exit 1; }
+          gh release view "$TAG" --json assets --jq -r '.assets[].name' | grep -qx "dustskip-${TAG}.apk" || { echo "附件 dustskip-${TAG}.apk 不存在"; exit 1; }
+          echo "校验通过：Release $TAG 存在，附件 dustskip-${TAG}.apk 存在"
+
+      - name: download apk and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern "dustskip-${TAG}.apk" --dir . --clobber
+          APK="dustskip-${TAG}.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
+          grep -qi "a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e" /tmp/cert.txt || { echo "签名指纹不对"; exit 1; }
+          BADGING=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | grep -m1 '^package:')
+          VERSION_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p")
+          VERSION_NAME=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          [ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || { echo "读不到 versionCode/versionName"; exit 1; }
+          FILE_SIZE=$(stat -c%s "$APK")
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "file_size=${FILE_SIZE}" >> "$GITHUB_ENV"
+          echo "apk：$APK，versionCode=$VERSION_CODE，versionName=$VERSION_NAME，大小=$FILE_SIZE"
+
+      - name: update index.json
+        env:
+          TAG: ${{ inputs.tag }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          tag = os.environ['TAG']
+          notes = os.environ['NOTES']
+          vc = int(os.environ['version_code'])
+          vn = os.environ['version_name']
+          fs = int(os.environ['file_size'])
+          repo = os.environ['GITHUB_REPOSITORY']
+          with open('update/index.json', encoding='utf-8') as f:
+              data = json.load(f)
+          old_vc = int(data.get('versionCode', 0))
+          if vc <= old_vc:
+              raise SystemExit(f"versionCode {vc} 不大于现有值 {old_vc}，拒绝发布")
+          data['downloadUrl'] = f"https://github.com/{repo}/releases/download/{tag}/dustskip-{tag}.apk"
+          data['fileSize'] = fs
+          data['versionCode'] = vc
+          data['versionName'] = vn
+          logs = [e for e in data.get('versionLogs', []) if e.get('code') != vc]
+          logs.append({'name': vn, 'code': vc, 'desc': notes})
+          data['versionLogs'] = logs
+          with open('update/index.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+          print(f"index.json 已更新到 {vn} ({vc})，大小 {fs}")
+          EOF
+
+      - name: commit and purge cache
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add update/index.json
+          git commit -m "update/index.json 升到 ${TAG}（${version_name}）"
+          git push origin main
+          curl -s "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/update/index.json"
+          echo
+          echo "已提交并清缓存"

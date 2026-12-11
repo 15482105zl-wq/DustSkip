@@ -8,10 +8,10 @@ name: release
 # 前置条件（CHANGE_LIST F1/F2）：GkdSigning.kt 的签名配置前缀与
 # SKIPREAD_RENAME_PACKAGE_FLAG 须与本文件同步落地，否则构建回退 debug 签名。
 # 发版顺序（不要反了）：先打 tag，等 CI 出 Release；核对 APK 大小和签名；
-# 再把 update/index.json 改好合进 main；最后清 jsDelivr 缓存
-# （https://purge.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json），
-# 不清要等十几个小时。app 读的是 main 分支上的 index.json，
-# 先合 index.json、Release 还没出，用户会收到指向 404 的更新提示。
+# 再手动跑 publish-update.yml（输 tag 和更新说明），它会核对签名、更新 main 上的
+# update/index.json、提交并清 jsDelivr 缓存（不清要等十几个小时）。
+# app 读的是 main 分支上的 index.json，publish-update.yml 会先确认
+# Release 和附件都存在才更新，所以 index.json 永远指向已发布的附件。
 
 on:
   push:
