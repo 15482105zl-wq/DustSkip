@@ -6,6 +6,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,11 +33,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import li.gkd.app.META
 import li.gkd.app.model.findOption
@@ -73,6 +82,7 @@ import li.gkd.app.ui.platform.observeVoiceNotifySuspended
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
+import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -99,11 +109,11 @@ fun dashboardSummary(groups: RuleGroupSummary): String? =
         .joinToString("/")
         .takeIf { it.isNotEmpty() }
 
-/** 首页顶部 hero 卡：浅绿磨砂卡 + 绿渐变 D + 深绿字（按批准的设计预览）。今日跳过次数可点，点进触发记录。 */
+/** 首页顶部 hero 卡：浅绿磨砂卡 + 绿渐变 D + 深绿字（按批准的设计预览）。上半部分是状态和订阅，下半部分是今日跳过次数和省下的时间，次数没加载出来时下半部分和分隔线都不显示。 */
 @Composable
 private fun HeroCard(
-    appName: String,
     status: String,
+    serviceEnabled: Boolean,
     todayCount: Loadable<Int>,
     heroSubItem: SubsItem?,
     heroSubRaw: RawSubscription?,
@@ -126,69 +136,98 @@ private fun HeroCard(
             ) {
                 GkDustanLogo(modifier = Modifier.size(64.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = appName,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (todayCount is Loadable.Ready) {
-                val actionLogLabel = stringResource(Res.string.action_log_open)
-                Column(
-                    modifier =
-                        Modifier.semantics(mergeDescendants = true) {
-                                this.onClick(
-                                    label = actionLogLabel,
-                                    action = null,
-                                )
-                            }
-                            .clickable(onClick = onOpenActionLog),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.today_skipped_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = todayCount.value.toString(),
-                            style = MaterialTheme.typography.displayMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier.size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (serviceEnabled) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                    ),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(Res.string.count_times_suffix),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            text = status,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        GkIcon(
-                            imageVector = GkIcons.KeyboardArrowRight,
-                            modifier = Modifier.padding(bottom = 8.dp).size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            contentDescription = null,
+                    }
+                    if (heroSubItem != null) {
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.subs_update_line,
+                                    subsDisplayName(heroSubItem, heroSubRaw),
+                                    subsUpdateText(heroSubItem.mtime),
+                                ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            if (heroSubItem != null) {
-                Text(
-                    text =
+            if (todayCount is Loadable.Ready) {
+                val actionLogLabel = stringResource(Res.string.action_log_open)
+                // 省下的时间：每次跳过按 5 秒算，不足 60 秒显示秒，否则显示分钟（向下取整）。
+                val savedSeconds = todayCount.value * 5
+                val savedText =
+                    if (savedSeconds < 60) {
                         stringResource(
-                            Res.string.subs_update_line,
-                            subsDisplayName(heroSubItem, heroSubRaw),
-                            subsUpdateText(heroSubItem.mtime),
-                        ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                            Res.string.today_saved_seconds,
+                            savedSeconds.toString(),
+                        )
+                    } else {
+                        stringResource(
+                            Res.string.today_saved_minutes,
+                            (savedSeconds / 60).toString(),
+                        )
+                    }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier =
+                            Modifier.weight(1f)
+                                .semantics(mergeDescendants = true) {
+                                    this.onClick(
+                                        label = actionLogLabel,
+                                        action = null,
+                                    )
+                                }
+                                .clickable(onClick = onOpenActionLog),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.today_skipped_count,
+                                    todayCount.value.toString(),
+                                ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        GkIcon(
+                            imageVector = GkIcons.KeyboardArrowRight,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = null,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.today_saved_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = savedText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }
@@ -270,7 +309,37 @@ fun dashboardPage(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
                     ),
-                title = { Text(appName) },
+                title = {
+                    Text(
+                        text = appName,
+                        style =
+                            TextStyle(
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                brush =
+                                    Brush.horizontalGradient(
+                                        if (LocalDarkTheme.current) {
+                                            listOf(Color(0xFF86EFAC), Color(0xFF22C55E))
+                                        } else {
+                                            listOf(Color(0xFF22C55E), Color(0xFF14532D))
+                                        },
+                                    ),
+                                shadow =
+                                    Shadow(
+                                        color =
+                                            if (LocalDarkTheme.current) {
+                                                Color(0xFF86EFAC).copy(alpha = 0.4f)
+                                            } else {
+                                                Color(0xFF22C55E).copy(alpha = 0.35f)
+                                            },
+                                        offset = Offset(0f, 2f),
+                                        blurRadius = 8f,
+                                    ),
+                            ),
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                },
                 actions = {
                     TextButton(
                         onClick = { SystemActionFeedback.openExternal(AppLinks.OfficialSite) },
@@ -293,8 +362,8 @@ fun dashboardPage(
             verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
         ) {
             HeroCard(
-                appName = appName,
                 status = serviceSubtitle,
+                serviceEnabled = platform.serviceEnabled,
                 todayCount = todayCount,
                 heroSubItem = heroSubItem,
                 heroSubRaw = heroSubRaw,

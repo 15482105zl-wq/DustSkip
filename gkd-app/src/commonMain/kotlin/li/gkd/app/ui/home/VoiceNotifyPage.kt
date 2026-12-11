@@ -39,7 +39,6 @@ import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
-import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeShakeSensitivity
 import li.gkd.app.ui.platform.observeShakeThreshold
 import li.gkd.app.ui.platform.observeVoiceNotifyRunning
@@ -70,7 +69,6 @@ import org.jetbrains.compose.resources.stringResource
 fun voiceNotifyPage(): ScaffoldExt {
     val host = LocalUiHost.current
     RefreshPermissions()
-    val listenerEnabled = notificationListenerEnabled()
     val isRunning by observeVoiceNotifyRunning().collectAsStateWithLifecycle()
     val isSuspended by observeVoiceNotifySuspended().collectAsStateWithLifecycle()
     val openListenerSettings = {
@@ -81,7 +79,7 @@ fun voiceNotifyPage(): ScaffoldExt {
     val statusTitle =
         stringResource(
             when {
-                isSuspended && isRunning -> Res.string.voice_notify_suspended
+                isSuspended && isRunning -> Res.string.voice_notify_card_paused_title
                 isRunning -> Res.string.voice_notify_running
                 else -> Res.string.voice_notify_stopped
             },
@@ -90,7 +88,7 @@ fun voiceNotifyPage(): ScaffoldExt {
         stringResource(
             when {
                 isSuspended && isRunning -> Res.string.voice_notify_status_suspended
-                listenerEnabled -> Res.string.voice_notify_status_enabled
+                isRunning -> Res.string.voice_notify_status_enabled
                 else -> Res.string.voice_notify_status_disabled
             },
         )

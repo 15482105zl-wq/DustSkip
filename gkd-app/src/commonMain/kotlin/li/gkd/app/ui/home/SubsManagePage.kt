@@ -297,52 +297,61 @@ fun subsManagePage(
                 }
             }
             item("update-frequency") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // 已存的旧值（比如删掉的每年）显示时回落到每天。
-                    val effectiveInterval =
-                        SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
-                    val currentInterval =
-                        UpdateTimeOption.objects.findOption(effectiveInterval)
-                    GkSettingItem(
-                        title = stringResource(Res.string.update_frequency),
-                        subtitle =
-                            if (currentInterval == UpdateTimeOption.Pause) {
-                                stringResource(Res.string.update_auto_paused)
-                            } else {
-                                stringResource(
-                                    Res.string.update_auto_interval,
-                                    stringResource(currentInterval.labelResource),
-                                )
-                            },
-                        imageVector =
-                            if (frequencyExpanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
-                        onClick = { frequencyExpanded = !frequencyExpanded },
-                    )
-                    AnimatedVisibility(visible = frequencyExpanded) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            UpdateTimeOption.objects.forEach { option ->
-                                Row(
-                                    modifier =
-                                        Modifier.fillMaxWidth()
-                                            .clickable {
-                                                vm.setUpdateInterval(option.value)
-                                                frequencyExpanded = false
-                                            }
-                                            .padding(
-                                                horizontal = itemHorizontalPadding,
-                                                vertical = 12.dp,
-                                            ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = option.value == effectiveInterval,
-                                        onClick = null,
+                Card(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = homeCardColors,
+                    border = homeCardBorder,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // 已存的旧值（比如删掉的每年）显示时回落到每天。
+                        val effectiveInterval =
+                            SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
+                        val currentInterval =
+                            UpdateTimeOption.objects.findOption(effectiveInterval)
+                        GkSettingItem(
+                            title = stringResource(Res.string.update_frequency),
+                            subtitle =
+                                if (currentInterval == UpdateTimeOption.Pause) {
+                                    stringResource(Res.string.update_auto_paused)
+                                } else {
+                                    stringResource(
+                                        Res.string.update_auto_interval,
+                                        stringResource(currentInterval.labelResource),
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = stringResource(option.labelResource),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
+                                },
+                            imageVector =
+                                if (frequencyExpanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
+                            onClick = { frequencyExpanded = !frequencyExpanded },
+                        )
+                        AnimatedVisibility(visible = frequencyExpanded) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                UpdateTimeOption.objects.forEach { option ->
+                                    Row(
+                                        modifier =
+                                            Modifier.fillMaxWidth()
+                                                .clickable {
+                                                    vm.setUpdateInterval(option.value)
+                                                    frequencyExpanded = false
+                                                }
+                                                .padding(
+                                                    horizontal = itemHorizontalPadding,
+                                                    vertical = 12.dp,
+                                                ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RadioButton(
+                                            selected = option.value == effectiveInterval,
+                                            onClick = null,
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = stringResource(option.labelResource),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -350,46 +359,55 @@ fun subsManagePage(
                 }
             }
             item("advanced") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    GkSettingItem(
-                        title = stringResource(Res.string.advanced_settings),
-                        imageVector =
-                            if (advancedExpanded) GkIcons.ExpandLess
-                            else GkIcons.ExpandMore,
-                        onClick = { advancedExpanded = !advancedExpanded },
-                    )
-                    AnimatedVisibility(visible = advancedExpanded) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            GkSettingItem(
-                                title = stringResource(Res.string.subscription_add),
-                                onClick = {
-                                    vm.scope.launchUi { mainVm.subsLinkDialog.request() }
-                                },
-                            )
-                            if (selectedId != null) {
+                Card(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = homeCardColors,
+                    border = homeCardBorder,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        GkSettingItem(
+                            title = stringResource(Res.string.advanced_settings),
+                            imageVector =
+                                if (advancedExpanded) GkIcons.ExpandLess
+                                else GkIcons.ExpandMore,
+                            onClick = { advancedExpanded = !advancedExpanded },
+                        )
+                        AnimatedVisibility(visible = advancedExpanded) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 GkSettingItem(
-                                    title = stringResource(Res.string.rule_categories),
+                                    title = stringResource(Res.string.subscription_add),
                                     onClick = {
-                                        mainVm.navigator.navigate(SubsCategoryRoute(selectedId))
+                                        vm.scope.launchUi { mainVm.subsLinkDialog.request() }
                                     },
                                 )
+                                if (selectedId != null) {
+                                    GkSettingItem(
+                                        title = stringResource(Res.string.rule_categories),
+                                        onClick = {
+                                            mainVm.navigator.navigate(SubsCategoryRoute(selectedId))
+                                        },
+                                    )
+                                    GkSettingItem(
+                                        title = stringResource(Res.string.global_rules),
+                                        onClick = {
+                                            mainVm.navigator.navigate(
+                                                SubsGlobalGroupListRoute(selectedId),
+                                            )
+                                        },
+                                    )
+                                }
                                 GkSettingItem(
-                                    title = stringResource(Res.string.global_rules),
+                                    title = stringResource(Res.string.subs_local),
                                     onClick = {
                                         mainVm.navigator.navigate(
-                                            SubsGlobalGroupListRoute(selectedId),
+                                            SubsAppListRoute(SubscriptionIds.LOCAL),
                                         )
                                     },
                                 )
                             }
-                            GkSettingItem(
-                                title = stringResource(Res.string.subs_local),
-                                onClick = {
-                                    mainVm.navigator.navigate(
-                                        SubsAppListRoute(SubscriptionIds.LOCAL),
-                                    )
-                                },
-                            )
                         }
                     }
                 }
@@ -470,9 +488,10 @@ fun subsManagePage(
                         // 停用的订阅：列表灰显，开关点不了，只能看。
                         Box(
                             modifier =
-                                Modifier.graphicsLayer {
-                                    alpha = if (subsDisabled) 0.5f else 1f
-                                },
+                                Modifier.padding(horizontal = itemHorizontalPadding)
+                                    .graphicsLayer {
+                                        alpha = if (subsDisabled) 0.5f else 1f
+                                    },
                         ) {
                             GkSubsAppCard(
                                 appIcon = { GkAppIcon(app.id, 32.dp) },

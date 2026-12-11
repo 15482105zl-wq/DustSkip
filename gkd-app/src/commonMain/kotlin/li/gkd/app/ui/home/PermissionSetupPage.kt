@@ -53,6 +53,7 @@ import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openA11ySettings
+import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
@@ -218,6 +219,9 @@ fun PermissionSetupPage() {
                 howTo = stringResource(Res.string.setup_battery_how),
                 howLabel = stringResource(Res.string.setup_how_to_battery),
             )
+            // 自启动卡：只做引导，不编号、不计入权限数量和进度条、不显示打勾，
+            // 应用读不到这个开关。
+            SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
             GkPageBottomSpace()
         }
     }
@@ -345,6 +349,60 @@ private fun SetupStepCard(
                     )
                 }
             }
+        }
+    }
+}
+
+/** 自启动卡：跟引导卡同款样式，不编号、不计入权限数量和进度条、不显示打勾。 */
+@Composable
+private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GkIcon(
+                    imageVector = GkIcons.PlayArrow,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(8.dp)
+                            .size(24.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    contentDescription = null,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.setup_autostart_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(Res.string.setup_autostart_why),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Button(
+                onClick = onOpenAppDetails,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = stringResource(Res.string.permission_open_settings))
+            }
+            Text(
+                text = stringResource(Res.string.setup_autostart_tip),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
