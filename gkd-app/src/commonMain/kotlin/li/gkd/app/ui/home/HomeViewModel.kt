@@ -143,6 +143,8 @@ class HomeViewModel : BaseViewModel() {
         if (enabled) {
             // 一次只能开一个：开这个之前，先把其余远程订阅关掉。
             SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
+            // 开哪个就显示哪个：列表显示的是选中的订阅，不选中它，列表还停在原来那个上面。
+            selectSubsId(item.id)
         }
         if (!SubscriptionRepository.requestEnabled(item.id, enabled)) {
             powerWarningItemFlow.value = item
