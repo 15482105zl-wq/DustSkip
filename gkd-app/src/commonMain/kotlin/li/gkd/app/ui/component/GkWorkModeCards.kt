@@ -54,7 +54,7 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * 首页和工作模式页共用的两张工作模式卡：无障碍在上，自动化在下。
  * 两张卡默认都收起，点开才展开；当前模式用卡头的单选钮标记。
- * 首页的自动化卡里有“前往特权服务页面”，工作模式页里没有（它顶栏已经有特权服务入口了）。
+ * 点卡身只展开/收起，切换只走卡头的单选钮；特权服务入口在工作模式页两张卡下面，不在卡里。
  * 点选自动化时要先走特权服务配对教程，无障碍卡里的“去开启”先弹确认再进系统设置，
  * 这两个弹窗都归这份组件管，两处用法完全一样。
  */
@@ -62,7 +62,6 @@ import org.jetbrains.compose.resources.stringResource
 fun GkWorkModeCards(
     platform: DashboardPlatformState,
     automatorMode: AutomatorMode,
-    showPrivilegeLink: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val mainVm = MainViewModel.requireCurrent()
@@ -102,7 +101,7 @@ fun GkWorkModeCards(
     Column(modifier = modifier) {
         Card(
             modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
-            onClick = { SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value) },
+            onClick = { a11yExpanded = !a11yExpanded },
             colors = surfaceCardColors,
         ) {
             Row(
@@ -117,7 +116,9 @@ fun GkWorkModeCards(
             ) {
                 RadioButton(
                     selected = automatorMode == AutomatorMode.A11y,
-                    onClick = null,
+                    onClick = {
+                        SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value)
+                    },
                 )
                 Text(
                     modifier = Modifier.padding(start = 12.dp).weight(1f),
@@ -198,13 +199,7 @@ fun GkWorkModeCards(
         Spacer(modifier = Modifier.height(12.dp))
         Card(
             modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
-            onClick = {
-                // 特权服务已连接且 ADB 未受限才直接切换；否则先弹自动化教程，
-                // 讲清特权服务要走 ADB 无线调试配对开通，再由用户决定去开通还是仅切换。
-                if (automationAvailable && privilegeConnected) {
-                    SettingsRepository.updateAutomatorMode(AutomatorMode.Automation.value)
-                } else showTutorial = true
-            },
+            onClick = { automationExpanded = !automationExpanded },
             colors = surfaceCardColors,
         ) {
             Row(
@@ -219,7 +214,13 @@ fun GkWorkModeCards(
             ) {
                 RadioButton(
                     selected = automatorMode == AutomatorMode.Automation,
-                    onClick = null,
+                    onClick = {
+                        // 特权服务已连接且 ADB 未受限才直接切换；否则先弹自动化教程，
+                        // 讲清特权服务要走 ADB 无线调试配对开通，再由用户决定去开通还是仅切换。
+                        if (automationAvailable && privilegeConnected) {
+                            SettingsRepository.updateAutomatorMode(AutomatorMode.Automation.value)
+                        } else showTutorial = true
+                    },
                 )
                 Text(
                     modifier = Modifier.padding(start = 12.dp).weight(1f),
@@ -253,17 +254,6 @@ fun GkWorkModeCards(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        if (showPrivilegeLink) {
-                            TextButton(
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                                onClick = onPrivilege,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.work_mode_privilege_open),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                            }
-                        }
                     }
                     Text(
                         modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),

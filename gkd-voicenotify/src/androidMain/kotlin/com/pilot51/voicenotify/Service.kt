@@ -383,11 +383,15 @@ class Service : NotificationListenerService() {
 				}
 				launch prepSpeak@{
 					delay(delay.seconds)
-					val ignoreReasons = ignore(info.settings)
-					if (ignoreReasons.isNotEmpty()) {
-						Log.i(TAG, "Notification ignored for reason(s): ${ignoreReasons.joinToString()}")
-						info.addIgnoreReasons(*ignoreReasons.toTypedArray())
-						return@prepSpeak
+					// 测试通知绕过全部 ignore()：试听就是用来验证能不能读的，
+					// 安静时段、静音模式、灭屏等都不拦，否则 5 秒后没声、又没有任何提示。
+					if (!isTestNotification(sbn)) {
+						val ignoreReasons = ignore(info.settings)
+						if (ignoreReasons.isNotEmpty()) {
+							Log.i(TAG, "Notification ignored for reason(s): ${ignoreReasons.joinToString()}")
+							info.addIgnoreReasons(*ignoreReasons.toTypedArray())
+							return@prepSpeak
+						}
 					}
 					speak(info)
 				}

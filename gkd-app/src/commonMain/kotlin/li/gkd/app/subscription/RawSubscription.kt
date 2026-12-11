@@ -462,3 +462,61 @@ data class RawSubscription(
         override val versionName: StringMatcher?,
     ) : RawRuleProps, RawAppRuleProps
 }
+
+/**
+ * 常见应用的中英文常用名：搜英文名也能找到中文应用，反之亦然。key 为包名。
+ * 只收最常见的那一批，不求全；搜规则组名、分类名不走这张表。
+ */
+private val appNameSynonyms: Map<String, List<String>> =
+    mapOf(
+        "com.tencent.mm" to listOf("WeChat", "微信", "Weixin"),
+        "com.tencent.mobileqq" to listOf("QQ"),
+        "com.eg.android.AlipayGphone" to listOf("Alipay", "支付宝"),
+        "com.taobao.taobao" to listOf("Taobao", "淘宝"),
+        "com.ss.android.ugc.aweme" to listOf("Douyin", "抖音"),
+        "com.zhiliaoapp.musically" to listOf("TikTok", "抖音国际版"),
+        "tv.danmaku.bili" to listOf("Bilibili", "哔哩哔哩", "B站"),
+        "com.smile.gifmaker" to listOf("Kuaishou", "快手"),
+        "com.sina.weibo" to listOf("Weibo", "微博"),
+        "com.xingin.xhs" to listOf("Xiaohongshu", "小红书"),
+        "com.zhihu.android" to listOf("Zhihu", "知乎"),
+        "com.baidu.searchbox" to listOf("Baidu", "百度"),
+        "com.jingdong.app.mall" to listOf("JD", "京东"),
+        "com.xunmeng.pinduoduo" to listOf("Pinduoduo", "拼多多"),
+        "com.sankuai.meituan" to listOf("Meituan", "美团"),
+        "me.ele" to listOf("Eleme", "饿了么"),
+        "com.google.android.youtube" to listOf("YouTube"),
+        "com.google.android.apps.maps" to listOf("Google Maps", "谷歌地图"),
+        "com.google.android.gm" to listOf("Gmail"),
+        "com.android.chrome" to listOf("Chrome", "谷歌浏览器"),
+        "org.telegram.messenger" to listOf("Telegram"),
+        "com.whatsapp" to listOf("WhatsApp"),
+        "com.spotify.music" to listOf("Spotify"),
+        "com.netflix.mediaclient" to listOf("Netflix", "奈飞"),
+    )
+
+/**
+ * 跳广告页与订阅应用列表页共用的搜索匹配：包名、应用名、规则组名、所属分类名、
+ * 同义词都算。空查询返回 true。
+ */
+fun RawSubscription.RawApp.matchesSearch(
+    query: String,
+    displayName: String,
+    subscription: RawSubscription?,
+): Boolean {
+    if (query.isBlank()) return true
+    val q = query.trim().lowercase()
+    if (id.lowercase().contains(q)) return true
+    if (displayName.lowercase().contains(q)) return true
+    if (groups.any { it.name.lowercase().contains(q) }) return true
+    if (
+        subscription != null &&
+            groups.any { group ->
+                subscription.getCategory(group.name)?.name?.lowercase()?.contains(q) == true
+            }
+    ) {
+        return true
+    }
+    if (appNameSynonyms[id].orEmpty().any { it.lowercase().contains(q) }) return true
+    return false
+}

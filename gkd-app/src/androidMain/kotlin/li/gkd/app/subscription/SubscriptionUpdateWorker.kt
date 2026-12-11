@@ -27,7 +27,6 @@ private const val SUBSCRIPTION_UPDATE_WORK_NAME = "subscription-update"
 /**
  * 订阅后台更新：按设置的频率自动同步订阅，不用打开应用。
  * 复用 SubscriptionRepository.refresh（667 后备链也在里面），不另写刷新路径。
- * 打开应用时的检查还在，当兜底。
  */
 class SubscriptionUpdateWorker(
     context: Context,

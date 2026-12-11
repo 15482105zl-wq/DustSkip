@@ -86,6 +86,7 @@ import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.ui.subscription.SubsManageUiState
+import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.stringResource
 
@@ -160,7 +161,7 @@ private fun HeroCard(
                             text =
                                 stringResource(
                                     Res.string.subs_update_line,
-                                    subsDisplayName(heroSubItem, heroSubRaw),
+                                    subsDisplayName(heroSubItem.id, heroSubRaw),
                                     subsUpdateText(heroSubItem.mtime),
                                 ),
                             style = MaterialTheme.typography.bodyMedium,
@@ -427,20 +428,30 @@ fun dashboardPage(
                     modifier = Modifier.weight(1f),
                     imageVector = GkIcons.VolumeUp,
                     title = stringResource(Res.string.voice_notify_title),
+                    // 副标题按“运行中 / 已暂停 / 未授权”三态写，与开关 checked
+                    //（运行中且未暂停）对齐：已授权但服务还没跑起来时单独写
+                    //“服务正在启动”，不再写“通知使用权已开启”误导人。
                     subtitle =
                         when {
+                            !listenerEnabled ->
+                                stringResource(Res.string.voice_notify_disabled)
                             isSuspended && isRunning ->
                                 stringResource(Res.string.voice_notify_suspended)
-                            listenerEnabled ->
-                                stringResource(Res.string.voice_notify_enabled)
-                            else -> stringResource(Res.string.voice_notify_disabled)
+                            isRunning ->
+                                stringResource(Res.string.voice_notify_running)
+                            else -> stringResource(Res.string.voice_notify_starting)
                         },
                     // 开关表示“运行中且未暂停”：未授权时显示关，点开去系统授权页；
-                    // 已授权且在跑时点按切换暂停/恢复；还没跑起来时点开去系统设置页。
+                    // 已授权且在跑时点按切换暂停/恢复；已授权但还没跑起来时不跳
+                    // 设置页（权限已经是开的），只提示等系统绑定。
                     checked = listenerEnabled && isRunning && !isSuspended,
                     onCheckedChange = {
-                        if (!listenerEnabled || !isRunning) {
+                        if (!listenerEnabled) {
                             openListenerSettings()
+                        } else if (!isRunning) {
+                            ToastUtils.show(
+                                Res.string.voice_notify_status_starting.getSync(),
+                            )
                         } else if (
                             toggleVoiceNotifySuspend() == PlatformResult.Unsupported
                         ) {
@@ -453,6 +464,7 @@ fun dashboardPage(
             }
             PermissionGuideCard(
                 remainingPermissions = remainingPermissions,
+                batteryMissing = !batteryUnrestricted,
                 onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
             )
             // 首页只留一张工作模式卡，显示当前模式，点开进工作模式页切换。
@@ -564,10 +576,11 @@ private fun HomeToggleCard(
     }
 }
 
-/** 首页权限卡：权限状态卡和去引导入口卡合成一张，没齐显示“还差 N 项，去开启”，齐了缩成一行“权限已齐”，点开都进引导页。 */
+/** 首页权限卡：权限状态卡和去引导入口卡合成一张，没齐显示“还差 N 项，去开启”，齐了缩成一行“权限已齐”，点开都进引导页。电池优化没忽略时单独点出一行，免得用户不点进引导页就不知道还差这一项。 */
 @Composable
 private fun PermissionGuideCard(
     remainingPermissions: Int,
+    batteryMissing: Boolean,
     onClick: () -> Unit,
 ) {
     val label =
@@ -591,11 +604,19 @@ private fun PermissionGuideCard(
             imageVector =
                 if (remainingPermissions > 0) GkIcons.VerifiedUser else GkIcons.Check,
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (remainingPermissions > 0 && batteryMissing) {
+                    Text(
+                        text = stringResource(Res.string.home_permissions_battery_missing),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (remainingPermissions > 0) {
                 GkIcon(
                     imageVector = GkIcons.KeyboardArrowRight,

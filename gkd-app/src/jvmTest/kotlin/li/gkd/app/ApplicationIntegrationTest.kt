@@ -611,21 +611,12 @@ class ApplicationIntegrationTest {
         val second = SubsItem(id = 900002, order = 101)
         try {
             val vm = HomeViewModel().also { owner.put("home", it) }
-            // A retained page keeps selection; both user and host tab changes clear it.
+            // 跳广告页的多选删除已拿掉，HomeViewModel 不再持有 selection；
+            // 这里只验耗电提醒流程与 ViewModel 生命周期。
             vm.homeState.selectTab(BottomNavItem.SkipAds)
-            vm.selection.select(first.id)
-            vm.homeState.clickTab(BottomNavItem.SkipAds)
-            assertEquals(setOf(first.id), vm.selection.state.value.selectedKeys)
-            assertEquals(
-                setOf(first.id),
-                (owner["home"] as HomeViewModel).selection.state.value.selectedKeys,
-            )
             vm.homeState.clickTab(BottomNavItem.Settings)
-            assertFalse(vm.selection.state.value.active)
             vm.homeState.selectTab(BottomNavItem.SkipAds)
-            vm.selection.select(second.id)
             vm.homeState.selectTab(BottomNavItem.VoiceNotify)
-            assertFalse(vm.selection.state.value.active)
             withTimeout(5_000) { vm.subscriptionsState.first { it is Loadable.Ready } }
             SettingsRepository.updateSettings { it.copy(subsPowerWarn = true) }
             // Do not wait for the presentation flow: commands must consult current persisted items.

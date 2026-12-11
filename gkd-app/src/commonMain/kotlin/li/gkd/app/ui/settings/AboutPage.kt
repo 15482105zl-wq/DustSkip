@@ -49,6 +49,7 @@ import li.gkd.app.ui.navigation.PrivacyInfoRoute
 import li.gkd.app.ui.page.GkVersionInfoDialog
 import li.gkd.app.ui.page.feedbackNotice
 import li.gkd.app.ui.platform.LocalUiHost
+import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.platform.UiHost
 import li.gkd.app.ui.style.itemPadding
 import li.gkd.app.ui.style.titleItemPadding
@@ -156,7 +157,7 @@ fun AboutPage() {
                 imageVector = null,
                 title = stringResource(Res.string.source_code),
                 onClick = {
-                    mainVm.textDialog.showUrl(AppLinks.Repository)
+                    SystemActionFeedback.openExternal(AppLinks.Repository)
                 },
             )
             GkSettingItem(

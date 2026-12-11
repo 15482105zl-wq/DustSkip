@@ -161,7 +161,7 @@
     <string name="app_rules">App rules</string>
     <string name="app_rules_batch_setting_confirmation">Apply “%2$s” to all %1$s selected rule groups?</string>
     <string name="app_rules_view_list">View app rules</string>
-    <string name="app_search_hint">Search app name or package name</string>
+    <string name="app_search_hint">Search app, rule group, category or package name</string>
     <string name="app_sort_filter">Sort and filter apps</string>
     <string name="app_sort_name">By app name</string>
     <string name="app_sort_recent_trigger">By last triggered</string>
@@ -406,6 +406,7 @@
     <string name="hide_from_recents_description">Hide the app card in recent tasks</string>
     <string name="hide_from_recents_warning">On some devices, hiding the card prevents locking the app in the background. Lock it before hiding. Continue if already locked or your device has no task locking feature.</string>
     <string name="history_title">History</string>
+    <string name="home_permissions_battery_missing">Battery optimization not ignored</string>
     <string name="home_permissions_ready">All permissions granted</string>
     <string name="home_permissions_remaining">%1$s more to enable</string>
     <string name="home_title">Home</string>
@@ -840,11 +841,13 @@
     <string name="voice_notify_enabled">Notification access enabled</string>
     <string name="voice_notify_open">Open notification reading</string>
     <string name="voice_notify_running">Notification reading is on</string>
+    <string name="voice_notify_starting">Notification access enabled, service starting</string>
     <string name="voice_notify_more_settings">More settings</string>
     <string name="voice_notify_settings_open">Open notification reading settings</string>
     <string name="voice_notify_short_title">Reading</string>
     <string name="voice_notify_status_disabled">Tap to enable notification access</string>
     <string name="voice_notify_status_enabled">Tap to pause, long press to open system settings</string>
+    <string name="voice_notify_status_starting">Service is starting, please wait</string>
     <string name="voice_notify_status_suspended">Tap to resume, long press to open system settings</string>
     <string name="voice_notify_stopped">Notification reading is off</string>
     <string name="voice_notify_suspended">Notification reading service is suspended</string>
@@ -870,6 +873,7 @@
     <string name="subs_disabled_hint">This subscription is disabled</string>
     <string name="subs_empty">No subscriptions available</string>
     <string name="subs_local">Local subscription</string>
+    <string name="subs_none_enabled">No enabled subscriptions</string>
     <string name="subs_rule_667">Subscription 667</string>
     <string name="subs_update_line">%1$s · %2$s</string>
     <string name="subs_update_now">Update now</string>
@@ -1081,7 +1085,6 @@
     <string name="work_mode_privileged_a11y_description">Use the privileged service for clicks and swipes</string>
     <string name="work_mode_privileged_input_description">Reduce touch stutter caused by accessibility</string>
     <string name="work_mode_privilege_connected">Privileged service connected ✓</string>
-    <string name="work_mode_privilege_open">Open privileged service page ›</string>
     <string name="work_mode_privilege_entry">Privilege service ›</string>
     <string name="work_mode_open">Open working mode</string>
     <string name="work_mode_a11y_enough">Enough for most people</string>

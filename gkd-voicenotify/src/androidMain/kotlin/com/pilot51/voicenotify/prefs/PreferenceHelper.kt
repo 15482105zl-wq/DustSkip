@@ -80,9 +80,10 @@ object PreferenceHelper {
 	 * 灵敏度滑条（0..100）换算成摇动阈值：滑条越往右阈值越小（越灵敏），
 	 * 往左阈值越大（越迟钝）；默认灵敏度 70 对应阈值 30，正常晃一下就能停。
 	 * 旧的 150 - 灵敏度在默认 50 时阈值 100，要加速度变化 10 才触发，正常晃根本停不了。
+	 * 下限 15 对应合加速度变化 1.5 m/s²，顶端仍有区分度；走路误触率需真机实测再定。
 	 */
 	fun shakeThresholdForSensitivity(sensitivity: Int) =
-		(100 - sensitivity).coerceIn(10, 100)
+		(100 - sensitivity).coerceIn(15, 100)
 
 	private val shakeThresholdFlow = getPrefStateFlow(KEY_SHAKE_THRESHOLD, DEFAULT_SHAKE_THRESHOLD)
 	private val shakeSensitivityFlow = getPrefStateFlow(KEY_SHAKE_SENSITIVITY, DEFAULT_SHAKE_SENSITIVITY)

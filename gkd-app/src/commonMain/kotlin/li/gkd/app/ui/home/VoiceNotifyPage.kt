@@ -42,6 +42,7 @@ import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.companionServiceEnabled
+import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeShakeSensitivity
 import li.gkd.app.ui.platform.observeShakeThreshold
 import li.gkd.app.ui.platform.observeVoiceNotifyRunning
@@ -61,7 +62,8 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * 朗读页：开关、选择朗读哪些应用、试听、更多设置。
  * 状态标题/副标题、点按行为照 VN 原版 MainScreen.kt：
- * 运行中点状态行是暂停/激活（toggleSuspend），未运行时点状态行是打开通知使用权设置，
+ * 运行中点状态行是暂停/激活（toggleSuspend），未授权时点状态行是打开通知使用权设置，
+ * 已授权但服务未跑时点状态行只提示等系统绑定（权限已经是开的，不再跳设置页），
  * 长按状态行也是打开通知使用权设置（直达 Intent）。
  * 选应用直接打开 VN 的应用列表，试听按原样发一条测试通知（5 秒后朗读），
  * TTS、音频焦点、安静时段这些细项仍在 VN 自己的设置页里，点“更多设置”进去；
@@ -72,6 +74,7 @@ import org.jetbrains.compose.resources.stringResource
 fun voiceNotifyPage(): ScaffoldExt {
     val host = LocalUiHost.current
     RefreshPermissions()
+    val listenerEnabled = notificationListenerEnabled()
     val isRunning by observeVoiceNotifyRunning().collectAsStateWithLifecycle()
     val isSuspended by observeVoiceNotifySuspended().collectAsStateWithLifecycle()
     val openListenerSettings = {
@@ -79,12 +82,16 @@ fun voiceNotifyPage(): ScaffoldExt {
             ToastUtils.show(Res.string.platform_action_unsupported.getSync())
         }
     }
+    // 状态标题/副标题按“运行中 / 已暂停 / 未授权”三态写，与首页朗读卡同一口径：
+    // 已授权但服务还没跑起来时写“正在启动”，点按只提示等系统绑定，不跳设置页
+    //（权限已经是开的，跳过去用户无处可点）。
     val statusTitle =
         stringResource(
             when {
                 isSuspended && isRunning -> Res.string.voice_notify_card_paused_title
                 isRunning -> Res.string.voice_notify_running
-                else -> Res.string.voice_notify_stopped
+                !listenerEnabled -> Res.string.voice_notify_stopped
+                else -> Res.string.voice_notify_starting
             },
         )
     val statusSummary =
@@ -92,7 +99,8 @@ fun voiceNotifyPage(): ScaffoldExt {
             when {
                 isSuspended && isRunning -> Res.string.voice_notify_status_suspended
                 isRunning -> Res.string.voice_notify_status_enabled
-                else -> Res.string.voice_notify_status_disabled
+                !listenerEnabled -> Res.string.voice_notify_status_disabled
+                else -> Res.string.voice_notify_status_starting
             },
         )
     val appListOpenLabel = stringResource(Res.string.voice_notify_choose_apps)
@@ -128,8 +136,12 @@ fun voiceNotifyPage(): ScaffoldExt {
                                                 Res.string.platform_action_unsupported.getSync(),
                                             )
                                         }
-                                    } else {
+                                    } else if (!listenerEnabled) {
                                         openListenerSettings()
+                                    } else {
+                                        ToastUtils.show(
+                                            Res.string.voice_notify_status_starting.getSync(),
+                                        )
                                     }
                                 },
                                 onLongClickLabel =

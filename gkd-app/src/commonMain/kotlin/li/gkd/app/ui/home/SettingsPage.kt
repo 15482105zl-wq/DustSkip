@@ -34,6 +34,7 @@ import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.AboutRoute
 import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.option.DarkThemeOption
+import li.gkd.app.ui.option.LanguageOption
 import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.settings.InterfaceSettingsViewModel
 import li.gkd.app.ui.style.itemHorizontalPadding
@@ -54,6 +55,7 @@ fun settingsPage(
     val mainVm = MainViewModel.requireCurrent()
     val interfaceVm = viewModel { InterfaceSettingsViewModel() }
     val selectedTheme by interfaceVm.selectedTheme.collectAsStateWithLifecycle()
+    val selectedLanguage by interfaceVm.selectedLanguage.collectAsStateWithLifecycle()
     val checkingUpdate =
         mainVm.updateStatus?.checkUpdatingFlow?.collectAsStateWithLifecycle()?.value ?: false
     val scroll = rememberColumnScrollState()
@@ -92,6 +94,18 @@ fun settingsPage(
                         title = stringResource(Res.string.theme_mode),
                         option = DarkThemeOption.objects.findOption(selectedTheme),
                         onOptionChange = { interfaceVm.setTheme(it.value) },
+                    )
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = homeCardColors,
+                    border = homeCardBorder,
+                ) {
+                    GkTextMenu(
+                        title = stringResource(Res.string.settings_language),
+                        option = LanguageOption.objects.findOption(selectedLanguage),
+                        onOptionChange = { interfaceVm.setLanguage(it.value) },
                     )
                 }
                 Card(

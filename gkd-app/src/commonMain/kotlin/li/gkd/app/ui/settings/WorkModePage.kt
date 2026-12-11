@@ -41,8 +41,7 @@ import li.gkd.app.ui.platform.RefreshPermissions
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 工作模式页：特权服务入口在两张卡下面（绿渐变文字）；两张卡和首页共用 GkWorkModeCards，
- * 只是这里自动化卡里不放“前往特权服务页面”那一行。
+ * 工作模式页：特权服务入口在两张卡下面（绿渐变文字）；两张卡和首页共用 GkWorkModeCards。
  */
 @Composable
 fun WorkModePage() {
@@ -82,7 +81,6 @@ fun WorkModePage() {
             GkWorkModeCards(
                 platform = platform,
                 automatorMode = automatorMode,
-                showPrivilegeLink = false,
             )
             // 特权服务入口挪到两张卡下面：小火箭 + 绿渐变文字，居中，点进特权服务页。
             Row(

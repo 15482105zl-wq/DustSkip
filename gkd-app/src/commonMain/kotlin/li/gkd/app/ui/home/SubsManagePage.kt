@@ -3,6 +3,7 @@ package li.gkd.app.ui.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -51,11 +55,15 @@ import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
+import li.gkd.app.subscription.matchesSearch
+import li.gkd.app.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkAppBarTextField
+import li.gkd.app.ui.component.GkAppFilterContent
 import li.gkd.app.ui.component.GkAppNameText
 import li.gkd.app.ui.component.GkEmptyState
+import li.gkd.app.ui.component.GkFilterIconButton
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkIconButton
@@ -71,6 +79,7 @@ import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkPageBottomSpace
 import li.gkd.app.ui.component.rememberPinnedListScrollState
+import li.gkd.app.ui.component.rememberReorderSession
 import li.gkd.app.ui.component.rememberRuleControlEnvironment
 import li.gkd.app.ui.image.GkAppIcon
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
@@ -89,11 +98,14 @@ import li.gkd.app.util.ToastUtils
 import li.gkd.db.SubsItem
 import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.stringResource
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.longPressDraggableHandle
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
- * 配置教程），搜索框，开着那个订阅的应用列表。订阅列表、多选删除、拖拽排序这些入口都拿掉了，
- * 只留订阅本身；下面列表显示开着的那个远程订阅，没有开着的就显示空态；点订阅行打开它的详情。
+ * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除，长按可拖拽排序），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅 /
+ * 配置教程），搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
+ * 下面列表显示开着的那个远程订阅，没有开着的就显示空态；点订阅行打开它的详情。
  */
 @Composable
 fun subsManagePage(
@@ -237,18 +249,32 @@ fun subsManagePage(
             )
         }
     val apps =
-        remember(sortedApps, searchStr, appInfoMap) {
+        remember(sortedApps, searchStr, appInfoMap, appState) {
             sortedApps.filter { app ->
-                app.id.contains(searchStr, true) ||
-                    (appInfoMap[app.id]?.name ?: app.name).orEmpty().contains(searchStr, true)
+                app.matchesSearch(
+                    searchStr,
+                    (appInfoMap[app.id]?.name ?: app.name).orEmpty(),
+                    appState?.subscription,
+                )
             }
         }
     var advancedExpanded by remember { mutableStateOf(false) }
     var frequencyExpanded by remember { mutableStateOf(false) }
+    var filterExpanded by remember { mutableStateOf(false) }
+    // 订阅行支持长按拖拽排序：拖动时直接改本地顺序，松手后把新顺序写库；
+    // 只在远程订阅之间重排，本地订阅的顺序不受影响。
+    val reorderSession = rememberReorderSession(remoteItems) { it.id }
+    val canDragSubs = remoteItems.size > 1
 
     val pageScrollState = rememberPinnedListScrollState()
     val scrollBehavior = pageScrollState.scrollBehavior
     val lazyListState = pageScrollState.listState
+    val reorderableState =
+        rememberReorderableLazyListState(lazyListState) { from, to ->
+            val fromIndex = reorderSession.items.indexOfFirst { it.id == from.key }
+            val toIndex = reorderSession.items.indexOfFirst { it.id == to.key }
+            reorderSession.move(fromIndex, toIndex)
+        }
     ResetPageScrollOnRequest(
         vm.homeState,
         BottomNavItem.SkipAds,
@@ -324,25 +350,106 @@ fun subsManagePage(
             if (loadableState is Loadable.Ready) {
                 if (remoteItems.isEmpty()) {
                     item("subs-empty") {
-                        GkEmptyState(text = stringResource(Res.string.subs_empty))
+                        GkEmptyState(
+                            text = stringResource(Res.string.subs_empty),
+                            action = {
+                                Button(
+                                    onClick = {
+                                        vm.scope.launchUi {
+                                            mainVm.subsLinkDialog.request()
+                                        }
+                                    },
+                                ) {
+                                    Text(text = stringResource(Res.string.subscription_add))
+                                }
+                            },
+                        )
                     }
                 } else {
-                    remoteItems.forEach { item ->
-                        item("subs-row-${item.id}") {
-                            SubsRow(
-                                item = item,
-                                raw = subsIdToRaw[item.id],
-                                loadError = loadErrors[item.id],
-                                refreshError = refreshErrors[item.id],
-                                selected = item.id == enabledId,
-                                refreshing = refreshing,
-                                onSelect = { mainVm.subsSheet.show(item.id) },
-                                onRefresh = { refreshSub(item.id) },
-                                onToggleUse = { enabled -> toggleUse(item, enabled) },
-                                onDelete = { deleteSub(item) },
-                                onEdit = { editSub(item) },
-                            )
+                    reorderSession.items.forEach { item ->
+                        item(item.id) {
+                            val interactionSource = remember { MutableInteractionSource() }
+                            ReorderableItem(
+                                state = reorderableState,
+                                key = item.id,
+                                enabled = canDragSubs,
+                            ) {
+                                SubsRow(
+                                    item = item,
+                                    raw = subsIdToRaw[item.id],
+                                    loadError = loadErrors[item.id],
+                                    refreshError = refreshErrors[item.id],
+                                    selected = item.id == enabledId,
+                                    refreshing = refreshing,
+                                    onSelect = { mainVm.subsSheet.show(item.id) },
+                                    onRefresh = { refreshSub(item.id) },
+                                    onToggleUse = { enabled -> toggleUse(item, enabled) },
+                                    onDelete = { deleteSub(item) },
+                                    onEdit = { editSub(item) },
+                                    dragModifier =
+                                        Modifier.longPressDraggableHandle(
+                                            enabled = canDragSubs,
+                                            interactionSource = interactionSource,
+                                            onDragStarted = {
+                                                reorderSession.startDragging()
+                                            },
+                                            onDragStopped = {
+                                                val result = reorderSession.finishDragging()
+                                                val reordered = result.reorderedItems
+                                                if (
+                                                    result.moved && reordered != null &&
+                                                        reordered.size == remoteItems.size
+                                                ) {
+                                                    vm.scope.launchUi {
+                                                        var saved = false
+                                                        try {
+                                                            // 只在远程订阅之间重排：原有的 order
+                                                            // 值集合不变，按新顺序重新分配，
+                                                            // 本地订阅的顺序不受影响。
+                                                            val orders =
+                                                                remoteItems.map { it.order }
+                                                                    .sorted()
+                                                            vm.updateOrder(
+                                                                reordered.mapIndexed { index, reorderedItem ->
+                                                                    reorderedItem.copy(
+                                                                        order = orders[index],
+                                                                    )
+                                                                },
+                                                            )
+                                                            saved = true
+                                                        } finally {
+                                                            if (!saved) reorderSession.reset()
+                                                        }
+                                                    }
+                                                } else if (result.moved) {
+                                                    reorderSession.reset()
+                                                }
+                                            },
+                                        ),
+                                )
+                            }
                         }
+                    }
+                }
+                // 没有开着的订阅：空状态跟在订阅行后面、更新频率卡前面，
+                // 不再沉在页面最底下；订阅存在但全关时文案与“没有任何订阅”区分开，
+                // 并在这里直接给本地订阅入口。
+                if (remoteItems.isNotEmpty() && enabledItem == null) {
+                    item("subs-none-enabled") {
+                        GkEmptyState(
+                            text = stringResource(Res.string.subs_none_enabled),
+                            action = {
+                                Button(
+                                    onClick = {
+                                        mainVm.navigator.navigate(
+                                            SubsAppListRoute(SubscriptionIds.LOCAL),
+                                        )
+                                    },
+                                ) {
+                                    Text(text = stringResource(Res.string.subs_local))
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -500,6 +607,29 @@ fun subsManagePage(
                                     onClick = { appListVm.setSearchStr("") },
                                 )
                             }
+                            GkFilterIconButton(
+                                filtered =
+                                    sortedApps.size <
+                                        appState?.subscription?.apps.orEmpty().size,
+                                onClick = { filterExpanded = true },
+                            )
+                            Box(
+                                modifier = Modifier.wrapContentSize(Alignment.TopStart),
+                            ) {
+                                DropdownMenu(
+                                    expanded = filterExpanded,
+                                    onDismissRequest = { filterExpanded = false },
+                                ) {
+                                    GkAppFilterContent(
+                                        sort = store.subsAppSort,
+                                        groupType = store.subsAppGroupType,
+                                        showBlockApps = store.subsAppShowBlock,
+                                        onSort = appListVm::setSortType,
+                                        onAppGroup = appListVm::setAppGroupType,
+                                        onToggleBlock = appListVm::toggleShowBlockApps,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -568,18 +698,13 @@ fun subsManagePage(
                         )
                     }
                 }
-            } else if (remoteItems.isNotEmpty()) {
-                // 没有开着的订阅：走现成的空状态。
-                item("subs-none-enabled") {
-                    GkEmptyState(text = stringResource(Res.string.subs_empty))
-                }
             }
             gkPageBottomSpace()
         }
     }
 }
 
-/** 一行一个订阅：名字、版本和更新时间、小的立即更新、使用开关、编辑；非内置的还有红色删除。 */
+/** 一行一个订阅：名字、版本和更新时间、小的立即更新、使用开关、编辑；非内置的还有红色删除。长按卡片可拖拽排序。 */
 @Composable
 private fun SubsRow(
     item: SubsItem,
@@ -593,11 +718,13 @@ private fun SubsRow(
     onToggleUse: (Boolean) -> Unit,
     onDelete: () -> Unit,
     onEdit: () -> Unit,
+    dragModifier: Modifier = Modifier,
 ) {
     Card(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
+                .padding(horizontal = itemHorizontalPadding, vertical = 4.dp)
+                .then(dragModifier),
         shape = MaterialTheme.shapes.large,
         colors = homeCardColors,
         border =
@@ -614,7 +741,7 @@ private fun SubsRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = subsDisplayName(item, raw),
+                    text = subsDisplayName(item.id, raw),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -667,11 +794,15 @@ private fun SubsRow(
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
                         Text(text = stringResource(Res.string.action_edit))
                     }
                 }
-                TextButton(onClick = onDelete) {
+                TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
                     Text(
                         text = stringResource(Res.string.action_delete),
                         color = MaterialTheme.colorScheme.error,
@@ -681,6 +812,7 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
                         Text(text = stringResource(Res.string.subs_update_now))
                     }
@@ -700,6 +832,7 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))
                     }
@@ -714,6 +847,7 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))
                     }
@@ -722,15 +856,6 @@ private fun SubsRow(
         }
     }
 }
-
-/** 订阅显示名：内置 667 固定叫“订阅规则 667”，其余用订阅文件里的名字。 */
-@Composable
-fun subsDisplayName(item: SubsItem, raw: RawSubscription?): String =
-    if (item.id == 667L) {
-        stringResource(Res.string.subs_rule_667)
-    } else {
-        raw?.name ?: stringResource(Res.string.subscription_id_description, item.id.toString())
-    }
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
 @Composable

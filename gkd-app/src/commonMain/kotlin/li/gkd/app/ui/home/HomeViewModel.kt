@@ -14,7 +14,6 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
-import li.gkd.app.ui.component.MultiSelectionState
 import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.state.BaseViewModel
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -30,8 +29,6 @@ class HomeViewModel : BaseViewModel() {
     fun setSettingsDialogVisible(value: Boolean) {
         settingsDialogVisible.value = value
     }
-
-    val selection = MultiSelectionState<Long>()
 
     val backupDialog: StateFlow<BackupDialog?>
         field = MutableStateFlow(null)
@@ -54,12 +51,7 @@ class HomeViewModel : BaseViewModel() {
         }
     }
 
-    val homeState =
-        HomeState(
-            onTabChanged = { tab ->
-                if (tab != BottomNavItem.SkipAds) selection.clear()
-            },
-        )
+    val homeState = HomeState()
     val todayCountState =
         HomeDataSources.observeTodayCount()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)

@@ -855,6 +855,8 @@ object SubscriptionRepository {
     /**
      * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 4 个后备），全部失败才报错，
      * 这样主地址挂了也能更新。其它订阅只用自己的 updateUrl。
+     * 后备链只在 updateUrl 仍是官方主地址时挂：用户改成自定义链接后，主链失败就
+     * 直接报错，不再静默从官方上游拉回官方内容。
      */
     private suspend fun fetchUpdate(entry: UpdateEntry): RawSubscription? {
         val item = entry.subsItem
@@ -862,8 +864,11 @@ object SubscriptionRepository {
         val itemUpdateUrl = item.updateUrl ?: return null
         if (!SubscriptionIds.isRemote(item.id)) return null
         val candidates =
-            if (item.id == 667L) listOf(itemUpdateUrl) + subs667FallbackUrls
-            else listOf(itemUpdateUrl)
+            if (item.id == 667L && itemUpdateUrl == SUBS_667_PRIMARY_URL) {
+                listOf(itemUpdateUrl) + subs667FallbackUrls
+            } else {
+                listOf(itemUpdateUrl)
+            }
         var lastError: Exception? = null
         for (url in candidates) {
             try {

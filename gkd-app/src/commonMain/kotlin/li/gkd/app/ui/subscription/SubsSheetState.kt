@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -78,6 +79,7 @@ import li.gkd.app.ui.component.GkModalBottomSheet
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkPageBottomSpaceDefaults
 import li.gkd.app.ui.component.GkRetainedSheet
+import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTriggerCount
 import li.gkd.app.ui.component.SheetRequest
 import li.gkd.app.ui.navigation.ActionLogRoute
@@ -193,12 +195,7 @@ class SubsSheetState(
                 sheetState = sheetState,
                 sheetGesturesEnabled = sheetGesturesEnabled,
             ) {
-                val showName =
-                    subscription?.name
-                        ?: stringResource(
-                            Res.string.subscription_id_description,
-                            subsItem.id,
-                        )
+                val showName = subsDisplayName(subsItem.id, subscription)
                 val childModifier = remember {
                     Modifier.fillMaxWidth()
                         .padding(horizontal = itemHorizontalPadding, vertical = 8.dp)
@@ -215,6 +212,56 @@ class SubsSheetState(
                         style = MaterialTheme.typography.titleLarge,
                         modifier = childModifier,
                     )
+                    // 使用开关与立即更新，和列表行里的行为一致：开某个订阅前先把
+                    // 其余远程订阅关掉；立即更新只在有订阅文件时显示。
+                    Row(
+                        modifier = childModifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.subs_use),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (subscription != null) {
+                            TextButton(
+                                onClick = {
+                                    scope.launchUi {
+                                        SubscriptionRepository.refresh(subsItem.id)
+                                            .message()
+                                            ?.let { ToastUtils.show(it) }
+                                    }
+                                },
+                                enabled = !displayed.loading,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Text(text = stringResource(Res.string.subs_update_now))
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            GkSwitch(
+                                checked = subsItem.enable,
+                                onCheckedChange = { enabled ->
+                                    scope.launchUi {
+                                        if (enabled) {
+                                            SubscriptionRepository
+                                                .disableOtherRemoteSubscriptions(subsItem.id)
+                                        }
+                                        // 先关掉其余远程订阅，耗电提醒一般不再出现；
+                                        // 万一没开成（并发抢占），开关会从数据库状态弹回，
+                                        // 这里不另弹确认框。
+                                        SubscriptionRepository.requestEnabled(
+                                            subsItem.id,
+                                            enabled,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
                     AnimatedSheetSection(displayed.loadError) { error ->
                         SubsErrorCard(
                             title = stringResource(Res.string.subscription_load_failed),

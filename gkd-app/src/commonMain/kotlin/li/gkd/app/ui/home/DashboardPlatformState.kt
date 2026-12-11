@@ -36,17 +36,20 @@ data class DashboardPlatformState(
         } else if (a11yRunning) {
             Res.string.a11y_running
         } else if (store.useA11y) {
+            // 主动关掉跳广告时直接显示“已关闭”，不再按授权状态细分，
+            // 否则没配对过的用户会看到“无障碍未授权”，像缺权限要去补。
             when {
+                !store.enableAutomator -> Res.string.a11y_stopped
                 a11yEnabled -> Res.string.a11y_fault
                 !writeSecureSettings -> Res.string.a11y_unauthorized
-                store.enableAutomator && partiallyDisabled -> Res.string.a11y_partially_disabled
+                partiallyDisabled -> Res.string.a11y_partially_disabled
                 else -> Res.string.a11y_stopped
             }
         } else {
             when {
+                !store.enableAutomator -> Res.string.automation_stopped
                 !privilegeAvailable -> Res.string.automation_unauthorized
-                store.enableAutomator && partiallyDisabled ->
-                    Res.string.automation_partially_disabled
+                partiallyDisabled -> Res.string.automation_partially_disabled
                 else -> Res.string.automation_stopped
             }
         }
