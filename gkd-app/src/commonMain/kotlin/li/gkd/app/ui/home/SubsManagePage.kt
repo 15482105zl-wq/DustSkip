@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,16 @@ fun subsManagePage(
             }
         }
     val selectedItem = remoteItems.firstOrNull { it.id == selectedId }
+
+    // 原码逻辑兜底：页面进来状态就绪时，选中是关的（或没选中），另有开着的远程订阅，
+    // 就切到开着的上面——开着的才是该显示的。只在这一种情况下切。
+    val stateReady = state != null
+    LaunchedEffect(stateReady) {
+        if (!stateReady) return@LaunchedEffect
+        if (selectedItem?.enable != true) {
+            remoteItems.firstOrNull { it.enable }?.let { vm.selectSubsId(it.id) }
+        }
+    }
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
     val powerWarningItem by vm.powerWarningItemFlow.collectAsStateWithLifecycle()
