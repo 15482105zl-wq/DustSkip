@@ -56,6 +56,10 @@ class HomeViewModel : BaseViewModel() {
         HomeDataSources.observeTodayCount()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
 
+    val last7DaysState =
+        HomeDataSources.observeLast7Days()
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
+
     val subscriptionsState: StateFlow<Loadable<SubsManageUiState>> =
         SubscriptionRepository.snapshotFlow
             .flatMapLatest { snapshotState ->

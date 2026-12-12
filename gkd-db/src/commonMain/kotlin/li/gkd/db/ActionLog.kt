@@ -67,6 +67,9 @@ data class ActionLog(
         @Query("SELECT COUNT(*) FROM action_log WHERE ctime >= :startOfDay")
         fun countSince(startOfDay: Long): Flow<Int>
 
+        @Query("SELECT ctime FROM action_log WHERE ctime >= :start ORDER BY ctime")
+        fun queryCtimesSince(start: Long): Flow<List<Long>>
+
         @Query("SELECT * FROM action_log ORDER BY id DESC LIMIT 1")
         fun queryLatest(): Flow<ActionLog?>
 

@@ -1,5 +1,6 @@
 package li.gkd.app.ui.home
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -20,6 +21,28 @@ object HomeDataSources {
             .flatMapLatest { start ->
                 Db.actionLogDao.countSince(start)
                     .map<Int, Loadable<Int>> { Loadable.Ready(it) }
+            }
+            .catch { emit(Loadable.Failure(it)) }
+
+    /** 近 7 天每天的跳过次数：action_log 的 ctime 按本地日期分桶，最旧在前、今天在最后。 */
+    fun observeLast7Days(): Flow<Loadable<List<Int>>> =
+        flow { while (true) { emit(LocalDate.now(ZoneId.systemDefault())); delay(60_000) } }
+            .distinctUntilChanged()
+            .flatMapLatest { today ->
+                val zone = ZoneId.systemDefault()
+                val startDay = today.minusDays(6)
+                val start = startDay.atStartOfDay(zone).toInstant().toEpochMilli()
+                Db.actionLogDao.queryCtimesSince(start)
+                    .map<List<Long>, Loadable<List<Int>>> { ctimes ->
+                        val counts = MutableList(7) { 0 }
+                        for (ctime in ctimes) {
+                            val day =
+                                Instant.ofEpochMilli(ctime).atZone(zone).toLocalDate()
+                            val index = (day.toEpochDay() - startDay.toEpochDay()).toInt()
+                            if (index in 0..6) counts[index]++
+                        }
+                        Loadable.Ready(counts)
+                    }
             }
             .catch { emit(Loadable.Failure(it)) }
 }
