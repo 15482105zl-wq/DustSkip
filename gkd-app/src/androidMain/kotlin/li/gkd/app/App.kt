@@ -45,6 +45,7 @@ import li.gkd.app.data.appinfo.PackageAppCatalog
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.input.initMatchingRuleObservers
 import li.gkd.app.matching.input.initScreenEvents
+import li.gkd.app.calldnd.CallDndController
 import li.gkd.app.notif.NotificationChannels
 import li.gkd.app.platform.lifecycle.MainActivityVisibility
 import li.gkd.app.platform.lifecycle.RuntimeStateSynchronizer
@@ -383,6 +384,7 @@ class App : Application() {
     private fun initializeRuntimeComponents() {
         KeepAliveOverlayCoordinator.initialize()
         NotificationChannels.initialize()
+        CallDndController.initialize()
         PackageAppCatalog.initialize()
         initMatchingRuleObservers()
         initScreenEvents()

@@ -21,6 +21,9 @@
     <uses-permission android:name="android.permission.DUMP" />
     <uses-permission android:name="android.permission.GET_APP_OPS_STATS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Call do-not-disturb auto turn-off uses an exact alarm; the user
+         grants this in system settings, with an inexact fallback. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:name="li.gkd.app.App"
@@ -109,6 +112,10 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name="li.gkd.app.calldnd.CallDndAutoOffReceiver"
+            android:exported="false" />
 
         <receiver
             android:name="li.gkd.app.receiver.BootReceiver"

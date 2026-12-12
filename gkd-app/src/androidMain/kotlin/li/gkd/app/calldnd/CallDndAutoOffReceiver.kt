@@ -1,0 +1,38 @@
+package li.gkd.app.calldnd
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * Exact-alarm expiry and notification actions for call do-not-disturb.
+ * All paths funnel into the controller restore, which is serialized
+ * with manual turn-off and emergency restore.
+ */
+class CallDndAutoOffReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (intent.action) {
+                    ACTION_AUTO_OFF -> CallDndController.restoreFromAlarm()
+                    ACTION_TURN_OFF, ACTION_RESTORE -> {
+                        val result = CallDndController.restore()
+                        CallDndNotifications.showRestoreResult(result.success)
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_AUTO_OFF = "li.gkd.app.calldnd.AUTO_OFF"
+        const val ACTION_TURN_OFF = "li.gkd.app.calldnd.TURN_OFF"
+        const val ACTION_RESTORE = "li.gkd.app.calldnd.RESTORE"
+    }
+}

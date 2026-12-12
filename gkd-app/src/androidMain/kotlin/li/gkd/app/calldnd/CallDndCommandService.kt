@@ -15,28 +15,90 @@ import org.json.JSONObject
 /**
  * Runs inside the Shizuku user-service process (shell/root identity).
  *
- * Probe phase: the command list below is fixed and read-only. Nothing here
- * changes phone state, and callers cannot inject commands. Dumps are always
- * filtered to a whitelist of fields so the report never carries phone
- * numbers or other identifiers.
+ * The operation list is a fixed whitelist; callers cannot inject command
+ * strings. Slot and argument are validated here before any process runs.
+ * There is deliberately no pm disable operation: disabling the IMS
+ * package survives reboot and uninstall, so this feature never does it.
  */
 class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() {
     override fun runProbe(): String {
         val results = JSONArray()
         for (command in PROBE_COMMANDS) {
-            results.put(runOne(command))
+            results.put(runShell(command))
         }
         return results.toString()
+    }
+
+    override fun execute(operation: String?, slot: Int, argument: String?): String {
+        val command = buildCommand(operation, slot, argument)
+            ?: return JSONObject()
+                .put("command", "rejected operation: $operation slot=$slot")
+                .put("exitCode", EXIT_FAILURE)
+                .put("stdout", "")
+                .put("stderr", "operation not in whitelist or invalid argument")
+                .toString()
+        return runArgv(command).toString()
     }
 
     override fun destroy() {
         exitProcess(0)
     }
 
-    private fun runOne(command: String): JSONObject {
-        val item = JSONObject().put("command", command)
+    private fun buildCommand(
+        operation: String?,
+        slot: Int,
+        argument: String?,
+    ): List<String>? {
+        if (slot !in 0..3) return null
+        val slotText = slot.toString()
+        return when (operation) {
+            "ims-disable" -> listOf("cmd", "phone", "ims", "disable", "-s", slotText)
+            "ims-enable" -> listOf("cmd", "phone", "ims", "enable", "-s", slotText)
+            "get-mask" ->
+                listOf("cmd", "phone", "get-allowed-network-types-for-users", "-s", slotText)
+            "set-mask" ->
+                argument
+                    ?.takeIf { BINARY_MASK.matches(it) }
+                    ?.let { mask ->
+                        listOf(
+                            "cmd",
+                            "phone",
+                            "set-allowed-network-types-for-users",
+                            "-s",
+                            slotText,
+                            mask,
+                        )
+                    }
+            "get-ims-service-device" ->
+                listOf("cmd", "phone", "ims", "get-ims-service", "-s", slotText, "-d")
+            "get-ims-service-carrier" ->
+                listOf("cmd", "phone", "ims", "get-ims-service", "-s", slotText, "-c")
+            // Restore-only: re-enable a package recorded in an old snapshot.
+            "pm-enable" ->
+                argument
+                    ?.takeIf { PACKAGE_NAME.matches(it) }
+                    ?.let { pkg -> listOf("pm", "enable", "--user", "0", pkg) }
+            // Whitelist-filtered registration tokens, for post-enable checks.
+            "ims-registration" ->
+                listOf(
+                    "sh",
+                    "-c",
+                    "dumpsys phone | grep -i -o -E " +
+                        "\"ims[a-z_]*regist[a-z_]*[ ]?[=:][ ]?[a-z0-9_]+\" | sort -u",
+                )
+            else -> null
+        }
+    }
+
+    private fun runShell(command: String): JSONObject = runProcess(command, listOf("sh", "-c", command))
+
+    private fun runArgv(command: List<String>): JSONObject =
+        runProcess(command.joinToString(" "), command)
+
+    private fun runProcess(display: String, argv: List<String>): JSONObject {
+        val item = JSONObject().put("command", display)
         return try {
-            val process = ProcessBuilder("sh", "-c", command).start()
+            val process = ProcessBuilder(argv).start()
             val stdout = readStreamAsync(process.inputStream)
             val stderr = readStreamAsync(process.errorStream)
             val exitCode =
@@ -50,7 +112,11 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 .put("exitCode", exitCode)
                 .put("stdout", stdout.get())
                 .put("stderr", stderr.get())
-        } catch (error: Exception) {
+        } catch (error: VirtualMachineError) {
+            throw error
+        } catch (error: ThreadDeath) {
+            throw error
+        } catch (error: Throwable) {
             item
                 .put("exitCode", EXIT_FAILURE)
                 .put("stdout", "")
@@ -66,6 +132,9 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private const val EXIT_PROCESS_KILLED = -3
         private const val EXIT_FAILURE = -1
 
+        private val BINARY_MASK = Regex("[01]{16,32}")
+        private val PACKAGE_NAME = Regex("[A-Za-z0-9._]+")
+
         private val STREAM_READERS: ExecutorService =
             Executors.newCachedThreadPool { runnable ->
                 Thread(runnable).apply { isDaemon = true }
@@ -80,6 +149,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private val PROBE_COMMANDS: List<String> =
             listOf(
                 // Help text only; confirms which subcommands this build offers.
+                // Exit code 255 from help is normal on current builds.
                 "cmd phone help",
                 "cmd phone ims help",
                 // Device properties whitelist: model, build, SIM/network type,

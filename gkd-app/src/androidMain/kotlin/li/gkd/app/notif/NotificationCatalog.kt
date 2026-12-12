@@ -21,6 +21,9 @@ enum class PostedNotificationKey(
     val channel: AppNotificationChannel,
 ) {
     MatchDiagnosticSaved(id = 110, channel = AppNotificationChannel.Service),
+    CallDndOngoing(id = 120, channel = AppNotificationChannel.CallDnd),
+    CallDndRestore(id = 121, channel = AppNotificationChannel.CallDnd),
+    CallDndResult(id = 122, channel = AppNotificationChannel.CallDnd),
 }
 
 sealed interface AppNotificationSpec {

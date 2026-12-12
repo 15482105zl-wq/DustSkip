@@ -1,6 +1,7 @@
 package li.gkd.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +21,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,6 +43,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
@@ -57,22 +66,46 @@ import li.gkd.app.util.copyText
 import org.jetbrains.compose.resources.stringResource
 
 private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/releases"
+private val CallDndGreen = Color(0xFF22C55E)
 
 /**
- * 来电免打扰（实验）功能页。探针版：圆形按钮只运行只读探针，
- * 不改变任何电话状态；自动关闭和紧急还原第二步再加。
+ * 来电免打扰（实验）功能页：状态大块与绿色圆形开关、Shizuku 状态行、
+ * 自动关闭、紧急还原、实验选项（仅测试版 A/B 档）、日志与风险说明。
+ * 开关状态只认状态机，命令没成功前不显示已开启。
  */
 @Composable
 fun CallDndPage() {
     val mainVm = MainViewModel.requireCurrent()
     val vm = viewModel { CallDndViewModel() }
     val status by vm.shizukuStatus.collectAsStateWithLifecycle()
-    val probeRunning by vm.probeRunning.collectAsStateWithLifecycle()
-    val probeReport by vm.probeReport.collectAsStateWithLifecycle()
-    val probeError by vm.probeError.collectAsStateWithLifecycle()
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
     val notReadyDialog by vm.notReadyDialog.collectAsStateWithLifecycle()
+    val showFirstConfirm by vm.showFirstConfirm.collectAsStateWithLifecycle()
+    val showExactAlarmGuide by vm.showExactAlarmGuide.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { vm.refreshStatus() }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        vm.refreshStatus()
+        while (true) {
+            delay(15_000)
+            nowMillis = System.currentTimeMillis()
+            vm.refreshStatus()
+        }
+    }
+
+    fun showMessage(message: CallDndMessage) {
+        val text =
+            when (message) {
+                CallDndMessage.RestoreSuccess -> Res.string.call_dnd_restore_success
+                CallDndMessage.RestoreFailed -> Res.string.call_dnd_restore_failed
+                CallDndMessage.SelfCheckFailed -> Res.string.call_dnd_error_self_check
+                CallDndMessage.NoSim -> Res.string.call_dnd_error_no_sim
+                CallDndMessage.CommandFailed -> Res.string.call_dnd_error_command
+                CallDndMessage.PendingRestore -> Res.string.call_dnd_error_pending
+            }
+        ToastUtils.show(text.getSync())
+    }
 
     fun openShizukuOrToast() {
         if (!callDndOpenShizuku()) {
@@ -114,19 +147,36 @@ fun CallDndPage() {
                     .padding(contentPadding)
                     .verticalScroll(rememberScrollState()),
         ) {
-            // 顶部状态大块：探针版永远是关着状态，按钮只跑探针。
+            // 顶部状态大块
+            val isOn = snapshot.state == CallDndFeatureState.On
+            val isPending = snapshot.state == CallDndFeatureState.PendingRestore
             Column(
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = stringResource(Res.string.call_dnd_status_off),
+                    text =
+                        stringResource(
+                            when {
+                                isOn -> Res.string.call_dnd_status_on
+                                isPending -> Res.string.call_dnd_status_pending
+                                else -> Res.string.call_dnd_status_off
+                            },
+                        ),
                     style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = itemHorizontalPadding),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = stringResource(Res.string.call_dnd_probe_hint),
+                    text =
+                        stringResource(
+                            when {
+                                isOn -> Res.string.call_dnd_status_on_subtitle
+                                isPending -> Res.string.call_dnd_status_pending_subtitle
+                                else -> Res.string.call_dnd_status_off_subtitle
+                            },
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -134,27 +184,42 @@ fun CallDndPage() {
                 )
                 Spacer(modifier = Modifier.height(24.dp))
                 val buttonEnabled =
-                    !probeRunning && status != CallDndShizukuStatus.Unsupported
-                val buttonDescription = stringResource(Res.string.call_dnd_probe_button)
+                    !busy && snapshot.state != CallDndFeatureState.Unsupported
+                val buttonDescription =
+                    stringResource(
+                        if (isOn) Res.string.call_dnd_turn_off_desc
+                        else Res.string.call_dnd_turn_on_desc,
+                    )
                 Box(
                     modifier =
                         Modifier.size(112.dp)
                             .alpha(if (buttonEnabled) 1f else 0.5f)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable(enabled = buttonEnabled) { vm.onProbeButtonClick() }
+                            .background(
+                                if (isOn) CallDndGreen
+                                else CallDndGreen.copy(alpha = 0.15f),
+                            )
+                            .border(
+                                width = 2.dp,
+                                color = CallDndGreen,
+                                shape = CircleShape,
+                            )
+                            .clickable(enabled = buttonEnabled) {
+                                vm.onToggleClick(::showMessage)
+                            }
                             .semantics { contentDescription = buttonDescription },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (probeRunning) {
+                    if (busy) {
                         CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = if (isOn) Color.White else CallDndGreen,
                             modifier = Modifier.size(40.dp),
                         )
                     } else {
                         GkIcon(
-                            imageVector = GkIcons.PlayArrow,
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            imageVector =
+                                if (isOn) GkIcons.ToggleOn else GkIcons.ToggleOff,
+                            tint = if (isOn) Color.White else CallDndGreen,
                             contentDescription = null,
                             modifier = Modifier.size(56.dp),
                         )
@@ -164,20 +229,28 @@ fun CallDndPage() {
                 Text(
                     text =
                         stringResource(
-                            if (probeRunning) Res.string.call_dnd_probe_running
-                            else Res.string.call_dnd_probe_button,
+                            when {
+                                busy -> Res.string.call_dnd_working
+                                isOn -> Res.string.call_dnd_turn_off_desc
+                                else -> Res.string.call_dnd_turn_on_desc
+                            },
                         ),
                     style = MaterialTheme.typography.bodyLarge,
                 )
+                if (isOn) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = autoOffLine(snapshot, nowMillis),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = itemHorizontalPadding),
+                    )
+                }
             }
 
             // Shizuku 状态行
-            Text(
-                text = stringResource(Res.string.call_dnd_shizuku_status_title),
-                modifier = Modifier.titleItemPadding(),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            SectionTitle(stringResource(Res.string.call_dnd_shizuku_status_title))
             Row(
                 modifier = Modifier.fillMaxWidth().itemPadding(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -222,67 +295,143 @@ fun CallDndPage() {
                 )
             }
 
-            // 探针结果
+            // 自动关闭
+            SectionTitle(stringResource(Res.string.call_dnd_auto_off_title))
+            Text(
+                text = stringResource(Res.string.call_dnd_auto_off_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.itemPadding(),
+            )
+            // BETA ONLY: FiveMinutes is the beta default; formal release
+            // removes it and defaults to OneHour.
+            for (option in CallDndAutoOff.entries) {
+                OptionRow(
+                    title =
+                        stringResource(
+                            when (option) {
+                                CallDndAutoOff.FiveMinutes -> Res.string.call_dnd_auto_off_5m
+                                CallDndAutoOff.Never -> Res.string.call_dnd_auto_off_never
+                                CallDndAutoOff.OneHour -> Res.string.call_dnd_auto_off_1h
+                                CallDndAutoOff.FourHours -> Res.string.call_dnd_auto_off_4h
+                                CallDndAutoOff.EightHours -> Res.string.call_dnd_auto_off_8h
+                            },
+                        ),
+                    selected = snapshot.autoOff == option,
+                    enabled = !busy,
+                    onClick = { vm.setAutoOff(option) },
+                )
+            }
+            if (
+                snapshot.autoOff != CallDndAutoOff.Never && !snapshot.exactAlarmGranted
+            ) {
+                Text(
+                    text = stringResource(Res.string.call_dnd_exact_alarm_fallback),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.itemPadding(),
+                )
+            }
+
+            // 紧急还原
+            if (isOn || isPending) {
+                SectionTitle(stringResource(Res.string.call_dnd_emergency_restore))
+                Text(
+                    text = stringResource(Res.string.call_dnd_emergency_restore_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.itemPadding(),
+                )
+                Button(
+                    onClick = { vm.restore(::showMessage) },
+                    enabled = !busy,
+                    modifier = Modifier.itemPadding(),
+                ) {
+                    Text(
+                        stringResource(
+                            if (busy) Res.string.call_dnd_restoring
+                            else Res.string.call_dnd_emergency_restore,
+                        ),
+                    )
+                }
+            }
+
+            // 实验选项：仅测试版，正式版整体移除
+            SectionTitle(stringResource(Res.string.call_dnd_experiment_title))
+            Text(
+                text = stringResource(Res.string.call_dnd_experiment_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.itemPadding(),
+            )
+            OptionRow(
+                title = stringResource(Res.string.call_dnd_mode_a),
+                subtitle = stringResource(Res.string.call_dnd_mode_a_desc),
+                selected = snapshot.mode == CallDndMode.A,
+                enabled = !busy && snapshot.state == CallDndFeatureState.Off,
+                onClick = { vm.setMode(CallDndMode.A) },
+            )
+            OptionRow(
+                title = stringResource(Res.string.call_dnd_mode_b),
+                subtitle = stringResource(Res.string.call_dnd_mode_b_desc),
+                selected = snapshot.mode == CallDndMode.B,
+                enabled = !busy && snapshot.state == CallDndFeatureState.Off,
+                onClick = { vm.setMode(CallDndMode.B) },
+            )
+
+            // 日志
             Row(
                 modifier = Modifier.fillMaxWidth().titleItemPadding(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(Res.string.call_dnd_probe_result_title),
+                    text = stringResource(Res.string.call_dnd_log_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                if (probeReport != null) {
-                    TextButton(onClick = { copyText(probeReport.orEmpty()) }) {
+                if (snapshot.log.isNotEmpty()) {
+                    TextButton(onClick = { copyText(snapshot.log) }) {
                         GkIcon(
                             imageVector = GkIcons.ContentCopy,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text(stringResource(Res.string.call_dnd_copy_result))
+                        Text(stringResource(Res.string.call_dnd_copy_log))
                     }
                 }
             }
-            when {
-                probeError != null ->
+            if (snapshot.log.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.call_dnd_log_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.itemPadding(),
+                )
+            } else {
+                SelectionContainer {
                     Text(
-                        text =
-                            stringResource(Res.string.call_dnd_probe_failed) +
-                                "\n" +
-                                probeError.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        text = snapshot.log,
+                        style =
+                            MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
                         modifier = Modifier.itemPadding(),
                     )
-                probeReport != null ->
-                    SelectionContainer {
-                        Text(
-                            text = probeReport.orEmpty(),
-                            style =
-                                MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                            modifier = Modifier.itemPadding(),
-                        )
-                    }
-                else ->
-                    Text(
-                        text = stringResource(Res.string.call_dnd_probe_result_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.itemPadding(),
-                    )
+                }
             }
 
-            // 底部风险说明
-            Text(
-                text = stringResource(Res.string.call_dnd_risk_title),
-                modifier = Modifier.titleItemPadding(),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            // 卸载提醒（开着/待还原时常驻）+ 底部风险说明
+            if (isOn || isPending) {
+                Text(
+                    text = stringResource(Res.string.call_dnd_uninstall_reminder),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.itemPadding(),
+                )
+            }
+            SectionTitle(stringResource(Res.string.call_dnd_risk_title))
             Text(
                 text = stringResource(Res.string.call_dnd_risk_text),
                 style = MaterialTheme.typography.bodyMedium,
@@ -291,6 +440,48 @@ fun CallDndPage() {
             )
             GkPageBottomSpace()
         }
+    }
+
+    if (showFirstConfirm) {
+        AlertDialog(
+            onDismissRequest = vm::dismissFirstConfirm,
+            title = { Text(stringResource(Res.string.call_dnd_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(Res.string.call_dnd_confirm_body) +
+                        "\n\n" +
+                        stringResource(Res.string.call_dnd_confirm_uninstall),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.confirmFirstTurnOn(::showMessage) }) {
+                    Text(stringResource(Res.string.call_dnd_confirm_on))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissFirstConfirm) {
+                    Text(stringResource(Res.string.call_dnd_confirm_not_now))
+                }
+            },
+        )
+    }
+
+    if (showExactAlarmGuide) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissExactAlarmGuide(openSettings = false) },
+            title = { Text(stringResource(Res.string.call_dnd_exact_alarm_title)) },
+            text = { Text(stringResource(Res.string.call_dnd_exact_alarm_body)) },
+            confirmButton = {
+                TextButton(onClick = { vm.dismissExactAlarmGuide(openSettings = true) }) {
+                    Text(stringResource(Res.string.call_dnd_exact_alarm_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissExactAlarmGuide(openSettings = false) }) {
+                    Text(stringResource(Res.string.call_dnd_exact_alarm_not_now))
+                }
+            },
+        )
     }
 
     notReadyDialog?.let { dialogStatus ->
@@ -338,6 +529,77 @@ fun CallDndPage() {
             },
         )
     }
+}
+
+@Composable
+private fun SectionTitle(title: String) {
+    Text(
+        text = title,
+        modifier = Modifier.titleItemPadding(),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
+private fun OptionRow(
+    title: String,
+    subtitle: String? = null,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.5f)
+                .clickable(enabled = enabled, onClick = onClick)
+                .itemPadding(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(modifier = Modifier.size(8.dp))
+        Column {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun autoOffLine(snapshot: CallDndUiSnapshot, nowMillis: Long): String {
+    val deadline = snapshot.autoOffAtMillis
+        ?: return stringResource(Res.string.call_dnd_auto_off_never_on)
+    val timeText = formatClock(deadline, nowMillis)
+    val remainingMillis = deadline - nowMillis
+    if (remainingMillis < 60_000) {
+        return stringResource(Res.string.call_dnd_auto_off_at_lt_min, timeText)
+    }
+    val totalMinutes = (remainingMillis / 60_000).toInt()
+    val remainingText =
+        if (totalMinutes < 60) {
+            stringResource(Res.string.call_dnd_remaining_minutes, totalMinutes.toString())
+        } else {
+            stringResource(
+                Res.string.call_dnd_remaining_hours_minutes,
+                (totalMinutes / 60).toString(),
+                (totalMinutes % 60).toString(),
+            )
+        }
+    return stringResource(Res.string.call_dnd_auto_off_at, timeText, remainingText)
+}
+
+private fun formatClock(millis: Long, nowMillis: Long): String {
+    val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
+    val sameDay = dayFormat.format(Date(nowMillis)) == dayFormat.format(Date(millis))
+    val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
 }
 
 @Composable

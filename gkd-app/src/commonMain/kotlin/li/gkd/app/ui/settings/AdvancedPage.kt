@@ -126,9 +126,18 @@ fun AdvancedPage() {
                 onClick = { mainVm.navigator.navigate(MatchDebugRoute) },
             )
             AdvancedSectionTitle(stringResource(Res.string.settings_general))
+            val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
             GkSettingItem(
                 title = stringResource(Res.string.call_dnd_title),
-                subtitle = stringResource(Res.string.call_dnd_entry_subtitle),
+                subtitle =
+                    stringResource(
+                        when (callDndSnapshot.state) {
+                            CallDndFeatureState.On -> Res.string.call_dnd_entry_on
+                            CallDndFeatureState.PendingRestore ->
+                                Res.string.call_dnd_entry_pending
+                            else -> Res.string.call_dnd_entry_subtitle
+                        },
+                    ),
                 onClick = { mainVm.navigator.navigate(CallDndRoute) },
             )
             GkSettingItem(

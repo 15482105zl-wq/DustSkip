@@ -27,10 +27,22 @@ import li.gkd.app.ui.settings.CallDndShizukuStatus
 import org.json.JSONArray
 import rikka.shizuku.Shizuku
 
+/** One executed command and its result, as recorded in the feature log. */
+data class CallDndCommandResult(
+    val command: String,
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+) {
+    val success: Boolean
+        get() = exitCode == 0
+}
+
 /**
  * Main-process side of the call do-not-disturb Shizuku integration:
- * status detection, authorization, user-service binding and the read-only
- * probe report. Probe phase only; nothing here changes phone state.
+ * status detection, authorization and user-service binding. Phone state
+ * changes only through the whitelisted operations of the command
+ * service; the controller owns when they run.
  */
 object CallDndShizukuClient {
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
@@ -44,7 +56,7 @@ object CallDndShizukuClient {
     private const val PROBE_TIMEOUT_MILLIS = 120_000L
     private const val USER_SERVICE_TAG = "call-dnd"
     private const val USER_SERVICE_PROCESS_SUFFIX = "call-dnd"
-    private const val USER_SERVICE_VERSION = 1
+    private const val USER_SERVICE_VERSION = 2
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
         .getOrDefault(CallDndShizukuStatus.NotRunning)
@@ -113,6 +125,103 @@ object CallDndShizukuClient {
         }
     }
 
+    /**
+     * Binds the command service once and runs [block] against it.
+     * Every executed command is appended to [log] with exit code and
+     * output, redacted, so the feature log shows exactly what ran.
+     */
+    suspend fun <T> withCommandService(
+        log: (String) -> Unit,
+        block: (CommandSession) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val binding = CompletableDeferred<ICallDndCommandService>()
+        val connection = serviceConnection(binding)
+        val args = userServiceArgs()
+        try {
+            Shizuku.bindUserService(args, connection)
+            val service =
+                withTimeoutOrNull(BIND_TIMEOUT_MILLIS.milliseconds) { binding.await() }
+                    ?: throw IllegalStateException("Timed out binding Shizuku user service")
+            block(CommandSession(service, log))
+        } finally {
+            runCatching { Shizuku.unbindUserService(args, connection, false) }
+            runCatching { Shizuku.unbindUserService(args, connection, true) }
+        }
+    }
+
+    class CommandSession(
+        private val service: ICallDndCommandService,
+        private val log: (String) -> Unit,
+    ) {
+        fun execute(
+            operation: String,
+            slot: Int = 0,
+            argument: String? = null,
+        ): CallDndCommandResult {
+            val json =
+                try {
+                    service.execute(operation, slot, argument)
+                } catch (throwable: Throwable) {
+                    val failed =
+                        CallDndCommandResult(
+                            command = "$operation slot=$slot",
+                            exitCode = -1,
+                            stdout = "",
+                            stderr = throwable.message ?: throwable.javaClass.simpleName,
+                        )
+                    log(format(failed))
+                    return failed
+                }
+            val item = org.json.JSONObject(json)
+            val result =
+                CallDndCommandResult(
+                    command = item.optString("command"),
+                    exitCode = item.optInt("exitCode", -1),
+                    stdout = item.optString("stdout"),
+                    stderr = item.optString("stderr"),
+                )
+            log(format(result))
+            return result
+        }
+
+        private fun format(result: CallDndCommandResult): String = buildString {
+            appendLine("$ ${result.command}")
+            appendLine("exitCode: ${result.exitCode}")
+            result.stdout.trimEnd().takeIf { it.isNotEmpty() }?.let { appendLine(it) }
+            result.stderr.trimEnd().takeIf { it.isNotEmpty() }?.let {
+                appendLine("stderr: $it")
+            }
+        }.trimEnd().redactPhoneNumbers()
+    }
+
+    /**
+     * Slots with an active subscription, plus subscription ids when the
+     * system exposes them without a phone permission. Falls back to SIM
+     * state when the subscription list is not visible.
+     */
+    fun activeSlots(): List<Pair<Int, Int?>> {
+        val subscriptions =
+            runCatching {
+                    app.getSystemService(SubscriptionManager::class.java)
+                        .activeSubscriptionInfoList
+                }
+                .getOrNull()
+        if (!subscriptions.isNullOrEmpty()) {
+            return subscriptions
+                .map { it.simSlotIndex to it.subscriptionId }
+                .filter { it.first in 0..3 }
+                .distinctBy { it.first }
+                .sortedBy { it.first }
+        }
+        val telephony = app.getSystemService(TelephonyManager::class.java)
+        return (0..1)
+            .filter { slot ->
+                runCatching { telephony.getSimState(slot) }.getOrNull() ==
+                    TelephonyManager.SIM_STATE_READY
+            }
+            .map { it to null }
+    }
+
     /** Runs the read-only probe and returns the copyable report text. */
     suspend fun runProbe(): String = withContext(Dispatchers.IO) {
         val header = buildReportHeader()
@@ -130,27 +239,31 @@ object CallDndShizukuClient {
         }.redactPhoneNumbers()
     }
 
-    private suspend fun bindAndRunProbe(): String {
-        val binding = CompletableDeferred<ICallDndCommandService>()
-        val connection =
-            object : ServiceConnection {
-                override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-                    val service = ICallDndCommandService.Stub.asInterface(binder)
-                    if (service == null) {
-                        binding.completeExceptionally(
-                            IllegalStateException("Shizuku user service returned an invalid Binder"),
-                        )
-                    } else {
-                        binding.complete(service)
-                    }
-                }
-
-                override fun onServiceDisconnected(name: ComponentName) {
+    private fun serviceConnection(
+        binding: CompletableDeferred<ICallDndCommandService>,
+    ): ServiceConnection =
+        object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                val service = ICallDndCommandService.Stub.asInterface(binder)
+                if (service == null) {
                     binding.completeExceptionally(
-                        IllegalStateException("Shizuku user service disconnected while binding"),
+                        IllegalStateException("Shizuku user service returned an invalid Binder"),
                     )
+                } else {
+                    binding.complete(service)
                 }
             }
+
+            override fun onServiceDisconnected(name: ComponentName) {
+                binding.completeExceptionally(
+                    IllegalStateException("Shizuku user service disconnected while binding"),
+                )
+            }
+        }
+
+    private suspend fun bindAndRunProbe(): String {
+        val binding = CompletableDeferred<ICallDndCommandService>()
+        val connection = serviceConnection(binding)
         val args = userServiceArgs()
         try {
             Shizuku.bindUserService(args, connection)

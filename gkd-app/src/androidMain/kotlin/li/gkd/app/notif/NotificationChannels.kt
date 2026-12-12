@@ -15,7 +15,12 @@ enum class AppNotificationChannel(
     val importance: Int = NotificationManager.IMPORTANCE_LOW,
 ) {
     Service(id = "0"),
-    Snapshot(id = "1", labelRes = Res.string.snapshot_notification_channel);
+    Snapshot(id = "1", labelRes = Res.string.snapshot_notification_channel),
+    CallDnd(
+        id = "2",
+        labelRes = Res.string.call_dnd_channel_name,
+        importance = NotificationManager.IMPORTANCE_DEFAULT,
+    );
 
     val displayName: String
         get() = labelRes?.getSync() ?: META.appName
@@ -38,7 +43,13 @@ object NotificationChannels {
                         spec.importance,
                     )
                     .apply {
-                        description = spec.description
+                        description =
+                            spec.description
+                                ?: if (spec == AppNotificationChannel.CallDnd) {
+                                    Res.string.call_dnd_channel_desc.getSync()
+                                } else {
+                                    null
+                                }
                     }
             },
         )

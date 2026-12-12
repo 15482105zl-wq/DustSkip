@@ -69,6 +69,9 @@ import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.navigation.ActionLogRoute
+import li.gkd.app.ui.navigation.CallDndRoute
+import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.callDndStateFlow
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
@@ -367,6 +370,36 @@ fun dashboardPage(
                 .padding(horizontal = itemHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
         ) {
+            val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
+            if (
+                callDndSnapshot.state == CallDndFeatureState.On ||
+                    callDndSnapshot.state == CallDndFeatureState.PendingRestore
+            ) {
+                Card(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clickable { mainVm.navigator.navigate(CallDndRoute) },
+                    shape = MaterialTheme.shapes.large,
+                    colors =
+                        CardDefaults.cardColors(
+                            containerColor = Color(0xFF22C55E).copy(alpha = 0.15f),
+                        ),
+                ) {
+                    Text(
+                        text =
+                            stringResource(
+                                if (callDndSnapshot.state == CallDndFeatureState.On) {
+                                    Res.string.call_dnd_home_banner_on
+                                } else {
+                                    Res.string.call_dnd_home_banner_pending
+                                },
+                            ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
             HeroCard(
                 status = serviceSubtitle,
                 serviceEnabled = platform.serviceEnabled,
