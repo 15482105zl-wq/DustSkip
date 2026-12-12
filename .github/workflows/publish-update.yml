@@ -91,7 +91,7 @@ jobs:
           data['versionCode'] = vc
           data['versionName'] = vn
           logs = [e for e in data.get('versionLogs', []) if e.get('code') != vc]
-          logs.append({'name': vn, 'code': vc, 'desc': notes})
+          logs.insert(0, {'name': vn, 'code': vc, 'desc': notes})
           data['versionLogs'] = logs
           with open('update/index.json', 'w', encoding='utf-8') as f:
               json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
