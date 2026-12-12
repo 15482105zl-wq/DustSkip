@@ -508,8 +508,9 @@ fun dashboardPage(
                     (if (remainingPermissions > 0) 88.dp else 0.dp) +
                     (if (warningTitle != null) 104.dp else 0.dp)
             val optionalGaps =
-                listOf(showBanner, remainingPermissions > 0, warningTitle != null)
-                    .count { it } * 12.dp
+                12.dp *
+                    listOf(showBanner, remainingPermissions > 0, warningTitle != null)
+                        .count { it }
             fun requiredHeight(
                 circle: Dp,
                 showWeek: Boolean,
