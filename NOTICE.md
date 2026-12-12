@@ -10,6 +10,7 @@ DustSkip is distributed under GPL-3.0, without any warranty, and may be redistri
 - 仓库：https://github.com/gkd-kit/gkd
 - 许可证：GPL-3.0-only
 - 说明：DustSkip 基于 GKD 开发并已修改。上游 README 声明本项目遵循 GPL-3.0-only 开源；上游文件中的版权和许可证说明在 DustSkip 中保留
+- 修改日期：2026 年
 
 ## Voice Notify
 
