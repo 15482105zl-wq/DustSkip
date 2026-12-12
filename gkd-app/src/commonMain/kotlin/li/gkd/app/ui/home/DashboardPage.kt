@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +65,6 @@ import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
-import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
@@ -167,7 +165,14 @@ private fun TodayCircle(
             )
             Text(
                 text = countText,
-                fontSize = if (countText.length > 3) 52.sp else 68.sp,
+                fontSize =
+                    when {
+                        countText.length > 3 -> 52.sp
+                        circleSize >= 170.dp -> 68.sp
+                        circleSize >= 150.dp -> 58.sp
+                        circleSize >= 130.dp -> 50.sp
+                        else -> 42.sp
+                    },
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.inverseOnSurface,
                 textAlign = TextAlign.Center,
@@ -343,21 +348,43 @@ fun dashboardPage(
             )
         },
     ) { padding ->
+        val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val circleSize = if (maxHeight < 700.dp) 160.dp else 200.dp
+            // 首页固定一屏，不上下滑：可用高度扣掉顶栏和底栏后，
+            // 先给固定内容留位，剩下的给大圆圈（上限 200dp），
+            // 多余空间由权重间隔分配，信息条贴近底部，不留空。
+            // 权限卡、提示条、警告卡出现时圆圈和方块进一步缩小，保证放得下。
+            val availHeight =
+                maxHeight - padding.calculateTopPadding() - padding.calculateBottomPadding()
+            val showBanner =
+                callDndSnapshot.state == CallDndFeatureState.On ||
+                    callDndSnapshot.state == CallDndFeatureState.PendingRestore
+            val optionalHeight =
+                (if (showBanner) 68.dp else 0.dp) +
+                    (if (remainingPermissions > 0) 88.dp else 0.dp) +
+                    (if (warningTitle != null) 104.dp else 0.dp)
+            val compact = availHeight < 620.dp || optionalHeight > 0.dp
+            val sectionGap = if (compact) 6.dp else 8.dp
+            val squareHeight =
+                when {
+                    availHeight >= 640.dp -> 168.dp
+                    availHeight >= 580.dp -> 156.dp
+                    else -> 144.dp
+                } - if (optionalHeight > 0.dp) 12.dp else 0.dp
+            // 固定内容估算：胶囊与省时行 76、方块、提示小字最多两行 36、
+            // 信息条 56、工作模式小字 16、固定间隔与底部留白。
+            val fixedHeight =
+                76.dp + squareHeight + 36.dp + 56.dp + 16.dp + sectionGap * 5 + 12.dp
+            val circleSize =
+                (availHeight - fixedHeight - optionalHeight).coerceIn(104.dp, 200.dp)
             Column(
                 Modifier.fillMaxSize()
                     .then(Modifier.glassBackdrop())
-                    .verticalScroll(scroll.scrollState)
                     .padding(padding)
-                    .padding(horizontal = itemHorizontalPadding),
-                verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
+                    .padding(horizontal = itemHorizontalPadding)
+                    .padding(bottom = 12.dp),
             ) {
-                val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
-                if (
-                    callDndSnapshot.state == CallDndFeatureState.On ||
-                        callDndSnapshot.state == CallDndFeatureState.PendingRestore
-                ) {
+                if (showBanner) {
                     Card(
                         modifier =
                             Modifier.fillMaxWidth()
@@ -385,12 +412,18 @@ fun dashboardPage(
                         )
                     }
                 }
+                if (showBanner && (remainingPermissions > 0 || warningTitle != null)) {
+                    Spacer(Modifier.height(sectionGap))
+                }
                 // 权限没齐时权限卡继续放在标题下面、大圆圈上面，逻辑不变。
                 if (remainingPermissions > 0) {
                     PermissionGuideCard(
                         remainingPermissions = remainingPermissions,
                         onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
                     )
+                }
+                if (remainingPermissions > 0 && warningTitle != null) {
+                    Spacer(Modifier.height(sectionGap))
                 }
                 AnimatedVisibility(
                     visible = warningTitle != null,
@@ -409,6 +442,8 @@ fun dashboardPage(
                         onClick = { vm.setShowRestrictionDetails(true) },
                     )
                 }
+                Spacer(Modifier.height(sectionGap))
+                Spacer(Modifier.weight(1.2f))
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -430,6 +465,8 @@ fun dashboardPage(
                         heroSubRaw = heroSubRaw,
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(sectionGap))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -446,6 +483,7 @@ fun dashboardPage(
                         }
                     FeatureSquare(
                         modifier = Modifier.weight(1f),
+                        height = squareHeight,
                         imageVector = GkIcons.SkipNext,
                         title = stringResource(Res.string.skip_ads_title),
                         status = skipStatus.first,
@@ -481,6 +519,7 @@ fun dashboardPage(
                         }
                     FeatureSquare(
                         modifier = Modifier.weight(1f),
+                        height = squareHeight,
                         imageVector = GkIcons.VolumeUp,
                         title = stringResource(Res.string.voice_notify_title),
                         status = voiceStatus.first,
@@ -507,6 +546,7 @@ fun dashboardPage(
                     )
                     CallDndSquare(
                         modifier = Modifier.weight(1f),
+                        height = squareHeight,
                         snapshot = callDndSnapshot,
                         onClick = { mainVm.navigator.navigate(CallDndRoute) },
                     )
@@ -517,9 +557,11 @@ fun dashboardPage(
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     )
                 }
+                Spacer(Modifier.weight(0.8f))
+                Spacer(Modifier.height(sectionGap))
                 PermissionWorkModeBar(
                     permissionsReady = remainingPermissions == 0,
                     automatorMode = automatorMode,
@@ -531,10 +573,9 @@ fun dashboardPage(
                         text = stringResource(Res.string.home_work_mode_a11y_hint),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(top = sectionGap),
                     )
                 }
-                GkPageBottomSpace()
             }
         }
     }
@@ -626,6 +667,7 @@ private fun DashboardWarningCard(
 @Composable
 private fun FeatureSquareShell(
     modifier: Modifier,
+    height: Dp,
     imageVector: ImageVector,
     title: String,
     status: String,
@@ -635,7 +677,7 @@ private fun FeatureSquareShell(
 ) {
     Card(
         modifier =
-            modifier.height(168.dp).semantics(mergeDescendants = true) {
+            modifier.height(height).semantics(mergeDescendants = true) {
                 this.onClick(label = title, action = null)
             },
         shape = RoundedCornerShape(20.dp),
@@ -644,15 +686,15 @@ private fun FeatureSquareShell(
         onClick = onClick,
     ) {
         Column(
-            Modifier.fillMaxSize().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxSize().padding(if (height < 150.dp) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (height < 150.dp) 4.dp else 6.dp),
         ) {
             GkIcon(
                 imageVector = imageVector,
                 modifier =
                     Modifier.clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(8.dp)
+                        .padding(if (height < 150.dp) 6.dp else 8.dp)
                         .size(24.dp),
                 tint = MaterialTheme.colorScheme.primary,
                 contentDescription = null,
@@ -673,6 +715,7 @@ private fun FeatureSquareShell(
 @Composable
 private fun FeatureSquare(
     modifier: Modifier,
+    height: Dp,
     imageVector: ImageVector,
     title: String,
     status: String,
@@ -682,6 +725,7 @@ private fun FeatureSquare(
 ) {
     FeatureSquareShell(
         modifier = modifier,
+        height = height,
         imageVector = imageVector,
         title = title,
         status = status,
@@ -696,6 +740,7 @@ private fun FeatureSquare(
 @Composable
 private fun CallDndSquare(
     modifier: Modifier,
+    height: Dp,
     snapshot: CallDndUiSnapshot,
     onClick: () -> Unit,
 ) {
@@ -711,6 +756,7 @@ private fun CallDndSquare(
         }
     FeatureSquareShell(
         modifier = modifier,
+        height = height,
         imageVector = GkIcons.PhoneDisabled,
         title = stringResource(Res.string.call_dnd_title),
         status = status.first,
