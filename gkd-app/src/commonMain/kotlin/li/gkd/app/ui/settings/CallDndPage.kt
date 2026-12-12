@@ -22,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,8 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -171,6 +172,16 @@ fun CallDndPage() {
                     modifier = Modifier.padding(horizontal = itemHorizontalPadding),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                if (isOn) {
+                    Text(
+                        text = stringResource(Res.string.call_dnd_status_on_caller_line),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = itemHorizontalPadding),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 Text(
                     text =
                         stringResource(
@@ -188,80 +199,102 @@ fun CallDndPage() {
                 Spacer(modifier = Modifier.height(24.dp))
                 val buttonEnabled =
                     !busy && snapshot.state != CallDndFeatureState.Unsupported
-                val buttonDescription =
-                    stringResource(
-                        if (isOn) Res.string.call_dnd_turn_off_desc
-                        else Res.string.call_dnd_turn_on_desc,
-                    )
-                Box(
-                    modifier =
-                        Modifier.size(112.dp)
-                            .alpha(if (buttonEnabled) 1f else 0.5f)
-                            .clip(CircleShape)
-                            .background(
-                                if (isOn) CallDndGreen
-                                else CallDndGreen.copy(alpha = 0.15f),
-                            )
-                            .border(
-                                width = 2.dp,
-                                color = CallDndGreen,
-                                shape = CircleShape,
-                            )
-                            .clickable(enabled = buttonEnabled) {
-                                vm.onToggleClick(::showMessage)
-                            }
-                            .semantics { contentDescription = buttonDescription },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            color = if (isOn) Color.White else CallDndGreen,
-                            modifier = Modifier.size(40.dp),
+                if (isPending) {
+                    // 待还原：不显示大圆形开关，只给一个实心大按钮紧急还原。
+                    Button(
+                        onClick = { vm.restore(::showMessage) },
+                        enabled = buttonEnabled,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = itemHorizontalPadding)
+                                .height(56.dp),
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    if (busy) Res.string.call_dnd_restoring
+                                    else Res.string.call_dnd_emergency_restore,
+                                ),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
                         )
-                    } else {
-                        GkIcon(
-                            imageVector =
-                                if (isOn) GkIcons.ToggleOn else GkIcons.ToggleOff,
-                            tint = if (isOn) Color.White else CallDndGreen,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp),
+                    }
+                } else {
+                    // 关闭/开启：一次只给一个主操作，大圆形按钮。
+                    val buttonDescription =
+                        stringResource(
+                            if (isOn) Res.string.call_dnd_turn_off_desc
+                            else Res.string.call_dnd_turn_on_desc,
+                        )
+                    Box(
+                        modifier =
+                            Modifier.size(128.dp)
+                                .alpha(if (buttonEnabled) 1f else 0.5f)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isOn) CallDndGreen
+                                    else CallDndGreen.copy(alpha = 0.15f),
+                                )
+                                .border(
+                                    width = 2.dp,
+                                    color = CallDndGreen,
+                                    shape = CircleShape,
+                                )
+                                .clickable(enabled = buttonEnabled) {
+                                    vm.onToggleClick(::showMessage)
+                                }
+                                .semantics { contentDescription = buttonDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                color = if (isOn) Color.White else CallDndGreen,
+                                modifier = Modifier.size(40.dp),
+                            )
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            ) {
+                                GkIcon(
+                                    imageVector =
+                                        if (isOn) GkIcons.ToggleOn else GkIcons.ToggleOff,
+                                    tint = if (isOn) Color.White else CallDndGreen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                                Text(
+                                    text = buttonDescription,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isOn) Color.White else CallDndGreen,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                    if (busy) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(Res.string.call_dnd_working),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    if (isOn) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = autoOffLine(snapshot, nowMillis),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = itemHorizontalPadding),
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text =
-                        stringResource(
-                            when {
-                                busy -> Res.string.call_dnd_working
-                                isOn -> Res.string.call_dnd_turn_off_desc
-                                isPending -> Res.string.call_dnd_emergency_restore
-                                else -> Res.string.call_dnd_turn_on_desc
-                            },
-                        ),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                EmergencyRestoreSection(
-                    busy = busy,
-                    pendingRestore = isPending,
-                    enabled =
-                        !busy && snapshot.state != CallDndFeatureState.Unsupported,
-                    onRestore = { vm.restore(::showMessage) },
-                )
-                if (isOn) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = autoOffLine(snapshot, nowMillis),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = itemHorizontalPadding),
-                    )
-                }
             }
 
-            // 这个功能能做什么：放在开关与紧急还原之后、使用前请注意之前。
+            // 这个功能能做什么：放在开关之后、使用前请注意之前。
             SectionTitle(stringResource(Res.string.call_dnd_benefits_title))
             Column(
                 modifier = Modifier.fillMaxWidth().itemPadding(),
@@ -280,16 +313,7 @@ fun CallDndPage() {
                 }
             }
 
-            // 使用前请注意：紧跟开关与紧急还原，放在选卡之前。
-            if (isOn || isPending) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(Res.string.call_dnd_uninstall_reminder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.itemPadding(),
-                )
-            }
+            // 使用前请注意：紧跟开关，放在选卡之前。
             SectionTitle(stringResource(Res.string.call_dnd_risk_title))
             Text(
                 text = stringResource(Res.string.call_dnd_risk_text),
@@ -496,6 +520,21 @@ fun CallDndPage() {
                 }
             }
 
+            if (!isPending) {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = stringResource(Res.string.call_dnd_emergency_restore_link),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .alpha(if (busy) 0.5f else 1f)
+                            .clickable(enabled = !busy) { vm.restore(::showMessage) }
+                            .padding(horizontal = itemHorizontalPadding, vertical = 8.dp),
+                )
+            }
+
             GkPageBottomSpace()
         }
     }
@@ -505,11 +544,7 @@ fun CallDndPage() {
             onDismissRequest = vm::dismissFirstConfirm,
             title = { Text(stringResource(Res.string.call_dnd_confirm_title)) },
             text = {
-                Text(
-                    stringResource(Res.string.call_dnd_confirm_body) +
-                        "\n\n" +
-                        stringResource(Res.string.call_dnd_confirm_uninstall),
-                )
+                Text(stringResource(Res.string.call_dnd_confirm_body))
             },
             confirmButton = {
                 TextButton(onClick = { vm.confirmFirstTurnOn(::showMessage) }) {
@@ -585,49 +620,6 @@ fun CallDndPage() {
                     Text(stringResource(Res.string.call_dnd_got_it))
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun EmergencyRestoreSection(
-    busy: Boolean,
-    pendingRestore: Boolean,
-    enabled: Boolean,
-    onRestore: () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val buttonText =
-            stringResource(
-                if (busy) Res.string.call_dnd_restoring
-                else Res.string.call_dnd_emergency_restore,
-            )
-        if (pendingRestore) {
-            Button(
-                onClick = onRestore,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(buttonText)
-            }
-        } else {
-            OutlinedButton(
-                onClick = onRestore,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(buttonText)
-            }
-        }
-        Text(
-            text = stringResource(Res.string.call_dnd_emergency_restore_desc),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
         )
     }
 }

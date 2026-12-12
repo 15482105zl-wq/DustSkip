@@ -3,24 +3,28 @@ package li.gkd.app.ui.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,23 +41,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import li.gkd.app.META
 import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
-import li.gkd.app.subscription.RawSubscription
-import li.gkd.db.SubsItem
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleGroupSummary
@@ -69,14 +72,8 @@ import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.component.rememberColumnScrollState
-import li.gkd.app.ui.icon.GkDustanLogo
-import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
-import li.gkd.app.ui.settings.CallDndFeatureState
-import li.gkd.app.ui.settings.CallDndSimSelection
-import li.gkd.app.ui.settings.CallDndUiSnapshot
-import li.gkd.app.ui.settings.callDndStateFlow
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
@@ -89,6 +86,10 @@ import li.gkd.app.ui.platform.observeVoiceNotifySuspended
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
+import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndSimSelection
+import li.gkd.app.ui.settings.CallDndUiSnapshot
+import li.gkd.app.ui.settings.callDndStateFlow
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
@@ -117,132 +118,99 @@ fun dashboardSummary(groups: RuleGroupSummary): String? =
         .joinToString("/")
         .takeIf { it.isNotEmpty() }
 
-/** 首页顶部 hero 卡：浅绿磨砂卡 + 绿渐变 D + 深绿字（按批准的设计预览）。上半部分是状态和订阅，下半部分是今日跳过次数和省下的时间，加载中时下半部分和分隔线都不显示，加载失败时显示占位“—”。 */
+/**
+ * 首页大圆圈：今日跳过数字居中，深色底、细边框，外圈绿色弧线只作装饰，
+ * 不表示任何目标进度。点圆圈进动作记录，和原来点“今日跳过”去的是同一页。
+ */
 @Composable
-private fun HeroCard(
-    status: String,
-    serviceEnabled: Boolean,
+private fun TodayCircle(
+    circleSize: Dp,
     todayCount: Loadable<Int>,
-    heroSubItem: SubsItem?,
-    heroSubRaw: RawSubscription?,
     onOpenActionLog: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        border = homeCardBorder,
+    val countValue = (todayCount as? Loadable.Ready)?.value
+    val countText = countValue?.toString() ?: "—"
+    val actionLogLabel = stringResource(Res.string.action_log_open)
+    val arcColor = MaterialTheme.colorScheme.primary
+    Box(
+        modifier =
+            Modifier.size(circleSize)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.inverseSurface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .semantics(mergeDescendants = true) {
+                    this.onClick(label = actionLogLabel, action = null)
+                }
+                .clickable(onClick = onOpenActionLog),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                GkDustanLogo(modifier = Modifier.size(64.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (serviceEnabled) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outline,
-                                    ),
-                        )
-                        Text(
-                            text = status,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // 快照缺失时不显示裸 id：667 有固定名可以显示，其余订阅等快照回来再显示这行。
-                    if (heroSubItem != null && (heroSubItem.id == 667L || heroSubRaw != null)) {
-                        Text(
-                            text =
-                                stringResource(
-                                    Res.string.subs_update_line,
-                                    subsDisplayName(heroSubItem.id, heroSubRaw),
-                                    subsUpdateText(heroSubItem.mtime),
-                                ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            if (todayCount is Loadable.Ready || todayCount is Loadable.Failure) {
-                val actionLogLabel = stringResource(Res.string.action_log_open)
-                // 省下的时间：每次跳过按 5 秒算，不足 60 秒显示秒，否则显示分钟（向下取整）。
-                // 加载失败时次数和省下的时间都显示占位“—”。
-                val countValue = (todayCount as? Loadable.Ready)?.value
-                val savedSeconds = (countValue ?: 0) * 5
-                val savedText =
-                    if (countValue == null) {
-                        "—"
-                    } else if (savedSeconds < 60) {
-                        stringResource(
-                            Res.string.today_saved_seconds,
-                            savedSeconds.toString(),
-                        )
-                    } else {
-                        stringResource(
-                            Res.string.today_saved_minutes,
-                            (savedSeconds / 60).toString(),
-                        )
-                    }
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier =
-                            Modifier.weight(1f)
-                                .semantics(mergeDescendants = true) {
-                                    this.onClick(
-                                        label = actionLogLabel,
-                                        action = null,
-                                    )
-                                }
-                                .clickable(onClick = onOpenActionLog),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text =
-                                stringResource(
-                                    Res.string.today_skipped_count,
-                                    countValue?.toString() ?: "—",
-                                ),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        GkIcon(
-                            imageVector = GkIcons.KeyboardArrowRight,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            contentDescription = null,
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.today_saved_label),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = savedText,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
+        Canvas(modifier = Modifier.fillMaxSize().padding(7.dp)) {
+            drawArc(
+                color = arcColor,
+                startAngle = 126f,
+                sweepAngle = 288f,
+                useCenter = false,
+                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round),
+            )
         }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 24.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.home_today_skipped_label),
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = countText,
+                fontSize = if (countText.length > 3) 52.sp else 68.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = stringResource(Res.string.home_today_skipped_unit),
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** 状态小胶囊：沿用原来的状态判断和颜色，只是文字放进胶囊。 */
+@Composable
+private fun StatusCapsule(status: String, serviceEnabled: Boolean, warning: Boolean) {
+    val dotColor =
+        when {
+            warning -> MaterialTheme.colorScheme.error
+            serviceEnabled -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.outline
+        }
+    Row(
+        modifier =
+            Modifier.clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodyMedium,
+            color =
+                if (warning) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -274,7 +242,14 @@ fun dashboardPage(
     }
     val scroll = rememberColumnScrollState()
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Dashboard, scroll::resetScrollAndAwait)
-    val serviceSubtitle = stringResource(platform.subtitle(store))
+    val serviceSubtitleRes = platform.subtitle(store)
+    val serviceSubtitle = stringResource(serviceSubtitleRes)
+    val serviceWarning =
+        serviceSubtitleRes == Res.string.a11y_fault ||
+            serviceSubtitleRes == Res.string.a11y_unauthorized ||
+            serviceSubtitleRes == Res.string.a11y_partially_disabled ||
+            serviceSubtitleRes == Res.string.automation_unauthorized ||
+            serviceSubtitleRes == Res.string.automation_partially_disabled
     val connected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
     val warningTitle =
         when {
@@ -307,7 +282,7 @@ fun dashboardPage(
             )
             .count { !it }
     // 首页订阅行只显示开着的订阅；多个开着时优先取 667；
-    // 一个都没开着时不显示订阅行（HeroCard 里 heroSubItem 为空就不画这行）。
+    // 一个都没开着时不显示订阅行。
     val enabledSubItems = subscriptionsState.value?.subItems?.filter { it.enable }.orEmpty()
     val heroSubItem =
         enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
@@ -367,167 +342,241 @@ fun dashboardPage(
             )
         },
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize()
-                .then(Modifier.glassBackdrop())
-                .verticalScroll(scroll.scrollState)
-                .padding(padding)
-                .padding(horizontal = itemHorizontalPadding),
-            verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
-        ) {
-            val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
-            if (
-                callDndSnapshot.state == CallDndFeatureState.On ||
-                    callDndSnapshot.state == CallDndFeatureState.PendingRestore
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val circleSize = if (maxHeight < 700.dp) 160.dp else 200.dp
+            Column(
+                Modifier.fillMaxSize()
+                    .then(Modifier.glassBackdrop())
+                    .verticalScroll(scroll.scrollState)
+                    .padding(padding)
+                    .padding(horizontal = itemHorizontalPadding),
+                verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
             ) {
-                Card(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .clickable { mainVm.navigator.navigate(CallDndRoute) },
-                    shape = MaterialTheme.shapes.large,
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor = Color(0xFF22C55E).copy(alpha = 0.15f),
-                        ),
+                val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
+                if (
+                    callDndSnapshot.state == CallDndFeatureState.On ||
+                        callDndSnapshot.state == CallDndFeatureState.PendingRestore
                 ) {
-                    Text(
-                        text =
-                            stringResource(
-                                if (callDndSnapshot.state == CallDndFeatureState.On) {
-                                    Res.string.call_dnd_home_banner_on
-                                } else {
-                                    Res.string.call_dnd_home_banner_pending
-                                },
-                                callDndSimLabel(callDndSnapshot),
+                    Card(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clickable { mainVm.navigator.navigate(CallDndRoute) },
+                        shape = MaterialTheme.shapes.large,
+                        colors =
+                            CardDefaults.cardColors(
+                                containerColor =
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                             ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        Text(
+                            text =
+                                if (callDndSnapshot.state == CallDndFeatureState.On) {
+                                    stringResource(Res.string.call_dnd_home_banner_on)
+                                } else {
+                                    stringResource(
+                                        Res.string.call_dnd_home_banner_pending,
+                                        callDndSimLabel(callDndSnapshot),
+                                    )
+                                },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+                // 权限没齐时权限卡继续放在标题下面、大圆圈上面，逻辑不变。
+                if (remainingPermissions > 0) {
+                    PermissionGuideCard(
+                        remainingPermissions = remainingPermissions,
+                        onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
                     )
                 }
-            }
-            HeroCard(
-                status = serviceSubtitle,
-                serviceEnabled = platform.serviceEnabled,
-                todayCount = todayCount,
-                heroSubItem = heroSubItem,
-                heroSubRaw = heroSubRaw,
-                onOpenActionLog = { mainVm.navigator.navigate(ActionLogRoute()) },
-            )
-            AnimatedVisibility(
-                visible = warningTitle != null,
-                enter = expandVertically(expandFrom = Alignment.Top),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top),
-            ) {
-                DashboardWarningCard(
-                    title = stringResource(requireNotNull(retainedWarningTitle)),
-                    description =
-                        stringResource(
-                            if (retainedWarningTitle == Res.string.adb_permission_restricted)
-                                Res.string.adb_restricted_privilege_notice
-                            else Res.string.permission_restricted_privilege_notice,
-                        ),
-                    onClickLabel = openRestrictionDetails,
-                    onClick = { vm.setShowRestrictionDetails(true) },
-                )
-            }
-            // 权限没齐时把权限卡提到开关卡上方当第一步；齐了放回开关卡下面。
-            if (remainingPermissions > 0) {
-                PermissionGuideCard(
-                    remainingPermissions = remainingPermissions,
-                    onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
-            ) {
-                HomeToggleCard(
-                    modifier = Modifier.weight(1f),
-                    imageVector = GkIcons.SkipNext,
-                    title = stringResource(Res.string.skip_ads_title),
-                    subtitle =
-                        if (platform.serviceEnabled) {
-                            // 副标题按实际在跑的服务写：自动化在跑写“自动化已开启”，
-                            // 无障碍在跑写“无障碍已开启”，避免过渡期与 hero 的状态文案打架。
-                            when {
-                                platform.automationRunning ->
-                                    stringResource(Res.string.skip_ads_automation_enabled)
-                                platform.a11yRunning ->
-                                    stringResource(Res.string.skip_ads_enabled)
-                                else -> serviceSubtitle
-                            }
-                        } else serviceSubtitle,
-                    checked = platform.serviceEnabled,
-                    onCheckedChange = { enabled ->
-                        when (
-                            val route =
-                                platform.authorizationRoute(
-                                    enabled,
-                                    store,
-                                )
-                        ) {
-                            PrivilegeServiceRoute -> vm.setShowRestrictionDetails(true)
-                            null -> switchAutomator()
-                            else -> mainVm.navigator.navigate(route)
+                AnimatedVisibility(
+                    visible = warningTitle != null,
+                    enter = expandVertically(expandFrom = Alignment.Top),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    DashboardWarningCard(
+                        title = stringResource(requireNotNull(retainedWarningTitle)),
+                        description =
+                            stringResource(
+                                if (retainedWarningTitle == Res.string.adb_permission_restricted)
+                                    Res.string.adb_restricted_privilege_notice
+                                else Res.string.permission_restricted_privilege_notice,
+                            ),
+                        onClickLabel = openRestrictionDetails,
+                        onClick = { vm.setShowRestrictionDetails(true) },
+                    )
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TodayCircle(
+                        circleSize = circleSize,
+                        todayCount = todayCount,
+                        onOpenActionLog = { mainVm.navigator.navigate(ActionLogRoute()) },
+                    )
+                    StatusCapsule(
+                        status = serviceSubtitle,
+                        serviceEnabled = platform.serviceEnabled,
+                        warning = serviceWarning,
+                    )
+                    SavedAndSubsLine(
+                        todayCount = todayCount,
+                        heroSubItem = heroSubItem,
+                        heroSubRaw = heroSubRaw,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // 跳广告：警告状态（故障、未授权、局部关闭）压缩成短文案用警告色显示，
+                    // 不丢原来的提示；正常开/关只写“已开启/未开启”。
+                    val skipStatus: Pair<String, Color?> =
+                        when {
+                            platform.serviceEnabled ->
+                                stringResource(Res.string.home_status_on) to null
+                            serviceWarning ->
+                                serviceSubtitle to MaterialTheme.colorScheme.error
+                            else -> stringResource(Res.string.home_status_off) to null
                         }
-                    },
-                )
-                HomeToggleCard(
-                    modifier = Modifier.weight(1f),
-                    imageVector = GkIcons.VolumeUp,
-                    title = stringResource(Res.string.voice_notify_title),
-                    // 副标题按“运行中 / 已暂停 / 未授权”三态写，与开关 checked
-                    //（运行中且未暂停）对齐：已授权但服务还没跑起来时单独写
-                    //“服务正在启动”，不再写“通知使用权已开启”误导人。
-                    subtitle =
+                    FeatureSquare(
+                        modifier = Modifier.weight(1f),
+                        imageVector = GkIcons.SkipNext,
+                        title = stringResource(Res.string.skip_ads_title),
+                        status = skipStatus.first,
+                        statusColor = skipStatus.second,
+                        checked = platform.serviceEnabled,
+                        onCheckedChange = { enabled ->
+                            when (
+                                val route =
+                                    platform.authorizationRoute(
+                                        enabled,
+                                        store,
+                                    )
+                            ) {
+                                PrivilegeServiceRoute -> vm.setShowRestrictionDetails(true)
+                                null -> switchAutomator()
+                                else -> mainVm.navigator.navigate(route)
+                            }
+                        },
+                    )
+                    // 通知朗读：未授权、已暂停是警告，压缩成短文案用警告色显示。
+                    val voiceStatus: Pair<String, Color?> =
                         when {
                             !listenerEnabled ->
-                                stringResource(Res.string.voice_notify_disabled)
+                                stringResource(Res.string.home_status_unauthorized) to
+                                    MaterialTheme.colorScheme.error
                             isSuspended && isRunning ->
-                                stringResource(Res.string.voice_notify_suspended)
+                                stringResource(Res.string.home_status_paused) to
+                                    MaterialTheme.colorScheme.error
                             isRunning ->
-                                stringResource(Res.string.voice_notify_running)
-                            else -> stringResource(Res.string.voice_notify_starting)
-                        },
-                    // 开关表示“运行中且未暂停”：未授权时显示关，点开去系统授权页；
-                    // 已授权且在跑时点按切换暂停/恢复；已授权但还没跑起来时不跳
-                    // 设置页（权限已经是开的），只提示等系统绑定。
-                    checked = listenerEnabled && isRunning && !isSuspended,
-                    onCheckedChange = {
-                        if (!listenerEnabled) {
-                            openListenerSettings()
-                        } else if (!isRunning) {
-                            ToastUtils.show(
-                                Res.string.voice_notify_status_starting.getSync(),
-                            )
-                        } else if (
-                            toggleVoiceNotifySuspend() == PlatformResult.Unsupported
-                        ) {
-                            ToastUtils.show(
-                                Res.string.platform_action_unsupported.getSync(),
-                            )
+                                stringResource(Res.string.home_status_running) to null
+                            else ->
+                                stringResource(Res.string.home_status_starting) to null
                         }
-                    },
+                    FeatureSquare(
+                        modifier = Modifier.weight(1f),
+                        imageVector = GkIcons.VolumeUp,
+                        title = stringResource(Res.string.voice_notify_title),
+                        status = voiceStatus.first,
+                        statusColor = voiceStatus.second,
+                        // 开关表示“运行中且未暂停”：未授权时显示关，点开去系统授权页；
+                        // 已授权且在跑时点按切换暂停/恢复；已授权但还没跑起来时不跳
+                        // 设置页（权限已经是开的），只提示等系统绑定。
+                        checked = listenerEnabled && isRunning && !isSuspended,
+                        onCheckedChange = {
+                            if (!listenerEnabled) {
+                                openListenerSettings()
+                            } else if (!isRunning) {
+                                ToastUtils.show(
+                                    Res.string.voice_notify_status_starting.getSync(),
+                                )
+                            } else if (
+                                toggleVoiceNotifySuspend() == PlatformResult.Unsupported
+                            ) {
+                                ToastUtils.show(
+                                    Res.string.platform_action_unsupported.getSync(),
+                                )
+                            }
+                        },
+                    )
+                    CallDndSquare(
+                        modifier = Modifier.weight(1f),
+                        snapshot = callDndSnapshot,
+                        onClick = { mainVm.navigator.navigate(CallDndRoute) },
+                    )
+                }
+                if (callDndSnapshot.state == CallDndFeatureState.Off) {
+                    Text(
+                        text = stringResource(Res.string.home_call_dnd_hint_line),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                PermissionWorkModeBar(
+                    permissionsReady = remainingPermissions == 0,
+                    automatorMode = automatorMode,
+                    onOpenPermissions = { mainVm.navigator.navigate(PermissionSetupRoute) },
+                    onOpenWorkMode = { mainVm.navigator.navigate(WorkModeRoute) },
                 )
+                if (automatorMode == AutomatorMode.A11y) {
+                    Text(
+                        text = stringResource(Res.string.home_work_mode_a11y_hint),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                GkPageBottomSpace()
             }
-            CallDndHomeCard(
-                snapshot = callDndSnapshot,
-                onClick = { mainVm.navigator.navigate(CallDndRoute) },
-            )
-            if (remainingPermissions == 0) {
-                PermissionGuideCard(
-                    remainingPermissions = remainingPermissions,
-                    onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
-                )
-            }
-            // 首页只留一张工作模式卡，显示当前模式，点开进工作模式页切换。
-            WorkModeCard(
-                automatorMode = automatorMode,
-                onClick = { mainVm.navigator.navigate(WorkModeRoute) },
-            )
-            GkPageBottomSpace()
         }
+    }
+}
+
+/** 胶囊下面一行：省下的时间和订阅更新状态，数值和状态都取现有数据。 */
+@Composable
+private fun SavedAndSubsLine(
+    todayCount: Loadable<Int>,
+    heroSubItem: li.gkd.db.SubsItem?,
+    heroSubRaw: li.gkd.app.subscription.RawSubscription?,
+) {
+    val parts = mutableListOf<String>()
+    val countValue = (todayCount as? Loadable.Ready)?.value
+    if (countValue != null) {
+        // 省下的时间：每次跳过按 5 秒算，不足 60 秒显示秒，否则显示分钟（向下取整）。
+        val savedSeconds = countValue * 5
+        val savedText =
+            if (savedSeconds < 60) {
+                stringResource(Res.string.today_saved_seconds, savedSeconds.toString())
+            } else {
+                stringResource(
+                    Res.string.today_saved_minutes,
+                    (savedSeconds / 60).toString(),
+                )
+            }
+        parts += stringResource(Res.string.today_saved_label) + " " + savedText
+    }
+    // 快照缺失时不显示裸 id：667 有固定名可以显示，其余订阅等快照回来再显示。
+    if (heroSubItem != null && (heroSubItem.id == 667L || heroSubRaw != null)) {
+        parts +=
+            subsDisplayName(heroSubItem.id, heroSubRaw) +
+                " " +
+                subsUpdateText(heroSubItem.mtime)
+    }
+    if (parts.isNotEmpty()) {
+        Text(
+            text = parts.joinToString(" · "),
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -572,158 +621,116 @@ private fun DashboardWarningCard(
     }
 }
 
-/** 首页两张开关卡：上面图标 + 开关，下面标题 + 副标题。 */
+/** 三个等宽方块共用的外壳：图标、标题、短状态文字，底部放控件。 */
 @Composable
-private fun HomeToggleCard(
+private fun FeatureSquareShell(
     modifier: Modifier,
     imageVector: ImageVector,
     title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val toggleLabel = stringResource(Res.string.item_toggle_description, title)
-    Card(
-        modifier =
-            modifier.semantics(mergeDescendants = true) {
-                this.onClick(label = toggleLabel, action = null)
-            },
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        border = homeCardBorder,
-        onClick = { onCheckedChange(!checked) },
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(itemVerticalPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GkIcon(
-                    imageVector = imageVector,
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(8.dp)
-                            .size(24.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                GkSwitch(
-                    checked = checked,
-                    onCheckedChange = null,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** 首页来电免打扰卡：整卡进入功能页，不放开关，副标题随状态变化。 */
-@Composable
-private fun CallDndHomeCard(
-    snapshot: CallDndUiSnapshot,
+    status: String,
+    statusColor: Color?,
     onClick: () -> Unit,
+    bottom: @Composable () -> Unit,
 ) {
-    val title = stringResource(Res.string.call_dnd_title)
-    val subtitle =
-        when (snapshot.state) {
-            CallDndFeatureState.On -> {
-                val deadline = snapshot.autoOffAtMillis
-                if (deadline == null) {
-                    stringResource(Res.string.call_dnd_home_subtitle_on)
-                } else {
-                    stringResource(
-                        Res.string.call_dnd_home_subtitle_on_at,
-                        formatHomeClock(deadline),
-                    )
-                }
-            }
-            CallDndFeatureState.PendingRestore ->
-                stringResource(Res.string.call_dnd_home_subtitle_pending)
-            else -> stringResource(Res.string.call_dnd_home_subtitle_off)
-        }
     Card(
         modifier =
-            Modifier.fillMaxWidth().semantics {
+            modifier.height(168.dp).semantics(mergeDescendants = true) {
                 this.onClick(label = title, action = null)
             },
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(20.dp),
         colors = homeCardColors,
         border = homeCardBorder,
         onClick = onClick,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(itemVerticalPadding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GkIcon(
-                    imageVector = GkIcons.PhoneDisabled,
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(8.dp)
-                            .size(24.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                GkIcon(
-                    imageVector = GkIcons.KeyboardArrowRight,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = null,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
+            GkIcon(
+                imageVector = imageVector,
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(8.dp)
+                        .size(24.dp),
+                tint = MaterialTheme.colorScheme.primary,
+                contentDescription = null,
             )
+            Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color =
-                    if (snapshot.state == CallDndFeatureState.PendingRestore) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                text = status,
+                fontSize = 12.sp,
+                color = statusColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(modifier = Modifier.weight(1f))
+            bottom()
         }
     }
 }
 
-private fun formatHomeClock(millis: Long): String {
-    val nowMillis = System.currentTimeMillis()
-    val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
-    val sameDay = dayFormat.format(Date(nowMillis)) == dayFormat.format(Date(millis))
-    val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+/** 跳广告、通知朗读方块：底部是开关，行为和原来的开关一样。 */
+@Composable
+private fun FeatureSquare(
+    modifier: Modifier,
+    imageVector: ImageVector,
+    title: String,
+    status: String,
+    statusColor: Color?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    FeatureSquareShell(
+        modifier = modifier,
+        imageVector = imageVector,
+        title = title,
+        status = status,
+        statusColor = statusColor,
+        onClick = { onCheckedChange(!checked) },
+    ) {
+        GkSwitch(checked = checked, onCheckedChange = null)
+    }
 }
 
-/** 首页权限卡：没齐时标题“第一步：开启权限”、副标题“还差 N 项，点这里一步步开启”；齐了缩成一行“权限已齐”，点开都进引导页。 */
+/** 来电免打扰方块：整块进入功能页，不放开关，底部显示“去设置 ›”。 */
+@Composable
+private fun CallDndSquare(
+    modifier: Modifier,
+    snapshot: CallDndUiSnapshot,
+    onClick: () -> Unit,
+) {
+    val status: Pair<String, Color?> =
+        when (snapshot.state) {
+            CallDndFeatureState.On ->
+                stringResource(Res.string.home_status_on) to
+                    MaterialTheme.colorScheme.primary
+            CallDndFeatureState.PendingRestore ->
+                stringResource(Res.string.home_call_dnd_pending) to
+                    MaterialTheme.colorScheme.error
+            else -> stringResource(Res.string.home_status_off) to null
+        }
+    FeatureSquareShell(
+        modifier = modifier,
+        imageVector = GkIcons.PhoneDisabled,
+        title = stringResource(Res.string.call_dnd_title),
+        status = status.first,
+        statusColor = status.second,
+        onClick = onClick,
+    ) {
+        Text(
+            text = stringResource(Res.string.home_go_settings),
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** 首页权限卡：权限没齐时标题“第一步：开启权限”、副标题“还差 N 项，点这里一步步开启”，点开进引导页。 */
 @Composable
 private fun PermissionGuideCard(
     remainingPermissions: Int,
     onClick: () -> Unit,
 ) {
-    val label =
-        if (remainingPermissions > 0) stringResource(Res.string.home_permissions_first_step)
-        else stringResource(Res.string.home_permissions_ready)
+    val label = stringResource(Res.string.home_permissions_first_step)
     Card(
         modifier =
             Modifier.fillMaxWidth().semantics {
@@ -734,86 +741,89 @@ private fun PermissionGuideCard(
         border = homeCardBorder,
         onClick = onClick,
     ) {
-        IconTextCard(
-            imageVector =
-                if (remainingPermissions > 0) GkIcons.VerifiedUser else GkIcons.Check,
-        ) {
+        IconTextCard(imageVector = GkIcons.VerifiedUser) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                if (remainingPermissions > 0) {
-                    Text(
-                        text =
-                            stringResource(
-                                Res.string.home_permissions_remaining_prompt,
-                                remainingPermissions.toString(),
-                            ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (remainingPermissions > 0) {
-                GkIcon(
-                    imageVector = GkIcons.KeyboardArrowRight,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = null,
+                Text(
+                    text =
+                        stringResource(
+                            Res.string.home_permissions_remaining_prompt,
+                            remainingPermissions.toString(),
+                        ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            GkIcon(
+                imageVector = GkIcons.KeyboardArrowRight,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = null,
+            )
         }
     }
 }
 
-/** 首页工作模式卡：只显示当前选的工作模式，点开进工作模式页切换。 */
+/**
+ * 横向信息条：左边盾牌图标加“权限已齐”（权限没齐时不显示左边），
+ * 右边“工作模式 · 当前模式 ›”，点右边进入工作模式页。
+ */
 @Composable
-private fun WorkModeCard(
+private fun PermissionWorkModeBar(
+    permissionsReady: Boolean,
     automatorMode: AutomatorMode,
-    onClick: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenWorkMode: () -> Unit,
 ) {
     val modeName =
         stringResource(
             if (automatorMode == AutomatorMode.Automation) Res.string.home_work_mode_automation
             else Res.string.home_work_mode_a11y,
         )
-    val title = stringResource(Res.string.work_mode_title)
+    val workModeText =
+        stringResource(Res.string.work_mode_title) + " · " + modeName + " ›"
     Card(
-        modifier =
-            Modifier.fillMaxWidth().semantics {
-                this.onClick(
-                    label = title,
-                    action = null,
-                )
-            },
-        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().height(56.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = homeCardColors,
         border = homeCardBorder,
-        onClick = onClick,
     ) {
-        IconTextCard(imageVector = GkIcons.AutoMode) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = modeName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (automatorMode == AutomatorMode.A11y) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (permissionsReady) {
+                Row(
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenPermissions)
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GkIcon(
+                        imageVector = GkIcons.VerifiedUser,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        contentDescription = null,
+                    )
                     Text(
-                        text = stringResource(Res.string.home_work_mode_a11y_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = stringResource(Res.string.home_permissions_ready),
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }
-            GkIcon(
-                imageVector = GkIcons.KeyboardArrowRight,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                contentDescription = null,
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = workModeText,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier.clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenWorkMode)
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
             )
         }
     }
