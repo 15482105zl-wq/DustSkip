@@ -8,7 +8,7 @@
     <string name="language_english">English</string>
     <string name="trigger_count_value">已触发 %1$s 次</string>
     <string name="trigger_last_time">最近触发：%1$s</string>
-    <string name="today_skipped_count">今日已跳过广告 %1$s 次</string>
+    <string name="today_skipped_count">今日跳过 %1$s 次</string>
     <string name="today_saved_label">帮你省下约</string>
     <string name="today_saved_seconds">%1$s 秒</string>
     <string name="today_saved_minutes">%1$s 分钟</string>
@@ -556,7 +556,7 @@
     <string name="setup_listener_tip">不同系统里这个页面的名字可能是「通知使用权」「通知访问」或「设备和应用通知」</string>
     <string name="setup_listener_why">朗读功能需要它，用来读取其他应用发来的通知并读出来。通知内容只在本机处理</string>
     <string name="setup_purpose_listener">通知朗读需要</string>
-    <string name="setup_permissions_subtitle">全部开启后才能正常跳广告和朗读通知。每一步都可以稍后再做</string>
+    <string name="setup_permissions_subtitle">用哪个功能就开哪个权限，看每一步下面的标签。每一步都可以稍后再做</string>
     <string name="setup_try_it_title">试一试</string>
     <string name="setup_try_it_text">打开任意一个带开屏广告的 App，看广告会不会被自动跳过。想试朗读，到朗读页点「试听」</string>
     <string name="setup_permissions_title">开启 %1$s 项权限</string>

@@ -8,7 +8,7 @@
     <string name="language_english">English</string>
     <string name="trigger_count_value">Triggers: %1$s</string>
     <string name="trigger_last_time">Last triggered: %1$s</string>
-    <string name="today_skipped_count">Ads skipped today: %1$s times</string>
+    <string name="today_skipped_count">Skipped today: %1$s</string>
     <string name="today_saved_label">You saved about</string>
     <string name="today_saved_seconds">%1$s seconds</string>
     <string name="today_saved_minutes">%1$s minutes</string>
@@ -556,7 +556,7 @@
     <string name="setup_listener_tip">On different systems this page may be called “Notification listener access”, “Notification access” or “Device and app notifications”</string>
     <string name="setup_listener_why">Reading aloud needs it to read notifications from other apps and speak them. Notification content is only handled on this device</string>
     <string name="setup_purpose_listener">Needed for reading notifications aloud</string>
-    <string name="setup_permissions_subtitle">All of these are needed for ad skipping and notification reading to work. Each step can wait until later</string>
+    <string name="setup_permissions_subtitle">Enable only the permissions for the features you use, and check the label under each step. Each step can wait until later</string>
     <string name="setup_try_it_title">Try it out</string>
     <string name="setup_try_it_text">Open any app with a splash ad and see if the ad gets skipped automatically. To try reading aloud, go to the Reading page and tap “Test playback”</string>
     <string name="setup_permissions_title">Enable %1$s permissions</string>
