@@ -1,7 +1,8 @@
 package li.gkd.app.calldnd
 
 /**
- * Allowed-network-types mask conversion for
+ * Allowed-network-types mask conversion, retained only to restore
+ * the original network types recorded by beta builds, for
  * `cmd phone get/set-allowed-network-types-for-users`.
  *
  * Adapted from GhostMode (Foxlape/GhostMode) NetworkMask.kt,
@@ -12,9 +13,6 @@ package li.gkd.app.calldnd
  * (TelephonyManager.NETWORK_TYPE_*).
  */
 object NetworkMask {
-    /** LTE + LTE_CA, the B-tier LTE-only mask. */
-    const val LTE_ONLY = "01000001000000000000"
-
     private const val MASK_LENGTH = 20
     private val BINARY_PATTERN = Regex("(?<![0-9])[01]{16,32}(?![0-9])")
 

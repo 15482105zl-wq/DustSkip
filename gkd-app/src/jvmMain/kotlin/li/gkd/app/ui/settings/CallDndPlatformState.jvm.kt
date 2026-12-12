@@ -21,8 +21,6 @@ actual suspend fun callDndTurnOn(): CallDndActionResult =
 actual suspend fun callDndRestore(): CallDndActionResult =
     CallDndActionResult(false, CallDndActionError.Unsupported)
 
-actual fun callDndSetMode(mode: CallDndMode) = Unit
-
 actual fun callDndSetSimSelection(selection: CallDndSimSelection) = Unit
 
 actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = Unit

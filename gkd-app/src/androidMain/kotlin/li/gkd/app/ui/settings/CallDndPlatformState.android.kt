@@ -17,8 +17,6 @@ actual suspend fun callDndTurnOn(): CallDndActionResult = CallDndController.turn
 
 actual suspend fun callDndRestore(): CallDndActionResult = CallDndController.restore()
 
-actual fun callDndSetMode(mode: CallDndMode) = CallDndController.setMode(mode)
-
 actual fun callDndSetSimSelection(selection: CallDndSimSelection) =
     CallDndController.setSimSelection(selection)
 

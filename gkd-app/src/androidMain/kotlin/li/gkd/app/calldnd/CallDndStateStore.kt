@@ -5,7 +5,6 @@ import li.gkd.app.storage.appStorage
 import li.gkd.app.storage.writeTextAtomically
 import li.gkd.app.ui.settings.CallDndAutoOff
 import li.gkd.app.ui.settings.CallDndFeatureState
-import li.gkd.app.ui.settings.CallDndMode
 import li.gkd.app.ui.settings.CallDndSimSelection
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,24 +22,6 @@ data class CallDndSlotSnapshot(
     val imsDisabled: Boolean = false,
 )
 
-/** Diagnostic service-state sampling points. */
-enum class CallDndSamplePoint(val label: String) {
-    Enable10("enable+10s（开启后 10 秒）"),
-    Enable60("enable+60s（开启后 60 秒）"),
-    Restore10("restore+10s（还原后 10 秒）"),
-}
-
-/**
- * A scheduled diagnostic sample. Persisted before the delay starts so a
- * killed process leaves evidence instead of a silently missing sample.
- */
-data class CallDndPendingSample(
-    val id: String,
-    val point: CallDndSamplePoint,
-    val dueAtMillis: Long,
-    val slots: List<Int>,
-)
-
 /**
  * Persisted feature state. The file is written atomically before any
  * system change, so a killed process or an app update still finds the
@@ -50,17 +31,19 @@ data class CallDndPendingSample(
  */
 data class CallDndPersistedState(
     val state: CallDndFeatureState = CallDndFeatureState.Off,
-    val mode: CallDndMode = CallDndMode.A,
-    val activeMode: CallDndMode? = null,
+    /**
+     * A beta build changed the allowed network types, so restore must
+     * write the snapshot original back. New turn-ons never set this.
+     */
+    val maskRestoreRequired: Boolean = false,
     val simSelection: CallDndSimSelection = CallDndSimSelection.Both,
     /** Slots selected for the current restriction; restore uses these. */
     val activeSlots: List<Int> = emptyList(),
-    val autoOff: CallDndAutoOff = CallDndAutoOff.FiveMinutes,
+    val autoOff: CallDndAutoOff = CallDndAutoOff.OneHour,
     val autoOffAtMillis: Long? = null,
     val enabledAtMillis: Long? = null,
     val firstConfirmSeen: Boolean = false,
     val slots: List<CallDndSlotSnapshot> = emptyList(),
-    val pendingSamples: List<CallDndPendingSample> = emptyList(),
     val failures: List<String> = emptyList(),
     val log: String = "",
 )
@@ -96,8 +79,7 @@ object CallDndStateStore {
         JSONObject()
             .put("version", VERSION)
             .put("state", state.state.name)
-            .put("mode", state.mode.name)
-            .put("activeMode", state.activeMode?.name ?: JSONObject.NULL)
+            .put("maskRestoreRequired", state.maskRestoreRequired)
             .put("simSelection", state.simSelection.name)
             .put("activeSlots", JSONArray(state.activeSlots))
             .put("autoOff", state.autoOff.name)
@@ -124,20 +106,6 @@ object CallDndStateStore {
                                 )
                                 .put("maskChanged", slot.maskChanged)
                                 .put("imsDisabled", slot.imsDisabled),
-                        )
-                    }
-                },
-            )
-            .put(
-                "pendingSamples",
-                JSONArray().apply {
-                    state.pendingSamples.forEach { sample ->
-                        put(
-                            JSONObject()
-                                .put("id", sample.id)
-                                .put("point", sample.point.name)
-                                .put("dueAtMillis", sample.dueAtMillis)
-                                .put("slots", JSONArray(sample.slots)),
                         )
                     }
                 },
@@ -182,28 +150,6 @@ object CallDndStateStore {
                 .sorted()
         }
 
-        val pendingSamplesJson = json.optJSONArray("pendingSamples") ?: JSONArray()
-        val pendingSamples =
-            (0 until pendingSamplesJson.length()).mapNotNull { index ->
-                val item = pendingSamplesJson.optJSONObject(index) ?: return@mapNotNull null
-                val point =
-                    CallDndSamplePoint.entries.firstOrNull {
-                        it.name == item.optString("point")
-                    } ?: return@mapNotNull null
-                val slotsJson = item.optJSONArray("slots") ?: JSONArray()
-                CallDndPendingSample(
-                    id = item.optString("id").takeIf { it.isNotEmpty() }
-                        ?: return@mapNotNull null,
-                    point = point,
-                    dueAtMillis = item.optLong("dueAtMillis"),
-                    slots =
-                        (0 until slotsJson.length())
-                            .map { slotsJson.optInt(it, -1) }
-                            .filter { it in 0..3 }
-                            .distinct()
-                            .sorted(),
-                )
-            }
         val failuresJson = json.optJSONArray("failures") ?: JSONArray()
         return CallDndPersistedState(
             state =
@@ -212,9 +158,13 @@ object CallDndStateStore {
                     CallDndFeatureState.entries.toTypedArray(),
                     CallDndFeatureState.PendingRestore,
                 ),
-            mode = enumOr("mode", CallDndMode.entries.toTypedArray(), CallDndMode.A),
-            activeMode =
-                CallDndMode.entries.firstOrNull { it.name == json.optString("activeMode") },
+            // Beta files recorded the tier instead: an active B tier (or
+            // a slot already marked maskChanged) means restore must
+            // write the original network types back from the snapshot.
+            maskRestoreRequired =
+                json.optBoolean("maskRestoreRequired") ||
+                    json.optString("activeMode") == "B" ||
+                    slots.any { it.maskChanged },
             simSelection =
                 enumOr(
                     "simSelection",
@@ -223,17 +173,21 @@ object CallDndStateStore {
                 ),
             // Beta2 files have no activeSlots; their snapshots are the record.
             activeSlots = intList("activeSlots").ifEmpty { slots.map { it.slot } },
+            // The beta-only five-minute choice migrates to one hour.
             autoOff =
-                enumOr(
-                    "autoOff",
-                    CallDndAutoOff.entries.toTypedArray(),
-                    CallDndAutoOff.FiveMinutes,
-                ),
+                if (json.optString("autoOff") == "FiveMinutes") {
+                    CallDndAutoOff.OneHour
+                } else {
+                    enumOr(
+                        "autoOff",
+                        CallDndAutoOff.entries.toTypedArray(),
+                        CallDndAutoOff.OneHour,
+                    )
+                },
             autoOffAtMillis = longOrNull("autoOffAtMillis"),
             enabledAtMillis = longOrNull("enabledAtMillis"),
             firstConfirmSeen = json.optBoolean("firstConfirmSeen"),
             slots = slots,
-            pendingSamples = pendingSamples,
             failures =
                 (0 until failuresJson.length()).map { failuresJson.optString(it) }
                     .filter { it.isNotEmpty() },

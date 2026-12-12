@@ -16,8 +16,8 @@ interface ICallDndCommandService {
     /**
      * Runs one whitelisted operation:
      * ims-disable, ims-enable, get-mask, set-mask (argument is the binary
-     * mask), get-ims-service-device, get-ims-service-carrier,
-     * pm-enable (argument is the package name), ims-registration.
+     * mask, restore-only), pm-enable (argument is the package name,
+     * restore-only).
      */
     String execute(String operation, int slot, String argument) = 2;
 

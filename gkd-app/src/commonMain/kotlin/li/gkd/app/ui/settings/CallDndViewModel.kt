@@ -10,7 +10,6 @@ import li.gkd.app.ui.state.BaseViewModel
 enum class CallDndMessage {
     RestoreSuccess,
     RestoreFailed,
-    SelfCheckFailed,
     NoSim,
     CommandFailed,
     PendingRestore,
@@ -118,8 +117,6 @@ class CallDndViewModel : BaseViewModel() {
                 if (!result.success) {
                     onMessage(
                         when (result.error) {
-                            CallDndActionError.SelfCheckFailed ->
-                                CallDndMessage.SelfCheckFailed
                             CallDndActionError.NoSim -> CallDndMessage.NoSim
                             CallDndActionError.PendingRestore ->
                                 CallDndMessage.PendingRestore
@@ -168,9 +165,6 @@ class CallDndViewModel : BaseViewModel() {
         }
     }
 
-    fun setMode(mode: CallDndMode) {
-        callDndSetMode(mode)
-    }
 
     fun setSimSelection(selection: CallDndSimSelection) {
         callDndSetSimSelection(selection)

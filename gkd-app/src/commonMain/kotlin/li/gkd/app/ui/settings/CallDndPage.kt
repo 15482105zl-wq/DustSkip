@@ -69,8 +69,8 @@ private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/r
 private val CallDndGreen = Color(0xFF22C55E)
 
 /**
- * 来电免打扰（实验）功能页：状态大块与绿色圆形开关、Shizuku 状态行、
- * 自动关闭、紧急还原、实验选项（仅测试版 A/B 档）、日志与风险说明。
+ * 来电免打扰功能页：状态大块与绿色圆形开关、Shizuku 状态行、
+ * 拦截哪张卡、自动关闭、紧急还原、日志与风险说明。
  * 开关状态只认状态机，命令没成功前不显示已开启。
  */
 @Composable
@@ -99,7 +99,6 @@ fun CallDndPage() {
             when (message) {
                 CallDndMessage.RestoreSuccess -> Res.string.call_dnd_restore_success
                 CallDndMessage.RestoreFailed -> Res.string.call_dnd_restore_failed
-                CallDndMessage.SelfCheckFailed -> Res.string.call_dnd_error_self_check
                 CallDndMessage.NoSim -> Res.string.call_dnd_error_no_sim
                 CallDndMessage.CommandFailed -> Res.string.call_dnd_error_command
                 CallDndMessage.PendingRestore -> Res.string.call_dnd_error_pending
@@ -226,17 +225,30 @@ fun CallDndPage() {
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text =
-                        stringResource(
-                            when {
-                                busy -> Res.string.call_dnd_working
-                                isOn -> Res.string.call_dnd_turn_off_desc
-                                else -> Res.string.call_dnd_turn_on_desc
-                            },
-                        ),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                if (isPending) {
+                    // Pending restore: the emergency restore button sits
+                    // directly under the switch, no scrolling to find it.
+                    Button(onClick = { vm.restore(::showMessage) }, enabled = !busy) {
+                        Text(
+                            stringResource(
+                                if (busy) Res.string.call_dnd_restoring
+                                else Res.string.call_dnd_emergency_restore,
+                            ),
+                        )
+                    }
+                } else {
+                    Text(
+                        text =
+                            stringResource(
+                                when {
+                                    busy -> Res.string.call_dnd_working
+                                    isOn -> Res.string.call_dnd_turn_off_desc
+                                    else -> Res.string.call_dnd_turn_on_desc
+                                },
+                            ),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
                 if (isOn) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -355,14 +367,11 @@ fun CallDndPage() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.itemPadding(),
             )
-            // BETA ONLY: FiveMinutes is the beta default; formal release
-            // removes it and defaults to OneHour.
             for (option in CallDndAutoOff.entries) {
                 OptionRow(
                     title =
                         stringResource(
                             when (option) {
-                                CallDndAutoOff.FiveMinutes -> Res.string.call_dnd_auto_off_5m
                                 CallDndAutoOff.Never -> Res.string.call_dnd_auto_off_never
                                 CallDndAutoOff.OneHour -> Res.string.call_dnd_auto_off_1h
                                 CallDndAutoOff.FourHours -> Res.string.call_dnd_auto_off_4h
@@ -385,8 +394,8 @@ fun CallDndPage() {
                 )
             }
 
-            // 紧急还原
-            if (isOn || isPending) {
+            // 紧急还原（待还原时按钮在开关正下方，这里只在开启时显示）
+            if (isOn) {
                 SectionTitle(stringResource(Res.string.call_dnd_emergency_restore))
                 Text(
                     text = stringResource(Res.string.call_dnd_emergency_restore_desc),
@@ -407,29 +416,6 @@ fun CallDndPage() {
                     )
                 }
             }
-
-            // 实验选项：仅测试版，正式版整体移除
-            SectionTitle(stringResource(Res.string.call_dnd_experiment_title))
-            Text(
-                text = stringResource(Res.string.call_dnd_experiment_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.itemPadding(),
-            )
-            OptionRow(
-                title = stringResource(Res.string.call_dnd_mode_a),
-                subtitle = stringResource(Res.string.call_dnd_mode_a_desc),
-                selected = snapshot.mode == CallDndMode.A,
-                enabled = !busy && snapshot.state == CallDndFeatureState.Off,
-                onClick = { vm.setMode(CallDndMode.A) },
-            )
-            OptionRow(
-                title = stringResource(Res.string.call_dnd_mode_b),
-                subtitle = stringResource(Res.string.call_dnd_mode_b_desc),
-                selected = snapshot.mode == CallDndMode.B,
-                enabled = !busy && snapshot.state == CallDndFeatureState.Off,
-                onClick = { vm.setMode(CallDndMode.B) },
-            )
 
             // 日志
             Row(
