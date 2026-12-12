@@ -16,6 +16,7 @@
  */
 package com.pilot51.voicenotify.prefs
 
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -60,6 +61,9 @@ object PreferenceHelper {
 	private val TAG = PreferenceHelper::class.simpleName
 
 	val KEY_DISABLE_AUTOSTART_MSG = booleanPreferencesKey("disable_autostart_msg")
+
+	// One-time migration marker: global TTS stream Notification -> Media (1.3.1)
+	val KEY_TTS_STREAM_MEDIA_MIGRATED = booleanPreferencesKey("tts_stream_media_migrated")
 
 	// Main
 	val KEY_SHAKE_THRESHOLD = intPreferencesKey("shake_threshold")
@@ -189,13 +193,40 @@ object PreferenceHelper {
 	 */
 	private suspend fun initSettings() {
 		val settingsDao = AppDatabase.Companion.db.settingsDao
-		settingsDao.getGlobalSettings().first()?.let {
+		settingsDao.getGlobalSettings().first()?.let { global ->
 			DataStoreManager.dataStore.edit {
 				it.initPref(KEY_LOG_IGNORED, DEFAULT_LOG_IGNORED.prefValue)
 				it.initPref(KEY_LOG_IGNORED_APPS, DEFAULT_LOG_IGNORED_APPS.prefValue)
 			}
-			if (it.ttsSpeakEmojis == null) {
-				settingsDao.update(it.copy(ttsSpeakEmojis = Settings.Companion.DEFAULT_SPEAK_EMOJIS))
+			var updated = global
+			if (updated.ttsSpeakEmojis == null) {
+				updated = updated.copy(ttsSpeakEmojis = Settings.Companion.DEFAULT_SPEAK_EMOJIS)
+			}
+			// One-time migration (1.3.1): the old default wrote STREAM_NOTIFICATION
+			// into the global row, so changing the default alone does not reach
+			// existing installs. Move the global stream to Media once; the marker
+			// keeps a later manual choice of Notification from being reverted.
+			// Per-app overrides are not touched. On failure the marker stays
+			// unset so the migration retries on the next launch.
+			try {
+				val migrated = DataStoreManager.dataStore.data.first()[KEY_TTS_STREAM_MEDIA_MIGRATED] ?: false
+				if (!migrated) {
+					if (updated.ttsStream == AudioManager.STREAM_NOTIFICATION) {
+						updated = updated.copy(ttsStream = AudioManager.STREAM_MUSIC)
+					}
+					if (updated != global) {
+						settingsDao.update(updated)
+					}
+					DataStoreManager.dataStore.edit {
+						it[KEY_TTS_STREAM_MEDIA_MIGRATED] = true
+					}
+					return
+				}
+			} catch (e: Exception) {
+				Log.w(TAG, "TTS stream migration failed, will retry next launch", e)
+			}
+			if (updated != global) {
+				settingsDao.update(updated)
 			}
 			return
 		}
@@ -254,6 +285,9 @@ object PreferenceHelper {
 		DataStoreManager.dataStore.edit {
 			it[KEY_LOG_IGNORED] = DEFAULT_LOG_IGNORED.prefValue
 			it[KEY_LOG_IGNORED_APPS] = DEFAULT_LOG_IGNORED_APPS.prefValue
+			// Fresh installs already default to Media; mark migrated so a
+			// later manual choice of Notification is never reverted.
+			it[KEY_TTS_STREAM_MEDIA_MIGRATED] = true
 		}
 	}
 
