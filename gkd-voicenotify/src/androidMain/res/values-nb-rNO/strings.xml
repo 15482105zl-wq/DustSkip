@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 已修改：Modified for DustSkip -->
 <resources>
     <string name="tts_stream_summary">Velg lydstrømmen tekst til tale leser opp</string>
     <string name="tts_delay_dialog_msg">Antall sekunder å vente før merknaden leses opp.</string>

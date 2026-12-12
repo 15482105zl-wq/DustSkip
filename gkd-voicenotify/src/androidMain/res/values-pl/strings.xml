@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 已修改：Modified for DustSkip -->
 <resources>
     <!-- Used by multiple files -->
     <string name="app_is_ignored">%s jest ignorowane</string>

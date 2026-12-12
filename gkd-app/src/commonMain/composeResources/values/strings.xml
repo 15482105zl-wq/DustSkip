@@ -53,7 +53,7 @@
     <string name="a11y_whitelist_follow_apps">Following the app allowlist</string>
     <string name="a11y_whitelist_independent">Using a separate accessibility allowlist</string>
     <string name="a11y_whitelist_open">Open accessibility allowlist</string>
-    <string name="about_based_on">Based on GKD and VoiceNotify</string>
+    <string name="about_based_on">Based on GKD, Voice Notify and GhostMode</string>
     <string name="about_easter_egg">What are you doing? Oh!</string>
     <string name="about_title">About</string>
     <string name="action_add">Add</string>
@@ -961,7 +961,7 @@
     <string name="terms_accept_conjunction"> and </string>
     <string name="terms_accept_suffix">. Please read them carefully.</string>
     <string name="terms_notice">Usage notice</string>
-    <string name="terms_statement">DustSkip does two things: it uses the accessibility service to find the “Skip” button on screen and tap it, and it uses notification access to read notifications aloud\n\nScreen content and notification content are only handled on your phone\n\nNetwork use: downloading subscription rules and checking for app updates; loading web content when you open in-app docs or help links\n\nAd-skipping rules come from third-party subscription authors. You can view and disable them on the “Skip ads” page\n\nBuilt on GKD (GPL-3.0) and VoiceNotify (Apache-2.0). Source code: https://github.com/15482105zl-wq/gkd</string>
+    <string name="terms_statement">DustSkip does three things: it uses the accessibility service to find the “Skip” button on screen and tap it, it uses notification access to read notifications aloud, and it offers optional Call Do Not Disturb through Shizuku\n\nScreen content and notification content are only handled on your phone\n\nNetwork use: downloading subscription rules and checking for app updates; loading web content when you open in-app docs or help links\n\nAd-skipping rules come from third-party subscription authors. You can view and disable them on the “Skip ads” page\n\nDustSkip is distributed under GPL-3.0 without any warranty and may be redistributed under GPL-3.0, based on GKD (gkd-kit, GPL-3.0-only), Voice Notify (Mark Injerd, Apache-2.0) and GhostMode (Foxlape, Apache-2.0), all modified. Source code: https://github.com/15482105zl-wq/DustSkip, with the full license text in the LICENSE file in the repository</string>
     <string name="text_copy">Copy text</string>
     <string name="text_edit">Edit text</string>
     <string name="text_edit_mode_enter">Enter text editing mode</string>
@@ -1398,5 +1398,9 @@
     <string name="privilege_shizuku_card_desc">If Shizuku is already installed, you can use it to start the privileged service instead of wireless debugging pairing</string>
     <string name="privilege_shizuku_authorize">Authorize with Shizuku</string>
     <string name="privilege_shizuku_start">Start with Shizuku</string>
-    <string name="about_call_dnd_thanks">Call Do Not Disturb references and ports part of GhostMode, an open-source project by Foxlape under the Apache-2.0 license, with thanks to its author</string>
+    <string name="about_open_source_title">Open-source licenses</string>
+    <string name="about_open_source_gkd">gkd-kit · GPL-3.0-only · https://github.com/gkd-kit/gkd</string>
+    <string name="about_open_source_voice_notify">Mark Injerd · Apache-2.0 · https://github.com/pilot51/voicenotify</string>
+    <string name="about_open_source_ghostmode">Foxlape · Apache-2.0 · Call Do Not Disturb references and ports part of its code, modified · https://github.com/Foxlape/GhostMode</string>
+    <string name="about_open_source_gpl">DustSkip is distributed without any warranty and may be redistributed under GPL-3.0. Source code: https://github.com/15482105zl-wq/DustSkip, and the full license text is in the LICENSE file in the repository</string>
 </resources>

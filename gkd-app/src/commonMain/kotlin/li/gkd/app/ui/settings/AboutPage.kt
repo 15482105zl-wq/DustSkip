@@ -186,7 +186,38 @@ fun AboutPage() {
                 onClick = { mainVm.navigator.navigate(CrashReportRoute) },
             )
             Text(
-                text = stringResource(Res.string.about_call_dnd_thanks),
+                text = stringResource(Res.string.about_open_source_title),
+                modifier = Modifier.titleItemPadding(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            GkSettingItem(
+                title = "GKD",
+                subtitle = stringResource(Res.string.about_open_source_gkd),
+                onClick = {
+                    SystemActionFeedback.openExternal("https://github.com/gkd-kit/gkd")
+                },
+            )
+            GkSettingItem(
+                title = "Voice Notify",
+                subtitle = stringResource(Res.string.about_open_source_voice_notify),
+                onClick = {
+                    SystemActionFeedback.openExternal(
+                        "https://github.com/pilot51/voicenotify",
+                    )
+                },
+            )
+            GkSettingItem(
+                title = "GhostMode",
+                subtitle = stringResource(Res.string.about_open_source_ghostmode),
+                onClick = {
+                    SystemActionFeedback.openExternal(
+                        "https://github.com/Foxlape/GhostMode",
+                    )
+                },
+            )
+            Text(
+                text = stringResource(Res.string.about_open_source_gpl),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.itemPadding(),

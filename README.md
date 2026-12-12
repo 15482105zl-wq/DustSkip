@@ -16,4 +16,8 @@ DustSkip 是一款安卓应用，做三件事：自动跳过开屏广告、把�
 
 ## 开源
 
-DustSkip 基于 [GKD](https://github.com/gkd-kit/gkd)（GPL-3.0）和 [VoiceNotify](https://github.com/pilot51/voicenotify)（Apache-2.0）开发，来电免打扰的实现参考并移植了 [GhostMode](https://github.com/Foxlape/GhostMode)（Apache-2.0）的部分代码，源码遵循各自的开源协议。
+DustSkip 以 GPL-3.0 发布，不提供任何担保，可按 GPL-3.0 再发布，源码在本仓库，协议全文见 [LICENSE](LICENSE)，第三方来源与署名见 [NOTICE.md](NOTICE.md)。
+
+- [GKD](https://github.com/gkd-kit/gkd)（gkd-kit，GPL-3.0-only）：跳广告功能的基础，已修改
+- [Voice Notify](https://github.com/pilot51/voicenotify)（Mark Injerd，Apache-2.0）：通知朗读功能的基础，已修改
+- [GhostMode](https://github.com/Foxlape/GhostMode)（Foxlape，Apache-2.0）：来电免打扰的实现参考并移植了它的部分代码，已修改

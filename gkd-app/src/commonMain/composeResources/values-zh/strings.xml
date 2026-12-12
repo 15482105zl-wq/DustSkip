@@ -53,7 +53,7 @@
     <string name="a11y_whitelist_follow_apps">已设置为跟随应用白名单</string>
     <string name="a11y_whitelist_independent">已设置为独立无障碍白名单</string>
     <string name="a11y_whitelist_open">进入无障碍白名单页面</string>
-    <string name="about_based_on">基于 GKD 和 VoiceNotify 开发</string>
+    <string name="about_based_on">基于 GKD、Voice Notify 和 GhostMode 开发</string>
     <string name="about_easter_egg">你干嘛~ 哎呦~</string>
     <string name="about_title">关于</string>
     <string name="action_add">添加</string>
@@ -961,7 +961,7 @@
     <string name="terms_accept_conjunction">」和「</string>
     <string name="terms_accept_suffix">」才能继续使用, 请仔细阅读相关内容</string>
     <string name="terms_notice">使用声明</string>
-    <string name="terms_statement">DustSkip 只做两件事：用无障碍服务识别屏幕上的「跳过」按钮并点击；用通知使用权读取通知内容、朗读出来\n\n屏幕内容和通知内容只在你的手机上处理\n\n联网的地方：下载订阅规则、检查软件更新；打开文档或帮助链接时加载网页内容\n\n跳广告规则由第三方订阅作者提供，可以在「跳广告」页查看和停用\n\n基于 GKD（GPL-3.0）和 VoiceNotify（Apache-2.0）开发，源码：https://github.com/15482105zl-wq/gkd</string>
+    <string name="terms_statement">DustSkip 做三件事：用无障碍服务识别屏幕上的「跳过」按钮并点击；用通知使用权读取通知内容、朗读出来；还有可选的来电免打扰，需要 Shizuku\n\n屏幕内容和通知内容只在你的手机上处理\n\n联网的地方：下载订阅规则、检查软件更新；打开文档或帮助链接时加载网页内容\n\n跳广告规则由第三方订阅作者提供，可以在「跳广告」页查看和停用\n\nDustSkip 以 GPL-3.0 发布，不提供任何担保，可按 GPL-3.0 再发布，基于 GKD（gkd-kit，GPL-3.0-only）、Voice Notify（Mark Injerd，Apache-2.0）和 GhostMode（Foxlape，Apache-2.0）开发，均已修改。源码：https://github.com/15482105zl-wq/DustSkip，协议全文可在仓库的 LICENSE 查看</string>
     <string name="text_copy">复制文本</string>
     <string name="text_edit">编辑文本</string>
     <string name="text_edit_mode_enter">进入文本编辑模式</string>
@@ -1392,5 +1392,9 @@
     <string name="privilege_shizuku_card_desc">已经装了 Shizuku 的话，可以直接用它启动特权服务，不用再走无线调试配对</string>
     <string name="privilege_shizuku_authorize">用 Shizuku 授权</string>
     <string name="privilege_shizuku_start">用 Shizuku 启动</string>
-    <string name="about_call_dnd_thanks">来电免打扰参考并移植了 Foxlape 开发的开源项目 GhostMode 的部分代码，GhostMode 采用 Apache-2.0 许可证，感谢原作者</string>
+    <string name="about_open_source_title">开源许可</string>
+    <string name="about_open_source_gkd">gkd-kit · GPL-3.0-only · https://github.com/gkd-kit/gkd</string>
+    <string name="about_open_source_voice_notify">Mark Injerd · Apache-2.0 · https://github.com/pilot51/voicenotify</string>
+    <string name="about_open_source_ghostmode">Foxlape · Apache-2.0 · 来电免打扰参考并移植了它的部分代码，已修改 · https://github.com/Foxlape/GhostMode</string>
+    <string name="about_open_source_gpl">本软件不提供任何担保，可按 GPL-3.0 再发布，源码在 https://github.com/15482105zl-wq/DustSkip，协议全文可在仓库的 LICENSE 查看</string>
 </resources>

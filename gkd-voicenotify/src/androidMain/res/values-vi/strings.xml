@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 已修改：Modified for DustSkip -->
 <resources>
     <string name="shake_to_silence_summary">Điều chỉnh độ nhạy của Lắc để Im lặng</string>
     <string name="require_strings_summary">Chỉ đọc những thông báo có chứa văn bản nhất định trong tin nhắn</string>

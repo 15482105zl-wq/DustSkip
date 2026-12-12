@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Library manifest for the VoiceNotify import (v1.4.4, Apache-2.0).
+  已修改：Modified for DustSkip.
   Adapted from the author's app/src/main/AndroidManifest.xml:
   - application attributes (name/icon/label/theme) removed; the host app owns them
   - MainActivity keeps no intent-filter and is not exported; opened only by an

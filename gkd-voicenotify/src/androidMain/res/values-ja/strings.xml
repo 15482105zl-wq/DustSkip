@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 已修改：Modified for DustSkip -->
 <resources>
     <string name="service_running">Voice Notify は動作中</string>
     <string name="max_length_dialog_msg">読み上げるメッセージの最大長 \n最大長を超えるメッセージは切り捨てられます。\n\n空白または0で無制限。\nAndroidの音声読み上げには常に適用される別の長さ制限（%d）があります。</string>

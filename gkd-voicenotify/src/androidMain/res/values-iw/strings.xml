@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 已修改：Modified for DustSkip -->
 <resources>
     <string name="app_overrides">%s שינויים</string>
     <string name="service_suspended">ההתראות הקוליות כבויות</string>
