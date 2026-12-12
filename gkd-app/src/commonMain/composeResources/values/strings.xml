@@ -1301,7 +1301,10 @@
     <string name="snapshot_node_expand">Expand</string>
     <string name="snapshot_node_collapse">Collapse</string>
     <string name="call_dnd_title">Call Do Not Disturb</string>
-    <string name="call_dnd_entry_subtitle">Blocks carrier calls when on, requires Shizuku</string>
+    <string name="call_dnd_home_subtitle_off">Callers will only hear that your phone is off, so you are not disturbed</string>
+    <string name="call_dnd_home_subtitle_on">On</string>
+    <string name="call_dnd_home_subtitle_on_at">On, turns off automatically at %1$s</string>
+    <string name="call_dnd_home_subtitle_pending">The call restriction has not been restored yet, tap here to restore</string>
     <string name="call_dnd_status_off">Incoming calls are normal</string>
     <string name="call_dnd_probe_hint">This probe version only reads phone state and does not change incoming calls</string>
     <string name="call_dnd_probe_button">Run probe</string>
@@ -1324,13 +1327,11 @@
     <string name="call_dnd_probe_failed">Probe failed</string>
     <string name="call_dnd_probe_result_empty">The probe has not run yet, and it only reads state without changing incoming calls</string>
     <string name="call_dnd_risk_title">Please note before use</string>
-    <string name="call_dnd_risk_text">While this is on, the blocked SIM cannot receive text messages, and they only arrive after you turn it off, so verification codes may expire, and you cannot make calls either. If this SIM is not the data SIM, it will show no service; if it is the data SIM, the signal bars look normal, but calls and text messages are still blocked. Turn off Call Do Not Disturb before uninstalling DustSkip</string>
+    <string name="call_dnd_risk_text">While this is on, the blocked SIM cannot receive text messages, and they only arrive after you turn it off, so verification codes may expire, and you cannot make calls either. If this SIM is not the data SIM, it will show no service; if it is the data SIM, the signal bars look normal, but calls and text messages are still blocked. Turn off Call Do Not Disturb before uninstalling DustSkip. Support may vary by phone, and a failed turn-on restores automatically</string>
     <string name="call_dnd_not_ready_not_installed">Shizuku is not installed yet, download and start it first</string>
     <string name="call_dnd_not_ready_not_running">Shizuku is not running yet, open it and start it first</string>
     <string name="call_dnd_not_ready_not_authorized">Shizuku authorization is still needed, tap Authorize and allow it in Shizuku</string>
     <string name="call_dnd_got_it">Got it</string>
-    <string name="call_dnd_entry_on">On, callers will hear that the phone is off or cannot be reached, depending on the carrier</string>
-    <string name="call_dnd_entry_pending">The last restriction has not been restored yet, tap to fix</string>
     <string name="call_dnd_status_on">Incoming calls are blocked, callers will hear that the phone is off or cannot be reached, depending on the carrier</string>
     <string name="call_dnd_status_pending">The call restriction has not been restored yet</string>
     <string name="call_dnd_status_on_subtitle">Mobile data still works, and internet calls are not affected</string>
@@ -1397,5 +1398,5 @@
     <string name="privilege_shizuku_card_desc">If Shizuku is already installed, you can use it to start the privileged service instead of wireless debugging pairing</string>
     <string name="privilege_shizuku_authorize">Authorize with Shizuku</string>
     <string name="privilege_shizuku_start">Start with Shizuku</string>
-    <string name="about_call_dnd_thanks">The Call Do Not Disturb implementation was inspired by the open-source GhostMode project, with thanks to its author</string>
+    <string name="about_call_dnd_thanks">Call Do Not Disturb references and ports part of GhostMode, an open-source project by Foxlape under the Apache-2.0 license, with thanks to its author</string>
 </resources>

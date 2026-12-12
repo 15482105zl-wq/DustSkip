@@ -109,7 +109,11 @@ object CallDndController {
                 }
             }
             CallDndFeatureState.PendingRestore ->
-                CallDndNotifications.showRestorePrompt(simLabel())
+                if (isOverdue()) {
+                    scope.launch { restoreFromAlarm() }
+                } else {
+                    CallDndNotifications.showRestorePrompt(simLabel())
+                }
             else -> Unit
         }
     }
@@ -130,10 +134,19 @@ object CallDndController {
     fun checkExpiredOnOpen() {
         refreshAvailableSlots()
         snapshot.value = toSnapshot(persisted)
-        if (persisted.state != CallDndFeatureState.On) return
+        if (
+            persisted.state != CallDndFeatureState.On &&
+                persisted.state != CallDndFeatureState.PendingRestore
+        ) {
+            return
+        }
         if (isOverdue()) {
             scope.launch { restoreFromAlarm() }
-        } else if (exactAlarmGranted() && lastAlarmExact == false) {
+        } else if (
+            persisted.state == CallDndFeatureState.On &&
+                exactAlarmGranted() &&
+                lastAlarmExact == false
+        ) {
             // Permission granted after the inexact fallback was scheduled:
             // replace it with an exact alarm.
             scheduleAlarm()
@@ -328,27 +341,38 @@ object CallDndController {
 
     suspend fun restoreFromAlarm() {
         val label = simLabel()
+        var attempted = false
         val result = mutex.withLock {
-            if (persisted.state != CallDndFeatureState.On) {
+            if (
+                persisted.state != CallDndFeatureState.On &&
+                    persisted.state != CallDndFeatureState.PendingRestore
+            ) {
                 CallDndActionResult(true)
             } else {
+                attempted = true
                 appendLog("auto turn-off due, restoring")
                 restoreLocked()
             }
         }
-        if (persisted.state != CallDndFeatureState.On) {
+        if (attempted) {
             CallDndNotifications.showRestoreResult(result.success, label)
         }
     }
 
     private suspend fun restoreLocked(): CallDndActionResult {
-        if (persisted.state == CallDndFeatureState.Off) {
-            return CallDndActionResult(true)
-        }
+        val wasOff = persisted.state == CallDndFeatureState.Off
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
-            update { it.copy(state = CallDndFeatureState.PendingRestore) }
-            appendLog("restore blocked: Shizuku not ready, pending restore")
-            CallDndNotifications.showRestorePrompt(simLabel())
+            if (!wasOff) {
+                update { it.copy(state = CallDndFeatureState.PendingRestore) }
+                CallDndNotifications.showRestorePrompt(simLabel())
+            }
+            appendLog(
+                if (wasOff) {
+                    "emergency restore blocked: Shizuku not ready"
+                } else {
+                    "restore blocked: Shizuku not ready, pending restore"
+                },
+            )
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
         // Restore follows the slots recorded at turn-on, never the
@@ -357,22 +381,60 @@ object CallDndController {
         // fails honestly instead of pretending.
         val recorded = recordedSlots()
         val slots =
-            persisted.slots.ifEmpty {
-                recorded.map { slot ->
+            if (wasOff) {
+                // Emergency restore stays available while off: force IMS
+                // back on for the currently selected SIMs even when no
+                // restriction is recorded.
+                val allActiveSlots = refreshAvailableSlots()
+                val selectedSlots =
+                    if (allActiveSlots.size == 1) {
+                        allActiveSlots
+                    } else {
+                        allActiveSlots.filter { it.first in persisted.simSelection.slots }
+                    }
+                selectedSlots.map { (slot, subscriptionId) ->
                     CallDndSlotSnapshot(
                         slot = slot,
-                        subscriptionId = null,
+                        subscriptionId = subscriptionId,
                         originalMaskRaw = "",
                         originalMaskBinary = null,
                         imsPackage = null,
                     )
                 }
+            } else {
+                persisted.slots.ifEmpty {
+                    recorded.map { slot ->
+                        CallDndSlotSnapshot(
+                            slot = slot,
+                            subscriptionId = null,
+                            originalMaskRaw = "",
+                            originalMaskBinary = null,
+                            imsPackage = null,
+                        )
+                    }
+                }
             }
         if (slots.isEmpty()) {
-            update { it.copy(state = CallDndFeatureState.PendingRestore) }
-            appendLog("restore blocked: no recorded slot snapshot, pending restore")
-            CallDndNotifications.showRestorePrompt(simLabel())
+            if (wasOff) {
+                appendLog("emergency restore blocked: no selected active SIM slot")
+            } else {
+                update { it.copy(state = CallDndFeatureState.PendingRestore) }
+                appendLog("restore blocked: no recorded slot snapshot, pending restore")
+                CallDndNotifications.showRestorePrompt(simLabel())
+            }
             return CallDndActionResult(false, CallDndActionError.RestoreFailed)
+        }
+        if (wasOff) {
+            // Record the forced-restore slots before running commands,
+            // so a failure lands in pending restore with a retry record.
+            update {
+                it.copy(
+                    maskRestoreRequired = false,
+                    activeSlots = slots.map { slot -> slot.slot },
+                    slots = slots,
+                    failures = emptyList(),
+                )
+            }
         }
         appendLog("restore requested, slots=${slots.map { it.slot }}")
         val success =

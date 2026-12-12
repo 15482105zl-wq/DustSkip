@@ -6,6 +6,7 @@ package li.gkd.app.calldnd
  * `cmd phone get/set-allowed-network-types-for-users`.
  *
  * Adapted from GhostMode (Foxlape/GhostMode) NetworkMask.kt,
+ * 已修改：Modified from the original GhostMode implementation.
  * licensed under the Apache License, Version 2.0. The getter prints a
  * `|`-separated list of network type names on current builds (older
  * builds print the binary string); the setter takes a binary string

@@ -46,6 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import li.gkd.app.META
 import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
@@ -508,6 +511,10 @@ fun dashboardPage(
                     },
                 )
             }
+            CallDndHomeCard(
+                snapshot = callDndSnapshot,
+                onClick = { mainVm.navigator.navigate(CallDndRoute) },
+            )
             if (remainingPermissions == 0) {
                 PermissionGuideCard(
                     remainingPermissions = remainingPermissions,
@@ -621,6 +628,91 @@ private fun HomeToggleCard(
             )
         }
     }
+}
+
+/** 首页来电免打扰卡：整卡进入功能页，不放开关，副标题随状态变化。 */
+@Composable
+private fun CallDndHomeCard(
+    snapshot: CallDndUiSnapshot,
+    onClick: () -> Unit,
+) {
+    val title = stringResource(Res.string.call_dnd_title)
+    val subtitle =
+        when (snapshot.state) {
+            CallDndFeatureState.On -> {
+                val deadline = snapshot.autoOffAtMillis
+                if (deadline == null) {
+                    stringResource(Res.string.call_dnd_home_subtitle_on)
+                } else {
+                    stringResource(
+                        Res.string.call_dnd_home_subtitle_on_at,
+                        formatHomeClock(deadline),
+                    )
+                }
+            }
+            CallDndFeatureState.PendingRestore ->
+                stringResource(Res.string.call_dnd_home_subtitle_pending)
+            else -> stringResource(Res.string.call_dnd_home_subtitle_off)
+        }
+    Card(
+        modifier =
+            Modifier.fillMaxWidth().semantics {
+                this.onClick(label = title, action = null)
+            },
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+        onClick = onClick,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GkIcon(
+                    imageVector = GkIcons.PhoneDisabled,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(8.dp)
+                            .size(24.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    contentDescription = null,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                GkIcon(
+                    imageVector = GkIcons.KeyboardArrowRight,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = null,
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color =
+                    if (snapshot.state == CallDndFeatureState.PendingRestore) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+            )
+        }
+    }
+}
+
+private fun formatHomeClock(millis: Long): String {
+    val nowMillis = System.currentTimeMillis()
+    val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
+    val sameDay = dayFormat.format(Date(nowMillis)) == dayFormat.format(Date(millis))
+    val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
 }
 
 /** 首页权限卡：没齐时标题“第一步：开启权限”、副标题“还差 N 项，点这里一步步开启”；齐了缩成一行“权限已齐”，点开都进引导页。 */

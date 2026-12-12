@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,8 +72,8 @@ private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/r
 private val CallDndGreen = Color(0xFF22C55E)
 
 /**
- * 来电免打扰功能页：状态大块与绿色圆形开关、Shizuku 状态行、
- * 拦截哪张卡、自动关闭、紧急还原、日志与风险说明。
+ * 来电免打扰功能页：状态大块与绿色圆形开关、紧急还原、
+ * 使用前请注意、Shizuku 状态行、拦截哪张卡、自动关闭与日志。
  * 开关状态只认状态机，命令没成功前不显示已开启。
  */
 @Composable
@@ -83,6 +86,7 @@ fun CallDndPage() {
     val notReadyDialog by vm.notReadyDialog.collectAsStateWithLifecycle()
     val showFirstConfirm by vm.showFirstConfirm.collectAsStateWithLifecycle()
     val showExactAlarmGuide by vm.showExactAlarmGuide.collectAsStateWithLifecycle()
+    var logExpanded by remember { mutableStateOf(false) }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -225,30 +229,26 @@ fun CallDndPage() {
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                if (isPending) {
-                    // Pending restore: the emergency restore button sits
-                    // directly under the switch, no scrolling to find it.
-                    Button(onClick = { vm.restore(::showMessage) }, enabled = !busy) {
-                        Text(
-                            stringResource(
-                                if (busy) Res.string.call_dnd_restoring
-                                else Res.string.call_dnd_emergency_restore,
-                            ),
-                        )
-                    }
-                } else {
-                    Text(
-                        text =
-                            stringResource(
-                                when {
-                                    busy -> Res.string.call_dnd_working
-                                    isOn -> Res.string.call_dnd_turn_off_desc
-                                    else -> Res.string.call_dnd_turn_on_desc
-                                },
-                            ),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
+                Text(
+                    text =
+                        stringResource(
+                            when {
+                                busy -> Res.string.call_dnd_working
+                                isOn -> Res.string.call_dnd_turn_off_desc
+                                isPending -> Res.string.call_dnd_emergency_restore
+                                else -> Res.string.call_dnd_turn_on_desc
+                            },
+                        ),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                EmergencyRestoreSection(
+                    busy = busy,
+                    pendingRestore = isPending,
+                    enabled =
+                        !busy && snapshot.state != CallDndFeatureState.Unsupported,
+                    onRestore = { vm.restore(::showMessage) },
+                )
                 if (isOn) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -260,6 +260,24 @@ fun CallDndPage() {
                     )
                 }
             }
+
+            // 使用前请注意：紧跟开关与紧急还原，放在选卡之前。
+            if (isOn || isPending) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = stringResource(Res.string.call_dnd_uninstall_reminder),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.itemPadding(),
+                )
+            }
+            SectionTitle(stringResource(Res.string.call_dnd_risk_title))
+            Text(
+                text = stringResource(Res.string.call_dnd_risk_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.itemPadding(),
+            )
 
             // Shizuku 状态行
             SectionTitle(stringResource(Res.string.call_dnd_shizuku_status_title))
@@ -394,30 +412,7 @@ fun CallDndPage() {
                 )
             }
 
-            // 紧急还原（待还原时按钮在开关正下方，这里只在开启时显示）
-            if (isOn) {
-                SectionTitle(stringResource(Res.string.call_dnd_emergency_restore))
-                Text(
-                    text = stringResource(Res.string.call_dnd_emergency_restore_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.itemPadding(),
-                )
-                Button(
-                    onClick = { vm.restore(::showMessage) },
-                    enabled = !busy,
-                    modifier = Modifier.itemPadding(),
-                ) {
-                    Text(
-                        stringResource(
-                            if (busy) Res.string.call_dnd_restoring
-                            else Res.string.call_dnd_emergency_restore,
-                        ),
-                    )
-                }
-            }
-
-            // 日志
+            // 日志：默认折叠，展开后限高并在内部滚动。
             Row(
                 modifier = Modifier.fillMaxWidth().titleItemPadding(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -427,7 +422,23 @@ fun CallDndPage() {
                     text = stringResource(Res.string.call_dnd_log_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
                 )
+                TextButton(onClick = { logExpanded = !logExpanded }) {
+                    Text(
+                        stringResource(
+                            if (logExpanded) Res.string.action_collapse
+                            else Res.string.action_expand,
+                        ),
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    GkIcon(
+                        imageVector =
+                            if (logExpanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 if (snapshot.log.isNotEmpty()) {
                     TextButton(onClick = { copyText(snapshot.log) }) {
                         GkIcon(
@@ -440,42 +451,32 @@ fun CallDndPage() {
                     }
                 }
             }
-            if (snapshot.log.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.call_dnd_log_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.itemPadding(),
-                )
-            } else {
-                SelectionContainer {
+            if (logExpanded) {
+                if (snapshot.log.isEmpty()) {
                     Text(
-                        text = snapshot.log,
-                        style =
-                            MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
+                        text = stringResource(Res.string.call_dnd_log_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.itemPadding(),
                     )
+                } else {
+                    SelectionContainer {
+                        Text(
+                            text = snapshot.log,
+                            style =
+                                MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .itemPadding(),
+                        )
+                    }
                 }
             }
 
-            // 卸载提醒（开着/待还原时常驻）+ 底部风险说明
-            if (isOn || isPending) {
-                Text(
-                    text = stringResource(Res.string.call_dnd_uninstall_reminder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.itemPadding(),
-                )
-            }
-            SectionTitle(stringResource(Res.string.call_dnd_risk_title))
-            Text(
-                text = stringResource(Res.string.call_dnd_risk_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.itemPadding(),
-            )
             GkPageBottomSpace()
         }
     }
@@ -565,6 +566,49 @@ fun CallDndPage() {
                     Text(stringResource(Res.string.call_dnd_got_it))
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun EmergencyRestoreSection(
+    busy: Boolean,
+    pendingRestore: Boolean,
+    enabled: Boolean,
+    onRestore: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val buttonText =
+            stringResource(
+                if (busy) Res.string.call_dnd_restoring
+                else Res.string.call_dnd_emergency_restore,
+            )
+        if (pendingRestore) {
+            Button(
+                onClick = onRestore,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(buttonText)
+            }
+        } else {
+            OutlinedButton(
+                onClick = onRestore,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(buttonText)
+            }
+        }
+        Text(
+            text = stringResource(Res.string.call_dnd_emergency_restore_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
     }
 }
