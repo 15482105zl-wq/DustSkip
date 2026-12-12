@@ -185,6 +185,12 @@ fun AboutPage() {
                 title = stringResource(Res.string.crash_reports),
                 onClick = { mainVm.navigator.navigate(CrashReportRoute) },
             )
+            Text(
+                text = stringResource(Res.string.about_call_dnd_thanks),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.itemPadding(),
+            )
             GkPageBottomSpace()
         }
     }

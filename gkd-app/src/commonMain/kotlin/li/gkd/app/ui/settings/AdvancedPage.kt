@@ -40,6 +40,7 @@ import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.navigation.ActionToastRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
+import li.gkd.app.ui.navigation.CallDndRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.NotificationTextRoute
 import li.gkd.app.ui.page.BackupDialog
@@ -125,6 +126,11 @@ fun AdvancedPage() {
                 onClick = { mainVm.navigator.navigate(MatchDebugRoute) },
             )
             AdvancedSectionTitle(stringResource(Res.string.settings_general))
+            GkSettingItem(
+                title = stringResource(Res.string.call_dnd_title),
+                subtitle = stringResource(Res.string.call_dnd_entry_subtitle),
+                onClick = { mainVm.navigator.navigate(CallDndRoute) },
+            )
             GkSettingItem(
                 title = stringResource(Res.string.action_toast),
                 subtitle =
