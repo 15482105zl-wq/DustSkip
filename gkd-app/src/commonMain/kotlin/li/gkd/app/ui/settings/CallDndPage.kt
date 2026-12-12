@@ -261,6 +261,25 @@ fun CallDndPage() {
                 }
             }
 
+            // 这个功能能做什么：放在开关与紧急还原之后、使用前请注意之前。
+            SectionTitle(stringResource(Res.string.call_dnd_benefits_title))
+            Column(
+                modifier = Modifier.fillMaxWidth().itemPadding(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf(
+                    Res.string.call_dnd_benefits_1,
+                    Res.string.call_dnd_benefits_2,
+                    Res.string.call_dnd_benefits_3,
+                ).forEach { line ->
+                    Text(
+                        text = "· " + stringResource(line),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // 使用前请注意：紧跟开关与紧急还原，放在选卡之前。
             if (isOn || isPending) {
                 Spacer(modifier = Modifier.height(16.dp))

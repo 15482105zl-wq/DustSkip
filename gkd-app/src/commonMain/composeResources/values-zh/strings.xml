@@ -1295,7 +1295,7 @@
     <string name="snapshot_node_expand">展开</string>
     <string name="snapshot_node_collapse">收起</string>
     <string name="call_dnd_title">来电免打扰</string>
-    <string name="call_dnd_home_subtitle_off">别人打电话只会听到关机，你不被打扰</string>
+    <string name="call_dnd_home_subtitle_off">别人打电话只会听到关机，你照常上网、用微信</string>
     <string name="call_dnd_home_subtitle_on">已开启</string>
     <string name="call_dnd_home_subtitle_on_at">已开启，将在 %1$s 自动关闭</string>
     <string name="call_dnd_home_subtitle_pending">来电限制还没还原，点这里还原</string>
@@ -1320,6 +1320,10 @@
     <string name="call_dnd_copy_result">复制结果</string>
     <string name="call_dnd_probe_failed">探针运行失败</string>
     <string name="call_dnd_probe_result_empty">还没有运行探针，探针只读取状态，不会改变来电</string>
+    <string name="call_dnd_benefits_title">这个功能能做什么</string>
+    <string name="call_dnd_benefits_1">别人打你的电话，只会听到关机</string>
+    <string name="call_dnd_benefits_2">你的移动数据照常使用，刷视频、导航、微信聊天都不受影响</string>
+    <string name="call_dnd_benefits_3">到时间自动恢复，也可以随时点按钮关闭</string>
     <string name="call_dnd_risk_title">使用前请注意</string>
     <string name="call_dnd_risk_text">开启期间，被拦截的卡收不到短信，关闭后才会补收，验证码可能过期，也不能拨出电话。这张卡如果不是上网卡，会显示无服务；如果是上网卡，信号格照常显示，但电话和短信仍然被拦。卸载 DustSkip 前请先关闭来电免打扰。不同手机的支持情况可能不同，开启失败会自动还原</string>
     <string name="call_dnd_not_ready_not_installed">还没安装 Shizuku，先下载并启动它</string>
@@ -1328,8 +1332,8 @@
     <string name="call_dnd_got_it">知道了</string>
     <string name="call_dnd_status_on">来电已被拦住，对方会听到关机或无法接通，具体由运营商决定</string>
     <string name="call_dnd_status_pending">来电限制还没还原</string>
-    <string name="call_dnd_status_on_subtitle">移动数据照常可用，网络通话不受影响</string>
-    <string name="call_dnd_status_off_subtitle">点下面的按钮开启来电免打扰</string>
+    <string name="call_dnd_status_on_subtitle">移动数据和上网应用照常使用，电话和短信被拦</string>
+    <string name="call_dnd_status_off_subtitle">开启后，别人打你的电话只会听到关机，你的移动数据和上网应用照常使用</string>
     <string name="call_dnd_status_pending_subtitle">手机重启后限制可能已失效，请点紧急还原确认</string>
     <string name="call_dnd_turn_on_desc">开启来电免打扰</string>
     <string name="call_dnd_turn_off_desc">关闭来电免打扰</string>
