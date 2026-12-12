@@ -36,6 +36,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import li.gkd.app.app.AppInfoRepository
+import li.gkd.app.calldnd.CallDndController
 import li.gkd.app.crash.CrashMetadata
 import li.gkd.app.crash.CrashRecorder
 import li.gkd.app.crash.CrashRestartGuard
@@ -45,7 +46,6 @@ import li.gkd.app.data.appinfo.PackageAppCatalog
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.input.initMatchingRuleObservers
 import li.gkd.app.matching.input.initScreenEvents
-import li.gkd.app.calldnd.CallDndController
 import li.gkd.app.notif.NotificationChannels
 import li.gkd.app.platform.lifecycle.MainActivityVisibility
 import li.gkd.app.platform.lifecycle.RuntimeStateSynchronizer

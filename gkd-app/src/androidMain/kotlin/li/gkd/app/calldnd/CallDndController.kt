@@ -108,8 +108,13 @@ object CallDndController {
 
     fun checkExpiredOnOpen() {
         snapshot.value = toSnapshot(persisted)
-        if (persisted.state == CallDndFeatureState.On && isOverdue()) {
+        if (persisted.state != CallDndFeatureState.On) return
+        if (isOverdue()) {
             scope.launch { restoreFromAlarm() }
+        } else if (exactAlarmGranted() && lastAlarmExact == false) {
+            // Permission granted after the inexact fallback was scheduled:
+            // replace it with an exact alarm.
+            scheduleAlarm()
         }
     }
 
@@ -480,11 +485,14 @@ object CallDndController {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+    private var lastAlarmExact: Boolean? = null
+
     private fun scheduleAlarm() {
         val manager = app.getSystemService(AlarmManager::class.java)
         val deadline = persisted.autoOffAtMillis
         if (persisted.state != CallDndFeatureState.On || deadline == null) {
             manager.cancel(alarmPendingIntent())
+            lastAlarmExact = null
             return
         }
         if (exactAlarmGranted()) {
@@ -493,6 +501,7 @@ object CallDndController {
                 deadline,
                 alarmPendingIntent(),
             )
+            lastAlarmExact = true
             appendLog("exact alarm scheduled at $deadline")
         } else {
             // No exact-alarm permission: inexact fallback, never pretend
@@ -502,6 +511,7 @@ object CallDndController {
                 deadline,
                 alarmPendingIntent(),
             )
+            lastAlarmExact = false
             appendLog("exact alarm not granted, inexact fallback scheduled at $deadline")
         }
         snapshot.value = toSnapshot(persisted)
@@ -509,6 +519,7 @@ object CallDndController {
 
     private fun cancelAlarm() {
         app.getSystemService(AlarmManager::class.java).cancel(alarmPendingIntent())
+        lastAlarmExact = null
     }
 
     private const val ALARM_REQUEST_CODE = 1201
