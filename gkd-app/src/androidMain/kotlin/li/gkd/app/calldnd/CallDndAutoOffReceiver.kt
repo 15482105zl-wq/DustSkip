@@ -20,8 +20,14 @@ class CallDndAutoOffReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     ACTION_AUTO_OFF -> CallDndController.restoreFromAlarm()
                     ACTION_TURN_OFF, ACTION_RESTORE -> {
+                        val snapshot = CallDndController.snapshot.value
+                        val simLabel =
+                            CallDndNotifications.simLabel(
+                                snapshot.activeSlots,
+                                snapshot.simSelection,
+                            )
                         val result = CallDndController.restore()
-                        CallDndNotifications.showRestoreResult(result.success)
+                        CallDndNotifications.showRestoreResult(result.success, simLabel)
                     }
                 }
             } finally {

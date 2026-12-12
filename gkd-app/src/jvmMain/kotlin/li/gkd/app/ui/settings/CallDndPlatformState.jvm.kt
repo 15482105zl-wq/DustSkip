@@ -23,6 +23,8 @@ actual suspend fun callDndRestore(): CallDndActionResult =
 
 actual fun callDndSetMode(mode: CallDndMode) = Unit
 
+actual fun callDndSetSimSelection(selection: CallDndSimSelection) = Unit
+
 actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = Unit
 
 actual fun callDndMarkFirstConfirmSeen() = Unit

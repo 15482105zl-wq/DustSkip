@@ -15,6 +15,7 @@ import li.gkd.app.notif.AppNotificationChannel
 import li.gkd.app.notif.PostedNotificationKey
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.resources.*
+import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.util.componentName
 
 /**
@@ -70,7 +71,25 @@ object CallDndNotifications {
         NotificationManagerCompat.from(app).notify(key.id, builder.build())
     }
 
-    fun showOngoing(autoOffAtMillis: Long?) {
+    /** Label for the recorded slots, falling back to the stored choice. */
+    fun simLabel(slots: List<Int>, selection: CallDndSimSelection): String =
+        when (slots.distinct().sorted()) {
+            listOf(0) -> Res.string.call_dnd_sim_1.getSync()
+            listOf(1) -> Res.string.call_dnd_sim_2.getSync()
+            listOf(0, 1) -> Res.string.call_dnd_sim_both.getSync()
+            emptyList<Int>() ->
+                when (selection) {
+                    CallDndSimSelection.Sim1 -> Res.string.call_dnd_sim_1.getSync()
+                    CallDndSimSelection.Sim2 -> Res.string.call_dnd_sim_2.getSync()
+                    CallDndSimSelection.Both -> Res.string.call_dnd_sim_both.getSync()
+                }
+            else ->
+                slots.distinct().sorted().joinToString("、") { slot ->
+                    Res.string.call_dnd_sim_number.getSync((slot + 1).toString())
+                }
+        }
+
+    fun showOngoing(autoOffAtMillis: Long?, simLabel: String) {
         val text =
             if (autoOffAtMillis != null) {
                 Res.string.call_dnd_notif_text_auto.getSync(formatTime(autoOffAtMillis))
@@ -79,7 +98,7 @@ object CallDndNotifications {
             }
         post(
             key = PostedNotificationKey.CallDndOngoing,
-            title = Res.string.call_dnd_notif_title.getSync(),
+            title = Res.string.call_dnd_notif_title.getSync(simLabel),
             text = text,
             ongoing = true,
             actionLabel = Res.string.call_dnd_notif_turn_off.getSync(),
@@ -91,18 +110,18 @@ object CallDndNotifications {
         NotificationManagerCompat.from(app).cancel(PostedNotificationKey.CallDndOngoing.id)
     }
 
-    fun showRestorePrompt() {
+    fun showRestorePrompt(simLabel: String) {
         post(
             key = PostedNotificationKey.CallDndRestore,
-            title = Res.string.call_dnd_reboot_notif_title.getSync(),
-            text = Res.string.call_dnd_reboot_notif_text.getSync(),
+            title = Res.string.call_dnd_reboot_notif_title.getSync(simLabel),
+            text = Res.string.call_dnd_reboot_notif_text.getSync(simLabel),
             ongoing = false,
             actionLabel = Res.string.call_dnd_restore_again.getSync(),
             action = CallDndAutoOffReceiver.ACTION_RESTORE,
         )
     }
 
-    fun showRestoreResult(success: Boolean) {
+    fun showRestoreResult(success: Boolean, simLabel: String) {
         if (success) {
             NotificationManagerCompat.from(app).cancel(PostedNotificationKey.CallDndRestore.id)
             post(
@@ -114,7 +133,7 @@ object CallDndNotifications {
         } else {
             post(
                 key = PostedNotificationKey.CallDndRestore,
-                title = Res.string.call_dnd_reboot_notif_title.getSync(),
+                title = Res.string.call_dnd_reboot_notif_title.getSync(simLabel),
                 text = Res.string.call_dnd_restore_failed_notif.getSync(),
                 ongoing = false,
                 actionLabel = Res.string.call_dnd_restore_again.getSync(),

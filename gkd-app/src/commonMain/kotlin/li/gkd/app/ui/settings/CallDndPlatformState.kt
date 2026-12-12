@@ -32,6 +32,13 @@ enum class CallDndMode {
     B,
 }
 
+/** Which SIM slot or slots the next turn-on applies to. */
+enum class CallDndSimSelection(val slots: List<Int>) {
+    Sim1(listOf(0)),
+    Sim2(listOf(1)),
+    Both(listOf(0, 1)),
+}
+
 /** Auto turn-off choices. FiveMinutes is BETA ONLY and the beta default. */
 enum class CallDndAutoOff(val minutes: Long?) {
     FiveMinutes(5),
@@ -60,6 +67,11 @@ data class CallDndActionResult(
 data class CallDndUiSnapshot(
     val state: CallDndFeatureState = CallDndFeatureState.Off,
     val mode: CallDndMode = CallDndMode.A,
+    val simSelection: CallDndSimSelection = CallDndSimSelection.Both,
+    /** Slots recorded when the current restriction was turned on. */
+    val activeSlots: List<Int> = emptyList(),
+    /** Slots currently reported active; empty also means unavailable. */
+    val availableSlots: List<Int> = emptyList(),
     val autoOff: CallDndAutoOff = CallDndAutoOff.FiveMinutes,
     val autoOffAtMillis: Long? = null,
     val firstConfirmSeen: Boolean = false,
@@ -84,6 +96,8 @@ expect suspend fun callDndTurnOn(): CallDndActionResult
 expect suspend fun callDndRestore(): CallDndActionResult
 
 expect fun callDndSetMode(mode: CallDndMode)
+
+expect fun callDndSetSimSelection(selection: CallDndSimSelection)
 
 expect fun callDndSetAutoOff(autoOff: CallDndAutoOff)
 

@@ -9,8 +9,10 @@ import android.provider.Settings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -23,6 +25,7 @@ import li.gkd.app.ui.settings.CallDndAutoOff
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndMode
 import li.gkd.app.ui.settings.CallDndShizukuStatus
+import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
 
 /**
@@ -42,9 +45,16 @@ import li.gkd.app.ui.settings.CallDndUiSnapshot
  */
 object CallDndController {
     private val mutex = Mutex()
+    private val sampleMutex = Mutex()
     private val scope = CoroutineScope(Dispatchers.IO)
 
     private var persisted: CallDndPersistedState = CallDndStateStore.load()
+
+    /** Cached active slots for the page; refreshed on open and turn-on. */
+    @Volatile private var availableSlots: List<Int> = emptyList()
+
+    /** Pending-sample ids with a live delay job in this process. */
+    private val scheduledSampleIds = mutableSetOf<String>()
 
     val snapshot: StateFlow<CallDndUiSnapshot>
         field = MutableStateFlow(toSnapshot(persisted))
@@ -53,6 +63,9 @@ object CallDndController {
         CallDndUiSnapshot(
             state = state.state,
             mode = state.mode,
+            simSelection = state.simSelection,
+            activeSlots = recordedSlots(state),
+            availableSlots = availableSlots,
             autoOff = state.autoOff,
             autoOffAtMillis = state.autoOffAtMillis,
             firstConfirmSeen = state.firstConfirmSeen,
@@ -67,6 +80,21 @@ object CallDndController {
         snapshot.value = toSnapshot(persisted)
     }
 
+    /** Slots the current restriction was turned on for, from the record. */
+    private fun recordedSlots(state: CallDndPersistedState = persisted): List<Int> =
+        state.activeSlots.ifEmpty { state.slots.map { it.slot } }
+            .distinct()
+            .sorted()
+
+    private fun simLabel(): String =
+        CallDndNotifications.simLabel(recordedSlots(), persisted.simSelection)
+
+    private fun refreshAvailableSlots(): List<Pair<Int, Int?>> {
+        val slots = CallDndShizukuClient.activeSlots()
+        availableSlots = slots.map { it.first }
+        return slots
+    }
+
     private fun appendLog(line: String) {
         val stamp =
             SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
@@ -78,17 +106,20 @@ object CallDndController {
 
     /** App start / update: restore reminder, alarm and overdue check. */
     fun initialize() {
+        refreshAvailableSlots()
+        recoverPendingSamples()
         snapshot.value = toSnapshot(persisted)
         when (persisted.state) {
             CallDndFeatureState.On -> {
                 if (isOverdue()) {
                     scope.launch { restoreFromAlarm() }
                 } else {
-                    CallDndNotifications.showOngoing(persisted.autoOffAtMillis)
+                    CallDndNotifications.showOngoing(persisted.autoOffAtMillis, simLabel())
                     scheduleAlarm()
                 }
             }
-            CallDndFeatureState.PendingRestore -> CallDndNotifications.showRestorePrompt()
+            CallDndFeatureState.PendingRestore ->
+                CallDndNotifications.showRestorePrompt(simLabel())
             else -> Unit
         }
     }
@@ -102,11 +133,13 @@ object CallDndController {
             update { it.copy(state = CallDndFeatureState.PendingRestore) }
             appendLog("device rebooted with restriction unrestored, pending restore")
             CallDndNotifications.cancelOngoing()
-            CallDndNotifications.showRestorePrompt()
+            CallDndNotifications.showRestorePrompt(simLabel())
         }
     }
 
     fun checkExpiredOnOpen() {
+        refreshAvailableSlots()
+        recoverPendingSamples()
         snapshot.value = toSnapshot(persisted)
         if (persisted.state != CallDndFeatureState.On) return
         if (isOverdue()) {
@@ -130,6 +163,14 @@ object CallDndController {
         appendLog("experiment mode set to $mode (beta only)")
     }
 
+    fun setSimSelection(selection: CallDndSimSelection) {
+        // Locked while on or pending restore: restore must follow the
+        // slots recorded at turn-on, never a changed choice.
+        if (persisted.state != CallDndFeatureState.Off) return
+        update { it.copy(simSelection = selection) }
+        appendLog("sim selection set to $selection slots=${selection.slots}")
+    }
+
     fun setAutoOff(autoOff: CallDndAutoOff) {
         update { state ->
             val deadline =
@@ -142,7 +183,7 @@ object CallDndController {
         }
         if (persisted.state == CallDndFeatureState.On) {
             scheduleAlarm()
-            CallDndNotifications.showOngoing(persisted.autoOffAtMillis)
+            CallDndNotifications.showOngoing(persisted.autoOffAtMillis, simLabel())
         }
     }
 
@@ -161,22 +202,47 @@ object CallDndController {
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
-        val activeSlots = CallDndShizukuClient.activeSlots()
-        if (activeSlots.isEmpty()) {
-            appendLog("turn on aborted: no active SIM slot")
+        val allActiveSlots = refreshAvailableSlots()
+        if (allActiveSlots.isEmpty()) {
+            // No SIM, or slot info unavailable: existing logic aborts.
+            appendLog("turn on aborted: no active SIM slot or slot info unavailable")
+            return CallDndActionResult(false, CallDndActionError.NoSim)
+        }
+        val selection = persisted.simSelection
+        // A single active SIM is used as-is (the choice is hidden then);
+        // with several, only the selected slots are ever touched.
+        val selectedSlots =
+            if (allActiveSlots.size == 1) {
+                allActiveSlots
+            } else {
+                allActiveSlots.filter { it.first in selection.slots }
+            }
+        if (selectedSlots.isEmpty()) {
+            appendLog(
+                "turn on aborted: selected SIM slot unavailable, " +
+                    "selection=$selection wanted=${selection.slots}",
+            )
             return CallDndActionResult(false, CallDndActionError.NoSim)
         }
         val mode = persisted.mode
-        appendLog("turn on requested, mode=$mode slots=${activeSlots.map { it.first }}")
+        appendLog(
+            "turn on requested, mode=$mode selection=$selection " +
+                "slots=${selectedSlots.map { it.first }}",
+        )
         try {
             CallDndShizukuClient.withCommandService(::appendLog) { session ->
-                turnOnLocked(session, activeSlots, mode)
+                turnOnLocked(
+                    session,
+                    selectedSlots,
+                    mode,
+                    allActiveSlots.map { it.first },
+                )
             }
         } catch (throwable: Throwable) {
             appendLog("turn on failed: ${throwable.message ?: throwable.javaClass.simpleName}")
-            if (persisted.slots.isNotEmpty()) {
+            if (persisted.slots.isNotEmpty() || recordedSlots().isNotEmpty()) {
                 update { it.copy(state = CallDndFeatureState.PendingRestore) }
-                CallDndNotifications.showRestorePrompt()
+                CallDndNotifications.showRestorePrompt(simLabel())
             }
             CallDndActionResult(false, CallDndActionError.CommandFailed)
         }
@@ -184,12 +250,13 @@ object CallDndController {
 
     private fun turnOnLocked(
         session: CallDndShizukuClient.CommandSession,
-        activeSlots: List<Pair<Int, Int?>>,
+        selectedSlots: List<Pair<Int, Int?>>,
         mode: CallDndMode,
+        allActiveSlotIndexes: List<Int>,
     ): CallDndActionResult {
-        // 1. Snapshot (read-only) before any change.
+        // 1. Snapshot (read-only) before any change, selected slots only.
         val slots =
-            activeSlots.map { (slot, subscriptionId) ->
+            selectedSlots.map { (slot, subscriptionId) ->
                 val maskResult = session.execute("get-mask", slot)
                 val maskRaw = maskResult.stdout.trim()
                 val devicePackage =
@@ -217,6 +284,7 @@ object CallDndController {
             it.copy(
                 state = CallDndFeatureState.PendingRestore,
                 activeMode = mode,
+                activeSlots = slots.map { slot -> slot.slot },
                 slots = slots,
                 failures = emptyList(),
             )
@@ -239,7 +307,7 @@ object CallDndController {
                         "self-check mismatch on slot ${slot.slot}: " +
                             "wrote $original read ${readBack.stdout.trim()}, not enabling",
                     )
-                    CallDndNotifications.showRestorePrompt()
+                    CallDndNotifications.showRestorePrompt(simLabel())
                     return CallDndActionResult(false, CallDndActionError.SelfCheckFailed)
                 }
                 appendLog("self-check passed on slot ${slot.slot}")
@@ -287,14 +355,8 @@ object CallDndController {
                 }
             }
         }
-        if (failure == null) {
-            val registration = session.execute("ims-registration")
-            if (registration.stdout.isBlank()) {
-                appendLog("IMS registration state unverified: no readable token")
-            } else {
-                appendLog("IMS registration tokens after enable: ${registration.stdout.trim()}")
-            }
-        }
+        // IMS registration is checked by the slot-scoped samples below;
+        // no global token read, so unselected slots stay untouched here.
 
         if (failure != null) {
             appendLog("turn on failed: $failure, rolling back")
@@ -304,6 +366,7 @@ object CallDndController {
                     it.copy(
                         state = CallDndFeatureState.Off,
                         activeMode = null,
+                        activeSlots = emptyList(),
                         slots = emptyList(),
                         autoOffAtMillis = null,
                         enabledAtMillis = null,
@@ -318,24 +381,39 @@ object CallDndController {
                         failures = listOf(failure),
                     )
                 }
-                CallDndNotifications.showRestorePrompt()
+                CallDndNotifications.showRestorePrompt(simLabel())
                 CallDndActionResult(false, CallDndActionError.RestoreFailed)
             }
         }
 
-        val deadline =
-            persisted.autoOff.minutes?.let { System.currentTimeMillis() + it * 60_000L }
+        val now = System.currentTimeMillis()
+        val deadline = persisted.autoOff.minutes?.let { now + it * 60_000L }
+        // Samples cover every active slot, including unselected ones,
+        // and are persisted with the On state before any delay starts.
+        val samples =
+            listOf(
+                newSample(CallDndSamplePoint.Enable10, now + 10_000L, allActiveSlotIndexes),
+                newSample(CallDndSamplePoint.Enable60, now + 60_000L, allActiveSlotIndexes),
+            )
         update {
             it.copy(
                 state = CallDndFeatureState.On,
-                enabledAtMillis = System.currentTimeMillis(),
+                enabledAtMillis = now,
                 autoOffAtMillis = deadline,
                 failures = emptyList(),
+                pendingSamples = it.pendingSamples + samples,
             )
         }
         scheduleAlarm()
-        CallDndNotifications.showOngoing(deadline)
+        CallDndNotifications.showOngoing(deadline, simLabel())
         appendLog("turned on, mode=$mode autoOff=${persisted.autoOff} deadline=$deadline")
+        samples.forEach { sample ->
+            appendLog(
+                "service-state sample scheduled: point=${sample.point.label} " +
+                    "slots=${sample.slots} dueAt=${sample.dueAtMillis} id=${sample.id}",
+            )
+            launchSample(sample)
+        }
         return CallDndActionResult(true)
     }
 
@@ -343,6 +421,7 @@ object CallDndController {
     suspend fun restore(): CallDndActionResult = mutex.withLock { restoreLocked() }
 
     suspend fun restoreFromAlarm() {
+        val label = simLabel()
         val result = mutex.withLock {
             if (persisted.state != CallDndFeatureState.On) {
                 CallDndActionResult(true)
@@ -352,7 +431,7 @@ object CallDndController {
             }
         }
         if (persisted.state != CallDndFeatureState.On) {
-            CallDndNotifications.showRestoreResult(result.success)
+            CallDndNotifications.showRestoreResult(result.success, label)
         }
     }
 
@@ -363,11 +442,36 @@ object CallDndController {
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
             update { it.copy(state = CallDndFeatureState.PendingRestore) }
             appendLog("restore blocked: Shizuku not ready, pending restore")
-            CallDndNotifications.showRestorePrompt()
+            CallDndNotifications.showRestorePrompt(simLabel())
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
         val mode = persisted.activeMode ?: persisted.mode
-        val slots = persisted.slots
+        // Restore follows the slots recorded at turn-on, never the
+        // current choice. A missing snapshot still gets an IMS enable
+        // attempt per recorded slot; B-tier mask restore then fails
+        // honestly instead of pretending.
+        val recorded = recordedSlots()
+        val slots =
+            persisted.slots.ifEmpty {
+                recorded.map { slot ->
+                    CallDndSlotSnapshot(
+                        slot = slot,
+                        subscriptionId = null,
+                        originalMaskRaw = "",
+                        originalMaskBinary = null,
+                        imsPackage = null,
+                    )
+                }
+            }
+        if (slots.isEmpty()) {
+            update { it.copy(state = CallDndFeatureState.PendingRestore) }
+            appendLog("restore blocked: no recorded slot snapshot, pending restore")
+            CallDndNotifications.showRestorePrompt(simLabel())
+            return CallDndActionResult(false, CallDndActionError.RestoreFailed)
+        }
+        // Sampling after restore covers every active slot again.
+        val sampleSlots =
+            (recorded + refreshAvailableSlots().map { it.first }).distinct().sorted()
         appendLog("restore requested, mode=$mode slots=${slots.map { it.slot }}")
         val success =
             try {
@@ -382,18 +486,31 @@ object CallDndController {
             }
         return if (success) {
             cancelAlarm()
+            val sample =
+                newSample(
+                    CallDndSamplePoint.Restore10,
+                    System.currentTimeMillis() + 10_000L,
+                    sampleSlots,
+                )
             update {
                 it.copy(
                     state = CallDndFeatureState.Off,
                     activeMode = null,
+                    activeSlots = emptyList(),
                     slots = emptyList(),
                     autoOffAtMillis = null,
                     enabledAtMillis = null,
                     failures = emptyList(),
+                    pendingSamples = it.pendingSamples + sample,
                 )
             }
             CallDndNotifications.cancelOngoing()
             appendLog("restored, state off")
+            appendLog(
+                "service-state sample scheduled: point=${sample.point.label} " +
+                    "slots=${sample.slots} dueAt=${sample.dueAtMillis} id=${sample.id}",
+            )
+            launchSample(sample)
             CallDndActionResult(true)
         } else {
             update {
@@ -402,7 +519,7 @@ object CallDndController {
                     failures = listOf("restore incomplete"),
                 )
             }
-            CallDndNotifications.showRestorePrompt()
+            CallDndNotifications.showRestorePrompt(simLabel())
             CallDndActionResult(false, CallDndActionError.RestoreFailed)
         }
     }
@@ -444,17 +561,173 @@ object CallDndController {
                     allOk = false
                 }
             }
-        } else {
-            val registration = session.execute("ims-registration")
-            if (registration.stdout.isBlank()) {
-                appendLog("IMS registration state after restore unverified")
-            } else {
-                appendLog(
-                    "IMS registration tokens after restore: ${registration.stdout.trim()}",
-                )
+        }
+        // IMS registration after restore is covered by the slot-scoped
+        // restore+10s sample; no global token read here.
+        return allOk
+    }
+
+    // ---- Diagnostic service-state sampling ----
+
+    private fun newSample(
+        point: CallDndSamplePoint,
+        dueAtMillis: Long,
+        slots: List<Int>,
+    ): CallDndPendingSample =
+        CallDndPendingSample(
+            id = UUID.randomUUID().toString(),
+            point = point,
+            dueAtMillis = dueAtMillis,
+            slots = slots.distinct().sorted(),
+        )
+
+    /**
+     * Delay job on the IO scope: survives the app going to background
+     * while the process lives. The pending record is already persisted,
+     * so a killed process is detected by [recoverPendingSamples].
+     */
+    private fun launchSample(sample: CallDndPendingSample) {
+        synchronized(scheduledSampleIds) {
+            if (!scheduledSampleIds.add(sample.id)) return
+        }
+        scope.launch {
+            try {
+                delay((sample.dueAtMillis - System.currentTimeMillis()).coerceAtLeast(0L))
+                runSample(sample)
+            } finally {
+                synchronized(scheduledSampleIds) { scheduledSampleIds.remove(sample.id) }
             }
         }
-        return allOk
+    }
+
+    /**
+     * On app open: reschedule samples still in the future, and record
+     * overdue ones with no live job as missed/lost instead of silently
+     * dropping them or pretending they were taken.
+     */
+    private fun recoverPendingSamples() {
+        val now = System.currentTimeMillis()
+        persisted.pendingSamples.forEach { sample ->
+            val scheduled = synchronized(scheduledSampleIds) { sample.id in scheduledSampleIds }
+            if (scheduled) return@forEach
+            if (sample.dueAtMillis <= now) {
+                appendLog(
+                    "service-state sample missed/lost: point=${sample.point.label} " +
+                        "slots=${sample.slots} dueAt=${sample.dueAtMillis} id=${sample.id} " +
+                        "fields=未取到 (process may have been killed)",
+                )
+                update { state ->
+                    state.copy(
+                        pendingSamples = state.pendingSamples.filter { it.id != sample.id },
+                    )
+                }
+            } else {
+                appendLog(
+                    "service-state sample rescheduled: point=${sample.point.label} " +
+                        "slots=${sample.slots} dueAt=${sample.dueAtMillis} id=${sample.id}",
+                )
+                launchSample(sample)
+            }
+        }
+    }
+
+    private suspend fun runSample(sample: CallDndPendingSample) = sampleMutex.withLock {
+        try {
+            val currentSlots = refreshAvailableSlots().map { it.first }
+            // Every active slot, including unselected ones: the point is
+            // to see what happens on the card that was not blocked too.
+            val slots = (sample.slots + currentSlots).distinct().sorted()
+            appendLog(
+                "service-state sample start: point=${sample.point.label} " +
+                    "slots=$slots dueAt=${sample.dueAtMillis} id=${sample.id}",
+            )
+            when {
+                slots.isEmpty() ->
+                    appendLog(sampleSummary(sample, null, null, "no-slot-info"))
+                CallDndShizukuClient.status() != CallDndShizukuStatus.Ready ->
+                    slots.forEach { slot ->
+                        appendLog(sampleSummary(sample, slot, null, "shizuku-not-ready"))
+                    }
+                else -> {
+                    val completed = mutableSetOf<Int>()
+                    try {
+                        CallDndShizukuClient.withCommandService(
+                            ::appendLog,
+                            sampleService = true,
+                        ) { session ->
+                            slots.forEach { slot ->
+                                val result = session.execute("service-state", slot)
+                                appendLog(sampleSummary(sample, slot, result.stdout, null))
+                                completed += slot
+                            }
+                        }
+                    } catch (throwable: Throwable) {
+                        val reason =
+                            throwable.message ?: throwable.javaClass.simpleName
+                        slots.filter { it !in completed }.forEach { slot ->
+                            appendLog(sampleSummary(sample, slot, null, reason))
+                        }
+                    }
+                }
+            }
+        } catch (throwable: Throwable) {
+            appendLog(
+                "service-state sample failed: point=${sample.point.label} " +
+                    "slots=${sample.slots} fields=未取到 " +
+                    "reason=${throwable.message ?: throwable.javaClass.simpleName}",
+            )
+        } finally {
+            update { state ->
+                state.copy(
+                    pendingSamples = state.pendingSamples.filter { it.id != sample.id },
+                )
+            }
+            appendLog(
+                "service-state sample complete: point=${sample.point.label} id=${sample.id}",
+            )
+        }
+    }
+
+    /**
+     * One log line per slot with only whitelisted fields. Anything the
+     * filtered dump did not yield is recorded as 未取到, never guessed.
+     * The line passes the same phone-number redaction as command logs.
+     */
+    private fun sampleSummary(
+        sample: CallDndPendingSample,
+        slot: Int?,
+        stdout: String?,
+        reason: String?,
+    ): String {
+        val fields =
+            stdout
+                ?.lineSequence()
+                ?.mapNotNull { line ->
+                    val index = line.indexOf('=')
+                    if (index > 0) line.take(index) to line.drop(index + 1) else null
+                }
+                ?.groupBy({ it.first }, { it.second })
+                .orEmpty()
+        fun first(name: String, pattern: Regex): String =
+            fields[name]?.firstOrNull { pattern.matches(it) } ?: "未取到"
+        val registration =
+            fields["registration"]
+                ?.filter { REGISTRATION_TUPLE.matches(it) }
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString(";")
+                ?: "未取到"
+        val line =
+            "service-state sample point=${sample.point.label} " +
+                "slot=${slot?.toString() ?: "unknown"} " +
+                "voice=${first("voiceServiceState", INTEGER_VALUE)} " +
+                "data=${first("dataServiceState", INTEGER_VALUE)} " +
+                "voiceActivation=${first("voiceActivationState", TOKEN_VALUE)} " +
+                "dataActivation=${first("dataActivationState", TOKEN_VALUE)} " +
+                "registration=$registration " +
+                "imsRegistered=${first("imsRegistered", BOOLEAN_VALUE)} " +
+                "imsRegistrationOnOff=${first("imsRegistrationOnOff", BOOLEAN_VALUE)}" +
+                (reason?.let { " reason=$it" } ?: "")
+        return CallDndShizukuClient.redactLogText(line)
     }
 
     // ---- Exact alarm auto turn-off ----
@@ -525,4 +798,13 @@ object CallDndController {
     private const val ALARM_REQUEST_CODE = 1201
     private const val MAX_LOG_CHARS = 30_000
     private val PACKAGE_LIKE = Regex("[A-Za-z0-9._]+")
+    private val INTEGER_VALUE = Regex("-?[0-9]+")
+    private val TOKEN_VALUE = Regex("[A-Za-z0-9_-]+")
+    private val BOOLEAN_VALUE = Regex("true|false")
+    private val REGISTRATION_TUPLE =
+        Regex(
+            "(mDomain|domain)=[A-Z_]+ (mTransportType|transportType)=[A-Z_]+ " +
+                "(mRegistrationState|registrationState)=[A-Z_]+" +
+                "( (mNetworkRegistrationState|networkRegistrationState)=[A-Z_]+)?",
+        )
 }

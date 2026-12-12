@@ -19,6 +19,9 @@ actual suspend fun callDndRestore(): CallDndActionResult = CallDndController.res
 
 actual fun callDndSetMode(mode: CallDndMode) = CallDndController.setMode(mode)
 
+actual fun callDndSetSimSelection(selection: CallDndSimSelection) =
+    CallDndController.setSimSelection(selection)
+
 actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = CallDndController.setAutoOff(autoOff)
 
 actual fun callDndMarkFirstConfirmSeen() = CallDndController.markFirstConfirmSeen()

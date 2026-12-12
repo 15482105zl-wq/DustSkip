@@ -37,7 +37,16 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 .put("stdout", "")
                 .put("stderr", "operation not in whitelist or invalid argument")
                 .toString()
-        return runArgv(command).toString()
+        val result = runArgv(command)
+        if (operation == "service-state") {
+            // Keep the feature log readable; the script itself is fixed
+            // above and never caller-supplied.
+            result.put(
+                "command",
+                "service-state slot=$slot (fixed dumpsys + awk whitelist)",
+            )
+        }
+        return result.toString()
     }
 
     override fun destroy() {
@@ -78,6 +87,14 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 argument
                     ?.takeIf { PACKAGE_NAME.matches(it) }
                     ?.let { pkg -> listOf("pm", "enable", "--user", "0", pkg) }
+            // Slot-scoped service-state sample: fixed dumpsys + awk
+            // whitelist extraction, see serviceStateScript. Read-only.
+            "service-state" ->
+                if (argument.isNullOrEmpty()) {
+                    listOf("sh", "-c", serviceStateScript(slotText))
+                } else {
+                    null
+                }
             // Whitelist-filtered registration tokens, for post-enable checks.
             "ims-registration" ->
                 listOf(
@@ -89,6 +106,68 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             else -> null
         }
     }
+
+    /**
+     * Fixed read-only sampling script for one validated slot.
+     *
+     * Only whitelisted fields leave the awk filters: voice/data service
+     * state and activation state plus registration tuples from the
+     * slot's telephony.registry section, and IMS registration booleans
+     * from the slot's ServiceStateTracker section of dumpsys phone.
+     * Whole dump sections are never printed, so incoming numbers, cell
+     * identity, IMSI and ICCID cannot ride along. A missing section is
+     * reported as missing; the caller records absent fields as 未取到.
+     */
+    private fun serviceStateScript(slotText: String): String =
+        "dumpsys telephony.registry | awk -v SLOT=$slotText '" +
+            "BEGIN { inSection=0; seen=0; serviceSeen=0; voiceActSeen=0; dataActSeen=0 } " +
+            "{ " +
+            "if (\$0 ~ /^[ \\t]*Phone Id=[0-9]+[ \\t]*\$/) { " +
+            "id=\$0; sub(/.*Phone Id=/,\"\",id); sub(/[^0-9].*/,\"\",id); " +
+            "inSection=(id==SLOT); if (inSection) seen=1; next } " +
+            "if (!inSection) next; " +
+            "if (!serviceSeen && \$0 ~ /mServiceState=/) { " +
+            "serviceSeen=1; rest=\$0; sub(/.*mServiceState=/,\"\",rest); " +
+            "sub(/^[ \\t]+/,\"\",rest); split(rest,a,/[ \\t]+/); " +
+            "if (a[1] ~ /^-?[0-9]+\$/) print \"voiceServiceState=\" a[1]; " +
+            "if (a[2] ~ /^-?[0-9]+\$/) print \"dataServiceState=\" a[2]; " +
+            "tmp=rest; " +
+            "while (match(tmp,/(mDomain|domain)=[A-Z_]+ " +
+            "(mTransportType|transportType)=[A-Z_]+ " +
+            "(mRegistrationState|registrationState)=[A-Z_]+" +
+            "( (mNetworkRegistrationState|networkRegistrationState)=[A-Z_]+)?/)) { " +
+            "print \"registration=\" substr(tmp,RSTART,RLENGTH); " +
+            "tmp=substr(tmp,RSTART+RLENGTH) } } " +
+            "if (!voiceActSeen && \$0 ~ /mVoiceActivationState=/) { " +
+            "voiceActSeen=1; v=\$0; sub(/.*mVoiceActivationState=/,\"\",v); " +
+            "sub(/[^A-Za-z0-9_-].*/,\"\",v); " +
+            "if (v != \"\") print \"voiceActivationState=\" v } " +
+            "if (!dataActSeen && \$0 ~ /mDataActivationState=/) { " +
+            "dataActSeen=1; v=\$0; sub(/.*mDataActivationState=/,\"\",v); " +
+            "sub(/[^A-Za-z0-9_-].*/,\"\",v); " +
+            "if (v != \"\") print \"dataActivationState=\" v } " +
+            "} " +
+            "END { if (!seen) print \"registrySection=missing\" }" +
+            "'; " +
+            "dumpsys phone | awk -v SLOT=$slotText '" +
+            "BEGIN { current=-1; inSst=0; seen=0; regSeen=0; onOffSeen=0 } " +
+            "{ " +
+            "if (\$0 ~ /Phone: subId=/) { current=-1; inSst=0; next } " +
+            "if (\$0 ~ /mPhoneId=[0-9]+/) { " +
+            "id=\$0; sub(/.*mPhoneId=/,\"\",id); sub(/[^0-9].*/,\"\",id); " +
+            "current=id; inSst=0; if (current==SLOT) seen=1; next } " +
+            "if (current != SLOT) next; " +
+            "if (\$0 ~ /^[ \\t]*ServiceStateTracker:/) { inSst=1; next } " +
+            "if (!inSst) next; " +
+            "if (!regSeen && \$0 ~ /mImsRegistered=(true|false)/) { " +
+            "regSeen=1; v=\$0; sub(/.*mImsRegistered=/,\"\",v); " +
+            "sub(/[^a-z].*/,\"\",v); print \"imsRegistered=\" v } " +
+            "if (!onOffSeen && \$0 ~ /mImsRegistrationOnOff=(true|false)/) { " +
+            "onOffSeen=1; v=\$0; sub(/.*mImsRegistrationOnOff=/,\"\",v); " +
+            "sub(/[^a-z].*/,\"\",v); print \"imsRegistrationOnOff=\" v } " +
+            "} " +
+            "END { if (!seen) print \"imsSection=missing\" }" +
+            "'"
 
     private fun runShell(command: String): JSONObject = runProcess(command, listOf("sh", "-c", command))
 

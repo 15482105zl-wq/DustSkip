@@ -56,7 +56,9 @@ object CallDndShizukuClient {
     private const val PROBE_TIMEOUT_MILLIS = 120_000L
     private const val USER_SERVICE_TAG = "call-dnd"
     private const val USER_SERVICE_PROCESS_SUFFIX = "call-dnd"
-    private const val USER_SERVICE_VERSION = 2
+    // Bumped when the command whitelist grows so a stale user-service
+    // process from an older build is not reused.
+    private const val USER_SERVICE_VERSION = 3
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
         .getOrDefault(CallDndShizukuStatus.NotRunning)
@@ -132,11 +134,14 @@ object CallDndShizukuClient {
      */
     suspend fun <T> withCommandService(
         log: (String) -> Unit,
+        sampleService: Boolean = false,
         block: (CommandSession) -> T,
     ): T = withContext(Dispatchers.IO) {
         val binding = CompletableDeferred<ICallDndCommandService>()
         val connection = serviceConnection(binding)
-        val args = userServiceArgs()
+        // Sampling binds a separate user-service process so its unbind
+        // can never tear down a concurrent turn-on/restore session.
+        val args = userServiceArgs(sampleService)
         try {
             Shizuku.bindUserService(args, connection)
             val service =
@@ -279,13 +284,19 @@ object CallDndShizukuClient {
         }
     }
 
-    private fun userServiceArgs(): Shizuku.UserServiceArgs =
+    private fun userServiceArgs(sampleService: Boolean = false): Shizuku.UserServiceArgs =
         Shizuku.UserServiceArgs(
                 ComponentName(app.packageName, CallDndCommandService::class.java.name),
             )
             .daemon(false)
-            .tag(USER_SERVICE_TAG)
-            .processNameSuffix(USER_SERVICE_PROCESS_SUFFIX)
+            .tag(if (sampleService) "$USER_SERVICE_TAG-sample" else USER_SERVICE_TAG)
+            .processNameSuffix(
+                if (sampleService) {
+                    "$USER_SERVICE_PROCESS_SUFFIX-sample"
+                } else {
+                    USER_SERVICE_PROCESS_SUFFIX
+                },
+            )
             .version(USER_SERVICE_VERSION)
             .debuggable(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
 
@@ -400,6 +411,9 @@ object CallDndShizukuClient {
             appendLine()
         }
     }
+
+    /** Same redaction the command log uses, for sampled summaries. */
+    fun redactLogText(text: String): String = text.redactPhoneNumbers()
 
     private fun String.redactPhoneNumbers(): String =
         PHONE_NUMBER.replace(this, "[redacted]")

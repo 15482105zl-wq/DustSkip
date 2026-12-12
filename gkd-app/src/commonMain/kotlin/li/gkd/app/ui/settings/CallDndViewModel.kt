@@ -172,6 +172,10 @@ class CallDndViewModel : BaseViewModel() {
         callDndSetMode(mode)
     }
 
+    fun setSimSelection(selection: CallDndSimSelection) {
+        callDndSetSimSelection(selection)
+    }
+
     fun setAutoOff(autoOff: CallDndAutoOff) {
         callDndSetAutoOff(autoOff)
         refreshStatus()

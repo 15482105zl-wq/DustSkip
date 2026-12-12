@@ -295,6 +295,58 @@ fun CallDndPage() {
                 )
             }
 
+            // 拦截哪张卡：只有一张卡（或取不到卡槽信息）时不显示；
+            // 开启/待还原期间锁定，显示开启时记录的卡槽。
+            val simSlotsShown =
+                (snapshot.availableSlots + snapshot.activeSlots).distinct()
+            if (simSlotsShown.size > 1) {
+                val simLocked = isOn || isPending
+                val displayedSelection =
+                    if (simLocked) {
+                        when (snapshot.activeSlots) {
+                            listOf(0) -> CallDndSimSelection.Sim1
+                            listOf(1) -> CallDndSimSelection.Sim2
+                            listOf(0, 1) -> CallDndSimSelection.Both
+                            else -> snapshot.simSelection
+                        }
+                    } else {
+                        snapshot.simSelection
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth().titleItemPadding(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.call_dnd_sim_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (simLocked) {
+                        Text(
+                            text = stringResource(Res.string.call_dnd_sim_locked),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                for (option in CallDndSimSelection.entries) {
+                    OptionRow(
+                        title =
+                            stringResource(
+                                when (option) {
+                                    CallDndSimSelection.Sim1 -> Res.string.call_dnd_sim_1
+                                    CallDndSimSelection.Sim2 -> Res.string.call_dnd_sim_2
+                                    CallDndSimSelection.Both -> Res.string.call_dnd_sim_both
+                                },
+                            ),
+                        selected = displayedSelection == option,
+                        enabled = !busy && !simLocked,
+                        onClick = { vm.setSimSelection(option) },
+                    )
+                }
+            }
+
             // 自动关闭
             SectionTitle(stringResource(Res.string.call_dnd_auto_off_title))
             Text(

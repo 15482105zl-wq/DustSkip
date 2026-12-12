@@ -71,6 +71,8 @@ import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
 import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndSimSelection
+import li.gkd.app.ui.settings.CallDndUiSnapshot
 import li.gkd.app.ui.settings.callDndStateFlow
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -393,6 +395,7 @@ fun dashboardPage(
                                 } else {
                                     Res.string.call_dnd_home_banner_pending
                                 },
+                                callDndSimLabel(callDndSnapshot),
                             ),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -723,6 +726,31 @@ private fun WorkModeCard(
         }
     }
 }
+
+/** Banner label from the recorded slots, falling back to the choice. */
+@Composable
+private fun callDndSimLabel(snapshot: CallDndUiSnapshot): String =
+    when (snapshot.activeSlots.distinct().sorted()) {
+        listOf(0) -> stringResource(Res.string.call_dnd_sim_1)
+        listOf(1) -> stringResource(Res.string.call_dnd_sim_2)
+        listOf(0, 1) -> stringResource(Res.string.call_dnd_sim_both)
+        emptyList<Int>() ->
+            stringResource(
+                when (snapshot.simSelection) {
+                    CallDndSimSelection.Sim1 -> Res.string.call_dnd_sim_1
+                    CallDndSimSelection.Sim2 -> Res.string.call_dnd_sim_2
+                    CallDndSimSelection.Both -> Res.string.call_dnd_sim_both
+                },
+            )
+        else -> {
+            val labels = mutableListOf<String>()
+            for (slot in snapshot.activeSlots.distinct().sorted()) {
+                labels +=
+                    stringResource(Res.string.call_dnd_sim_number, (slot + 1).toString())
+            }
+            labels.joinToString("、")
+        }
+    }
 
 @Composable
 private fun IconTextCard(
