@@ -34,7 +34,10 @@ fun GkSettingsDialog(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = SettingsDialogShape,
-            colors = CardDefaults.cardColors(containerColor = dialogFillColor),
+            colors = CardDefaults.cardColors(
+                containerColor = dialogFillColor,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(

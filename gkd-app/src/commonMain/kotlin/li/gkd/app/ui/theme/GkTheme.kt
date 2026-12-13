@@ -4,11 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 @Composable
@@ -28,8 +30,14 @@ fun GkTheme(
                 large = RoundedCornerShape(24.dp),
                 extraLarge = RoundedCornerShape(28.dp),
             ),
-        content = content,
-    )
+    ) {
+        // 默认内容色跟主题走：不写 color 的 Text/Icon 在深色下用浅色、浅色下用深色，
+        // 不再落到 LocalContentColor 的默认值黑色。
+        CompositionLocalProvider(
+            LocalContentColor provides colorScheme.onSurface,
+            content = content,
+        )
+    }
 }
 
 @Composable

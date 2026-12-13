@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -149,7 +151,10 @@ fun GlassSurface(
                 )
                 .padding(contentPadding)
     ) {
-        content()
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            content = content,
+        )
     }
 }
 
@@ -194,7 +199,12 @@ fun Modifier.glassBackground(): Modifier {
 /** 页面背景容器，所有页面共用。 */
 @Composable
 fun GlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier = modifier.glassBackground()) { content() }
+    Box(modifier = modifier.glassBackground()) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            content = content,
+        )
+    }
 }
 
 /** 主按钮：绿色实心，上半部白色 20% 渐变高光，圆角 999dp。 */

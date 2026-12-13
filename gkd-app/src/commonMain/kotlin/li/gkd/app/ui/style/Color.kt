@@ -2,6 +2,7 @@ package li.gkd.app.ui.style
 
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -16,9 +17,15 @@ val surfaceCardColors: CardColors
     get() =
         // 液态玻璃：填充深色白 0.08、浅色白 0.55，与玻璃卡片同款。
         if (LocalDarkTheme.current) {
-            CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f))
+            CardDefaults.cardColors(
+                containerColor = Color.White.copy(alpha = 0.08f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
         } else {
-            CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.55f))
+            CardDefaults.cardColors(
+                containerColor = Color.White.copy(alpha = 0.55f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
         }
 
 private fun getDarkJson5SyntaxColor(kind: Json5SyntaxKind): Color =
