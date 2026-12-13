@@ -578,7 +578,7 @@ fun dashboardPage(
             var showWeekCard =
                 availHeight -
                     blocksHeight(circleSize, false, showHintLine, showWorkHint) >=
-                    4 * 16.dp + 104.dp
+                    16.dp * 4 + 104.dp
             if (blocksHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight) {
                 showWeekCard = false
             }
