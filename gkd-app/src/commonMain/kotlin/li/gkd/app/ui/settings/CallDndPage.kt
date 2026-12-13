@@ -298,22 +298,26 @@ fun CallDndPage() {
                     // Shizuku 状态胶囊：沿用现有的四种状态文案和按钮。
                     Row(
                         modifier =
-                            Modifier.clip(RoundedCornerShape(50))
+                            Modifier.clip(RoundedCornerShape(24.dp))
                                 .background(
                                     glassFillColor,
                                 )
                                 .border(
                                     1.dp,
                                     MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(50),
+                                    RoundedCornerShape(24.dp),
                                 )
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        // 状态文字用 weight(fill=false)：按钮先按固有宽度量，
+                        // 文字只占剩余宽度并自动换行，不会把按钮挤成竖排撑高胶囊。
                         Text(
                             text = shizukuStatusText(status),
                             style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         when (status) {
                             CallDndShizukuStatus.NotInstalled,
@@ -323,15 +327,34 @@ fun CallDndPage() {
                                         SystemActionFeedback.openExternal(SHIZUKU_DOWNLOAD_URL)
                                     },
                                 ) {
-                                    Text(stringResource(Res.string.call_dnd_download_shizuku))
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.call_dnd_download_shizuku
+                                            ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             CallDndShizukuStatus.NotRunning ->
                                 TextButton(onClick = ::openShizukuOrToast) {
-                                    Text(stringResource(Res.string.call_dnd_open_shizuku))
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.call_dnd_open_shizuku
+                                            ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             CallDndShizukuStatus.NotAuthorized ->
                                 TextButton(onClick = ::requestAuthorization) {
-                                    Text(stringResource(Res.string.call_dnd_authorize))
+                                    Text(
+                                        text =
+                                            stringResource(Res.string.call_dnd_authorize),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             CallDndShizukuStatus.Ready ->
                                 Text(
@@ -339,6 +362,8 @@ fun CallDndPage() {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             CallDndShizukuStatus.Unsupported -> Unit
                         }
@@ -688,7 +713,14 @@ fun CallDndPage() {
                                 SystemActionFeedback.openExternal(SHIZUKU_DOWNLOAD_URL)
                             },
                         ) {
-                            Text(stringResource(Res.string.call_dnd_download_shizuku))
+                            Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.call_dnd_download_shizuku
+                                            ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                         }
                     CallDndShizukuStatus.NotRunning ->
                         TextButton(
@@ -697,7 +729,14 @@ fun CallDndPage() {
                                 openShizukuOrToast()
                             },
                         ) {
-                            Text(stringResource(Res.string.call_dnd_open_shizuku))
+                            Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.call_dnd_open_shizuku
+                                            ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                         }
                     CallDndShizukuStatus.NotAuthorized ->
                         TextButton(
@@ -706,7 +745,12 @@ fun CallDndPage() {
                                 requestAuthorization()
                             },
                         ) {
-                            Text(stringResource(Res.string.call_dnd_authorize))
+                            Text(
+                                        text =
+                                            stringResource(Res.string.call_dnd_authorize),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                         }
                     else -> Unit
                 }
