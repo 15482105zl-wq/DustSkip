@@ -41,14 +41,14 @@ fun GkHomeScaffold(
         topBar = page.topBar,
         floatingActionButton = page.floatingActionButton,
         bottomBar = {
-            // 悬浮玻璃胶囊导航：左右各 16dp、距底部 12dp，避开手势条。
+            // 悬浮玻璃胶囊导航：左右各 20dp 和首页各块对齐、距底部 12dp，避开手势条。
             Box(
                 modifier =
                     Modifier.fillMaxWidth()
                         .windowInsetsPadding(
                             LocalHomeNavigationInsets.current ?: WindowInsets.navigationBars
                         )
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
             ) {
                 Row(
                     modifier =

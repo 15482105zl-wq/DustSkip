@@ -252,9 +252,8 @@ private fun TodayCircle(
                 .clickable(onClick = onOpenActionLog),
         contentAlignment = Alignment.Center,
     ) {
-        // 绿弧扫过 288°，起点 126°，缺口对称落在 6 点钟，两端左右等高；
+        // 绿弧宽 6dp、扫过 288°，起点 -100°，缺口在左上（按设计图）；
         // 底下先画一圈完整的 2dp 细轨道线。
-        val arcStrokeWidth = maxOf(5.dp, circleSize * 0.035f)
         Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             drawArc(
                 color = trackColor,
@@ -265,17 +264,14 @@ private fun TodayCircle(
             )
             drawArc(
                 color = arcColor,
-                startAngle = 126f,
+                startAngle = -100f,
                 sweepAngle = 288f * arcProgress,
                 useCenter = false,
-                style = Stroke(width = arcStrokeWidth.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
             )
         }
-        // 文字列宽 0.62D、几何居中于圆心；三行字号都按直径 D 算，
+        // 文字列宽 0.62D、几何居中于圆心；三行固定字号 13/60/14sp，
         // lineHeightStyle 上下裁剪，保证三行整体在圆心上下对称。
-        val labelFontSize = (circleSize.value * 0.085f).coerceIn(11f, 14f).sp
-        val countFontSize = (circleSize.value * 0.34f).coerceIn(40f, 64f).sp
-        val unitFontSize = (circleSize.value * 0.09f).coerceIn(11f, 14f).sp
         val circleLineHeightStyle =
             LineHeightStyle(
                 alignment = LineHeightStyle.Alignment.Center,
@@ -288,22 +284,21 @@ private fun TodayCircle(
             Text(
                 text = stringResource(Res.string.home_today_skipped_label),
                 style = LocalTextStyle.current.copy(lineHeightStyle = circleLineHeightStyle),
-                fontSize = labelFontSize,
-                lineHeight = labelFontSize * 1.25f,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
                 maxLines = 1,
                 softWrap = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(circleSize * 0.02f))
             Text(
                 text = countText,
                 style = LocalTextStyle.current.copy(lineHeightStyle = circleLineHeightStyle),
-                fontSize = countFontSize,
-                lineHeight = countFontSize,
+                fontSize = 60.sp,
+                lineHeight = 60.sp,
                 // 一行显示、放不下自动缩小，绝不折行把各位数字叠起来。
                 autoSize =
-                    TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = countFontSize),
+                    TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 60.sp),
                 maxLines = 1,
                 softWrap = false,
                 fontWeight = FontWeight.Bold,
@@ -311,12 +306,11 @@ private fun TodayCircle(
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(circleSize * 0.01f))
             Text(
                 text = stringResource(Res.string.home_today_skipped_unit),
                 style = LocalTextStyle.current.copy(lineHeightStyle = circleLineHeightStyle),
-                fontSize = unitFontSize,
-                lineHeight = unitFontSize * 1.25f,
+                fontSize = 14.sp,
+                lineHeight = 17.sp,
                 maxLines = 1,
                 softWrap = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -357,7 +351,7 @@ private fun StatusCapsule(
     Row(
         modifier =
             Modifier.glassSurface(RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -529,21 +523,24 @@ fun dashboardPage(
         BoxWithConstraints(
             Modifier.fillMaxSize().then(Modifier.glassBackdrop()).padding(padding),
         ) {
-            // 首页不上下滑动：一屏放下，块与块之间用 SpaceEvenly 均匀分布。
-            // 圆圈直径按内容区宽度算、保持不变；放不下按顺序省空间：
-            // 先隐藏近 7 天卡，再隐藏说明行，再隐藏工作模式小字，
-            // 都省完才把圆圈每次缩小 16dp（最小 150dp），最后才允许滚动。
+            // 首页按设计图固定尺寸从上往下排，不用 SpaceEvenly、不用百分比。
+            // 整个内容区字体缩放最大按 1.1 倍；仍然放不下时按顺序一点点省：
+            // 圆圈 176→150、方块 140→124、柱子 56→40、块间距 14→8、
+            // 隐藏工作模式小字、隐藏说明行；都省完才允许滚动。
+            // 近 7 天卡片绝不隐藏，最后一行距底部导航至少 12dp。
             val availHeight = maxHeight
             val contentWidth = minOf(maxWidth - 40.dp, 480.dp)
-            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val systemDensity = LocalDensity.current
+            val fontScale = minOf(systemDensity.fontScale, 1.1f)
             val showBanner =
                 callDndSnapshot.state == CallDndFeatureState.On ||
                     callDndSnapshot.state == CallDndFeatureState.PendingRestore
+            // 条件块（来电提示条、权限卡、警告卡）出现时排在圆圈上方，
+            // 高度估算含各自下面的 14dp 间距。
             val optionalHeight =
-                (if (showBanner) 68.dp else 0.dp) +
-                    (if (remainingPermissions > 0) 88.dp else 0.dp) +
-                    (if (warningTitle != null) 104.dp else 0.dp)
-            val squareHeight = (availHeight * 0.20f).coerceIn(132.dp, 168.dp)
+                (if (showBanner) 68.dp + 14.dp else 0.dp) +
+                    (if (remainingPermissions > 0) 88.dp + 14.dp else 0.dp) +
+                    (if (warningTitle != null) 104.dp + 14.dp else 0.dp)
             // 说明行平衡换行后的行数估算：中文按 13dp 一字、西文按 6.5dp 一字，
             // 可用宽为内容宽减左右各 24dp 内边距，英文长文案也不会低估高度。
             val hintText = stringResource(Res.string.home_call_dnd_hint_line)
@@ -553,51 +550,69 @@ fun dashboardPage(
                 kotlin.math.ceil(hintTextWidth / (contentWidth.value - 48f).coerceAtLeast(1f))
                     .toInt()
                     .coerceAtLeast(1)
-            val hintHeight = 20.dp * fontScale * hintLines
-            val weekCardHeight = 112.dp + 18.dp * fontScale
-            // A 圆圈+胶囊、B 方块+说明行、C 信息条+小字三块高度之和（不含块间空隙）。
-            fun blocksHeight(
+            val hintHeight = 19.5.dp * fontScale * hintLines
+            val capsuleHeight = 14.dp + 20.dp * fontScale
+            // 固定尺寸总高：上边距 12 + 圆圈 + 10 + 胶囊 + 间距 + 近 7 天卡
+            // （上 12 + 标题行 + 8 + 柱子 + 8 + 星期行 + 下 10）+ 间距 + 方块
+            // + 说明行 + 间距 + 信息条 52 + 小字 + 底部 12。
+            fun totalHeight(
                 circle: Dp,
-                showWeek: Boolean,
+                square: Dp,
+                bar: Dp,
+                gap: Dp,
                 showHint: Boolean,
                 showWorkHint: Boolean,
             ): Dp =
                 optionalHeight +
-                    circle +
                     12.dp +
-                    34.dp * fontScale +
-                    (if (showWeek) weekCardHeight else 0.dp) +
-                    squareHeight +
-                    (if (showHint) 12.dp + hintHeight else 0.dp) +
+                    circle +
+                    10.dp +
+                    capsuleHeight +
+                    gap +
+                    (38.dp + bar + 30.dp * fontScale) +
+                    gap +
+                    square +
+                    (if (showHint) 10.dp + hintHeight else 0.dp) +
+                    gap +
                     52.dp +
-                    (if (showWorkHint) 8.dp + 18.dp * fontScale else 0.dp)
-            var circleSize = (contentWidth * 0.52f).coerceIn(150.dp, 240.dp)
+                    (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
+                    12.dp
+            var circleSize = 176.dp
+            var squareHeight = 140.dp
+            var barHeight = 56.dp
+            var blockGap = 14.dp
             var showHintLine = callDndSnapshot.state == CallDndFeatureState.Off
             var showWorkHint = automatorMode == AutomatorMode.A11y
-            // 近 7 天卡只有剩余高度够 4 处 16dp 空隙加卡片 104dp 时才显示。
-            var showWeekCard =
-                availHeight -
-                    blocksHeight(circleSize, false, showHintLine, showWorkHint) >=
-                    16.dp * 4 + 104.dp
-            if (blocksHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight) {
-                showWeekCard = false
+            fun fits() =
+                totalHeight(circleSize, squareHeight, barHeight, blockGap, showHintLine, showWorkHint) <=
+                    availHeight
+            // a. 圆圈 176 缩到 150，每次 8dp，只省够为止。
+            while (!fits() && circleSize > 150.dp) {
+                circleSize = maxOf(150.dp, circleSize - 8.dp)
             }
-            if (blocksHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight) {
-                showHintLine = false
+            // b. 三个方块高度 140 缩到 124，每次 4dp。
+            while (!fits() && squareHeight > 124.dp) {
+                squareHeight = maxOf(124.dp, squareHeight - 4.dp)
             }
-            if (blocksHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight) {
-                showWorkHint = false
+            // c. 近 7 天柱子高度 56 缩到 40，每次 4dp。
+            while (!fits() && barHeight > 40.dp) {
+                barHeight = maxOf(40.dp, barHeight - 4.dp)
             }
-            while (
-                blocksHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight &&
-                    circleSize > 150.dp
-            ) {
-                circleSize = maxOf(150.dp, circleSize - 16.dp)
+            // d. 各块间距 14 缩到 8，每次 1dp。
+            while (!fits() && blockGap > 8.dp) {
+                blockGap = maxOf(8.dp, blockGap - 1.dp)
             }
-            val scrollable =
-                blocksHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight
+            // e. 隐藏信息条下面的小字。
+            if (!fits()) showWorkHint = false
+            // f. 隐藏方块下面的说明行。
+            if (!fits()) showHintLine = false
+            val scrollable = !fits()
 
             val content: @Composable () -> Unit = {
+              // 整个首页内容区字体缩放最大按 1.1 倍。
+              CompositionLocalProvider(
+                  LocalDensity provides Density(systemDensity.density, fontScale)
+              ) {
                 Box(
                     Modifier.fillMaxSize().padding(horizontal = 20.dp),
                     contentAlignment = Alignment.TopCenter,
@@ -612,12 +627,9 @@ fun dashboardPage(
                                     Modifier.fillMaxSize()
                                 },
                             ),
-                        // 块外面不加外边距：标题到第一块、块与块、最后一块到底部导航
-                        // 几处空隙由 SpaceEvenly 分得完全相等；极端滚动时固定间距。
-                        verticalArrangement =
-                            if (scrollable) Arrangement.spacedBy(16.dp)
-                            else Arrangement.SpaceEvenly,
+                        // 固定尺寸从上往下排，各块间距用 Spacer 写死。
                     ) {
+                        Spacer(Modifier.height(12.dp))
                         if (showBanner) {
                             Card(
                                 modifier =
@@ -645,6 +657,7 @@ fun dashboardPage(
                                     modifier = Modifier.padding(16.dp),
                                 )
                             }
+                            Spacer(Modifier.height(14.dp))
                         }
                         // 权限没齐时权限卡继续放在标题下面、大圆圈上面，逻辑不变。
                         if (remainingPermissions > 0) {
@@ -652,6 +665,7 @@ fun dashboardPage(
                                 remainingPermissions = remainingPermissions,
                                 onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
                             )
+                            Spacer(Modifier.height(14.dp))
                         }
                         if (warningTitle != null) AnimatedVisibility(
                             visible = warningTitle != null,
@@ -670,12 +684,13 @@ fun dashboardPage(
                                 onClick = { vm.setShowRestrictionDetails(true) },
                             )
                         }
-                        // A 块：圆圈 + 状态胶囊，内部间距 12dp。
+                        if (warningTitle != null) Spacer(Modifier.height(14.dp))
+                        // 圆圈块：圆圈 + 状态胶囊，内部间距 10dp。
                         HomeEntrance(index = 0, play = playEntrance) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 TodayCircle(
                                     circleSize = circleSize,
@@ -693,18 +708,20 @@ fun dashboardPage(
                                 )
                             }
                         }
-                        if (showWeekCard) {
-                            HomeEntrance(index = 1, play = playEntrance) {
-                                Last7DaysCard(
-                                    last7Days = last7Days,
-                                    heroSubItem = heroSubItem,
-                                    heroSubRaw = heroSubRaw,
-                                )
-                            }
+                        Spacer(Modifier.height(blockGap))
+                        // 近 7 天卡片固定显示，放不下也不隐藏。
+                        HomeEntrance(index = 1, play = playEntrance) {
+                            Last7DaysCard(
+                                last7Days = last7Days,
+                                heroSubItem = heroSubItem,
+                                heroSubRaw = heroSubRaw,
+                                barHeight = barHeight,
+                            )
                         }
-                        // B 块：三个方块 + 说明行，内部间距 12dp。
+                        Spacer(Modifier.height(blockGap))
+                        // 三个方块 + 说明行，内部间距 10dp。
                         HomeEntrance(index = 2, play = playEntrance) {
-                          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -801,6 +818,7 @@ fun dashboardPage(
                                             lineBreak = LineBreak.Heading,
                                         ),
                                     fontSize = 13.sp,
+                                    lineHeight = 19.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     modifier =
@@ -810,7 +828,8 @@ fun dashboardPage(
                             }
                           }
                         }
-                        // C 块：信息条 + 工作模式小字，内部间距 8dp。
+                        Spacer(Modifier.height(blockGap))
+                        // 信息条 + 工作模式小字，内部间距 8dp。
                         HomeEntrance(index = 3, play = playEntrance) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PermissionWorkModeBar(
@@ -828,6 +847,7 @@ fun dashboardPage(
                                         text =
                                             stringResource(Res.string.home_work_mode_a11y_hint),
                                         fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth(),
@@ -835,8 +855,11 @@ fun dashboardPage(
                                 }
                             }
                         }
+                        // 最后一行距底部导航至少 12dp。
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
+              }
             }
             // 手动更新订阅规则的函数已有（HomeViewModel.refreshSubscriptions），加下拉刷新；
             // 系统关闭动画时不加，免得刷新指示器还在动。
@@ -875,6 +898,7 @@ private fun Last7DaysCard(
     last7Days: Loadable<List<Int>>,
     heroSubItem: li.gkd.db.SubsItem?,
     heroSubRaw: li.gkd.app.subscription.RawSubscription?,
+    barHeight: Dp,
 ) {
     val counts = (last7Days as? Loadable.Ready)?.value ?: List(7) { 0 }
     val maxCount = counts.maxOrNull() ?: 0
@@ -896,12 +920,13 @@ private fun Last7DaysCard(
         )
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = homeCardColors,
         border = homeCardBorder,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -912,16 +937,18 @@ private fun Last7DaysCard(
                 Text(
                     text = stringResource(Res.string.home_last_7_days),
                     fontSize = 13.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = rightParts.joinToString(" · "),
                     fontSize = 13.sp,
+                    lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(
-                Modifier.fillMaxWidth().height(56.dp),
+                Modifier.fillMaxWidth().height(barHeight),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -935,8 +962,15 @@ private fun Last7DaysCard(
                         Box(
                             modifier =
                                 Modifier.width(18.dp)
-                                    .height((56.dp * fraction).coerceAtLeast(4.dp))
-                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                    .height((barHeight * fraction).coerceAtLeast(4.dp))
+                                    .clip(
+                                        RoundedCornerShape(
+                                            topStart = 4.dp,
+                                            topEnd = 4.dp,
+                                            bottomStart = 2.dp,
+                                            bottomEnd = 2.dp,
+                                        ),
+                                    )
                                     .background(
                                         if (isToday) {
                                             MaterialTheme.colorScheme.primary
@@ -958,6 +992,7 @@ private fun Last7DaysCard(
                     Text(
                         text = stringResource(weekdayLabels[date.dayOfWeek.value - 1]),
                         fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                         color =
                             if (isToday) MaterialTheme.colorScheme.primary
@@ -1043,23 +1078,23 @@ private fun FeatureSquareShell(
                 .semantics(mergeDescendants = true) {
                     this.onClick(label = title, action = null)
                 },
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = homeCardColors,
         border = homeCardBorder,
         interactionSource = interactionSource,
         onClick = onClick,
     ) {
-        val compact = height < 150.dp || LocalDensity.current.fontScale > 1.15f
         Column(
-            Modifier.fillMaxSize().padding(if (compact) 10.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
+            Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // 图标连底色圆圈共 36dp：内边距 6dp + 图标 24dp。
             GkIcon(
                 imageVector = imageVector,
                 modifier =
                     Modifier.clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(if (compact) 5.dp else 8.dp)
+                        .padding(6.dp)
                         .size(24.dp),
                 tint = MaterialTheme.colorScheme.primary,
                 contentDescription = null,
@@ -1107,7 +1142,18 @@ private fun FeatureSquare(
         animationsEnabled = animationsEnabled,
         onClick = { onCheckedChange(!checked) },
     ) {
-        GkSwitch(checked = checked, onCheckedChange = null)
+        // 开关占 48×28dp：Material 开关本体 52×32dp，缩放贴合设计尺寸。
+        Box(Modifier.size(width = 48.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+            GkSwitch(
+                checked = checked,
+                onCheckedChange = null,
+                modifier =
+                    Modifier.graphicsLayer {
+                        scaleX = 48f / 52f
+                        scaleY = 28f / 32f
+                    },
+            )
+        }
     }
 }
 
@@ -1211,7 +1257,7 @@ private fun PermissionWorkModeBar(
     val workModeText = stringResource(Res.string.work_mode_title) + " · " + modeName + " ›"
     Card(
         modifier = Modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = homeCardColors,
         border = homeCardBorder,
     ) {
