@@ -107,6 +107,7 @@ import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkPullToRefreshBox
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
@@ -466,7 +467,7 @@ fun dashboardPage(
                 colors =
                     TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
+                        scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
                 title = {
                     Text(
@@ -479,9 +480,9 @@ fun dashboardPage(
                                 brush =
                                     Brush.horizontalGradient(
                                         if (LocalDarkTheme.current) {
-                                            listOf(Color(0xFF86EFAC), Color(0xFF22C55E))
+                                            listOf(Color(0xFF86EFAC), Color(0xFF4ADE80))
                                         } else {
-                                            listOf(Color(0xFF22C55E), Color(0xFF14532D))
+                                            listOf(Color(0xFF166534), Color(0xFF14532D))
                                         },
                                     ),
                                 shadow =

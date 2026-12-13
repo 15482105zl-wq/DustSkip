@@ -17,6 +17,8 @@ package com.pilot51.voicenotify.ui
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -50,7 +52,7 @@ fun TtsConfigScreen(vm: IPreferencesViewModel) {
 	var showTtsStream by remember { mutableStateOf(false) }
 	var showTtsDelay by remember { mutableStateOf(false) }
 	var showTtsRepeat by remember { mutableStateOf(false) }
-	Column(modifier = Modifier.fillMaxSize()) {
+	Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
 		if (settings.isGlobal) {
 			PreferenceRowLink(
 				titleRes = R.string.tts_settings,

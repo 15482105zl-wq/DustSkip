@@ -44,6 +44,11 @@ val GlassShapeSmall = RoundedCornerShape(16.dp)
 val glassFillColor: Color
     @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.12f else 0.38f)
 
+/** 弹窗/菜单/抽屉填充：接近实色，不透底下文字，深浅主题都保证看清。 */
+val dialogFillColor: Color
+    @Composable
+    get() = if (LocalDarkTheme.current) Color(0xFF14261C) else Color(0xFFF2FAF4)
+
 /** 玻璃亮边：左上亮、右下淡的 1.5dp 渐变边框，亮度加重。 */
 val glassBorderBrush: Brush
     @Composable
@@ -63,7 +68,10 @@ val glassBorderStroke: BorderStroke
 
 /** 列表分隔线：浅色白 35%，深色白 18%。 */
 val glassDividerColor: Color
-    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.18f else 0.35f)
+    @Composable
+    get() =
+        if (LocalDarkTheme.current) Color.White.copy(alpha = 0.22f)
+        else Color(0xFF166534).copy(alpha = 0.18f)
 
 /**
  * 给已有容器套玻璃质感：柔和投影（仅浅色）、半透明填充、渐变亮边、顶部内侧高光线。
@@ -163,7 +171,7 @@ fun Modifier.glassBackground(): Modifier {
                     }
                 )
         )
-        val blobAlpha = if (isDark) 0.40f else 0.55f
+        val blobAlpha = if (isDark) 0.22f else 0.55f
         val radius = 320.dp.toPx() / 2 + 100.dp.toPx()
         fun blob(color: Color, center: Offset) {
             drawCircle(
@@ -206,7 +214,7 @@ fun GlassPrimaryButton(
                     brush =
                         Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.35f),
+                                Color.White.copy(alpha = 0.12f),
                                 Color.Transparent,
                             ),
                             startY = 0f,
@@ -254,14 +262,22 @@ fun GlassSecondaryButton(
 @Composable
 fun glassSwitchColors(): SwitchColors {
     val isDark = LocalDarkTheme.current
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     return SwitchDefaults.colors(
-        checkedThumbColor = Color.White.copy(alpha = 0.95f),
-        checkedTrackColor = MaterialTheme.colorScheme.primary,
-        checkedBorderColor = Color.White.copy(alpha = if (isDark) 0.55f else 0.95f),
-        checkedIconColor = MaterialTheme.colorScheme.primary,
-        uncheckedThumbColor = Color.White.copy(alpha = 0.95f),
-        uncheckedTrackColor = glassFillColor,
-        uncheckedBorderColor = Color.White.copy(alpha = if (isDark) 0.35f else 0.80f),
-        uncheckedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        checkedThumbColor = if (isDark) Color(0xFF04170D) else Color.White,
+        checkedTrackColor = primary,
+        checkedBorderColor = primary,
+        checkedIconColor = primary,
+        uncheckedThumbColor = if (isDark) Color(0xFFC4E0D0) else Color.White,
+        uncheckedTrackColor = onSurfaceVariant.copy(alpha = if (isDark) 0.35f else 0.30f),
+        uncheckedBorderColor = onSurfaceVariant.copy(alpha = 0.70f),
+        uncheckedIconColor = onSurfaceVariant,
+        disabledCheckedThumbColor = onSurfaceVariant.copy(alpha = 0.60f),
+        disabledCheckedTrackColor = primary.copy(alpha = 0.35f),
+        disabledCheckedBorderColor = primary.copy(alpha = 0.35f),
+        disabledUncheckedThumbColor = onSurfaceVariant.copy(alpha = 0.60f),
+        disabledUncheckedTrackColor = onSurfaceVariant.copy(alpha = 0.18f),
+        disabledUncheckedBorderColor = onSurfaceVariant.copy(alpha = 0.40f),
     )
 }

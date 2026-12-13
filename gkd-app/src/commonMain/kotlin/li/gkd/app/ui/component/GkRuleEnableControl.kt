@@ -142,6 +142,7 @@ fun GkRuleEnableControl(
                     { onSettingChange(RuleSetting.from(it)) }
                 } else null,
             enabled = state.canEnable,
+            colors = glassSwitchColors(),
             thumbContent = {
                 // Keep the thumb size consistent even when this surface hides its icon.
                 Box(Modifier.size(SwitchDefaults.IconSize)) {

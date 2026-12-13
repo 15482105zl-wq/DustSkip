@@ -67,7 +67,7 @@ fun <T> GkTextMenu(
                     val selected = otherOption.value == option.value
                     DropdownMenuItem(
                         modifier =
-                            if (selected) Modifier.background(MaterialTheme.colorScheme.onSecondary)
+                            if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                             else Modifier,
                         leadingIcon =
                             if (otherOption is OptionIcon)

@@ -336,7 +336,7 @@ fun voiceNotifyPage(): ScaffoldExt {
                         GkIcon(
                             imageVector = GkIcons.WarningAmber,
                             modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.error,
                             contentDescription = null,
                         )
                         Spacer(modifier = Modifier.width(itemHorizontalPadding))

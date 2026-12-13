@@ -42,6 +42,7 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.navigation.RestrictedSettingsRoute
 import li.gkd.app.ui.component.GkExpandableSection
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.GlassPrimaryButton
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
@@ -118,6 +119,7 @@ fun PermissionSetupPage() {
         },
         bottomBar = {
             BottomAppBar(
+                containerColor = dialogFillColor,
                 windowInsets =
                     LocalHomeNavigationInsets.current ?: BottomAppBarDefaults.windowInsets,
             ) {
@@ -172,6 +174,7 @@ fun PermissionSetupPage() {
             LinearProgressIndicator(
                 progress = { (total - remaining) / total.toFloat() },
                 modifier = Modifier.fillMaxWidth(),
+                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
             )
             if (a11yRequired) {
                 SetupStepCard(

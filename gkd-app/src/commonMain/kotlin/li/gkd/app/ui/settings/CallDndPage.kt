@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.glassFillColor
 import li.gkd.app.ui.component.glassSurface
 import li.gkd.app.ui.component.GkIconButton
@@ -136,7 +137,7 @@ fun CallDndPage() {
                 colors =
                     TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
+                        scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
                 navigationIcon = {
                     GkIconButton(
@@ -633,6 +634,7 @@ fun CallDndPage() {
 
     if (showFirstConfirm) {
         AlertDialog(
+            containerColor = dialogFillColor,
             onDismissRequest = vm::dismissFirstConfirm,
             title = { Text(stringResource(Res.string.call_dnd_confirm_title)) },
             text = {
@@ -653,6 +655,7 @@ fun CallDndPage() {
 
     if (showExactAlarmGuide) {
         AlertDialog(
+            containerColor = dialogFillColor,
             onDismissRequest = { vm.dismissExactAlarmGuide(openSettings = false) },
             title = { Text(stringResource(Res.string.call_dnd_exact_alarm_title)) },
             text = { Text(stringResource(Res.string.call_dnd_exact_alarm_body)) },
@@ -671,6 +674,7 @@ fun CallDndPage() {
 
     notReadyDialog?.let { dialogStatus ->
         AlertDialog(
+            containerColor = dialogFillColor,
             onDismissRequest = vm::dismissNotReadyDialog,
             title = { Text(stringResource(Res.string.call_dnd_title)) },
             text = { Text(notReadyText(dialogStatus)) },
@@ -742,16 +746,16 @@ private fun OptionButton(
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                     if (selected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        MaterialTheme.colorScheme.surfaceVariant
                     },
                 )
                 .border(
                     width = if (selected) 2.dp else 1.dp,
                     color =
                         if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outlineVariant,
+                        else MaterialTheme.colorScheme.outline,
                     shape = RoundedCornerShape(14.dp),
                 )
                 .clickable(enabled = enabled, onClick = onClick),
@@ -762,8 +766,8 @@ private fun OptionButton(
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color =
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 4.dp),

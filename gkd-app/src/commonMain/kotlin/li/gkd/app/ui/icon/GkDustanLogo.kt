@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import li.gkd.app.resources.*
+import li.gkd.app.ui.share.LocalDarkTheme
 import org.jetbrains.compose.resources.painterResource
 
 /**
@@ -19,6 +20,12 @@ import org.jetbrains.compose.resources.painterResource
  */
 @Composable
 fun GkDustanLogo(modifier: Modifier = Modifier) {
+    val colors =
+        if (LocalDarkTheme.current) {
+            listOf(Color(0xFF86EFAC), Color(0xFF4ADE80), Color(0xFF22C55E))
+        } else {
+            listOf(Color(0xFF22C55E), Color(0xFF15803D), Color(0xFF14532D))
+        }
     Image(
         painter = painterResource(Res.drawable.dustan_d),
         contentDescription = null,
@@ -30,11 +37,7 @@ fun GkDustanLogo(modifier: Modifier = Modifier) {
                     drawRect(
                         brush =
                             Brush.linearGradient(
-                                listOf(
-                                    Color(0xFF86EFAC),
-                                    Color(0xFF22C55E),
-                                    Color(0xFF15803D),
-                                ),
+colors,
                             ),
                         blendMode = BlendMode.SrcIn,
                     )

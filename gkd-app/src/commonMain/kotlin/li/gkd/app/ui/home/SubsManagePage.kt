@@ -63,14 +63,13 @@ import li.gkd.app.ui.component.GkAppFilterContent
 import li.gkd.app.ui.component.GkAppNameText
 import li.gkd.app.ui.component.GkEmptyState
 import li.gkd.app.ui.component.GkFilterIconButton
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkLoadingState
 import li.gkd.app.ui.component.GkMatchingBanner
 import li.gkd.app.ui.component.GkSettingItem
-import li.gkd.app.ui.component.GkSettingsDialog
-import li.gkd.app.ui.component.GkSubscriptionActions
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTextMenu
@@ -122,20 +121,6 @@ fun subsManagePage(
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
-    val settingsDialogVisible by vm.settingsDialogVisible.collectAsStateWithLifecycle()
-
-    if (settingsDialogVisible) {
-        GkSettingsDialog(
-            onDismissRequest = { vm.setSettingsDialogVisible(false) },
-            title = stringResource(Res.string.subscription_settings),
-        ) {
-            GkTextMenu(
-                title = stringResource(Res.string.subscriptions_update),
-                option = UpdateTimeOption.objects.findOption(store.updateSubsInterval),
-                onOptionChange = { vm.setUpdateInterval(it.value) },
-            )
-        }
-    }
 
     val refreshSub: (Long) -> Unit = { id ->
         vm.scope.launchUi { vm.refreshSubscription(id).message()?.let { ToastUtils.show(it) } }
@@ -256,41 +241,9 @@ fun subsManagePage(
                 colors =
                     TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
+                        scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
                 title = { Text(text = BottomNavItem.SkipAds.label) },
-                actions = {
-                    GkSubscriptionActions(
-                        matching = store.enableMatch,
-                        onToggleMatching = vm::toggleMatching,
-                        onSettings = { vm.setSettingsDialogVisible(true) },
-                        onMenuOpen = {
-                            if (refreshing)
-                                ToastUtils.show(Res.string.subscription_refresh_wait.getSync())
-                            !refreshing
-                        },
-                        onAddAppRule = {
-                            mainVm.navigator.navigate(
-                                UpsertRuleGroupRoute(
-                                    subsId = SubscriptionIds.LOCAL,
-                                    groupKey = null,
-                                    appId = "",
-                                    forward = true,
-                                ),
-                            )
-                        },
-                        onAddGlobalRule = {
-                            mainVm.navigator.navigate(
-                                UpsertRuleGroupRoute(
-                                    subsId = SubscriptionIds.LOCAL,
-                                    groupKey = null,
-                                    appId = null,
-                                    forward = true,
-                                ),
-                            )
-                        },
-                    )
-                },
             )
         },
     ) { contentPadding ->
@@ -534,6 +487,32 @@ fun subsManagePage(
                                         )
                                     },
                                 )
+                                GkSettingItem(
+                                    title = stringResource(Res.string.app_rule_add),
+                                    onClick = {
+                                        mainVm.navigator.navigate(
+                                            UpsertRuleGroupRoute(
+                                                subsId = SubscriptionIds.LOCAL,
+                                                groupKey = null,
+                                                appId = "",
+                                                forward = true,
+                                            ),
+                                        )
+                                    },
+                                )
+                                GkSettingItem(
+                                    title = stringResource(Res.string.global_rule_add),
+                                    onClick = {
+                                        mainVm.navigator.navigate(
+                                            UpsertRuleGroupRoute(
+                                                subsId = SubscriptionIds.LOCAL,
+                                                groupKey = null,
+                                                appId = null,
+                                                forward = true,
+                                            ),
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -586,6 +565,7 @@ fun subsManagePage(
                                 DropdownMenu(
                                     expanded = filterExpanded,
                                     onDismissRequest = { filterExpanded = false },
+                                    containerColor = dialogFillColor,
                                 ) {
                                     GkAppFilterContent(
                                         sort = store.subsAppSort,

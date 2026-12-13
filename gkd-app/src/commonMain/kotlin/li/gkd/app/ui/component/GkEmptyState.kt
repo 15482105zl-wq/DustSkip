@@ -16,7 +16,7 @@ import li.gkd.app.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 object GkEmptyStateDefaults {
-    val TopPadding = 80.dp
+    val TopPadding = 32.dp
     val HorizontalPadding = 24.dp
     val ActionSpacing = 16.dp
 }
@@ -44,7 +44,7 @@ fun GkEmptyState(
             modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (action != null) {
             Spacer(Modifier.height(GkEmptyStateDefaults.ActionSpacing))

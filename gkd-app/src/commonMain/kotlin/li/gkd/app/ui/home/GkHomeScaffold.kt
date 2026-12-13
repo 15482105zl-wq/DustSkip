@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.glassSurface
 
 // A desktop device profile supplies Android's bottom inset; Android uses native defaults.
@@ -53,7 +54,7 @@ fun GkHomeScaffold(
                 Row(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .glassSurface(RoundedCornerShape(28.dp))
+                            .glassSurface(RoundedCornerShape(28.dp), fill = dialogFillColor.copy(alpha = 0.94f))
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
@@ -87,6 +88,7 @@ fun GkHomeScaffold(
                             Text(
                                 text = item.label,
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 maxLines = 1,
                                 color =
                                     if (selected) MaterialTheme.colorScheme.primary

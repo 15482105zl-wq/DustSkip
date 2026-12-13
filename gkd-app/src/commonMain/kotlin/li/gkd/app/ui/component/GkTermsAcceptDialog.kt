@@ -1,6 +1,10 @@
 package li.gkd.app.ui.component
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,7 +40,7 @@ fun GkTermsAcceptDialog(
                 }
             }
     }
-    val modifier = Modifier.fillMaxWidth()
+    val modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState())
     val stepDataList =
         arrayOf(
             stringResource(Res.string.terms_notice) to
