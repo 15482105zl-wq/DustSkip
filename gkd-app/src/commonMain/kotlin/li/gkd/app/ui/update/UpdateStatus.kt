@@ -1,10 +1,22 @@
 package li.gkd.app.ui.update
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import java.net.URI
@@ -43,6 +55,7 @@ import li.gkd.app.storage.StorageMaintenance
 import li.gkd.app.storage.appStorage
 import li.gkd.app.storage.canSaveToDownloadsWithoutPermissionRequest
 import li.gkd.app.storage.saveToDownloads
+import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkUpgradeDialogs
 import li.gkd.app.ui.component.UpdateDownloadState
 import li.gkd.app.ui.component.UpdateInstallState
@@ -55,6 +68,7 @@ import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.UiHost
 import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 /** App-owned update workflow; only package installation belongs to the platform. */
 class UpdateStatus(
@@ -67,6 +81,8 @@ class UpdateStatus(
     val checkUpdatingFlow: StateFlow<Boolean>
         field = MutableStateFlow(false)
     private val newVersion = MutableStateFlow<NewVersion?>(null)
+    // 手动检查无新版时要弹的当前版本说明：null 不弹，空字符串只显示版本号
+    private val currentVersionDesc = MutableStateFlow<String?>(null)
     private val downloadStatus = MutableStateFlow<UpdateDownloadState?>(null)
     private var downloadJob: Job? = null
     private var downloaded: File? = null
@@ -125,7 +141,14 @@ class UpdateStatus(
                 val url = AppLinks.StableUpdate
                 val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
                 if (result.versionCode <= META.versionCode) {
-                    if (manual) ToastUtils.show(getString(Res.string.updates_none))
+                    if (manual) {
+                        // 显示当前这版的更新内容：优先清单里当前版条目，
+                        // 没有就退回清单最新一条，再没有只显示版本号
+                        currentVersionDesc.value =
+                            result.versionLogs.firstOrNull { it.code == META.versionCode }?.desc
+                                ?: result.versionLogs.maxByOrNull { it.code }?.desc
+                                ?: ""
+                    }
                 } else if (manual || result.versionCode !in ignored) {
                     lastManual = manual
                     versionUrl = url
@@ -277,6 +300,40 @@ class UpdateStatus(
                         else -> ""
                     })
                 .trimEnd()
+        }
+        val currentDesc by currentVersionDesc.collectAsStateWithLifecycle()
+        currentDesc?.let { desc ->
+            GkAlertDialog(
+                onDismissRequest = { currentVersionDesc.value = null },
+                title = { Text(stringResource(Res.string.update_latest_title)) },
+                text = {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = 400.dp)
+                                .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.update_current_version,
+                                    META.versionName,
+                                ),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (desc.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(desc)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { currentVersionDesc.value = null }) {
+                        Text(stringResource(Res.string.action_got_it))
+                    }
+                },
+            )
         }
         GkUpgradeDialogs(
             text,

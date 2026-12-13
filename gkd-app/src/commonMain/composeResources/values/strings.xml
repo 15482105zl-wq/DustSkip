@@ -1087,6 +1087,8 @@
     <string name="update_time_description">Updated %1$s</string>
     <string name="update_version_ignored">Version ignored</string>
     <string name="updates_none">No updates available</string>
+    <string name="update_latest_title">You're up to date</string>
+    <string name="update_current_version">Current version %1$s</string>
     <string name="uri_unknown">Unknown URI\n%1$s</string>
     <string name="usage_notice">Before you start</string>
     <string name="usage_requirements">Requirements</string>

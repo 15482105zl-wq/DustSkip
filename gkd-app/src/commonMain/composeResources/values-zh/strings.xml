@@ -1081,6 +1081,8 @@
     <string name="update_time_description">更新时间 %1$s</string>
     <string name="update_version_ignored">已忽略此版本</string>
     <string name="updates_none">暂无更新</string>
+    <string name="update_latest_title">已是最新版本</string>
+    <string name="update_current_version">当前版本 %1$s</string>
     <string name="uri_unknown">未知URI\n%1$s</string>
     <string name="usage_notice">使用须知</string>
     <string name="usage_requirements">使用条件</string>
