@@ -28,7 +28,7 @@ import li.gkd.app.ui.theme.rememberAppearance
  */
 private val LightColorScheme =
     lightColorScheme(
-        primary = Color(0xFF15803D),
+        primary = Color(0xFF166534),
         onPrimary = Color.White,
         primaryContainer = Color(0xFFBBF7D0),
         onPrimaryContainer = Color(0xFF052E16),
@@ -57,7 +57,7 @@ private val LightColorScheme =
 
 private val DarkColorScheme =
     darkColorScheme(
-        primary = Color(0xFF4ADE80),
+        primary = Color(0xFF86EFAC),
         onPrimary = Color(0xFF04170D),
         primaryContainer = Color(0xFF166534),
         onPrimaryContainer = Color(0xFFDCFCE7),
@@ -74,7 +74,7 @@ private val DarkColorScheme =
         surface = Color(0xFF06100C),
         onSurface = Color(0xFFE8F5EC),
         surfaceVariant = Color.White.copy(alpha = 0.06f),
-        onSurfaceVariant = Color(0xFF9DB8A8),
+        onSurfaceVariant = Color(0xFFC4E0D0),
         surfaceContainer = Color.White.copy(alpha = 0.08f),
         surfaceContainerLow = Color.White.copy(alpha = 0.05f),
         surfaceContainerHigh = Color.White.copy(alpha = 0.11f),

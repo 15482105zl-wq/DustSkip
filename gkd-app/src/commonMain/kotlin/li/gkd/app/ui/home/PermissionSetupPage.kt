@@ -42,6 +42,7 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.navigation.RestrictedSettingsRoute
 import li.gkd.app.ui.component.GkExpandableSection
+import li.gkd.app.ui.component.GlassPrimaryButton
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
@@ -323,7 +324,7 @@ private fun SetupStepCard(
                                 .padding(top = 4.dp),
                     )
                 }
-                Button(
+                GlassPrimaryButton(
                     onClick = onEnable,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -448,7 +449,7 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
                     )
                 }
             }
-            Button(
+            GlassPrimaryButton(
                 onClick = onOpenAppDetails,
                 modifier = Modifier.fillMaxWidth(),
             ) {

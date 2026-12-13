@@ -1,4 +1,4 @@
-# DustSkip 1.3.3
+# DustSkip 1.4.0
 
 - 新增可选功能“来电免打扰”，可选择只拦卡 1、卡 2 或两张卡，需要 Shizuku，默认关闭
 - 特权服务页新增“用 Shizuku 授权”
@@ -23,3 +23,4 @@
   - PrivilegeContext.observeSystemSurface 重复调用直接返回
   - MatchDiagnostics 重复启动诊断时返回现有会话
 - 首页文字不再满出来，内容分布更均匀
+- 全新液态玻璃风格界面
