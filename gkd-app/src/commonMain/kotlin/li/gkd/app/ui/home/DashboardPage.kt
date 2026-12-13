@@ -16,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,7 +67,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -95,7 +93,6 @@ import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
-import org.jetbrains.compose.resources.painterResource
 import li.gkd.app.rule.RuleGroupSummary
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
@@ -110,7 +107,7 @@ import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkPullToRefreshBox
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
-import li.gkd.app.ui.component.gkTopAppBarScroll
+import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
@@ -461,9 +458,10 @@ fun dashboardPage(
     val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
     return ScaffoldExt(
         BottomNavItem.Dashboard,
-        modifier = Modifier.gkTopAppBarScroll(scroll.scrollBehavior),
         topBar = {
+            // 标题栏固定常显：左 DustSkip、右官方网站，不随内容滚动折叠。
             GkTopAppBar(
+                canScroll = false,
                 scrollBehavior = scroll.scrollBehavior,
                 colors =
                     TopAppBarDefaults.topAppBarColors(
@@ -553,11 +551,11 @@ fun dashboardPage(
                 (if (showBanner) 68.dp + 14.dp else 0.dp) +
                     (if (remainingPermissions > 0) 88.dp + 14.dp else 0.dp) +
                     (if (warningTitle != null) 104.dp + 14.dp else 0.dp)
-            // 主卡高估算：内边距 40 + 图标 112 + 间距 12
-            // + 状态/订阅两行（22 + 4 + 16，随字体缩放）+ 间距 14
-            // + 分隔线 1 + 间距 14 + 最后一行（标签 16 + 数字 32，随字体缩放）。
+            // 主卡高估算：内边距 32 + 图标 72 + 间距 8
+            // + 状态/订阅两行（20 + 2 + 16，随字体缩放）+ 间距 10
+            // + 分隔线 1 + 间距 10 + 最后一行（标签 16 + 数字 26，随字体缩放）。
             // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
-            val mainCardHeight = 193.dp + 90.dp * fontScale
+            val mainCardHeight = 143.dp + 80.dp * fontScale
             var rowMinHeight = 98.dp
             var gapTop = 14.dp
             var gapMiddle = 20.dp
@@ -906,16 +904,11 @@ private fun HomeMainCard(
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(
-                painter = painterResource(Res.drawable.app_icon),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(112.dp),
-            )
-            Spacer(Modifier.height(12.dp))
+            GkDustanLogo(modifier = Modifier.size(72.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -929,15 +922,15 @@ private fun HomeMainCard(
                 )
                 Text(
                     text = status,
-                    fontSize = 18.sp,
-                    lineHeight = 22.sp,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                     autoSize =
                         TextAutoSize.StepBased(
                             minFontSize = 14.sp,
-                            maxFontSize = 18.sp,
+                            maxFontSize = 16.sp,
                         ),
                     color =
                         if (warning) MaterialTheme.colorScheme.error
@@ -945,7 +938,7 @@ private fun HomeMainCard(
                 )
             }
             if (subscriptionLine != null) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subscriptionLine,
                     fontSize = 13.sp,
@@ -961,11 +954,11 @@ private fun HomeMainCard(
                     textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Box(
                 Modifier.fillMaxWidth().height(1.dp).background(glassDividerColor)
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -994,12 +987,12 @@ private fun HomeMainCard(
                             text = if (countValue == null) "—" else animatedCount.toString(),
                             style =
                                 LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                            fontSize = 32.sp,
-                            lineHeight = 32.sp,
+                            fontSize = 26.sp,
+                            lineHeight = 26.sp,
                             autoSize =
                                 TextAutoSize.StepBased(
                                     minFontSize = 24.sp,
-                                    maxFontSize = 32.sp,
+                                    maxFontSize = 26.sp,
                                 ),
                             maxLines = 1,
                             softWrap = false,
@@ -1012,8 +1005,8 @@ private fun HomeMainCard(
                             text = stringResource(Res.string.home_today_skipped_unit),
                             style =
                                 LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                            fontSize = 18.sp,
-                            lineHeight = 32.sp,
+                            fontSize = 16.sp,
+                            lineHeight = 26.sp,
                             maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.SemiBold,
@@ -1022,7 +1015,7 @@ private fun HomeMainCard(
                     }
                 }
                 Box(
-                    Modifier.width(1.dp).height(50.dp).background(glassDividerColor)
+                    Modifier.width(1.dp).height(42.dp).background(glassDividerColor)
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -1040,8 +1033,8 @@ private fun HomeMainCard(
                     Text(
                         text = savedText,
                         style = LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                        fontSize = 22.sp,
-                        lineHeight = 27.sp,
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
                         maxLines = 1,
                         softWrap = false,
                         fontWeight = FontWeight.Bold,
