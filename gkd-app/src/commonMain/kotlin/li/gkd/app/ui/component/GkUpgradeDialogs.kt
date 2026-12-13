@@ -1,29 +1,24 @@
 package li.gkd.app.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import li.gkd.app.error.displayMessage
 import li.gkd.app.platform.PackageInstallCapability
@@ -50,13 +45,12 @@ sealed interface UpdateDownloadState {
 
 @Composable
 fun GkUpgradeDialogs(
-    text: String?,
-    allowIgnore: Boolean,
+    versionName: String?,
+    versionDesc: String?,
     downloadStatus: UpdateDownloadState?,
     onDownload: () -> Unit,
-    onDismissVersion: () -> Unit,
     onIgnore: () -> Unit,
-    onBackup: () -> Unit,
+    onSnooze: () -> Unit,
     onCancelDownload: () -> Unit,
     onDismissDownload: () -> Unit,
     onInstall: () -> Unit,
@@ -65,28 +59,31 @@ fun GkUpgradeDialogs(
     downloadedVersion: String?,
     onInternalInstall: () -> Unit,
 ) {
-    if (text != null) {
+    if (versionName != null) {
         val scrollState = rememberScrollState()
         GkAlertDialog(
-            title = {
-                UpdateDialogTitle(
-                    title = stringResource(Res.string.update_new_version),
-                    onClose = onDismissVersion,
-                )
-            },
+            title = { Text(text = stringResource(Res.string.update_found_title)) },
             text = {
-                Text(
-                    text = text,
+                Column(
                     modifier =
                         Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(scrollState),
-                )
+                ) {
+                    Text(
+                        text = versionName,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (!versionDesc.isNullOrBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(text = versionDesc)
+                    }
+                }
             },
             onDismissRequest = {},
             buttons = {
                 UpdateVersionButtons(
-                    allowIgnore = allowIgnore,
-                    onBackup = onBackup,
                     onIgnore = onIgnore,
+                    onSnooze = onSnooze,
                     onDownload = onDownload,
                 )
             },
@@ -249,76 +246,22 @@ private fun UpdateDialogTitle(
 
 @Composable
 private fun UpdateVersionButtons(
-    allowIgnore: Boolean,
-    onBackup: () -> Unit,
     onIgnore: () -> Unit,
+    onSnooze: () -> Unit,
     onDownload: () -> Unit,
 ) {
-    val backup = stringResource(Res.string.backup_action)
-    val ignore = stringResource(Res.string.action_ignore)
-    val download = stringResource(Res.string.update_download)
-    val textMeasurer = rememberTextMeasurer()
-    val textStyle = MaterialTheme.typography.labelLarge
-    val layoutDirection = LocalLayoutDirection.current
-    val buttonWidths =
-        with(LocalDensity.current) {
-            listOf(
-                    backup to ButtonDefaults.TextButtonContentPadding,
-                    ignore to ButtonDefaults.TextButtonContentPadding,
-                    download to ButtonDefaults.ContentPadding,
-                )
-                .map { (label, padding) ->
-                    maxOf(
-                        ButtonDefaults.MinWidth,
-                        textMeasurer.measure(label, textStyle).size.width.toDp() +
-                            padding.calculateLeftPadding(layoutDirection) +
-                            padding.calculateRightPadding(layoutDirection),
-                    )
-                }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(onClick = onIgnore, modifier = Modifier.weight(1f)) {
+            Text(stringResource(Res.string.update_never_prompt))
         }
-    val visibleWidths = if (allowIgnore) buttonWidths else listOf(buttonWidths[0], buttonWidths[2])
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val singleRow =
-            visibleWidths.fold(0.dp) { sum, width -> sum + width } +
-                8.dp * (visibleWidths.size - 1) <= maxWidth
-        val columns =
-            when {
-                singleRow -> visibleWidths.size
-                visibleWidths.max() * 2 + 8.dp <= maxWidth -> 2
-                else -> 1
-            }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            maxItemsInEachRow = columns,
-        ) {
-            val buttonModifiers = buttonWidths.map {
-                if (singleRow) Modifier.width(it) else Modifier.weight(1f)
-            }
-            TextButton(
-                onClick = onBackup,
-                modifier = buttonModifiers[0],
-            ) {
-                Text(backup)
-            }
-            if (allowIgnore) {
-                TextButton(
-                    onClick = onIgnore,
-                    modifier = buttonModifiers[1],
-                ) {
-                    Text(ignore)
-                }
-            }
-            if (!singleRow && columns == 2) {
-                Spacer(Modifier.weight(1f))
-            }
-            Button(
-                onClick = onDownload,
-                modifier = buttonModifiers[2],
-            ) {
-                Text(download)
-            }
+        OutlinedButton(onClick = onSnooze, modifier = Modifier.weight(1f)) {
+            Text(stringResource(Res.string.update_snooze_prompt))
+        }
+        Button(onClick = onDownload, modifier = Modifier.weight(1f)) {
+            Text(stringResource(Res.string.update_now))
         }
     }
 }

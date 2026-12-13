@@ -92,7 +92,6 @@ class UpdateStatus(
     private val installCapability = privilegedPackageInstallCapability()
 
     private var versionUrl = ""
-    private var lastManual = false
 
     /**
      * 上次自动/手动检查的时间，落盘保存：只放内存里进程一重启就归零，
@@ -121,6 +120,16 @@ class UpdateStatus(
             ?.let { Json.decodeFromString<Set<Int>>(it) }
             .orEmpty()
 
+    // 稍后提示：versionCode -> 到期时间（毫秒），到期前自动检查不弹这个版本
+    private fun readSnoozed(): Map<Int, Long> =
+        runCatching {
+            storage
+                .read("update_snooze.json")
+                ?.let { Json.decodeFromString<Map<Int, Long>>(it) }
+        }
+            .getOrNull()
+            .orEmpty()
+
     val canRecheck
         get() = System.currentTimeMillis() - lastCheckTime > 86_400_000L
 
@@ -131,9 +140,12 @@ class UpdateStatus(
             try {
                 lastCheckTime = System.currentTimeMillis()
                 persistLastCheckTime(lastCheckTime)
-                val ignored =
-                    if (manual) emptySet()
-                    else ignoreMutex.withLock { withContext(Dispatchers.IO) { readIgnored() } }
+                val (ignored, snoozed) =
+                    if (manual) emptySet<Int>() to emptyMap<Int, Long>()
+                    else
+                        ignoreMutex.withLock {
+                            withContext(Dispatchers.IO) { readIgnored() to readSnoozed() }
+                        }
                 if (!isNetworkRequestAllowed()) {
                     if (manual) ToastUtils.show(getString(Res.string.network_unavailable))
                     return@launch
@@ -150,10 +162,17 @@ class UpdateStatus(
                                 ?: ""
                     }
                 } else if (manual || result.versionCode !in ignored) {
-                    lastManual = manual
-                    versionUrl = url
-                    manualBackupSaved = false
-                    newVersion.value = result
+                    val snoozeUntil = snoozed[result.versionCode] ?: 0L
+                    if (!manual && System.currentTimeMillis() < snoozeUntil) {
+                        // 稍后未到期不弹；把下次可查时间对齐到到期时刻，
+                        // 免得 24 小时节流把提醒再推迟一整天
+                        lastCheckTime = snoozeUntil - 86_400_000L
+                        persistLastCheckTime(lastCheckTime)
+                    } else {
+                        versionUrl = url
+                        manualBackupSaved = false
+                        newVersion.value = result
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -227,6 +246,32 @@ class UpdateStatus(
         }
     }
 
+    private fun snoozeVersion() {
+        val version = newVersion.value ?: return
+        // 先关框再落盘，落盘失败也不卡住界面
+        newVersion.value = null
+        scope.launch {
+            try {
+                ignoreMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val next =
+                            readSnoozed().filterKeys { it > META.versionCode } +
+                                (version.versionCode to
+                                    System.currentTimeMillis() + 86_400_000L)
+                        storage.writeAtomically(
+                            "update_snooze.json",
+                            Json.encodeToString(next),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logNetworkFailure("Update snooze save failed", e)
+            }
+        }
+    }
+
     private fun install(host: UiHost, privileged: Boolean) {
         if (installState.value is UpdateInstallState.Active) return
         val file = downloaded ?: return
@@ -291,14 +336,13 @@ class UpdateStatus(
         val installation by installState.collectAsStateWithLifecycle()
         val capability by
             installCapability.collectAsStateWithLifecycle(PackageInstallCapability.Checking)
-        val text = version?.let { value ->
+        val versionDesc = version?.let { value ->
             val logs = value.versionLogs.takeWhile { it.code > META.versionCode }
-            ("v${META.versionName} -> v${value.versionName}\n\n" +
-                    when {
-                        logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }
-                        logs.isNotEmpty() -> logs.first().desc
-                        else -> ""
-                    })
+            when {
+                logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }
+                logs.isNotEmpty() -> logs.first().desc
+                else -> ""
+            }
                 .trimEnd()
         }
         val currentDesc by currentVersionDesc.collectAsStateWithLifecycle()
@@ -336,13 +380,12 @@ class UpdateStatus(
             )
         }
         GkUpgradeDialogs(
-            text,
-            !lastManual,
-            status,
+            versionName = version?.versionName,
+            versionDesc = versionDesc,
+            downloadStatus = status,
             onDownload = { version?.let(::startDownload) },
-            onDismissVersion = { newVersion.value = null },
             onIgnore = ::ignoreVersion,
-            onBackup = { backupDialog = BackupDialog.Export },
+            onSnooze = ::snoozeVersion,
             onCancelDownload = {
                 downloadJob?.cancel()
                 downloadStatus.value =

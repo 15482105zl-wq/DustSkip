@@ -1089,6 +1089,10 @@
     <string name="updates_none">No updates available</string>
     <string name="update_latest_title">You're up to date</string>
     <string name="update_current_version">Current version %1$s</string>
+    <string name="update_found_title">New version available</string>
+    <string name="update_never_prompt">Don\'t remind again</string>
+    <string name="update_snooze_prompt">Remind me later</string>
+    <string name="update_now">Update now</string>
     <string name="uri_unknown">Unknown URI\n%1$s</string>
     <string name="usage_notice">Before you start</string>
     <string name="usage_requirements">Requirements</string>
