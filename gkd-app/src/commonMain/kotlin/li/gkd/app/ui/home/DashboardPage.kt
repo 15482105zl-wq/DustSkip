@@ -265,15 +265,25 @@ private fun TodayCircle(
                 style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
             )
         }
+        // 文字列宽度只占圆圈中间一段，两端离绿弧留足空隙；
+        // 数字字号同时受圆圈直径限制，圆圈缩小时整列一起变矮，
+        // 标签不会被顶到弧线上，「次」也不会被挤出圆圈。
+        val countFontSize =
+            minOf(
+                if (countText.length > 3) 48f else 60f,
+                circleSize.value * 0.36f,
+            ).sp
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            // 绿弧内缘距圆边约 9dp，文字再留至少 16dp 空隙。
-            modifier = Modifier.padding(horizontal = 28.dp),
+            modifier = Modifier.width(circleSize * 0.54f),
         ) {
+            // 三处文字都写死行高：只改 fontSize 会继承默认 24sp 行高，
+            // 大字形溢出行框，折行时上下重叠、整列高度也量错。
             Text(
                 text = stringResource(Res.string.home_today_skipped_label),
                 fontSize = 13.sp,
+                lineHeight = 15.sp,
                 autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp),
                 maxLines = 1,
                 softWrap = false,
@@ -282,7 +292,13 @@ private fun TodayCircle(
             )
             Text(
                 text = countText,
-                fontSize = if (countText.length > 3) 48.sp else 60.sp,
+                fontSize = countFontSize,
+                lineHeight = countFontSize,
+                // 一行显示、放不下自动缩小，绝不折行把各位数字叠起来。
+                autoSize =
+                    TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = countFontSize),
+                maxLines = 1,
+                softWrap = false,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -291,6 +307,7 @@ private fun TodayCircle(
             Text(
                 text = stringResource(Res.string.home_today_skipped_unit),
                 fontSize = 14.sp,
+                lineHeight = 16.sp,
                 maxLines = 1,
                 softWrap = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
