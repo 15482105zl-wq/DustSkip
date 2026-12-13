@@ -31,7 +31,8 @@ class MainViewModel(val permissions: PermissionRequester) : BaseViewModel() {
     }
 
     fun registerCurrent() {
-        check(current == null || current === this) { "Main UI is already registered" }
+        // 重启时新界面可能比旧 ViewModel 清理更早注册，直接覆盖，不抛异常。
+        // init 里的清理只在 current === this 时置空，旧的不会把新的清掉。
         current = this
     }
 

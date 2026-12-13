@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -226,6 +229,11 @@ private fun TodayCircle(
         previousCount = countValue
     }
 
+    // 圆圈内文字不跟系统字体放大，缩放最大按 1.1 倍算，避免压住绿弧。
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, minOf(density.fontScale, 1.1f))
+    ) {
     Box(
         modifier =
             Modifier.size(circleSize)
@@ -261,11 +269,15 @@ private fun TodayCircle(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(horizontal = 24.dp),
+            // 绿弧内缘距圆边约 9dp，文字再留至少 16dp 空隙。
+            modifier = Modifier.padding(horizontal = 28.dp),
         ) {
             Text(
                 text = stringResource(Res.string.home_today_skipped_label),
                 fontSize = 13.sp,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp),
+                maxLines = 1,
+                softWrap = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
@@ -280,10 +292,13 @@ private fun TodayCircle(
             Text(
                 text = stringResource(Res.string.home_today_skipped_unit),
                 fontSize = 14.sp,
+                maxLines = 1,
+                softWrap = false,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
+    }
     }
 }
 
@@ -511,6 +526,7 @@ fun dashboardPage(
                 12.dp *
                     listOf(showBanner, remainingPermissions > 0, warningTitle != null)
                         .count { it }
+            val squareHeight = (availHeight * 0.20f).coerceIn(132.dp, 168.dp)
             fun requiredHeight(
                 circle: Dp,
                 showWeek: Boolean,
@@ -524,18 +540,19 @@ fun dashboardPage(
                     34.dp * fontScale +
                     (if (showWeek) 12.dp + 130.dp else 0.dp) +
                     12.dp +
-                    140.dp +
+                    squareHeight +
                     (if (showHint) 10.dp + 40.dp * fontScale else 0.dp) +
                     12.dp +
                     52.dp +
                     (if (showWorkHint) 8.dp + 18.dp * fontScale else 0.dp) +
                     12.dp
-            var circleSize = if (maxHeight > 800.dp) 176.dp else 150.dp
+            // 圆圈直径为可用高度的 30%，最小 150dp、最大 240dp；放不下再按顺序缩小。
+            var circleSize = (availHeight * 0.30f).coerceIn(150.dp, 240.dp)
             var showWeekCard = true
             var showHintLine = callDndSnapshot.state == CallDndFeatureState.Off
             var showWorkHint = automatorMode == AutomatorMode.A11y
             if (requiredHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight) {
-                circleSize = 150.dp
+                circleSize = minOf(circleSize, 150.dp)
             }
             if (requiredHeight(circleSize, showWeekCard, showHintLine, showWorkHint) > availHeight) {
                 circleSize = 128.dp
@@ -568,6 +585,9 @@ fun dashboardPage(
                                 },
                             )
                             .padding(bottom = 12.dp),
+                        // 空隙均匀分配撑满一屏，不堆在上面、不贴底部；极端滚动时正常排布。
+                        verticalArrangement =
+                            if (scrollable) Arrangement.Top else Arrangement.SpaceEvenly,
                     ) {
                         if (showBanner) {
                             Card(
@@ -649,7 +669,7 @@ fun dashboardPage(
                             }
                         }
                         if (showWeekCard) {
-                            Spacer(Modifier.height(12.dp))
+                            if (scrollable) Spacer(Modifier.height(12.dp))
                             HomeEntrance(index = 1, play = playEntrance) {
                                 Last7DaysCard(
                                     last7Days = last7Days,
@@ -658,7 +678,7 @@ fun dashboardPage(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        if (scrollable) Spacer(Modifier.height(12.dp))
                         HomeEntrance(index = 2, play = playEntrance) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -676,7 +696,7 @@ fun dashboardPage(
                                     }
                                 FeatureSquare(
                                     modifier = Modifier.weight(1f),
-                                    height = 140.dp,
+                                    height = squareHeight,
                                     imageVector = GkIcons.SkipNext,
                                     title = stringResource(Res.string.skip_ads_title),
                                     status = skipStatus.first,
@@ -714,7 +734,7 @@ fun dashboardPage(
                                     }
                                 FeatureSquare(
                                     modifier = Modifier.weight(1f),
-                                    height = 140.dp,
+                                    height = squareHeight,
                                     imageVector = GkIcons.VolumeUp,
                                     title = stringResource(Res.string.voice_notify_title),
                                     status = voiceStatus.first,
@@ -740,7 +760,7 @@ fun dashboardPage(
                                 )
                                 CallDndSquare(
                                     modifier = Modifier.weight(1f),
-                                    height = 140.dp,
+                                    height = squareHeight,
                                     snapshot = callDndSnapshot,
                                     animationsEnabled = animationsEnabled,
                                     onClick = { mainVm.navigator.navigate(CallDndRoute) },
@@ -748,21 +768,21 @@ fun dashboardPage(
                             }
                         }
                         if (showHintLine) {
-                            Spacer(Modifier.height(10.dp))
+                            if (scrollable) Spacer(Modifier.height(10.dp))
                             HomeEntrance(index = 3, play = playEntrance) {
                                 Text(
                                     text = stringResource(Res.string.home_call_dnd_hint_line),
                                     fontSize = 13.sp,
+                                    maxLines = 2,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
-                        if (!scrollable) {
-                            Spacer(Modifier.weight(1f))
+                        if (scrollable) {
+                            Spacer(Modifier.height(12.dp))
                         }
-                        Spacer(Modifier.height(12.dp))
                         HomeEntrance(index = 4, play = playEntrance) {
                             Column {
                                 PermissionWorkModeBar(
@@ -1001,24 +1021,33 @@ private fun FeatureSquareShell(
         interactionSource = interactionSource,
         onClick = onClick,
     ) {
+        val compact = height < 150.dp || LocalDensity.current.fontScale > 1.15f
         Column(
-            Modifier.fillMaxSize().padding(if (height < 150.dp) 10.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (height < 150.dp) 4.dp else 6.dp),
+            Modifier.fillMaxSize().padding(if (compact) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
         ) {
             GkIcon(
                 imageVector = imageVector,
                 modifier =
                     Modifier.clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(if (height < 150.dp) 6.dp else 8.dp)
+                        .padding(if (compact) 5.dp else 8.dp)
                         .size(24.dp),
                 tint = MaterialTheme.colorScheme.primary,
                 contentDescription = null,
             )
-            Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
             Text(
                 text = status,
                 fontSize = 12.sp,
+                maxLines = 1,
+                softWrap = false,
                 color = statusColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.weight(1f))
@@ -1086,6 +1115,8 @@ private fun CallDndSquare(
         Text(
             text = stringResource(Res.string.home_go_settings),
             fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
             color = MaterialTheme.colorScheme.primary,
         )
     }
@@ -1175,11 +1206,13 @@ private fun PermissionWorkModeBar(
                             stringResource(Res.string.home_permissions_not_ready)
                         },
                     fontSize = 14.sp,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
                     color =
                         if (permissionsReady) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
             Box(
@@ -1198,9 +1231,11 @@ private fun PermissionWorkModeBar(
                 Text(
                     text = workModeText,
                     fontSize = 14.sp,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

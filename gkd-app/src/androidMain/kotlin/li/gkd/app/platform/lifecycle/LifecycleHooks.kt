@@ -36,8 +36,9 @@ class LifecycleHooks(
 
     @MainThread
     fun onCreated(callback: () -> Unit) {
-        check(!created) { "onCreated must be registered before creation" }
-        createdCallbacks += callback
+        if (destroyed) return
+        // 已经创建过就立即执行，不因注册时机晚而崩溃。
+        if (created) callback() else createdCallbacks += callback
     }
 
     @MainThread
@@ -45,14 +46,17 @@ class LifecycleHooks(
         @CallSite loc: String = "",
         callback: () -> Unit,
     ) {
-        check(!destroyed) { "Lifecycle is already destroyed" }
+        if (destroyed) {
+            // 已经销毁就立即执行清理，不因注册时机晚而崩溃。
+            runCatching { callback() }.onFailure { onCleanupError(it, loc) }
+            return
+        }
         destroyedCallbacks.addFirst(DestroyedCallback(callback, loc))
     }
 
     @MainThread
     fun dispatchCreated() {
-        if (created) return
-        check(!destroyed) { "Lifecycle is already destroyed" }
+        if (created || destroyed) return
         created = true
         try {
             createdCallbacks.forEach { it() }

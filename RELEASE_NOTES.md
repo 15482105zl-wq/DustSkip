@@ -1,4 +1,4 @@
-# DustSkip 1.3.2
+# DustSkip 1.3.3
 
 - 新增可选功能“来电免打扰”，可选择只拦卡 1、卡 2 或两张卡，需要 Shizuku，默认关闭
 - 特权服务页新增“用 Shizuku 授权”
@@ -17,3 +17,9 @@
 - 首页配色和动效优化
 - 来电免打扰页重新排版，说明更准确，紧急还原更醒目
 - 首页新增近 7 天跳过统计
+- 修复重启软件时偶尔闪退
+  - MainViewModel.registerCurrent 去掉重复注册断言，新界面直接覆盖旧的
+  - LifecycleHooks 注册时机晚时改为立即执行或忽略，不再抛异常
+  - PrivilegeContext.observeSystemSurface 重复调用直接返回
+  - MatchDiagnostics 重复启动诊断时返回现有会话
+- 首页文字不再满出来，内容分布更均匀
