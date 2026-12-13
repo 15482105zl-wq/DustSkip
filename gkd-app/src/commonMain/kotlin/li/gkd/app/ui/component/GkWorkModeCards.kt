@@ -103,6 +103,8 @@ fun GkWorkModeCards(
             modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
             onClick = { a11yExpanded = !a11yExpanded },
             colors = surfaceCardColors,
+            shape = GlassShapeLarge,
+            border = glassBorderStroke,
         ) {
             Row(
                 modifier =
@@ -201,6 +203,8 @@ fun GkWorkModeCards(
             modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
             onClick = { automationExpanded = !automationExpanded },
             colors = surfaceCardColors,
+            shape = GlassShapeLarge,
+            border = glassBorderStroke,
         ) {
             Row(
                 modifier =

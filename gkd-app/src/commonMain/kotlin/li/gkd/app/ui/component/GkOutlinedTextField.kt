@@ -50,8 +50,14 @@ fun GkOutlinedTextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
     interactionSource: MutableInteractionSource? = null,
-    shape: Shape = OutlinedTextFieldDefaults.shape,
-    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+    shape: Shape = GlassShapeSmall,
+    colors: TextFieldColors =
+        OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = glassFillColor,
+            unfocusedContainerColor = glassFillColor,
+            disabledContainerColor = glassFillColor,
+            errorContainerColor = glassFillColor,
+        ),
     contentPadding: PaddingValues = OutlinedTextFieldDefaults.contentPadding(),
 ) {
     @Suppress("NAME_SHADOWING")

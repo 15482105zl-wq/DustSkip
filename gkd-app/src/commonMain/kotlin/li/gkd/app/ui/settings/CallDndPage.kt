@@ -55,6 +55,8 @@ import kotlinx.coroutines.delay
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
+import li.gkd.app.ui.component.glassFillColor
+import li.gkd.app.ui.component.glassSurface
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
@@ -163,7 +165,7 @@ fun CallDndPage() {
                     Modifier.fillMaxWidth()
                         .padding(horizontal = itemHorizontalPadding)
                         .padding(top = 16.dp),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = homeCardColors,
                 border = homeCardBorder,
             ) {
@@ -297,7 +299,7 @@ fun CallDndPage() {
                         modifier =
                             Modifier.clip(RoundedCornerShape(50))
                                 .background(
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    glassFillColor,
                                 )
                                 .border(
                                     1.dp,
@@ -458,7 +460,7 @@ fun CallDndPage() {
             Card(
                 modifier =
                     Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = homeCardColors,
                 border = homeCardBorder,
             ) {
@@ -502,7 +504,7 @@ fun CallDndPage() {
             Card(
                 modifier =
                     Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = homeCardColors,
                 border = homeCardBorder,
             ) {
@@ -532,8 +534,14 @@ fun CallDndPage() {
                             .padding(horizontal = itemHorizontalPadding)
                             .height(60.dp)
                             .alpha(if (busy) 0.5f else 1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .glassSurface(
+                                shape = RoundedCornerShape(18.dp),
+                                fill = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                borderBrush =
+                                    androidx.compose.ui.graphics.SolidColor(
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.40f)
+                                    ),
+                            )
                             .clickable(enabled = !busy) { vm.restore(::showMessage) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
@@ -734,7 +742,7 @@ private fun OptionButton(
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                     if (selected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                     },

@@ -91,6 +91,7 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
+import li.gkd.app.ui.component.glassSurface
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkPullToRefreshBox
@@ -241,9 +242,7 @@ private fun TodayCircle(
                     scaleX = pulseScale.value
                     scaleY = pulseScale.value
                 }
-                .clip(CircleShape)
-                .background(homeCardColors.containerColor)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .glassSurface(CircleShape)
                 .semantics(mergeDescendants = true) {
                     this.onClick(label = actionLogLabel, action = null)
                 }
@@ -331,13 +330,7 @@ private fun StatusCapsule(
         )
     Row(
         modifier =
-            Modifier.clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant,
-                    RoundedCornerShape(50),
-                )
+            Modifier.glassSurface(RoundedCornerShape(50))
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -868,7 +861,7 @@ private fun Last7DaysCard(
         )
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = homeCardColors,
         border = homeCardBorder,
     ) {
@@ -1015,7 +1008,7 @@ private fun FeatureSquareShell(
                 .semantics(mergeDescendants = true) {
                     this.onClick(label = title, action = null)
                 },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = homeCardColors,
         border = homeCardBorder,
         interactionSource = interactionSource,
@@ -1183,7 +1176,7 @@ private fun PermissionWorkModeBar(
     val workModeText = stringResource(Res.string.work_mode_title) + " · " + modeName + " ›"
     Card(
         modifier = Modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = homeCardColors,
         border = homeCardBorder,
     ) {

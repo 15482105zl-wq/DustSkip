@@ -56,7 +56,7 @@ fun GkRuleListItem(
     val containerColor by
         animateColorAsState(
             targetValue =
-                if (selected || highlighted) MaterialTheme.colorScheme.primaryContainer
+                if (selected || highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
                 else MaterialTheme.colorScheme.surfaceContainer,
             animationSpec = tween(durationMillis = 300),
             label = "Rule card background",
@@ -68,6 +68,7 @@ fun GkRuleListItem(
             CardDefaults.cardColors(
                 containerColor = containerColor,
             ),
+        border = glassBorderStroke,
     ) {
         Row(
             modifier =
