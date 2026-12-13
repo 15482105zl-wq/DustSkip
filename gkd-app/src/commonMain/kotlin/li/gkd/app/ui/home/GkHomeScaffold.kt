@@ -63,6 +63,7 @@ fun GkHomeScaffold(
                         Column(
                             modifier =
                                 Modifier.weight(1f)
+                                    .padding(horizontal = 4.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(
                                         if (selected) {
