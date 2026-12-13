@@ -12,6 +12,14 @@
     <string name="today_saved_label">You saved about</string>
     <string name="today_saved_seconds">%1$s seconds</string>
     <string name="today_saved_minutes">%1$s minutes</string>
+    <string name="home_today_skipped">Skipped today</string>
+    <string name="today_saved_hours">%1$s hours</string>
+    <string name="home_voice_status_running">Notification reading is on</string>
+    <string name="home_voice_status_off">Notification reading is off</string>
+    <string name="home_call_dnd_status_off">Off · callers will hear that your phone is off or unavailable, while you keep using the internet and WeChat as usual</string>
+    <string name="home_call_dnd_status_on">On · callers cannot reach you now</string>
+    <string name="home_call_dnd_status_on_auto">On · callers cannot reach you now, turns off automatically at %1$s</string>
+    <string name="home_call_dnd_status_pending">Pending restore · call restrictions are not restored yet, tap here to restore</string>
     <string name="home_today_skipped_label">Ads skipped today</string>
     <string name="home_today_skipped_unit">times</string>
     <string name="home_status_on">On</string>
