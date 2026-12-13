@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -568,7 +569,7 @@ fun dashboardPage(
                     40.dp +
                     (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
-            fun fits() = totalHeight() <= availHeight
+            fun fits() = totalHeight() <= availHeight - 16.dp
             // a. 功能列表每行最小高度 98 缩到 84，只省够为止。
             while (!fits() && rowMinHeight > 84.dp) {
                 rowMinHeight = maxOf(84.dp, rowMinHeight - 2.dp)
@@ -1141,7 +1142,7 @@ private fun HomeFeatureList(
                 title = stringResource(Res.string.call_dnd_title),
                 status = callStatus.first,
                 statusColor = callStatus.second,
-                statusMaxLines = 2,
+                statusMaxLines = 3,
                 onClick = onOpenCallDnd,
             ) {
                 GkIcon(
@@ -1226,6 +1227,7 @@ private fun HomeFeatureRow(
                         fontSize = 13.sp,
                         lineHeight = 16.sp,
                         maxLines = statusMaxLines,
+                        overflow = TextOverflow.Ellipsis,
                         color = state.second ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -1235,6 +1237,7 @@ private fun HomeFeatureRow(
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     maxLines = statusMaxLines,
+                    overflow = TextOverflow.Ellipsis,
                     color = statusColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
