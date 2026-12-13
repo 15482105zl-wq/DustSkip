@@ -3,7 +3,10 @@ package li.gkd.app.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -14,7 +17,19 @@ fun GkTheme(
     typography: Typography = Typography(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(colorScheme = colorScheme.animation(), typography = typography, content = content)
+    MaterialTheme(
+        colorScheme = colorScheme.animation(),
+        typography = typography,
+        shapes =
+            Shapes(
+                extraSmall = RoundedCornerShape(8.dp),
+                small = RoundedCornerShape(16.dp),
+                medium = RoundedCornerShape(16.dp),
+                large = RoundedCornerShape(24.dp),
+                extraLarge = RoundedCornerShape(28.dp),
+            ),
+        content = content,
+    )
 }
 
 @Composable

@@ -1,6 +1,8 @@
 package li.gkd.app.ui.component
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.MaterialTheme
@@ -20,12 +22,13 @@ fun GkScaffold(
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     floatingActionButtonPosition: FabPosition = FabPosition.End,
-    containerColor: Color = MaterialTheme.colorScheme.background,
+    containerColor: Color = Color.Transparent,
     contentColor: Color = contentColorFor(containerColor),
     contentWindowInsets: WindowInsets =
         LocalEditorWindowInsets.current ?: ScaffoldDefaults.contentWindowInsets,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    Box(modifier = Modifier.fillMaxSize().glassBackground()) {
     Scaffold(
         modifier,
         topBar,
@@ -38,4 +41,5 @@ fun GkScaffold(
         contentWindowInsets,
         content,
     )
+    }
 }

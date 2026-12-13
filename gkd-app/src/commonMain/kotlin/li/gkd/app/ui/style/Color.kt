@@ -14,11 +14,11 @@ import li.songe.json5.Json5SyntaxKind
 val surfaceCardColors: CardColors
     @Composable
     get() =
-        // 绿色磨砂：填充深色白 0.10、浅色白 0.60，与首页卡片同款。
+        // 液态玻璃：填充深色白 0.08、浅色白 0.55，与玻璃卡片同款。
         if (LocalDarkTheme.current) {
-            CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.10f))
+            CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.08f))
         } else {
-            CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.60f))
+            CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.55f))
         }
 
 private fun getDarkJson5SyntaxColor(kind: Json5SyntaxKind): Color =
