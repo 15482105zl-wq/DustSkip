@@ -28,9 +28,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -525,8 +528,9 @@ fun dashboardPage(
         ) {
             // 首页按设计图固定尺寸从上往下排，不用 SpaceEvenly、不用百分比。
             // 整个内容区字体缩放最大按 1.1 倍；仍然放不下时按顺序一点点省：
-            // 圆圈 176→150、方块 140→124、柱子 56→40、块间距 14→8、
+            // 圆圈 176→150、柱子 56→40、块间距 14→8、
             // 隐藏工作模式小字、隐藏说明行；都省完才允许滚动。
+            // 方块高度按内容撑高（最小 140dp），不能缩、不能小于内容需要的高度。
             // 近 7 天卡片绝不隐藏，最后一行距底部导航至少 12dp。
             val availHeight = maxHeight
             val contentWidth = minOf(maxWidth - 40.dp, 480.dp)
@@ -577,8 +581,12 @@ fun dashboardPage(
                     52.dp +
                     (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
+            // 方块高度估算按内容实际需要算：内边距 24 + 图标 32 + 间距 6
+            // + 标题行 18 + 间距 2 + 状态行 15 + 开关上方至少 8 + 开关 26，
+            // 文字行随字体缩放（封顶 1.1 倍），最小 140dp。
+            val squareHeight =
+                maxOf(140.dp, 98.dp + 33.dp * fontScale)
             var circleSize = 176.dp
-            var squareHeight = 140.dp
             var barHeight = 56.dp
             var blockGap = 14.dp
             var showHintLine = callDndSnapshot.state == CallDndFeatureState.Off
@@ -590,21 +598,17 @@ fun dashboardPage(
             while (!fits() && circleSize > 150.dp) {
                 circleSize = maxOf(150.dp, circleSize - 8.dp)
             }
-            // b. 三个方块高度 140 缩到 124，每次 4dp。
-            while (!fits() && squareHeight > 124.dp) {
-                squareHeight = maxOf(124.dp, squareHeight - 4.dp)
-            }
-            // c. 近 7 天柱子高度 56 缩到 40，每次 4dp。
+            // b. 近 7 天柱子高度 56 缩到 40，每次 4dp。
             while (!fits() && barHeight > 40.dp) {
                 barHeight = maxOf(40.dp, barHeight - 4.dp)
             }
-            // d. 各块间距 14 缩到 8，每次 1dp。
+            // c. 各块间距 14 缩到 8，每次 1dp。
             while (!fits() && blockGap > 8.dp) {
                 blockGap = maxOf(8.dp, blockGap - 1.dp)
             }
-            // e. 隐藏信息条下面的小字。
+            // d. 隐藏信息条下面的小字。
             if (!fits()) showWorkHint = false
-            // f. 隐藏方块下面的说明行。
+            // e. 隐藏方块下面的说明行。
             if (!fits()) showHintLine = false
             val scrollable = !fits()
 
@@ -722,8 +726,10 @@ fun dashboardPage(
                         // 三个方块 + 说明行，内部间距 10dp。
                         HomeEntrance(index = 2, play = playEntrance) {
                           Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // 方块不写死高度：Row 按最高的那块撑高，三块一样高，
+                            // 每块最小 140dp，开关永远压不到状态文字。
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 // 跳广告：警告状态压缩成短文案用警告色显示，不丢原来的提示。
@@ -738,7 +744,6 @@ fun dashboardPage(
                                     }
                                 FeatureSquare(
                                     modifier = Modifier.weight(1f),
-                                    height = squareHeight,
                                     imageVector = GkIcons.SkipNext,
                                     title = stringResource(Res.string.skip_ads_title),
                                     status = skipStatus.first,
@@ -776,7 +781,6 @@ fun dashboardPage(
                                     }
                                 FeatureSquare(
                                     modifier = Modifier.weight(1f),
-                                    height = squareHeight,
                                     imageVector = GkIcons.VolumeUp,
                                     title = stringResource(Res.string.voice_notify_title),
                                     status = voiceStatus.first,
@@ -802,7 +806,6 @@ fun dashboardPage(
                                 )
                                 CallDndSquare(
                                     modifier = Modifier.weight(1f),
-                                    height = squareHeight,
                                     snapshot = callDndSnapshot,
                                     animationsEnabled = animationsEnabled,
                                     onClick = { mainVm.navigator.navigate(CallDndRoute) },
@@ -943,8 +946,14 @@ private fun Last7DaysCard(
                 Text(
                     text = rightParts.joinToString(" · "),
                     fontSize = 13.sp,
+                    autoSize =
+                        TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 13.sp),
                     lineHeight = 16.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.End,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
             }
             Row(
@@ -1051,7 +1060,6 @@ private fun DashboardWarningCard(
 @Composable
 private fun FeatureSquareShell(
     modifier: Modifier,
-    height: Dp,
     imageVector: ImageVector,
     title: String,
     status: String,
@@ -1070,7 +1078,7 @@ private fun FeatureSquareShell(
         )
     Card(
         modifier =
-            modifier.height(height)
+            modifier.fillMaxHeight().heightIn(min = 140.dp)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
@@ -1084,35 +1092,41 @@ private fun FeatureSquareShell(
         interactionSource = interactionSource,
         onClick = onClick,
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // 图标连底色圆圈共 36dp：内边距 6dp + 图标 24dp。
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            // 图标连底色圆圈共 32dp：内边距 4dp + 图标 24dp。
             GkIcon(
                 imageVector = imageVector,
                 modifier =
                     Modifier.clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(6.dp)
+                        .padding(4.dp)
                         .size(24.dp),
                 tint = MaterialTheme.colorScheme.primary,
                 contentDescription = null,
             )
+            Spacer(Modifier.height(6.dp))
+            // 标题一行，放不下自动缩小，绝不截断。
             Text(
                 text = title,
                 fontSize = 15.sp,
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 15.sp),
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = status,
                 fontSize = 12.sp,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp),
+                lineHeight = 15.sp,
                 maxLines = 1,
                 softWrap = false,
                 color = statusColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // 开关和状态文字之间至少留 8dp，剩余空间把开关顶到最底部，永远不重叠。
+            Spacer(Modifier.height(8.dp))
             Spacer(modifier = Modifier.weight(1f))
             bottom()
         }
@@ -1123,7 +1137,6 @@ private fun FeatureSquareShell(
 @Composable
 private fun FeatureSquare(
     modifier: Modifier,
-    height: Dp,
     imageVector: ImageVector,
     title: String,
     status: String,
@@ -1134,7 +1147,6 @@ private fun FeatureSquare(
 ) {
     FeatureSquareShell(
         modifier = modifier,
-        height = height,
         imageVector = imageVector,
         title = title,
         status = status,
@@ -1142,15 +1154,15 @@ private fun FeatureSquare(
         animationsEnabled = animationsEnabled,
         onClick = { onCheckedChange(!checked) },
     ) {
-        // 开关占 48×28dp：Material 开关本体 52×32dp，缩放贴合设计尺寸。
-        Box(Modifier.size(width = 48.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+        // 开关占 44×26dp：Material 开关本体 52×32dp，缩放贴合设计尺寸。
+        Box(Modifier.size(width = 44.dp, height = 26.dp), contentAlignment = Alignment.Center) {
             GkSwitch(
                 checked = checked,
                 onCheckedChange = null,
                 modifier =
                     Modifier.graphicsLayer {
-                        scaleX = 48f / 52f
-                        scaleY = 28f / 32f
+                        scaleX = 44f / 52f
+                        scaleY = 26f / 32f
                     },
             )
         }
@@ -1161,7 +1173,6 @@ private fun FeatureSquare(
 @Composable
 private fun CallDndSquare(
     modifier: Modifier,
-    height: Dp,
     snapshot: CallDndUiSnapshot,
     animationsEnabled: Boolean,
     onClick: () -> Unit,
@@ -1178,7 +1189,6 @@ private fun CallDndSquare(
         }
     FeatureSquareShell(
         modifier = modifier,
-        height = height,
         imageVector = GkIcons.PhoneDisabled,
         title = stringResource(Res.string.call_dnd_title),
         status = status.first,
@@ -1189,6 +1199,7 @@ private fun CallDndSquare(
         Text(
             text = stringResource(Res.string.home_go_settings),
             fontSize = 13.sp,
+            lineHeight = 16.sp,
             maxLines = 1,
             softWrap = false,
             color = MaterialTheme.colorScheme.primary,
