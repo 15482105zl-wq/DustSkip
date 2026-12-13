@@ -40,30 +40,30 @@ import li.gkd.app.ui.share.LocalDarkTheme
 val GlassShapeLarge = RoundedCornerShape(24.dp)
 val GlassShapeSmall = RoundedCornerShape(16.dp)
 
-/** 玻璃填充：浅色白 55%，深色白 8%。 */
+/** 玻璃填充：浅色白 38%，深色白 12%，比之前更透。 */
 val glassFillColor: Color
-    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.08f else 0.55f)
+    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.12f else 0.38f)
 
-/** 玻璃亮边：左上亮、右下淡的 1dp 渐变边框。 */
+/** 玻璃亮边：左上亮、右下淡的 1.5dp 渐变边框，亮度加重。 */
 val glassBorderBrush: Brush
     @Composable
     get() =
         if (LocalDarkTheme.current) {
             Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.06f))
+                listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.15f))
             )
         } else {
             Brush.linearGradient(
-                listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.10f))
+                listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.25f))
             )
         }
 
 val glassBorderStroke: BorderStroke
-    @Composable get() = BorderStroke(1.dp, glassBorderBrush)
+    @Composable get() = BorderStroke(1.5.dp, glassBorderBrush)
 
-/** 列表分隔线：浅色白 20%，深色白 10%。 */
+/** 列表分隔线：浅色白 35%，深色白 18%。 */
 val glassDividerColor: Color
-    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.10f else 0.20f)
+    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.18f else 0.35f)
 
 /**
  * 给已有容器套玻璃质感：柔和投影（仅浅色）、半透明填充、渐变亮边、顶部内侧高光线。
@@ -80,30 +80,27 @@ fun Modifier.glassSurface(
     val brush = borderBrush ?: glassBorderBrush
     return this
         .then(
-            if (isDark) {
-                Modifier
-            } else {
-                Modifier.shadow(
-                    elevation = 6.dp,
-                    shape = shape,
-                    ambientColor = Color.Black.copy(alpha = 0.08f),
-                    spotColor = Color.Black.copy(alpha = 0.08f),
-                )
-            }
+            Modifier.shadow(
+                elevation = if (isDark) 8.dp else 12.dp,
+                shape = shape,
+                ambientColor =
+                    Color.Black.copy(alpha = if (isDark) 0.35f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.16f),
+            )
         )
         .clip(shape)
         .background(fillColor)
-        .border(1.dp, brush, shape)
+        .border(1.5.dp, brush, shape)
         .drawWithContent {
             drawContent()
             // 顶部内侧 1dp 高光线，两端按圆角内缩。
             val inset = 24.dp.toPx()
             if (size.width > inset * 2) {
                 drawLine(
-                    color = Color.White.copy(alpha = 0.30f),
+                    color = Color.White.copy(alpha = if (isDark) 0.40f else 0.55f),
                     start = Offset(inset, 1.dp.toPx()),
                     end = Offset(size.width - inset, 1.dp.toPx()),
-                    strokeWidth = 1.dp.toPx(),
+                    strokeWidth = 1.5.dp.toPx(),
                 )
             }
         }
@@ -160,14 +157,14 @@ fun Modifier.glassBackground(): Modifier {
             brush =
                 Brush.verticalGradient(
                     if (isDark) {
-                        listOf(Color(0xFF06100C), Color(0xFF0B2218))
+                        listOf(Color(0xFF04120C), Color(0xFF0E2E20))
                     } else {
-                        listOf(Color(0xFFEAF7EF), Color(0xFFCFEFDD))
+                        listOf(Color(0xFFDFF5E7), Color(0xFFB9EAD0))
                     }
                 )
         )
-        val blobAlpha = if (isDark) 0.25f else 0.35f
-        val radius = 280.dp.toPx() / 2 + 80.dp.toPx()
+        val blobAlpha = if (isDark) 0.40f else 0.55f
+        val radius = 320.dp.toPx() / 2 + 100.dp.toPx()
         fun blob(color: Color, center: Offset) {
             drawCircle(
                 brush =
@@ -209,7 +206,7 @@ fun GlassPrimaryButton(
                     brush =
                         Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.20f),
+                                Color.White.copy(alpha = 0.35f),
                                 Color.Transparent,
                             ),
                             startY = 0f,
@@ -258,13 +255,13 @@ fun GlassSecondaryButton(
 fun glassSwitchColors(): SwitchColors {
     val isDark = LocalDarkTheme.current
     return SwitchDefaults.colors(
-        checkedThumbColor = Color.White.copy(alpha = 0.90f),
+        checkedThumbColor = Color.White.copy(alpha = 0.95f),
         checkedTrackColor = MaterialTheme.colorScheme.primary,
-        checkedBorderColor = Color.White.copy(alpha = if (isDark) 0.35f else 0.80f),
+        checkedBorderColor = Color.White.copy(alpha = if (isDark) 0.55f else 0.95f),
         checkedIconColor = MaterialTheme.colorScheme.primary,
-        uncheckedThumbColor = Color.White.copy(alpha = 0.90f),
+        uncheckedThumbColor = Color.White.copy(alpha = 0.95f),
         uncheckedTrackColor = glassFillColor,
-        uncheckedBorderColor = Color.White.copy(alpha = if (isDark) 0.20f else 0.60f),
+        uncheckedBorderColor = Color.White.copy(alpha = if (isDark) 0.35f else 0.80f),
         uncheckedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

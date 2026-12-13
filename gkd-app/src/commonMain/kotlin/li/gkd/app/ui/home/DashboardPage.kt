@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -93,6 +95,7 @@ import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
+import org.jetbrains.compose.resources.painterResource
 import li.gkd.app.rule.RuleGroupSummary
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
@@ -550,10 +553,11 @@ fun dashboardPage(
                 (if (showBanner) 68.dp + 14.dp else 0.dp) +
                     (if (remainingPermissions > 0) 88.dp + 14.dp else 0.dp) +
                     (if (warningTitle != null) 104.dp + 14.dp else 0.dp)
-            // 主卡高估算：内边距 40 + 第一行 58 + 块间距 18 + 分隔线 1
-            // + 块间距 18 + 最后一行（标签 16 + 数字 40，随字体缩放）。
-            val mainCardHeight =
-                40.dp + maxOf(58.dp, 40.dp * fontScale) + 37.dp + 56.dp * fontScale
+            // 主卡高估算：内边距 40 + 图标 112 + 间距 12
+            // + 状态/订阅两行（22 + 4 + 16，随字体缩放）+ 间距 14
+            // + 分隔线 1 + 间距 14 + 最后一行（标签 16 + 数字 32，随字体缩放）。
+            // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
+            val mainCardHeight = 193.dp + 90.dp * fontScale
             var rowMinHeight = 98.dp
             var gapTop = 14.dp
             var gapMiddle = 20.dp
@@ -835,8 +839,9 @@ fun dashboardPage(
 }
 
 /**
- * 首页主卡：左边 D 圆标 + 状态/订阅两行，分隔线下面左边今日跳过、
- * 右边帮你省下约多少时间。省时按今日跳过次数 × 3 秒估算，
+ * 首页主卡：应用图标居中放大，下面状态/订阅两行居中，分隔线下面
+ * 左右两半各自居中：今日跳过、帮你省下约多少时间。
+ * 省时按今日跳过次数 × 3 秒估算，
  * 软件里没有现成的省时数据（heroSub 是订阅数据，不是省时）。
  */
 @Composable
@@ -903,95 +908,77 @@ private fun HomeMainCard(
         shape = RoundedCornerShape(22.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(
+                painter = painterResource(Res.drawable.app_icon),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(112.dp),
+            )
+            Spacer(Modifier.height(12.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
                     modifier =
-                        Modifier.size(58.dp)
-                            .border(
-                                2.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.60f),
-                                CircleShape,
-                            ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "D",
-                        fontSize = 30.sp,
-                        lineHeight = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontStyle = FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.size(9.dp)
-                                    .alpha(if (breathing) dotAlpha else 1f)
-                                    .clip(CircleShape)
-                                    .background(dotColor),
-                        )
-                        Text(
-                            text = status,
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            autoSize =
-                                TextAutoSize.StepBased(
-                                    minFontSize = 13.sp,
-                                    maxFontSize = 16.sp,
-                                ),
-                            color =
-                                if (warning) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    if (subscriptionLine != null) {
-                        Text(
-                            text = subscriptionLine,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            autoSize =
-                                TextAutoSize.StepBased(
-                                    minFontSize = 11.sp,
-                                    maxFontSize = 13.sp,
-                                ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                        Modifier.size(9.dp)
+                            .alpha(if (breathing) dotAlpha else 1f)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                )
+                Text(
+                    text = status,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize =
+                        TextAutoSize.StepBased(
+                            minFontSize = 14.sp,
+                            maxFontSize = 18.sp,
+                        ),
+                    color =
+                        if (warning) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface,
+                )
             }
+            if (subscriptionLine != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subscriptionLine,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize =
+                        TextAutoSize.StepBased(
+                            minFontSize = 11.sp,
+                            maxFontSize = 13.sp,
+                        ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
             Box(
                 Modifier.fillMaxWidth().height(1.dp).background(glassDividerColor)
             )
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 点今日跳过这一块进动作记录页，和原来点大圆圈同一页。
                 Column(
                     modifier =
-                        Modifier.clickable(onClick = onOpenActionLog)
+                        Modifier.weight(1f)
+                            .clickable(onClick = onOpenActionLog)
                             .semantics(mergeDescendants = true) {
                                 this.onClick(action = null)
                             },
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
                         text = stringResource(Res.string.home_today_skipped),
@@ -1007,12 +994,12 @@ private fun HomeMainCard(
                             text = if (countValue == null) "—" else animatedCount.toString(),
                             style =
                                 LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                            fontSize = 40.sp,
-                            lineHeight = 40.sp,
+                            fontSize = 32.sp,
+                            lineHeight = 32.sp,
                             autoSize =
                                 TextAutoSize.StepBased(
                                     minFontSize = 24.sp,
-                                    maxFontSize = 40.sp,
+                                    maxFontSize = 32.sp,
                                 ),
                             maxLines = 1,
                             softWrap = false,
@@ -1026,7 +1013,7 @@ private fun HomeMainCard(
                             style =
                                 LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
                             fontSize = 18.sp,
-                            lineHeight = 40.sp,
+                            lineHeight = 32.sp,
                             maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.SemiBold,
@@ -1034,7 +1021,13 @@ private fun HomeMainCard(
                         )
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Box(
+                    Modifier.width(1.dp).height(50.dp).background(glassDividerColor)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
                         text = stringResource(Res.string.today_saved_label),
                         style = LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
