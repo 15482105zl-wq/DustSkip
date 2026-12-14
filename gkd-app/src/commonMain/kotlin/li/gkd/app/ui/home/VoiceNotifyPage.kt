@@ -151,10 +151,16 @@ fun voiceNotifyPage(): ScaffoldExt {
                             .padding(itemVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // 状态图标随状态变：运行中亮绿，暂停/未授权/启动中变灰。
                     GkIcon(
                         imageVector = GkIcons.VolumeUp,
                         modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint =
+                            if (isRunning && !isSuspended) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         contentDescription = null,
                     )
                     Spacer(modifier = Modifier.width(itemHorizontalPadding))

@@ -149,6 +149,13 @@ private val LightColorScheme =
 		surfaceContainerLowest = Color.White,
 		outline = Color(0xFF8AA892),
 		outlineVariant = Color(0xFFC4D8C9),
+		error = Color(0xFFB3261E),
+		onError = Color.White,
+		errorContainer = Color(0xFFF9DEDC),
+		onErrorContainer = Color(0xFF410E0B),
+		inverseSurface = Color(0xFF0F2A1D),
+		inverseOnSurface = Color(0xFFE8F5EC),
+		inversePrimary = Color(0xFF86EFAC),
 	)
 
 private val DarkColorScheme =
@@ -178,6 +185,13 @@ private val DarkColorScheme =
 		surfaceContainerLowest = Color(0xFF050F0A),
 		outline = Color(0xFF2E4B3C),
 		outlineVariant = Color(0xFF1D3327),
+		error = Color(0xFFF2B8B5),
+		onError = Color(0xFF601410),
+		errorContainer = Color(0xFF8C1D18),
+		onErrorContainer = Color(0xFFF9DEDC),
+		inverseSurface = Color(0xFFE8F5EC),
+		inverseOnSurface = Color(0xFF0F2A1D),
+		inversePrimary = Color(0xFF166534),
 	)
 
 @Composable

@@ -6,16 +6,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,8 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,9 +47,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,8 +62,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.onClick
@@ -79,7 +71,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -190,198 +181,6 @@ private fun HomeEntrance(index: Int, play: Boolean, content: @Composable () -> U
     }
 }
 
-/**
- * 首页大圆圈：今日跳过数字居中，底色和下面三个方块同一种卡片色，
- * 外圈细轨道线加绿色弧线只作装饰，不表示任何目标进度。
- * 点圆圈进动作记录，和原来点“今日跳过”去的是同一页。
- */
-@Composable
-private fun TodayCircle(
-    circleSize: Dp,
-    todayCount: Loadable<Int>,
-    animationsEnabled: Boolean,
-    onOpenActionLog: () -> Unit,
-) {
-    val countValue = (todayCount as? Loadable.Ready)?.value
-    val actionLogLabel = stringResource(Res.string.action_log_open)
-    val arcColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.outlineVariant
-
-    var countTarget by remember {
-        mutableIntStateOf(if (animationsEnabled) 0 else countValue ?: 0)
-    }
-    LaunchedEffect(countValue) {
-        if (countValue != null) countTarget = countValue
-    }
-    val animatedCount by
-        animateIntAsState(
-            targetValue = countTarget,
-            animationSpec =
-                if (animationsEnabled) tween(700, easing = FastOutSlowInEasing) else snap(),
-            label = "todayCount",
-        )
-    val countText = if (countValue == null) "—" else animatedCount.toString()
-
-    var arcTarget by remember { mutableFloatStateOf(if (animationsEnabled) 0f else 1f) }
-    LaunchedEffect(Unit) { arcTarget = 1f }
-    val arcProgress by
-        animateFloatAsState(
-            targetValue = arcTarget,
-            animationSpec =
-                if (animationsEnabled) tween(900, easing = FastOutSlowInEasing) else snap(),
-            label = "todayArc",
-        )
-
-    // 应用开着时又跳过一次：圆圈轻轻放大再回弹一次。
-    val pulseScale = remember { Animatable(1f) }
-    var previousCount by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(countValue) {
-        val previous = previousCount
-        if (animationsEnabled && previous != null && countValue != null && countValue > previous) {
-            pulseScale.animateTo(1.03f, tween(120, easing = FastOutSlowInEasing))
-            pulseScale.animateTo(1f, spring())
-        }
-        previousCount = countValue
-    }
-
-    // 圆圈内文字不跟系统字体放大，缩放最大按 1.1 倍算，避免压住绿弧。
-    val density = LocalDensity.current
-    CompositionLocalProvider(
-        LocalDensity provides Density(density.density, minOf(density.fontScale, 1.1f))
-    ) {
-    Box(
-        modifier =
-            Modifier.size(circleSize)
-                .graphicsLayer {
-                    scaleX = pulseScale.value
-                    scaleY = pulseScale.value
-                }
-                .glassSurface(CircleShape)
-                .semantics(mergeDescendants = true) {
-                    this.onClick(label = actionLogLabel, action = null)
-                }
-                .clickable(onClick = onOpenActionLog),
-        contentAlignment = Alignment.Center,
-    ) {
-        // 绿弧宽 6dp、扫过 288°，起点 -100°，缺口在左上（按设计图）；
-        // 底下先画一圈完整的 2dp 细轨道线。
-        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-            drawArc(
-                color = trackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = arcColor,
-                startAngle = -100f,
-                sweepAngle = 288f * arcProgress,
-                useCenter = false,
-                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-        // 文字列宽 0.62D、几何居中于圆心；三行固定字号 13/60/14sp，
-        // lineHeightStyle 上下裁剪，保证三行整体在圆心上下对称。
-        val circleLineHeightStyle =
-            LineHeightStyle(
-                alignment = LineHeightStyle.Alignment.Center,
-                trim = LineHeightStyle.Trim.Both,
-            )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(circleSize * 0.62f),
-        ) {
-            Text(
-                text = stringResource(Res.string.home_today_skipped_label),
-                style = LocalTextStyle.current.copy(lineHeightStyle = circleLineHeightStyle),
-                fontSize = 13.sp,
-                lineHeight = 16.sp,
-                maxLines = 1,
-                softWrap = false,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = countText,
-                style = LocalTextStyle.current.copy(lineHeightStyle = circleLineHeightStyle),
-                fontSize = 60.sp,
-                lineHeight = 60.sp,
-                // 一行显示、放不下自动缩小，绝不折行把各位数字叠起来。
-                autoSize =
-                    TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 60.sp),
-                maxLines = 1,
-                softWrap = false,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(Res.string.home_today_skipped_unit),
-                style = LocalTextStyle.current.copy(lineHeightStyle = circleLineHeightStyle),
-                fontSize = 14.sp,
-                lineHeight = 17.sp,
-                maxLines = 1,
-                softWrap = false,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-    }
-}
-
-/** 状态小胶囊：沿用原来的状态判断和颜色，运行中绿点缓慢呼吸。 */
-@Composable
-private fun StatusCapsule(
-    status: String,
-    serviceEnabled: Boolean,
-    warning: Boolean,
-    animationsEnabled: Boolean,
-) {
-    val dotColor =
-        when {
-            warning -> MaterialTheme.colorScheme.error
-            serviceEnabled -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.outline
-        }
-    val breathing = animationsEnabled && serviceEnabled && !warning
-    val transition = rememberInfiniteTransition(label = "statusDot")
-    val dotAlpha by
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = if (breathing) 0.4f else 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(800, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "statusDotAlpha",
-        )
-    Row(
-        modifier =
-            Modifier.glassSurface(RoundedCornerShape(50))
-                .padding(horizontal = 16.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier =
-                Modifier.size(8.dp)
-                    .alpha(if (breathing) dotAlpha else 1f)
-                    .clip(CircleShape)
-                    .background(dotColor),
-        )
-        Text(
-            text = status,
-            style = MaterialTheme.typography.bodyMedium,
-            color =
-                if (warning) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
 
 @Composable
 fun dashboardPage(
@@ -537,8 +336,8 @@ fun dashboardPage(
         ) {
             // 首页紧凑列表：主卡、功能列表、胶囊三块固定尺寸从上往下排，
             // 多出来的高度平均分成三份空隙（主卡上面、主卡和列表之间、
-            // 列表和胶囊之间），每份最少 14dp；放不下先把功能行最小高度
-            // 98 缩到 84，再把空隙缩到 10，再隐藏工作模式小字，
+            // 列表和胶囊之间），每份最少 14dp；功能行最小高度 84dp，
+            // 放不下先把空隙缩到 10，再隐藏工作模式小字，
             // 都不够才允许滚动。整个内容区字体缩放最大按 1.1 倍。
             val availHeight = maxHeight
             val systemDensity = LocalDensity.current
@@ -557,7 +356,7 @@ fun dashboardPage(
             // + 分隔线 1 + 间距 10 + 最后一行（标签 16 + 数字 26，随字体缩放）。
             // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
             val mainCardHeight = 143.dp + 80.dp * fontScale
-            var rowMinHeight = 98.dp
+            val rowMinHeight = 84.dp
             var gapTop = 14.dp
             var gapMiddle = 20.dp
             var gapBottom = 16.dp
@@ -573,17 +372,13 @@ fun dashboardPage(
                     (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
             fun fits() = totalHeight() <= availHeight - 16.dp
-            // a. 功能列表每行最小高度 98 缩到 84，只省够为止。
-            while (!fits() && rowMinHeight > 84.dp) {
-                rowMinHeight = maxOf(84.dp, rowMinHeight - 2.dp)
-            }
-            // b. 三份空隙一点点缩到 10dp。
+            // a. 三份空隙一点点缩到 10dp。
             while (!fits() && (gapTop > 10.dp || gapMiddle > 10.dp || gapBottom > 10.dp)) {
                 if (gapTop > 10.dp) gapTop = maxOf(10.dp, gapTop - 1.dp)
                 if (gapMiddle > 10.dp) gapMiddle = maxOf(10.dp, gapMiddle - 1.dp)
                 if (gapBottom > 10.dp) gapBottom = maxOf(10.dp, gapBottom - 1.dp)
             }
-            // c. 隐藏工作模式小字。
+            // b. 隐藏工作模式小字。
             if (!fits()) showWorkHint = false
             val scrollable = !fits()
             // 多出来的高度平均分成三份空隙，不拉高块、不在下面留整块空白。
@@ -1299,128 +1094,6 @@ private fun subsUpdatePart(
     )
 }
 
-/**
- * 近 7 天卡片：数据来自 action_log 的 ctime 按天统计，
- * 柱高按 7 天最大值等比，今天最右边亮绿色，其余暗绿色。
- */
-@Composable
-private fun Last7DaysCard(
-    last7Days: Loadable<List<Int>>,
-    heroSubItem: li.gkd.db.SubsItem?,
-    heroSubRaw: li.gkd.app.subscription.RawSubscription?,
-    barHeight: Dp,
-) {
-    val counts = (last7Days as? Loadable.Ready)?.value ?: List(7) { 0 }
-    val maxCount = counts.maxOrNull() ?: 0
-    val weekdayLabels =
-        listOf(
-            Res.string.home_weekday_1,
-            Res.string.home_weekday_2,
-            Res.string.home_weekday_3,
-            Res.string.home_weekday_4,
-            Res.string.home_weekday_5,
-            Res.string.home_weekday_6,
-            Res.string.home_weekday_7,
-        )
-    val today = LocalDate.now()
-    val rightParts =
-        listOfNotNull(
-            stringResource(Res.string.home_last_7_days_total, counts.sum().toString()),
-            subsUpdatePart(heroSubItem, heroSubRaw),
-        )
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = homeCardColors,
-        border = homeCardBorder,
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(Res.string.home_last_7_days),
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = rightParts.joinToString(" · "),
-                    fontSize = 13.sp,
-                    autoSize =
-                        TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 13.sp),
-                    lineHeight = 16.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.End,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth().height(barHeight),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                counts.forEachIndexed { index, count ->
-                    val isToday = index == counts.lastIndex
-                    val fraction = if (maxCount > 0) count.toFloat() / maxCount else 0f
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxSize(),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.width(18.dp)
-                                    .height((barHeight * fraction).coerceAtLeast(4.dp))
-                                    .clip(
-                                        RoundedCornerShape(
-                                            topStart = 4.dp,
-                                            topEnd = 4.dp,
-                                            bottomStart = 2.dp,
-                                            bottomEnd = 2.dp,
-                                        ),
-                                    )
-                                    .background(
-                                        if (isToday) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                        },
-                                    ),
-                        )
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                counts.forEachIndexed { index, _ ->
-                    val date = today.minusDays((counts.lastIndex - index).toLong())
-                    val isToday = index == counts.lastIndex
-                    Text(
-                        text = stringResource(weekdayLabels[date.dayOfWeek.value - 1]),
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                        color =
-                            if (isToday) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun DashboardWarningCard(
@@ -1463,156 +1136,6 @@ private fun DashboardWarningCard(
     }
 }
 
-/** 三个等宽方块共用的外壳：图标、标题、短状态文字，底部放控件。 */
-@Composable
-private fun FeatureSquareShell(
-    modifier: Modifier,
-    imageVector: ImageVector,
-    title: String,
-    status: String,
-    statusColor: Color?,
-    animationsEnabled: Boolean,
-    onClick: () -> Unit,
-    bottom: @Composable () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by
-        animateFloatAsState(
-            targetValue = if (animationsEnabled && pressed) 0.97f else 1f,
-            animationSpec = if (animationsEnabled) spring() else snap(),
-            label = "squarePress",
-        )
-    Card(
-        modifier =
-            modifier.fillMaxHeight().heightIn(min = 140.dp)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-                .semantics(mergeDescendants = true) {
-                    this.onClick(label = title, action = null)
-                },
-        shape = RoundedCornerShape(20.dp),
-        colors = homeCardColors,
-        border = homeCardBorder,
-        interactionSource = interactionSource,
-        onClick = onClick,
-    ) {
-        Column(Modifier.fillMaxSize().padding(12.dp)) {
-            // 图标连底色圆圈共 32dp：内边距 4dp + 图标 24dp。
-            GkIcon(
-                imageVector = imageVector,
-                modifier =
-                    Modifier.clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(4.dp)
-                        .size(24.dp),
-                tint = MaterialTheme.colorScheme.primary,
-                contentDescription = null,
-            )
-            Spacer(Modifier.height(6.dp))
-            // 标题一行，放不下自动缩小，绝不截断。
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 15.sp),
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = status,
-                fontSize = 12.sp,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp),
-                lineHeight = 15.sp,
-                maxLines = 1,
-                softWrap = false,
-                color = statusColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // 开关和状态文字之间至少留 8dp，剩余空间把开关顶到最底部，永远不重叠。
-            Spacer(Modifier.height(8.dp))
-            Spacer(modifier = Modifier.weight(1f))
-            bottom()
-        }
-    }
-}
-
-/** 跳广告、通知朗读方块：底部是开关，行为和原来的开关一样。 */
-@Composable
-private fun FeatureSquare(
-    modifier: Modifier,
-    imageVector: ImageVector,
-    title: String,
-    status: String,
-    statusColor: Color?,
-    animationsEnabled: Boolean,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    FeatureSquareShell(
-        modifier = modifier,
-        imageVector = imageVector,
-        title = title,
-        status = status,
-        statusColor = statusColor,
-        animationsEnabled = animationsEnabled,
-        onClick = { onCheckedChange(!checked) },
-    ) {
-        // 开关占 44×26dp：Material 开关本体 52×32dp，缩放贴合设计尺寸。
-        Box(Modifier.size(width = 44.dp, height = 26.dp), contentAlignment = Alignment.Center) {
-            GkSwitch(
-                checked = checked,
-                onCheckedChange = null,
-                modifier =
-                    Modifier.graphicsLayer {
-                        scaleX = 44f / 52f
-                        scaleY = 26f / 32f
-                    },
-            )
-        }
-    }
-}
-
-/** 来电免打扰方块：整块进入功能页，不放开关，底部显示“去设置 ›”。 */
-@Composable
-private fun CallDndSquare(
-    modifier: Modifier,
-    snapshot: CallDndUiSnapshot,
-    animationsEnabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val status: Pair<String, Color?> =
-        when (snapshot.state) {
-            CallDndFeatureState.On ->
-                stringResource(Res.string.home_status_on) to
-                    MaterialTheme.colorScheme.primary
-            CallDndFeatureState.PendingRestore ->
-                stringResource(Res.string.home_call_dnd_pending) to
-                    MaterialTheme.colorScheme.error
-            else -> stringResource(Res.string.home_status_off) to null
-        }
-    FeatureSquareShell(
-        modifier = modifier,
-        imageVector = GkIcons.PhoneDisabled,
-        title = stringResource(Res.string.call_dnd_title),
-        status = status.first,
-        statusColor = status.second,
-        animationsEnabled = animationsEnabled,
-        onClick = onClick,
-    ) {
-        Text(
-            text = stringResource(Res.string.home_go_settings),
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
-            maxLines = 1,
-            softWrap = false,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
-}
 
 /** 首页权限卡：权限没齐时标题“第一步：开启权限”、副标题“还差 N 项，点这里一步步开启”，点开进引导页。 */
 @Composable
@@ -1656,83 +1179,6 @@ private fun PermissionGuideCard(
     }
 }
 
-/**
- * 横向信息条：左右两格中间细分隔线，左格权限状态（没齐时点击进权限引导），
- * 右格工作模式（点击进工作模式页）。
- */
-@Composable
-private fun PermissionWorkModeBar(
-    permissionsReady: Boolean,
-    automatorMode: AutomatorMode,
-    onOpenPermissions: () -> Unit,
-    onOpenWorkMode: () -> Unit,
-) {
-    val modeName =
-        stringResource(
-            if (automatorMode == AutomatorMode.Automation) Res.string.home_work_mode_automation
-            else Res.string.home_work_mode_a11y_short,
-        )
-    val workModeText = stringResource(Res.string.work_mode_title) + " · " + modeName + " ›"
-    Card(
-        modifier = Modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(18.dp),
-        colors = homeCardColors,
-        border = homeCardBorder,
-    ) {
-        Row(
-            Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier =
-                    Modifier.weight(1f)
-                        .fillMaxSize()
-                        .clickable(onClick = onOpenPermissions),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text =
-                        if (permissionsReady) {
-                            "✓ " + stringResource(Res.string.home_permissions_ready)
-                        } else {
-                            stringResource(Res.string.home_permissions_not_ready)
-                        },
-                    fontSize = 14.sp,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
-                    color =
-                        if (permissionsReady) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Box(
-                modifier =
-                    Modifier.width(1.dp)
-                        .height(28.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-            )
-            Box(
-                modifier =
-                    Modifier.weight(1f)
-                        .fillMaxSize()
-                        .clickable(onClick = onOpenWorkMode),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = workModeText,
-                    fontSize = 14.sp,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
-}
 
 /** Banner label from the recorded slots, falling back to the choice. */
 @Composable
