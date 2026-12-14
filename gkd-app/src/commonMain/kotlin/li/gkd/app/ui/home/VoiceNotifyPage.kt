@@ -61,8 +61,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * 朗读页：开关、选择朗读哪些应用、试听、更多设置。
- * 状态标题/副标题、点按行为照 VN 原版 MainScreen.kt：
- * 运行中点状态行是暂停/激活（toggleSuspend），未授权时点状态行是打开通知使用权设置，
+ * 状态标题/副标题照 VN 原版 MainScreen.kt；暂停/继续用状态卡右侧开关
+ * （开=朗读，关=暂停，toggleSuspend），未授权时点状态行是打开通知使用权设置，
  * 已授权但服务未跑时点状态行只提示等系统绑定（权限已经是开的，不再跳设置页），
  * 长按状态行也是打开通知使用权设置（直达 Intent）。
  * 选应用直接打开 VN 的应用列表，试听按原样发一条测试通知（5 秒后朗读），
@@ -127,18 +127,11 @@ fun voiceNotifyPage(): ScaffoldExt {
                             .combinedClickable(
                                 onClickLabel = statusTitle,
                                 onClick = {
-                                    if (isRunning) {
-                                        if (
-                                            toggleVoiceNotifySuspend() ==
-                                                PlatformResult.Unsupported
-                                        ) {
-                                            ToastUtils.show(
-                                                Res.string.platform_action_unsupported.getSync(),
-                                            )
-                                        }
-                                    } else if (!listenerEnabled) {
+                                    // 运行中暂停/继续只走右侧开关，点卡片不再切换，
+                                    // 免得点开关附近误触卡片把状态又拨回去。
+                                    if (!isRunning && !listenerEnabled) {
                                         openListenerSettings()
-                                    } else {
+                                    } else if (!isRunning) {
                                         ToastUtils.show(
                                             Res.string.voice_notify_status_starting.getSync(),
                                         )
@@ -173,6 +166,27 @@ fun voiceNotifyPage(): ScaffoldExt {
                             text = statusSummary,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // 暂停/继续开关：开=朗读，关=暂停。只在服务运行中显示，
+                    // 未授权/启动中不放拨了没反应的开关。开关位置、标题、图标
+                    // 都由同一组 isRunning/isSuspended 推导，三处一起跟状态走。
+                    if (isRunning) {
+                        Spacer(modifier = Modifier.width(itemHorizontalPadding))
+                        GkSwitch(
+                            checked = !isSuspended,
+                            onCheckedChange = { reading ->
+                                // 只在目标状态和当前状态不一致时才切换，
+                                // 防止状态回流前重复拨动把状态拨反。
+                                if (reading == isSuspended &&
+                                    toggleVoiceNotifySuspend() ==
+                                        PlatformResult.Unsupported
+                                ) {
+                                    ToastUtils.show(
+                                        Res.string.platform_action_unsupported.getSync(),
+                                    )
+                                }
+                            },
                         )
                     }
                 }

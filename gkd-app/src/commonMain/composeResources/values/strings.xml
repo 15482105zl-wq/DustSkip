@@ -880,9 +880,9 @@
     <string name="voice_notify_settings_open">Open notification reading settings</string>
     <string name="voice_notify_short_title">Reading</string>
     <string name="voice_notify_status_disabled">Tap to enable notification access</string>
-    <string name="voice_notify_status_enabled">Tap to pause, long press to open system settings</string>
+    <string name="voice_notify_status_enabled">Long press to open system settings</string>
     <string name="voice_notify_status_starting">Service is starting, please wait</string>
-    <string name="voice_notify_status_suspended">Tap to resume, long press to open system settings</string>
+    <string name="voice_notify_status_suspended">Long press to open system settings</string>
     <string name="voice_notify_stopped">Notification reading is off</string>
     <string name="voice_notify_suspended">Notification reading service is suspended</string>
     <string name="voice_notify_card_paused_title">Notification reading is paused</string>

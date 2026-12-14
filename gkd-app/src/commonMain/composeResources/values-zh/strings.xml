@@ -880,9 +880,9 @@
     <string name="voice_notify_settings_open">打开通知朗读设置</string>
     <string name="voice_notify_short_title">朗读</string>
     <string name="voice_notify_status_disabled">点一下去开启通知使用权</string>
-    <string name="voice_notify_status_enabled">点一下暂停，长按去系统设置</string>
+    <string name="voice_notify_status_enabled">长按去系统设置</string>
     <string name="voice_notify_status_starting">服务正在启动，请稍候</string>
-    <string name="voice_notify_status_suspended">点一下继续，长按去系统设置</string>
+    <string name="voice_notify_status_suspended">长按去系统设置</string>
     <string name="voice_notify_stopped">通知朗读未开启</string>
     <string name="voice_notify_suspended">语音通知服务已暂停</string>
     <string name="voice_notify_card_paused_title">通知朗读已暂停</string>

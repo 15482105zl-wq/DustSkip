@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -52,7 +51,6 @@ import com.google.accompanist.permissions.rememberPermissionState
 import com.judemanutd.autostarter.AutoStartPermissionHelper
 import com.pilot51.voicenotify.AppTheme
 import com.pilot51.voicenotify.NotifyList
-import com.pilot51.voicenotify.PermissionHelper
 import com.pilot51.voicenotify.PermissionHelper.RationaleDialog
 import com.pilot51.voicenotify.PermissionHelper.requestPermission
 import com.pilot51.voicenotify.R
@@ -87,32 +85,7 @@ fun MainScreen(
 	val settingsCombo by vm.configuringSettingsComboState.collectAsState()
 	val phoneStatePermissionState = if (isPreview) null
 		else rememberPermissionState(Manifest.permission.READ_PHONE_STATE)
-	var statusTitle by remember { mutableStateOf("") }
-	var statusSummary by remember { mutableStateOf("") }
-	val statusIntent = remember { PermissionHelper.notificationListenerSettingsIntent }
-	if (isPreview) {
-		statusTitle = stringResource(R.string.service_running)
-		statusSummary = stringResource(R.string.status_summary_notification_access_enabled)
-	}
 	val isRunning by (if (isPreview) MutableStateFlow(false) else Service.isRunning).collectAsState()
-	val isSuspended by (if (isPreview) MutableStateFlow(false) else Service.isSuspendedFlow).collectAsState()
-	if (isSuspended && isRunning) {
-		statusTitle = stringResource(R.string.service_suspended)
-		statusSummary = stringResource(R.string.status_summary_suspended)
-	} else {
-		statusTitle = stringResource(
-			if (isRunning) R.string.service_running else R.string.service_disabled
-		)
-		statusSummary = stringResource(
-			if (NotificationManagerCompat.getEnabledListenerPackages(context)
-				.contains(context.packageName)
-			) {
-				R.string.status_summary_notification_access_enabled
-			} else {
-				R.string.status_summary_notification_access_disabled
-			}
-		)
-	}
 	var showRequireText by remember { mutableStateOf(false) }
 	var showIgnoreText by remember { mutableStateOf(false) }
 	var showIgnoreRepeats by remember { mutableStateOf(false) }
@@ -160,15 +133,6 @@ fun MainScreen(
 			.verticalScroll(rememberScrollState())
 	) {
 		if (settings.isGlobal) {
-			PreferenceRowLink(
-				title = statusTitle,
-				summary = statusSummary,
-				onClick = {
-					if (isRunning) Service.toggleSuspend()
-					else context.startActivity(statusIntent)
-				},
-				onLongClick = { context.startActivity(statusIntent) }
-			)
 			PreferenceRowLink(
 				titleRes = R.string.app_list,
 				summaryRes = R.string.app_list_summary,
