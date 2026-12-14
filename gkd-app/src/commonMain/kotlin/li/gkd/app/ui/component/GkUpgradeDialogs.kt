@@ -2,6 +2,7 @@ package li.gkd.app.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import li.gkd.app.error.displayMessage
 import li.gkd.app.platform.PackageInstallCapability
 import li.gkd.app.resources.*
@@ -250,18 +253,44 @@ private fun UpdateVersionButtons(
     onSnooze: () -> Unit,
     onDownload: () -> Unit,
 ) {
+    // 三按钮等宽一行：默认左右内边距 24dp 会把文字区挤到折行，
+    // 收窄内边距，文字单行不折、放不下自动缩小字号（英文更长、系统字体放大也不折）。
+    val buttonPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedButton(onClick = onIgnore, modifier = Modifier.weight(1f)) {
-            Text(stringResource(Res.string.update_never_prompt))
+        OutlinedButton(
+            onClick = onIgnore,
+            modifier = Modifier.weight(1f),
+            contentPadding = buttonPadding,
+        ) {
+            UpdateButtonText(stringResource(Res.string.update_never_prompt))
         }
-        OutlinedButton(onClick = onSnooze, modifier = Modifier.weight(1f)) {
-            Text(stringResource(Res.string.update_snooze_prompt))
+        OutlinedButton(
+            onClick = onSnooze,
+            modifier = Modifier.weight(1f),
+            contentPadding = buttonPadding,
+        ) {
+            UpdateButtonText(stringResource(Res.string.update_snooze_prompt))
         }
-        Button(onClick = onDownload, modifier = Modifier.weight(1f)) {
-            Text(stringResource(Res.string.update_now))
+        Button(
+            onClick = onDownload,
+            modifier = Modifier.weight(1f),
+            contentPadding = buttonPadding,
+        ) {
+            UpdateButtonText(stringResource(Res.string.update_now))
         }
     }
+}
+
+@Composable
+private fun UpdateButtonText(text: String) {
+    Text(
+        text = text,
+        fontSize = 14.sp,
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp),
+    )
 }

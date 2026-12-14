@@ -75,7 +75,10 @@ import li.gkd.app.util.ToastUtils
 import li.gkd.app.util.copyText
 import org.jetbrains.compose.resources.stringResource
 
-private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/releases"
+private const val SHIZUKU_DOWNLOAD_URL = "https://pan.quark.cn/s/e14531e7f49b"
+
+// 紧急还原红：深浅主题同色实底白字（主题 error 深色下是浅粉底，配白字看不清）。
+private val EmergencyRed = Color(0xFFC62828)
 
 /**
  * 来电免打扰功能页：状态大卡、拦截哪张卡、自动关闭、
@@ -216,6 +219,11 @@ fun CallDndPage() {
                             onClick = { vm.restore(::showMessage) },
                             enabled = buttonEnabled,
                             modifier = Modifier.fillMaxWidth().height(56.dp),
+                            colors =
+                                androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = EmergencyRed,
+                                    contentColor = Color.White,
+                                ),
                         ) {
                             Text(
                                 text =
@@ -562,11 +570,9 @@ fun CallDndPage() {
                             .alpha(if (busy) 0.5f else 1f)
                             .glassSurface(
                                 shape = RoundedCornerShape(18.dp),
-                                fill = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                fill = EmergencyRed,
                                 borderBrush =
-                                    androidx.compose.ui.graphics.SolidColor(
-                                        MaterialTheme.colorScheme.error.copy(alpha = 0.40f)
-                                    ),
+                                    androidx.compose.ui.graphics.SolidColor(EmergencyRed),
                             )
                             .clickable(enabled = !busy) { vm.restore(::showMessage) },
                     verticalAlignment = Alignment.CenterVertically,
@@ -574,7 +580,7 @@ fun CallDndPage() {
                 ) {
                     GkIcon(
                         imageVector = GkIcons.Autorenew,
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = Color.White,
                         contentDescription = null,
                         modifier = Modifier.size(22.dp),
                     )
@@ -583,7 +589,7 @@ fun CallDndPage() {
                         text = stringResource(Res.string.call_dnd_emergency_restore_link),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.error,
+                        color = Color.White,
                     )
                 }
             }

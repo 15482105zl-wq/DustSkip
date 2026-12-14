@@ -93,25 +93,6 @@ class UpdateStatus(
 
     private var versionUrl = ""
 
-    /**
-     * 上次自动/手动检查的时间，落盘保存：只放内存里进程一重启就归零，
-     * 每次冷启动都会判定可查、每次都联网查一次。
-     */
-    private var lastCheckTime: Long = readLastCheckTime()
-
-    private fun readLastCheckTime(): Long =
-        runCatching { storage.read("last_update_check_time.txt")?.trim()?.toLong() }
-            .getOrNull()
-            ?: 0L
-
-    private suspend fun persistLastCheckTime(value: Long) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                storage.writeAtomically("last_update_check_time.txt", value.toString())
-            }
-        }
-    }
-
     private val ignoreMutex = Mutex()
 
     private fun readIgnored(): Set<Int> =
@@ -130,16 +111,11 @@ class UpdateStatus(
             .getOrNull()
             .orEmpty()
 
-    val canRecheck
-        get() = System.currentTimeMillis() - lastCheckTime > 86_400_000L
-
     fun checkUpdate(manual: Boolean = false) {
         if (checkUpdatingFlow.value) return
         checkUpdatingFlow.value = true
         scope.launch {
             try {
-                lastCheckTime = System.currentTimeMillis()
-                persistLastCheckTime(lastCheckTime)
                 val (ignored, snoozed) =
                     if (manual) emptySet<Int>() to emptyMap<Int, Long>()
                     else
@@ -164,10 +140,7 @@ class UpdateStatus(
                 } else if (manual || result.versionCode !in ignored) {
                     val snoozeUntil = snoozed[result.versionCode] ?: 0L
                     if (!manual && System.currentTimeMillis() < snoozeUntil) {
-                        // 稍后未到期不弹；把下次可查时间对齐到到期时刻，
-                        // 免得 24 小时节流把提醒再推迟一整天
-                        lastCheckTime = snoozeUntil - 86_400_000L
-                        persistLastCheckTime(lastCheckTime)
+                        // 稍后未到期不弹；打开应用就查，到期后下一次打开直接弹
                     } else {
                         versionUrl = url
                         manualBackupSaved = false

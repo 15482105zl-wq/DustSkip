@@ -40,7 +40,7 @@ import org.jetbrains.compose.resources.stringResource
 import priv.kit.ui.PrivilegeScaffold
 import priv.kit.ui.PrivilegeUiViewModel
 
-private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/releases"
+private const val SHIZUKU_DOWNLOAD_URL = "https://pan.quark.cn/s/e14531e7f49b"
 private const val SHIZUKU_PROVIDER_ID = "shizuku"
 
 @Composable
