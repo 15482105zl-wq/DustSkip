@@ -111,23 +111,53 @@ class UpdateStatus(
             .getOrNull()
             .orEmpty()
 
+    // 自动检查每天一次：上次检查时间落盘，进程被杀重启也认
+    private fun readLastCheckTime(): Long =
+        storage.read("last_update_check_time.txt")?.trim()?.toLongOrNull() ?: 0L
+
+    private fun writeLastCheckTime(time: Long) {
+        storage.writeAtomically("last_update_check_time.txt", time.toString())
+    }
+
     fun checkUpdate(manual: Boolean = false) {
         if (checkUpdatingFlow.value) return
         checkUpdatingFlow.value = true
         scope.launch {
             try {
+                val now = System.currentTimeMillis()
                 val (ignored, snoozed) =
                     if (manual) emptySet<Int>() to emptyMap<Int, Long>()
                     else
                         ignoreMutex.withLock {
                             withContext(Dispatchers.IO) { readIgnored() to readSnoozed() }
                         }
+                if (!manual) {
+                    val lastCheckTime = withContext(Dispatchers.IO) { readLastCheckTime() }
+                    if (lastCheckTime in 1..now && now - lastCheckTime < 86_400_000L) {
+                        // 每天最多查一次，手动检查不受限制
+                        return@launch
+                    }
+                }
                 if (!isNetworkRequestAllowed()) {
                     if (manual) ToastUtils.show(getString(Res.string.network_unavailable))
                     return@launch
                 }
                 val url = AppLinks.StableUpdate
                 val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
+                if (!manual) {
+                    // 查成功才记时间；稍后未到期时回拨到到期前一天，
+                    // 免得节流把稍后到期的提醒又推迟一天
+                    val snoozeUntil = snoozed[result.versionCode] ?: 0L
+                    val recordTime =
+                        if (
+                            result.versionCode > META.versionCode &&
+                                result.versionCode !in ignored &&
+                                now < snoozeUntil
+                        )
+                            snoozeUntil - 86_400_000L
+                        else now
+                    withContext(Dispatchers.IO) { writeLastCheckTime(recordTime) }
+                }
                 if (result.versionCode <= META.versionCode) {
                     if (manual) {
                         // 显示当前这版的更新内容：优先清单里当前版条目，
@@ -140,7 +170,8 @@ class UpdateStatus(
                 } else if (manual || result.versionCode !in ignored) {
                     val snoozeUntil = snoozed[result.versionCode] ?: 0L
                     if (!manual && System.currentTimeMillis() < snoozeUntil) {
-                        // 稍后未到期不弹；打开应用就查，到期后下一次打开直接弹
+                        // 稍后未到期不弹；上次检查时间已回拨对齐到期点，
+                        // 到期后下一次切回前台直接弹
                     } else {
                         versionUrl = url
                         manualBackupSaved = false
