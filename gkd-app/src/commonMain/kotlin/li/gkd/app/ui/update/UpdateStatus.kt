@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
+import java.util.Calendar
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -111,12 +112,31 @@ class UpdateStatus(
             .getOrNull()
             .orEmpty()
 
-    // 自动检查每天一次：上次检查时间落盘，进程被杀重启也认
+    // 自动检查每天中午 12 点后查一次：上次成功检查时间落盘，进程被杀重启也认
     private fun readLastCheckTime(): Long =
         storage.read("last_update_check_time.txt")?.trim()?.toLongOrNull() ?: 0L
 
     private fun writeLastCheckTime(time: Long) {
         storage.writeAtomically("last_update_check_time.txt", time.toString())
+    }
+
+    // 是否到了自动检查的点（设备本地时区）：
+    // 从没查过（新装）第一次打开就查；之后每天 12:00 后、且今天还没成功查过才查；
+    // 稍后提示刚到期、且到期点在上次检查之后时补查一次，免得被中午定点推迟到明天
+    private fun autoCheckDue(now: Long, lastCheckTime: Long, snoozed: Map<Int, Long>): Boolean {
+        if (lastCheckTime <= 0L) return true
+        val snoozeExpiredAfterLastCheck =
+            snoozed.any { (code, until) ->
+                code > META.versionCode && until in (lastCheckTime + 1)..now
+            }
+        if (snoozeExpiredAfterLastCheck) return true
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        if (cal.get(Calendar.HOUR_OF_DAY) < 12) return false
+        val today = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        cal.timeInMillis = lastCheckTime
+        val lastDay = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        return lastDay != today
     }
 
     fun checkUpdate(manual: Boolean = false) {
@@ -133,8 +153,8 @@ class UpdateStatus(
                         }
                 if (!manual) {
                     val lastCheckTime = withContext(Dispatchers.IO) { readLastCheckTime() }
-                    if (lastCheckTime in 1..now && now - lastCheckTime < 86_400_000L) {
-                        // 每天最多查一次，手动检查不受限制
+                    if (!autoCheckDue(now, lastCheckTime, snoozed)) {
+                        // 每天中午 12 点后查一次，手动检查不受限制
                         return@launch
                     }
                 }
@@ -145,18 +165,9 @@ class UpdateStatus(
                 val url = AppLinks.StableUpdate
                 val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
                 if (!manual) {
-                    // 查成功才记时间；稍后未到期时回拨到到期前一天，
-                    // 免得节流把稍后到期的提醒又推迟一天
-                    val snoozeUntil = snoozed[result.versionCode] ?: 0L
-                    val recordTime =
-                        if (
-                            result.versionCode > META.versionCode &&
-                                result.versionCode !in ignored &&
-                                now < snoozeUntil
-                        )
-                            snoozeUntil - 86_400_000L
-                        else now
-                    withContext(Dispatchers.IO) { writeLastCheckTime(recordTime) }
+                    // 查成功才记时间；断网没查成不记，下次切回前台重试。
+                    // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
+                    withContext(Dispatchers.IO) { writeLastCheckTime(now) }
                 }
                 if (result.versionCode <= META.versionCode) {
                     if (manual) {
@@ -170,8 +181,7 @@ class UpdateStatus(
                 } else if (manual || result.versionCode !in ignored) {
                     val snoozeUntil = snoozed[result.versionCode] ?: 0L
                     if (!manual && System.currentTimeMillis() < snoozeUntil) {
-                        // 稍后未到期不弹；上次检查时间已回拨对齐到期点，
-                        // 到期后下一次切回前台直接弹
+                        // 稍后未到期不弹；到期后下一次切回前台补查直接弹
                     } else {
                         versionUrl = url
                         manualBackupSaved = false
@@ -416,3 +426,4 @@ class UpdateStatus(
         )
     }
 }
+
