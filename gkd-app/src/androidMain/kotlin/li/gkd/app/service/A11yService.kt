@@ -251,7 +251,9 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         // 写进启用名单换版。只接纳不写名单，离开应用界面后当前版被系统摘掉，
         // 触摸优化版又从没进过名单，三个服务全关。
         if (this::class.componentName != preferredComponent) {
-            switchA11yServiceForPrivilegeChange()
+            // 换版写名单失败不能拖垮服务进程，否则应用开都开不了。
+            runCatching { switchA11yServiceForPrivilegeChange() }
+                .onFailure { LogUtils.e("switchA11yServiceForPrivilegeChange failed", it) }
         }
     }
 

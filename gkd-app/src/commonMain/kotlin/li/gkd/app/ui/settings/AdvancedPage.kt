@@ -41,7 +41,6 @@ import li.gkd.app.ui.home.importAppBackup
 import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.navigation.ActionToastRoute
-import li.gkd.app.ui.navigation.TouchOptimizationRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
@@ -196,27 +195,6 @@ fun AdvancedPage() {
                 checked = store.excludeFromRecents,
                 onCheckedChange = ::setExcludeFromRecents,
             )
-            // 常驻通知开关（旧版高级页原位；保活页里也有同一开关）。
-            GkTextSwitch(
-                title = stringResource(Res.string.persistent_notification),
-                subtitle = stringResource(Res.string.status_statistics_description),
-                checked = store.enableStatusService,
-                onCheckedChange = host::setStatusServiceEnabled,
-            )
-            val gestureServices by mainVm.gestureServices.collectAsStateWithLifecycle()
-            val gestureServiceState = gestureServices
-            if (gestureServiceState is Loadable.Ready) {
-                AnimatedVisibility(
-                    visible = gestureServiceState.value.isNotEmpty(),
-                    enter = expandVertically(expandFrom = Alignment.Top),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top),
-                ) {
-                    GkSettingItem(
-                        title = stringResource(Res.string.touch_optimization_title),
-                        onClick = { mainVm.navigator.navigate(TouchOptimizationRoute) },
-                    )
-                }
-            }
             GkSettingItem(
                 title = stringResource(Res.string.backup_restore),
                 onClick = {
