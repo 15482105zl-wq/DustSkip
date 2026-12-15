@@ -22,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import li.gkd.app.app
 import li.gkd.app.appScope
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.AndroidAutomationSession
@@ -36,7 +35,6 @@ import li.gkd.app.matching.input.updateTopActivity
 import li.gkd.app.platform.lifecycle.LifecycleHooks
 import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
 import li.gkd.app.priv.hasInputInjectionPermission
-import li.gkd.app.priv.logPrivilegeDiagnostic
 import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.record.RuntimeRecordRepository
 import li.gkd.app.resources.*
@@ -221,12 +219,14 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     override fun onServiceConnected() {
         super.onServiceConnected()
         LogUtils.i("onA11yConnected -> ${this::class.simpleName}")
-        logPrivilegeDiagnostic("a11yOnServiceConnected")
-        // 手动在系统设置里开启的服务一律接纳：模式对不上就切到无障碍模式，
-        // 组件不是首选版也照常跑。绝不 disableSelf 自关，也绝不换版把
-        // 用户刚开的组件（包括触摸优化版）写出启用名单。
-        if (!SettingsRepository.settings.value.useA11y) {
-            SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value)
+        val useA11y = SettingsRepository.settings.value.useA11y
+        if (!useA11y || this::class.componentName != preferredComponent) {
+            if (!useA11y) {
+                ToastUtils.show(Res.string.a11y_automation_mode_notice.getSync(), forced = true)
+            }
+            shutdownForReplacement()
+            scope.cancel()
+            return
         }
         instance?.takeIf { it !== this }?.shutdownForReplacement()
         connected = true
@@ -249,7 +249,6 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        logPrivilegeDiagnostic("a11yOnUnbind")
         keepAliveOverlayJob?.cancel()
         return super.onUnbind(intent)
     }
