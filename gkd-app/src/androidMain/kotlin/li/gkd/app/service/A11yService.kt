@@ -247,6 +247,12 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         ToastUtils.show(Res.string.a11y_started.getSync())
         AndroidAutomationSessions.onA11yConnected(this)
         CompanionServiceController.update()
+        // 当前版不是首选版（特权已连通、首选为触摸优化版）时，立即把首选版
+        // 写进启用名单换版。只接纳不写名单，离开应用界面后当前版被系统摘掉，
+        // 触摸优化版又从没进过名单，三个服务全关。
+        if (this::class.componentName != preferredComponent) {
+            switchA11yServiceForPrivilegeChange()
+        }
     }
 
     override fun onDestroy() {

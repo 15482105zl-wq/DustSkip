@@ -183,7 +183,11 @@ fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") =
         if (!current.enableAutomator || !current.useA11y || currentAppBlocked)
             return@launchServiceControl
         val component = A11yService.preferredComponent
-        if (isA11yBound(component) || !PermissionStates.writeSecureSettings.updateAndGet()) {
+        if (isA11yBound(component)) return@launchServiceControl
+        if (!PermissionStates.writeSecureSettings.updateAndGet()) {
+            // 没写入安全设置权限就写不进启用名单，不能静默失败：
+            // 提示用户去特权服务页授权，授权后特权连通会再次触发本函数。
+            ToastUtils.show(Res.string.secure_settings_permission_required.getSync())
             return@launchServiceControl
         }
         enableA11yService(component, restartIfEnabled = false)
