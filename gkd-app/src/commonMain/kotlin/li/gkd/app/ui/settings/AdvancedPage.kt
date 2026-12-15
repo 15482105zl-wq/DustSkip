@@ -41,7 +41,6 @@ import li.gkd.app.ui.home.importAppBackup
 import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.navigation.ActionToastRoute
-import li.gkd.app.ui.navigation.KeepAliveRoute
 import li.gkd.app.ui.navigation.TouchOptimizationRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
@@ -195,10 +194,6 @@ fun AdvancedPage() {
                 title = stringResource(Res.string.hide_from_recents),
                 checked = store.excludeFromRecents,
                 onCheckedChange = ::setExcludeFromRecents,
-            )
-            GkSettingItem(
-                title = stringResource(Res.string.keep_alive_strategy),
-                onClick = { mainVm.navigator.navigate(KeepAliveRoute) },
             )
             val gestureServices by mainVm.gestureServices.collectAsStateWithLifecycle()
             val gestureServiceState = gestureServices

@@ -197,7 +197,7 @@
         <service
             android:name="li.gkd.app.service.GkdTileService"
             android:exported="true"
-            android:icon="@drawable/ic_notification_small"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <meta-data
@@ -215,7 +215,7 @@
         <service
             android:name="li.gkd.app.service.MatchTileService"
             android:exported="true"
-            android:icon="@drawable/ic_flash_on"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/rule_match"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <meta-data

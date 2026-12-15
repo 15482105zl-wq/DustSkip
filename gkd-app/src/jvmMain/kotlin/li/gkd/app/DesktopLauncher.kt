@@ -271,7 +271,7 @@ fun runDesktop(args: Array<String>) {
         }
         Window(
             onCloseRequest = requestExit,
-            title = "GKD",
+            title = "DustSkip",
             onKeyEvent = { event ->
                 !backDispatcher.hasOverlay && keyDispatcher.dispatch(event)
             },
@@ -298,7 +298,7 @@ fun runDesktop(args: Array<String>) {
                             true
                         } == true
                     if (released) {
-                        println("GKD Desktop browser teardown complete")
+                        println("DustSkip Desktop browser teardown complete")
                         exitApplication()
                     } else state.toast.show(getString(Res.string.webview_shutdown_pending))
                 }
@@ -348,7 +348,7 @@ fun runDesktop(args: Array<String>) {
                 GkDesktopWindowFrame(
                     window,
                     windowState,
-                    "GKD",
+                    "DustSkip",
                     darkTheme,
                     onCloseRequest = requestExit,
                     viewportSize =
@@ -469,7 +469,7 @@ private fun DesktopContent(state: DesktopState) {
 private fun ComponentCatalog(state: DesktopState) {
     var checked by remember { mutableStateOf(true) }
     var triState by remember { mutableStateOf<Boolean?>(null) }
-    Scaffold(topBar = { GkTopAppBar(title = { Text("GKD · UI Playground") }) }) { padding ->
+    Scaffold(topBar = { GkTopAppBar(title = { Text("DustSkip · UI Playground") }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             GkSettingItem(
                 stringResource(Res.string.settings_title),

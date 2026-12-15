@@ -28,7 +28,6 @@ import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAlertDialog
-import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
@@ -38,6 +37,7 @@ import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.dashboardPlatformState
+import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
@@ -86,11 +86,7 @@ fun KeepAlivePage() {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                GkIcon(
-                                    imageVector = GkIcons.TileStatus,
-                                    modifier = Modifier.size(32.dp),
-                                    contentDescription = null,
-                                )
+                                GkDustanLogo(modifier = Modifier.size(32.dp))
                                 Text(
                                     META.appName,
                                     style = MaterialTheme.typography.labelMedium,

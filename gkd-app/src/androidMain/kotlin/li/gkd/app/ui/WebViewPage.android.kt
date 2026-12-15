@@ -26,18 +26,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import io.ktor.client.call.body
-import io.ktor.client.request.get
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.Serializable
 import li.gkd.app.META
 import li.gkd.app.MainActivity
-import li.gkd.app.logging.LogUtils
-import li.gkd.app.logging.logUrl
 import li.gkd.app.model.WebViewEnvironment
-import li.gkd.app.network.AppLinks
-import li.gkd.app.network.NetworkClients
 import li.gkd.app.resources.*
 import li.gkd.app.ui.component.GkWebViewErrorContent
 import li.gkd.app.ui.navigation.WebViewRoute
@@ -201,18 +192,6 @@ private val chromeVersion by lazy {
     } ?: 0
 }
 
-private const val DEBUG_JS_TEXT =
-    """
-<script src="${AppLinks.ErudaScript}"></script>
-<script>eruda.init();</script>
-"""
-
-@Serializable
-private data class DocConfig(
-    val mirrorBaseUrl: String,
-    val htmlUrlMap: Map<String, String>,
-)
-
 private data class BrowserFailure(val url: String, val code: String)
 
 private class BrowserState {
@@ -291,7 +270,7 @@ private class GkdWebViewClient(private val state: BrowserState) : WebViewClient(
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val uri = request?.url
-        if (uri != null && uri.host != "gkd.li") {
+        if (uri != null && uri.host != "dustan.lovable.app") {
             if (uri.scheme == "gkd") {
                 (view?.context as? MainActivity)?.mainVm?.androidState?.handleGkdUri(uri)
             } else {
@@ -300,48 +279,5 @@ private class GkdWebViewClient(private val state: BrowserState) : WebViewClient(
             return true
         }
         return super.shouldOverrideUrlLoading(view, request)
-    }
-
-    override fun shouldInterceptRequest(
-        view: WebView?,
-        request: WebResourceRequest?,
-    ): WebResourceResponse? {
-        try {
-            if (
-                request != null &&
-                    request.run { isForMainFrame && url.host == "gkd.li" && method == "GET" }
-            ) {
-                LogUtils.d { "${request.method} ${logUrl(request.url.toString())}" }
-                runBlocking(Dispatchers.IO) {
-                        val docConfig =
-                            NetworkClients.client.get(AppLinks.DocConfig).body<DocConfig>()
-                        val path = request.url.path.let { if (it.isNullOrEmpty()) "/" else it }
-                        val textUrl =
-                            docConfig.htmlUrlMap[path]?.let { docConfig.mirrorBaseUrl + it }
-                        if (textUrl != null) {
-                            val textContent =
-                                NetworkClients.client.get(textUrl).body<String>().let {
-                                    if (META.debuggable) {
-                                        DEBUG_JS_TEXT + it
-                                    } else {
-                                        it
-                                    }
-                                }
-                            return@runBlocking WebResourceResponse(
-                                "text/html",
-                                "UTF-8",
-                                textContent.byteInputStream(),
-                            )
-                        }
-                        return@runBlocking null
-                    }
-                    ?.let {
-                        return it
-                    }
-            }
-        } catch (e: Throwable) {
-            LogUtils.w("WebView mirror unavailable, using original request", e)
-        }
-        return super.shouldInterceptRequest(view, request)
     }
 }

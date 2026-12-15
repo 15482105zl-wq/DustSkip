@@ -8,18 +8,18 @@ body:
     attributes:
       value: |
         ## 感谢您花时间填写，在提交问题之前，请确保您完成以下操作
-        1. 请 **确保** 您已经查阅了 [GKD 官方文档](https://gkd.li) 以及 [常见问题](https://gkd.li/guide/faq)
-        2. 请 **判断** 是不是第三方规则订阅的问题，如果是，你应该向规则提供者反馈，而不是在这里提交，**此处只接受 GKD 应用本体的问题**
-        3. 请 **确保** 已有的 [问题](https://github.com/gkd-kit/gkd/issues?q=is%3Aissue) 或 [讨论](https://github.com/orgs/gkd-kit/discussions?discussions_q=) 中没有人提交过相似问题，否则请在该问题下进行讨论
-        4. 请 **确保** 你的问题能在 [releases](https://github.com/gkd-kit/gkd/releases/latest) 发布的最新版本(包含测试版本)上复现 (如果不是请先更新到最新版本复现后再提交问题)
-        5. 如果使用了 **HMA-OSS、隐藏应用列表（Hide My Applist）、非残（IAmNotDisabled）、XPrivacyLua** 等会隐藏应用信息、隐藏无障碍状态或修改系统接口返回结果的模块，请先禁用相关模块并重启设备，再运行诊断、复现问题。这类模块可能干扰 GKD 的正常工作。若禁用后问题消失，请检查模块配置及作用范围；若仍能复现，请提交禁用后采集的日志。
+        1. 请 **确保** 您已经查阅了 [DustSkip 官网](https://dustan.lovable.app) 以及 [仓库说明](https://github.com/15482105zl-wq/DustSkip)
+        2. 请 **判断** 是不是第三方规则订阅的问题，如果是，你应该向规则提供者反馈，而不是在这里提交，**此处只接受 DustSkip 应用本体的问题**
+        3. 请 **确保** 已有的 [问题](https://github.com/15482105zl-wq/DustSkip/issues?q=is%3Aissue) 或 [讨论](https://github.com/15482105zl-wq/DustSkip/discussions) 中没有人提交过相似问题，否则请在该问题下进行讨论
+        4. 请 **确保** 你的问题能在 [releases](https://github.com/15482105zl-wq/DustSkip/releases/latest) 发布的最新版本(包含测试版本)上复现 (如果不是请先更新到最新版本复现后再提交问题)
+        5. 如果使用了 **HMA-OSS、隐藏应用列表（Hide My Applist）、非残（IAmNotDisabled）、XPrivacyLua** 等会隐藏应用信息、隐藏无障碍状态或修改系统接口返回结果的模块，请先禁用相关模块并重启设备，再运行诊断、复现问题。这类模块可能干扰 DustSkip 的正常工作。若禁用后问题消失，请检查模块配置及作用范围；若仍能复现，请提交禁用后采集的日志。
   - type: textarea
     id: log-file
     attributes:
       label: |
         完整日志 ZIP 或日志链接
       description: |
-        在 **首页 → 设置 → 关于 → 日志** 中导出日志，将 GKD 生成的 **完整 `.zip` 压缩包** 直接上传到下方。也可以选择 **生成链接**，将日志链接粘贴到下方。
+        在 **首页 → 设置 → 关于 → 日志** 中导出日志，将 DustSkip 生成的 **完整 `.zip` 压缩包** 直接上传到下方。也可以选择 **生成链接**，将日志链接粘贴到下方。
 
         **请勿解压 ZIP 后单独上传 `.log` 文件，也不要只粘贴日志片段。** 排查问题需要结合压缩包里的多份信息，单个文件可能缺少关键线索。
 

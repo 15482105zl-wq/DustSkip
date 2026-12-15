@@ -16,7 +16,7 @@ actual val META: AppMeta by lazy {
         debuggable = true,
         versionCode = properties.getProperty("versionCode").toInt(),
         versionName = properties.getProperty("versionName"),
-        appId = "li.songe.gkd.desktop",
-        appName = "GKD",
+        appId = "com.dustan.skipread.desktop",
+        appName = "DustSkip",
     )
 }

@@ -145,7 +145,9 @@ object PairingCodeReader {
             if (target.isVisibleToUser) {
                 scrollDone = true
             } else if (
-                target.performAction(AccessibilityNodeInfo.ACTION_SHOW_ON_SCREEN)
+                target.performAction(
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id,
+                    )
             ) {
                 scrollDone = true
             }
