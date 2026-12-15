@@ -13,6 +13,9 @@ object AppLinks {
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =
         "https://registry.npmmirror.com/@gkd-kit/config/latest/files/dist/server.js"
+    const val WorkModeHelp = "https://gkd.li?r=2"
+    const val BackgroundRunningHelp = "https://gkd.li?r=6"
+    const val SubscriptionHelp = "https://gkd.li?r=5"
     const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
 
     fun revision(commitId: String, tagName: String?) =

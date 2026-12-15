@@ -198,7 +198,7 @@
     <string name="app_rules">应用规则</string>
     <string name="app_rules_batch_setting_confirmation">是否将所选 %1$s 个规则组全部%2$s？</string>
     <string name="app_rules_view_list">查看应用规则列表</string>
-    <string name="app_search_hint">搜索应用、规则组、分类或包名</string>
+    <string name="app_search_hint">搜索应用名称或包名</string>
     <string name="app_sort_filter">排序与应用筛选</string>
     <string name="app_sort_name">按应用名称</string>
     <string name="app_sort_recent_trigger">按最近触发</string>
@@ -1446,4 +1446,14 @@
     <string name="about_open_source_voice_notify">Mark Injerd · Apache-2.0 · https://github.com/pilot51/voicenotify</string>
     <string name="about_open_source_ghostmode">Foxlape · Apache-2.0 · 来电免打扰参考并移植了它的部分代码，已修改 · https://github.com/Foxlape/GhostMode</string>
     <string name="about_open_source_gpl">本软件不提供任何担保，可按 GPL-3.0 再发布，源码在 https://github.com/15482105zl-wq/DustSkip，协议全文可在仓库的 LICENSE 查看</string>
+    <string name="automation_a11y_description">自动化驱动的无障碍</string>
+    <string name="automation_no_display_issues">不会导致界面显示异常</string>
+    <string name="automation_touch_optimization">自带「触摸优化」</string>
+    <string name="automation_undetectable_a11y">不会被应用检测为无障碍</string>
+    <string name="enable_anyway">仍然启用</string>
+    <string name="subscription_battery_help">查看耗电说明</string>
+    <string name="subscription_battery_warning">耗电警告</string>
+    <string name="subscription_battery_warning_setting">启用多条订阅时弹窗确认</string>
+    <string name="subscription_multiple_enabled_warning">启用多个远程订阅可能导致执行大量重复规则, 这可能造成规则执行卡顿以及多余耗电\n\n请认真考虑后再确认开启！！！\n</string>
+    <string name="subscription_help">订阅帮助</string>
 </resources>

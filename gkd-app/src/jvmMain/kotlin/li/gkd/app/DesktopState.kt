@@ -28,7 +28,8 @@ import li.gkd.app.ui.navigation.AppConfigRoute
 import li.gkd.app.ui.navigation.AppRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
-import li.gkd.app.ui.navigation.PermissionSetupRoute
+import li.gkd.app.ui.navigation.KeepAliveRoute
+import li.gkd.app.ui.navigation.TouchOptimizationRoute
 import li.gkd.app.ui.navigation.CategoryEditorRoute
 import li.gkd.app.ui.navigation.CompanionScopeAppListRoute
 import li.gkd.app.ui.navigation.CrashReportRoute
@@ -263,7 +264,8 @@ private val desktopRoutes by lazy {
         "edit-whitelist" to EditBlockAppListRoute,
         "about" to AboutRoute,
         "block-a11y-setup" to BlockA11ySetupRoute,
-        "permission-setup" to PermissionSetupRoute,
+        "keep-alive" to KeepAliveRoute,
+        "touch-optimization" to TouchOptimizationRoute,
         "work-mode" to WorkModeRoute,
         "advanced" to AdvancedPageRoute,
         "matching-debug" to MatchDebugRoute,

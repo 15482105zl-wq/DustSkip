@@ -10,7 +10,6 @@ class SimulatorPermissionRequester(private val simulator: SimulatorStore) : Perm
         for (permission in permissions) {
             val granted =
                 when (permission) {
-                    AppPermission.Notification -> true
                     AppPermission.LocalNetwork ->
                         simulator.settings.value.permissions.localNetworkGranted
                     AppPermission.IgnoreBatteryOptimizations ->

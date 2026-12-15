@@ -259,8 +259,7 @@ class MatchDiagnostics(
             require(!recordQueries || recordSystem || !ruleFilter.isNullOrBlank()) {
                 "Query recording requires a rule filter"
             }
-            // 已有诊断会话在跑就直接返回现有会话，不因重复启动而崩溃。
-            if (enabled) state.value?.let { return@synchronized it }
+            check(!enabled) { "A diagnostic session is already active" }
             check(systemRecorder?.sealed != false) {
                 "Previous system recording is waiting for action cleanup"
             }

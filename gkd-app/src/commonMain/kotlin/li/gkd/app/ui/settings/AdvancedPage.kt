@@ -1,6 +1,9 @@
 package li.gkd.app.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -38,6 +41,8 @@ import li.gkd.app.ui.home.importAppBackup
 import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.navigation.ActionToastRoute
+import li.gkd.app.ui.navigation.KeepAliveRoute
+import li.gkd.app.ui.navigation.TouchOptimizationRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
@@ -45,7 +50,6 @@ import li.gkd.app.ui.navigation.NotificationTextRoute
 import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
-import li.gkd.app.ui.platform.setStatusServiceEnabled
 import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.style.titleItemPadding
 import org.jetbrains.compose.resources.getString
@@ -192,14 +196,24 @@ fun AdvancedPage() {
                 checked = store.excludeFromRecents,
                 onCheckedChange = ::setExcludeFromRecents,
             )
-            // 常驻通知开关：保活页删了之后全应用只剩“部分禁用”能把它打开、
-            // 却没有任何地方能关掉；恢复到高级页。
-            GkTextSwitch(
-                title = stringResource(Res.string.persistent_notification),
-                subtitle = stringResource(Res.string.status_statistics_description),
-                checked = store.enableStatusService,
-                onCheckedChange = host::setStatusServiceEnabled,
+            GkSettingItem(
+                title = stringResource(Res.string.keep_alive_strategy),
+                onClick = { mainVm.navigator.navigate(KeepAliveRoute) },
             )
+            val gestureServices by mainVm.gestureServices.collectAsStateWithLifecycle()
+            val gestureServiceState = gestureServices
+            if (gestureServiceState is Loadable.Ready) {
+                AnimatedVisibility(
+                    visible = gestureServiceState.value.isNotEmpty(),
+                    enter = expandVertically(expandFrom = Alignment.Top),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    GkSettingItem(
+                        title = stringResource(Res.string.touch_optimization_title),
+                        onClick = { mainVm.navigator.navigate(TouchOptimizationRoute) },
+                    )
+                }
+            }
             GkSettingItem(
                 title = stringResource(Res.string.backup_restore),
                 onClick = {

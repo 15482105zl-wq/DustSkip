@@ -9,11 +9,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
+import li.gkd.app.ui.component.MultiSelectionState
 import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.state.BaseViewModel
 import li.gkd.app.ui.subscription.SubsManageUiState
@@ -44,14 +44,14 @@ class HomeViewModel : BaseViewModel() {
         showRestrictionDetails.value = value
     }
 
-    init {
-        // 启动时对一次账：多个订阅开着就只留 667，667 没开就留第一个开着的，其余关掉。
-        scope.launch {
-            SubscriptionRepository.reconcileSingleActiveSubscription(667L)
-        }
-    }
+    val selection = MultiSelectionState<Long>()
 
-    val homeState = HomeState()
+    val homeState =
+        HomeState(
+            onTabChanged = { tab ->
+                if (tab != BottomNavItem.SkipAds) selection.clear()
+            },
+        )
     val todayCountState =
         HomeDataSources.observeTodayCount()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
@@ -59,6 +59,9 @@ class HomeViewModel : BaseViewModel() {
     val last7DaysState =
         HomeDataSources.observeLast7Days()
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Loadable.Loading)
+
+    val powerWarningItemFlow: StateFlow<SubsItem?>
+        field = MutableStateFlow(null)
 
     val subscriptionsState: StateFlow<Loadable<SubsManageUiState>> =
         SubscriptionRepository.snapshotFlow
@@ -96,6 +99,10 @@ class HomeViewModel : BaseViewModel() {
         SettingsRepository.updateSettings { it.copy(updateSubsInterval = value) }
     }
 
+    fun setPowerWarningEnabled(enabled: Boolean) {
+        SettingsRepository.updateSettings { it.copy(subsPowerWarn = enabled) }
+    }
+
     fun toggleMatching() {
         SettingsRepository.updateSettings { it.copy(enableMatch = !it.enableMatch) }
     }
@@ -106,20 +113,24 @@ class HomeViewModel : BaseViewModel() {
 
     suspend fun refreshSubscriptions() = SubscriptionRepository.refresh()
 
-    suspend fun refreshSubscription(id: Long) = SubscriptionRepository.refresh(id)
-
     suspend fun deleteSubscriptions(ids: Set<Long>): SubscriptionResult =
-        SubscriptionRepository.delete(
-            *(ids.filter { !SubscriptionIds.isLocal(it) }.toLongArray()),
-        )
+        SubscriptionRepository.delete(*(ids - SubscriptionIds.LOCAL).toLongArray())
 
     suspend fun updateOrder(items: List<SubsItem>) = Db.subsItemDao.batchUpdateOrder(items)
 
     suspend fun requestSubscriptionEnabled(item: SubsItem, enabled: Boolean) {
-        if (enabled) {
-            // 一次只能开一个：开这个之前，先把其余远程订阅关掉。
-            SubscriptionRepository.disableOtherRemoteSubscriptions(item.id)
+        if (!SubscriptionRepository.requestEnabled(item.id, enabled)) {
+            powerWarningItemFlow.value = item
         }
-        SubscriptionRepository.requestEnabled(item.id, enabled)
+    }
+
+    fun dismissPowerWarning() {
+        powerWarningItemFlow.value = null
+    }
+
+    suspend fun confirmPowerWarning() {
+        val item = powerWarningItemFlow.value ?: return
+        powerWarningItemFlow.value = null
+        SubscriptionRepository.requestEnabled(item.id, true, confirmed = true)
     }
 }

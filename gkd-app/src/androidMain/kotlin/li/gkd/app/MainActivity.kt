@@ -151,9 +151,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 回前台先把常驻通知保活拉起来，确保切后台前前台服务在跑；
-        // 通知权限被拒也照样启动（见 StatusService.needRestart）。
-        StatusService.autoStart()
         // DustSkip：切回前台查更新（冷启动打开也算），每天最多查一次，
         // 查到新版直接弹；应用常驻后台时靠这个，不靠进程初始化
         mainVm.updateStatus?.checkUpdate()

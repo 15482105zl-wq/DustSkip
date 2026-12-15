@@ -205,11 +205,5 @@ actual fun requestVoiceNotifyRebindManual() {
     }
 }
 
-actual fun setPrivilegedA11yEnabled(enabled: Boolean) {
-    li.gkd.app.settings.SettingsRepository.updateSettings {
-        it.copy(enablePrivilegedA11y = enabled)
-    }
-    li.gkd.app.service.switchA11yServiceForPrivilegeChange()
-}
 
 actual fun dynamicColorAvailable() = AndroidTarget.S

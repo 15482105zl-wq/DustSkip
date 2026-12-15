@@ -101,12 +101,6 @@ object NotificationDispatcher {
     @Synchronized
     fun startForeground(service: Service, notification: ForegroundNotification): Boolean {
         if (!service.canStartForeground()) {
-            LogUtils.i(
-                "NotificationDispatcher canStartForeground=false" +
-                    " service=${service.javaClass.name}" +
-                    " specialUseAppOpMode=${PermissionStates.foregroundServiceSpecialUseMode()}" +
-                    " -> stopSelf"
-            )
             service.stopSelf()
             return false
         }

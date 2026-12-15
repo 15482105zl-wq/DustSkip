@@ -198,7 +198,7 @@
     <string name="app_rules">App rules</string>
     <string name="app_rules_batch_setting_confirmation">Apply “%2$s” to all %1$s selected rule groups?</string>
     <string name="app_rules_view_list">View app rules</string>
-    <string name="app_search_hint">Search app, rule group, category or package name</string>
+    <string name="app_search_hint">Search app name or package name</string>
     <string name="app_sort_filter">Sort and filter apps</string>
     <string name="app_sort_name">By app name</string>
     <string name="app_sort_recent_trigger">By last triggered</string>
@@ -1452,4 +1452,14 @@
     <string name="about_open_source_voice_notify">Mark Injerd · Apache-2.0 · https://github.com/pilot51/voicenotify</string>
     <string name="about_open_source_ghostmode">Foxlape · Apache-2.0 · Call Do Not Disturb references and ports part of its code, modified · https://github.com/Foxlape/GhostMode</string>
     <string name="about_open_source_gpl">DustSkip is distributed without any warranty and may be redistributed under GPL-3.0. Source code: https://github.com/15482105zl-wq/DustSkip, and the full license text is in the LICENSE file in the repository</string>
+    <string name="automation_a11y_description">Accessibility driven by automation</string>
+    <string name="automation_no_display_issues">Does not cause display issues</string>
+    <string name="automation_touch_optimization">Includes touch optimization</string>
+    <string name="automation_undetectable_a11y">Not detected by apps as accessibility</string>
+    <string name="enable_anyway">Enable anyway</string>
+    <string name="subscription_battery_help">About battery usage</string>
+    <string name="subscription_battery_warning">Battery usage warning</string>
+    <string name="subscription_battery_warning_setting">Confirm before enabling multiple subscriptions</string>
+    <string name="subscription_multiple_enabled_warning">Enabling multiple remote subscriptions may run many duplicate rules, causing delays and unnecessary battery usage.\n\nPlease consider this carefully before enabling!\n</string>
+    <string name="subscription_help">Subscription help</string>
 </resources>

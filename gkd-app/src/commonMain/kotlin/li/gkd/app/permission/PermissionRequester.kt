@@ -1,7 +1,6 @@
 package li.gkd.app.permission
 
 enum class AppPermission {
-    Notification,
     LocalNetwork,
     IgnoreBatteryOptimizations,
     QueryPackages,

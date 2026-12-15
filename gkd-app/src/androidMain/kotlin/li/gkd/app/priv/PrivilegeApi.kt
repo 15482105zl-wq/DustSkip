@@ -18,7 +18,6 @@ import li.gkd.app.priv.shizuku.GkdShizukuExternalStartProvider
 import li.gkd.app.resources.*
 import li.gkd.app.service.StatusService
 import li.gkd.app.service.currentAppBlocked
-import li.gkd.app.service.onAutomationPrivilegeDisconnected
 import li.gkd.app.service.switchA11yServiceForPrivilegeChange
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.util.ToastUtils
@@ -130,11 +129,7 @@ fun initPrivilege() {
                 LogUtils.e("update PrivilegeContext failed", e)
                 ToastUtils.show(Res.string.privilege_service_state_update_failed.getSync(e.message))
             }
-            if (disconnected) {
-                requestPrivilegeRecovery()
-                // 自动化模式下恢复超时还没连回来就自动切回无障碍，防静默停摆。
-                onAutomationPrivilegeDisconnected()
-            }
+            if (disconnected) requestPrivilegeRecovery()
         }
     }
     Shizuku.addBinderReceivedListener {

@@ -117,7 +117,7 @@ private constructor(
 
     fun observeSystemSurface() {
         if (android.os.Build.VERSION.SDK_INT < 34) return
-        if (surfaceJob != null) return
+        check(surfaceJob == null)
         surfaceJob =
             appScope.launch(Dispatchers.IO) {
                 var subscription: SurfaceSubscription? = null

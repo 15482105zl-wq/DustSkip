@@ -67,6 +67,7 @@ import li.gkd.app.record.addActionLog
 import li.gkd.app.rule.*
 import li.gkd.app.rule.ResolvedRule
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.subscription.refreshSubscriptionsOnLauncher
 import li.gkd.app.util.AndroidTarget
 import li.gkd.app.util.AndroidToastUtils
 import li.gkd.app.util.Constants
@@ -256,6 +257,9 @@ class AndroidMatchHost(private val service: AndroidAutomationSession) {
             )
         val now = monotonicTimeMillis()
         val primaryDisplay = !AndroidTarget.TIRAMISU || event.displayId == Display.DEFAULT_DISPLAY
+        if (primaryDisplay && event.packageName == launcherAppId) {
+            refreshSubscriptionsOnLauncher()
+        }
         val accepted =
             MatchingRuntime.inputs.acceptAccessibility(
                 key,

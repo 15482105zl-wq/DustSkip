@@ -61,12 +61,6 @@ data object BlockA11ySetupRoute : AppRoute {
         get() = RouteTransition.Editor
 }
 
-@Serializable
-data object PermissionSetupRoute : AppRoute {
-    override val transition
-        get() = RouteTransition.Editor
-}
-
 @Serializable data object HomeRoute : AppRoute
 
 @Serializable
@@ -85,8 +79,6 @@ data class ActionLogRoute(
 
 @Serializable data object PrivacyInfoRoute : AppRoute
 
-@Serializable data object RestrictedSettingsRoute : AppRoute
-
 @Serializable data object AdvancedPageRoute : AppRoute
 
 @Serializable data object CallDndRoute : AppRoute
@@ -94,6 +86,10 @@ data class ActionLogRoute(
 @Serializable data object MatchDebugRoute : AppRoute
 
 @Serializable data object WorkModeRoute : AppRoute
+
+@Serializable data object KeepAliveRoute : AppRoute
+
+@Serializable data object TouchOptimizationRoute : AppRoute
 
 @Serializable
 data class CategoryEditorRoute(val subsId: Long, val categoryKey: Int? = null) : AppRoute {

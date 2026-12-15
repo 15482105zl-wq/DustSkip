@@ -42,10 +42,10 @@ class AndroidMainState(
 ) : AutoCloseable {
     /** Returns whether the start request was issued; observe StatusService for running state. */
     suspend fun enableStatusService(): Boolean {
-        // 只查前台服务权限：通知权限被拒不挡保活启动，通知栏只是不显示。
         if (
             !permissionRequests.ensurePermissions(
                 PermissionStates.foregroundServiceSpecialUse,
+                PermissionStates.notification,
             )
         )
             return false

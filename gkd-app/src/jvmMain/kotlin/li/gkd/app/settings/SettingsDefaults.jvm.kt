@@ -20,7 +20,6 @@ actual fun defaultSettings(): SettingsStore {
                 ) + DesktopProfile.settings,
             ),
         )
-        .copy(statusServiceKeepAliveMigrated = true)
 }
 
 actual fun defaultBlockMatchAppList(): Set<String> = DesktopProfile.blocked

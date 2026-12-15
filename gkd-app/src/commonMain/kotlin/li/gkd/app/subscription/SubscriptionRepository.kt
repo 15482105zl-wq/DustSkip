@@ -251,42 +251,36 @@ object SubscriptionRepository {
             }
         }
 
-    /** Enables or disables a subscription. Always returns true. */
-    suspend fun requestEnabled(id: Long, enabled: Boolean): Boolean =
+    /** Returns false when enabling requires the user's power warning confirmation. */
+    suspend fun requestEnabled(id: Long, enabled: Boolean, confirmed: Boolean = false): Boolean =
         updateMutex.withStateLock {
             val items = Db.subsItemDao.queryAll()
-            if (items.none { it.id == id }) {
-                throw SubscriptionException(
-                    SubscriptionFailureReason.SubscriptionMissingId,
-                    listOf(id.toString()),
-                )
+            val item =
+                items.firstOrNull { it.id == id }
+                    ?: throw SubscriptionException(
+                        SubscriptionFailureReason.SubscriptionMissingId,
+                        listOf(id.toString()),
+                    )
+            if (
+                enabled &&
+                    !confirmed &&
+                    SettingsRepository.settings.value.subsPowerWarn &&
+                    !item.isLocal
+            ) {
+                val subscriptions = snapshotFlow.value.value?.subscriptions.orEmpty()
+                if (
+                    items.any {
+                        it.id != id &&
+                            it.enable &&
+                            !it.isLocal &&
+                            subscriptions[it.id]?.hasRule != false
+                    }
+                ) {
+                    return@withStateLock false
+                }
             }
             Db.subsItemDao.updateEnable(id, enabled)
             true
-        }
-
-    /**
-     * 一次只能开一个：开某个订阅之前，先把其余已开的远程订阅关掉。
-     */
-    suspend fun disableOtherRemoteSubscriptions(exceptId: Long) =
-        updateMutex.withStateLock {
-            Db.subsItemDao.queryAll()
-                .filter { it.id != exceptId && it.enable && !it.isLocal }
-                .forEach { Db.subsItemDao.updateEnable(it.id, false) }
-        }
-
-    /**
-     * 启动时对一次账：多个远程订阅开着，就只留 keepId（默认 667）；
-     * 选中的那个没开时留第一个开着的，不会把订阅全关掉。
-     */
-    suspend fun reconcileSingleActiveSubscription(keepId: Long) =
-        updateMutex.withStateLock {
-            val enabledRemote = Db.subsItemDao.queryAll().filter { it.enable && !it.isLocal }
-            if (enabledRemote.size <= 1) return@withStateLock
-            val keep = enabledRemote.firstOrNull { it.id == keepId } ?: enabledRemote.first()
-            enabledRemote
-                .filter { it.id != keep.id }
-                .forEach { Db.subsItemDao.updateEnable(it.id, false) }
         }
 
     suspend fun saveWithItem(
@@ -499,46 +493,7 @@ object SubscriptionRepository {
                     return@tryWithStateLock
                 }
                 if (id != null) {
-                    val item = items.firstOrNull { it.id == id }
-                    if (item == null) {
-                        result =
-                            SubscriptionResult.Failure(
-                                SubscriptionResult.FailureReason.NotFound,
-                            )
-                        return@tryWithStateLock
-                    }
-                    // 先下载校验新链接，通过后再写库：失败（下载不到、解析失败、
-                    // 指到别的订阅）不覆盖旧 URL，旧的好链接丢不了。
-                    onStage(SubscriptionAddStage.Downloading)
-                    val subscription =
-                        try {
-                            fetchRemoteSubscription(
-                                url,
-                                "Subscription edit failed",
-                                onParsing = { onStage(SubscriptionAddStage.Parsing) },
-                            ) {
-                                RawSubscriptionParser.parse(it)
-                            }
-                        } catch (e: SubscriptionException) {
-                            val reason =
-                                when (e.reason) {
-                                    SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed ->
-                                        SubscriptionResult.FailureReason.Download
-                                    SubscriptionFailureReason.TextParseFailed ->
-                                        SubscriptionResult.FailureReason.Parse
-                                    else -> throw e
-                                }
-                            result =
-                                SubscriptionResult.Failure(reason = reason, cause = e.cause)
-                            return@tryWithStateLock
-                        }
-                    if (subscription.id != id) {
-                        result =
-                            SubscriptionResult.Failure(
-                                reason = SubscriptionResult.FailureReason.IdMismatch,
-                            )
-                        return@tryWithStateLock
-                    }
+                    val item = items.first { it.id == id }
                     Db.subsItemDao.update(item.copy(updateUrl = url))
                     result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Modified)
                     return@tryWithStateLock
@@ -583,14 +538,7 @@ object SubscriptionRepository {
                     SubsItem(
                         id = subscription.id,
                         updateUrl = url,
-                        // 667 重加时 order 回 1，回到最上面。
-                        order =
-                            if (subscription.id == 667L) 1
-                            else if (items.isEmpty()) 1
-                            else items.maxOf { it.order } + 1,
-                        // 新加的订阅加完就能用：内置 667 种子时就是启用状态，新加的不能一生下来就关着，
-                        // 否则跳广告页整页灰掉、规则全不可用，用户还得自己去找“使用”开关。
-                        enable = true,
+                        order = if (items.isEmpty()) 1 else items.maxOf { it.order } + 1,
                     )
                 onStage(SubscriptionAddStage.Saving)
                 try {
@@ -608,11 +556,6 @@ object SubscriptionRepository {
                         )
                     return@tryWithStateLock
                 }
-                // 一次只能开一个：新订阅已启用，把其余开着的远程订阅关掉。
-                // 放保存成功之后，保存失败时不动旧状态。已在 updateMutex 锁里，直接调 DAO，
-                // 不能再调 disableOtherRemoteSubscriptions（它自己又加锁，会死锁）。
-                items.filter { it.enable && !it.isLocal }
-                    .forEach { Db.subsItemDao.updateEnable(it.id, false) }
                 result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Added)
             }
             if (!acquired) return@withContext SubscriptionResult.Busy

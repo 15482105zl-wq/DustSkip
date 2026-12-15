@@ -74,7 +74,4 @@ expect fun requestVoiceNotifyRebind()
  */
 expect fun requestVoiceNotifyRebindManual()
 
-/** Manual touch-optimization choice; applies the accessibility handover. */
-expect fun setPrivilegedA11yEnabled(enabled: Boolean)
-
 expect fun dynamicColorAvailable(): Boolean

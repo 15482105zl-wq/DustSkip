@@ -31,6 +31,7 @@ sealed interface GkdLink {
 
                             "/matching-diagnostics" -> Page(MatchDebugRoute)
                             "/call-dnd" -> Page(CallDndRoute)
+                            "/3" -> Page(WorkModeRoute)
                             "/4" -> Page(PrivilegeServiceRoute)
                             else -> null
                         }

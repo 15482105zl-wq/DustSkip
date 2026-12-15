@@ -7,13 +7,10 @@ object ServiceController {
     fun setStatusEnabled(enabled: Boolean) {
         setEnabled(
             enabled = enabled,
-            start = { StatusService.start() },
+            start = StatusService::start,
             stop = StatusService::stop,
         )
-        // 手动开关即定版：迁移标记一并置位，之后不再被迁移重新打开。
-        SettingsRepository.updateSettings {
-            it.copy(enableStatusService = enabled, statusServiceKeepAliveMigrated = true)
-        }
+        SettingsRepository.updateSettings { it.copy(enableStatusService = enabled) }
     }
 
     private fun setEnabled(
