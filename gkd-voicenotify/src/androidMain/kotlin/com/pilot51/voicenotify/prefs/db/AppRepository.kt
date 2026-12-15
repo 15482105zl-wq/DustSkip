@@ -15,6 +15,8 @@
  */
 package com.pilot51.voicenotify.prefs.db
 
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
 import android.os.Build
@@ -54,54 +56,103 @@ object AppRepository {
 	val appsFlow = appDaoFlow.flatMapLatest { it.getAllFlow() }
 	val isUpdating = MutableStateFlow(false)
 
-	/** Updates the app list from the system. */
+	/**
+	 * Updates the app list from the system.
+	 *
+	 * Modified for DustSkip: some OEM ROMs (vivo) gate the full app list behind
+	 * the GET_INSTALLED_APPS runtime permission; without it
+	 * getInstalledApplications only returns this app and the list looks empty.
+	 * Merge the same fallbacks the skip-ads side uses (installed packages plus
+	 * launcher/view intent queries) so the list still fills in, and only prune
+	 * uninstalled apps when the permission is granted, so a restricted query
+	 * never deletes saved enable/ignore states.
+	 */
 	fun updateAppsList() {
 		if (isUpdating.value) return
 		isUpdating.value = true
 		CoroutineScope(Dispatchers.IO).launch {
-			val apps = appsFlow.first()
-			val packMan = appContext.packageManager
-			val installedApps = try {
-				withTimeoutInterruptible(10.seconds) {
-					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-						packMan.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
-					} else {
-						packMan.getInstalledApplications(0)
+			try {
+				val apps = appsFlow.first()
+				val packMan = appContext.packageManager
+				val installedByPackage = LinkedHashMap<String, ApplicationInfo>()
+				fun collect(infos: List<ApplicationInfo>) {
+					infos.forEach { installedByPackage.putIfAbsent(it.packageName, it) }
+				}
+				try {
+					withTimeoutInterruptible(10.seconds) {
+						collect(
+							if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+								packMan.getInstalledApplications(
+									PackageManager.ApplicationInfoFlags.of(0L)
+								)
+							} else {
+								@Suppress("DEPRECATION")
+								packMan.getInstalledApplications(0)
+							}
+						)
+						collect(
+							packMan.getInstalledPackages(0).mapNotNull { it.applicationInfo }
+						)
+						for (action in listOf(Intent.ACTION_MAIN, Intent.ACTION_VIEW)) {
+							collect(
+								packMan.queryIntentActivities(
+									Intent(action),
+									PackageManager.MATCH_DISABLED_COMPONENTS
+								).mapNotNull { resolve ->
+									try {
+										packMan.getApplicationInfo(
+											resolve.activityInfo.packageName, 0
+										)
+									} catch (_: NameNotFoundException) {
+										null
+									}
+								}
+							)
+						}
+					}
+				} catch (_: TimeoutCancellationException) {
+					Log.e(TAG, "Timed out fetching list of installed apps")
+					return@launch
+				}
+				val installedApps = installedByPackage.values.toList()
+				Log.i(TAG, "updateAppsList found ${installedApps.size} apps")
+
+				// Remove uninstalled, only when the full list is visible;
+				// a restricted query must not wipe saved states.
+				val canSeeAllApps = appContext.checkSelfPermission(
+					"com.android.permission.GET_INSTALLED_APPS"
+				) == PackageManager.PERMISSION_GRANTED
+				if (canSeeAllApps) {
+					apps.forEach { app ->
+						if (installedApps.none { it.packageName == app.packageName }) {
+							delete(app)
+						}
 					}
 				}
-			} catch (_: TimeoutCancellationException) {
-				Log.e(TAG, "Timed out fetching list of installed apps")
-				return@launch
-			}
 
-			// Remove uninstalled
-			apps.forEach { app ->
-				if (installedApps.none { it.packageName == app.packageName }) {
-					delete(app)
+				// Add new
+				for (appInfo in installedApps) {
+					if (apps.any { it.packageName == appInfo.packageName }) {
+						continue
+					}
+					val label = try {
+						withTimeoutInterruptible(1.seconds) {
+							appInfo.loadLabel(packMan)
+						}.toString()
+					} catch (_: TimeoutCancellationException) {
+						Log.e(TAG, "Timed out fetching app label for package ${appInfo.packageName}")
+						continue
+					}
+					val app = App(
+						packageName = appInfo.packageName,
+						label = label,
+						isEnabled = appDefaultEnable
+					)
+					addOrUpdate(app)
 				}
+			} finally {
+				isUpdating.value = false
 			}
-
-			// Add new
-			for (appInfo in installedApps) {
-				if (apps.any { it.packageName == appInfo.packageName }) {
-					continue
-				}
-				val label = try {
-					withTimeoutInterruptible(1.seconds) {
-						appInfo.loadLabel(packMan)
-					}.toString()
-				} catch (_: TimeoutCancellationException) {
-					Log.e(TAG, "Timed out fetching app label for package ${appInfo.packageName}")
-					continue
-				}
-				val app = App(
-					packageName = appInfo.packageName,
-					label = label,
-					isEnabled = appDefaultEnable
-				)
-				addOrUpdate(app)
-			}
-			isUpdating.value = false
 		}
 	}
 

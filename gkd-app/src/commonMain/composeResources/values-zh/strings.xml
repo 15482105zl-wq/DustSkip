@@ -78,6 +78,8 @@
     <string name="a11y_switching_notice">跳广告服务切换中</string>
     <string name="work_mode_touch_optimization_desc">特权服务连上时使用触摸优化版无障碍，减少触摸卡顿；关闭时固定使用普通版</string>
     <string name="a11y_stopped">无障碍已关闭</string>
+    <string name="a11y_removed_by_system">无障碍被系统关闭：请在应用信息里允许受限设置，给悬浮窗和通知权限，或在特权服务页授权后自动恢复</string>
+    <string name="work_mode_touch_optimization_unavailable">特权服务未连接，连接后才能打开；这不是跳广告主开关</string>
     <string name="a11y_not_running">无障碍未运行</string>
     <string name="a11y_touch_stutter">短暂触摸卡顿</string>
     <string name="a11y_unauthorized">无障碍未授权</string>

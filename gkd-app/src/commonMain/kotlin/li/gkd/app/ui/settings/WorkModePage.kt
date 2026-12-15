@@ -130,7 +130,13 @@ fun WorkModePage() {
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = stringResource(Res.string.work_mode_touch_optimization_desc),
+                        text = stringResource(
+                            if (privilegeConnected) {
+                                Res.string.work_mode_touch_optimization_desc
+                            } else {
+                                Res.string.work_mode_touch_optimization_unavailable
+                            }
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -139,6 +145,10 @@ fun WorkModePage() {
                 GkSwitch(
                     checked = store.enablePrivilegedA11y == true,
                     onCheckedChange = { setPrivilegedA11yEnabled(it) },
+                    // 特权未连接时置灰，避免被当成跳广告主开关；
+                    // 已打开的仍可关掉。
+                    enabled = privilegeConnected ||
+                        store.enablePrivilegedA11y == true,
                 )
             }
             GkPageBottomSpace()

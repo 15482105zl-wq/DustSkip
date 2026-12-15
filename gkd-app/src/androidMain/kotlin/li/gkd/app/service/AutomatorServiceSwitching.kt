@@ -287,3 +287,52 @@ fun onTopTaskAppChanged(task: ForegroundIdentity) {
         }
     }
 }
+
+
+private var a11yRehangAttempts = 0
+private var a11yRehangLastAtMillis = 0L
+
+/**
+ * 无障碍被系统外部摘掉后的自愈：有写安全设置权限才重挂，
+ * 退避 5 秒、15 秒、45 秒，最多 3 次，不跟系统对打成循环；
+ * 服务稳定运行超过 2 分钟后被摘，重新计数。
+ */
+fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
+    val now = System.currentTimeMillis()
+    if (livedMillis > 120_000L || now - a11yRehangLastAtMillis > 600_000L) {
+        a11yRehangAttempts = 0
+    }
+    if (a11yRehangAttempts >= 3) {
+        LogUtils.i("onA11yRemovedBySystem rehang exhausted, wait for user")
+        return
+    }
+    a11yRehangAttempts += 1
+    a11yRehangLastAtMillis = now
+    val attempt = a11yRehangAttempts
+    val backoffMillis = when (attempt) {
+        1 -> 5_000L
+        2 -> 15_000L
+        else -> 45_000L
+    }
+    appScope.launch(Dispatchers.Main) {
+        delay(backoffMillis.milliseconds)
+        val current = settings.value
+        if (!current.enableAutomator || !current.useA11y || currentAppBlocked) {
+            return@launch
+        }
+        if (isA11yBound(component) ||
+            !PermissionStates.writeSecureSettings.updateAndGet()
+        ) {
+            return@launch
+        }
+        LogUtils.i(
+            "onA11yRemovedBySystem rehang attempt=$attempt -> " +
+                component.flattenToShortString()
+        )
+        launchServiceControl {
+            if (!isA11yBound(component)) {
+                enableA11yService(component, restartIfEnabled = false)
+            }
+        }
+    }
+}

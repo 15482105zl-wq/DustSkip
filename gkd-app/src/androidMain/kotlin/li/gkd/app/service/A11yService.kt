@@ -107,6 +107,8 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
 
     private var tempShutdownFlag = false
     @Volatile private var replacementRequested = false
+    @Volatile private var intentionalShutdown = false
+    @Volatile private var connectedAtMillis = 0L
 
     fun shutdownForReplacement() {
         if (replacementRequested) return
@@ -127,6 +129,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     }
 
     override fun shutdown(temp: Boolean) {
+        intentionalShutdown = true
         keepAliveOverlayJob?.cancel()
         if (temp) {
             tempShutdownFlag = true
@@ -167,9 +170,28 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             if (!replacementRequested) {
                 if (tempShutdownFlag) {
                     ToastUtils.show(Res.string.a11y_partially_disabled.getSync())
-                } else {
+                } else if (intentionalShutdown) {
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
                     if (ownsState) updateEnableAutomator(false)
+                } else if (ownsState) {
+                    // 不是咱们关的：系统把刚绑上的服务摘了（vivo 受限设置回收
+                    // 约 0.3 秒摘一次）。写日志、弹明确引导，保留开启意图，
+                    // 有写安全设置权限时退避重挂，不跟系统对打成循环。
+                    val livedMillis =
+                        if (connectedAtMillis > 0) {
+                            System.currentTimeMillis() - connectedAtMillis
+                        } else {
+                            -1L
+                        }
+                    LogUtils.i(
+                        "onA11yRemovedBySystem -> ${this::class.simpleName}" +
+                            " livedMillis=$livedMillis"
+                    )
+                    ToastUtils.show(
+                        Res.string.a11y_removed_by_system.getSync(),
+                        forced = true,
+                    )
+                    onA11yRemovedBySystem(this::class.componentName, livedMillis)
                 }
             }
             val context = privilegeContextFlow.value
@@ -240,6 +262,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         }
         instance?.takeIf { it !== this }?.shutdownForReplacement()
         connected = true
+        connectedAtMillis = System.currentTimeMillis()
         instanceFlow.value = this
         isRunning.value = true
         updateEnableAutomator(true)
