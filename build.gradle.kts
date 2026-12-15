@@ -29,7 +29,7 @@ plugins {
 
 extra["gkdVersionName"] = "1.4.32" + project.gitInfo.versionNameSuffix.orEmpty()
 
-extra["gkdVersionCode"] = 10431
+extra["gkdVersionCode"] = 10432
 
 object Cfg {
     val compileSdk
