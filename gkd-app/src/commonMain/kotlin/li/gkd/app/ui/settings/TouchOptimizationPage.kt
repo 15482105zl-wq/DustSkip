@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.Card
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,7 @@ import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.state.Loadable
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.GkEmptyState
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
@@ -44,6 +47,9 @@ import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkTooltipIconButtonBox
 import li.gkd.app.ui.component.GkTopAppBar
+import li.gkd.app.ui.home.glassBackdrop
+import li.gkd.app.ui.home.homeCardBorder
+import li.gkd.app.ui.home.homeCardColors
 import li.gkd.app.ui.image.GkAppIcon
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.launchApp
@@ -76,6 +82,11 @@ fun TouchOptimizationPage() {
     GkScaffold(
         topBar = {
             GkTopAppBar(
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
+                    ),
                 navigationIcon = {
                     GkIconButton(imageVector = GkIcons.ArrowBack, onClick = mainVm.navigator::pop)
                 },
@@ -89,7 +100,7 @@ fun TouchOptimizationPage() {
                 enter = expandVertically(expandFrom = Alignment.Bottom),
                 exit = shrinkVertically(shrinkTowards = Alignment.Bottom),
             ) {
-                BottomAppBar {
+                BottomAppBar(containerColor = dialogFillColor) {
                     FlowRow(
                         modifier =
                             Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
@@ -131,7 +142,7 @@ fun TouchOptimizationPage() {
             }
         },
     ) { contentPadding ->
-        LazyColumn(modifier = Modifier.padding(contentPadding)) {
+        LazyColumn(modifier = Modifier.padding(contentPadding).then(Modifier.glassBackdrop())) {
             when (val current = state) {
                 Loadable.Loading -> item { GkLoadingState() }
                 is Loadable.Failure -> item { GkEmptyState(text = current.cause.messageResource()) }
@@ -145,7 +156,7 @@ fun TouchOptimizationPage() {
                         }
                     } else {
                         item(key = "description") {
-                            Surface(
+                            Card(
                                 modifier =
                                     Modifier.animateItem()
                                         .fillMaxWidth()
@@ -153,7 +164,8 @@ fun TouchOptimizationPage() {
                                             horizontal = itemHorizontalPadding,
                                             vertical = 8.dp,
                                         ),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                colors = homeCardColors,
+                                border = homeCardBorder,
                                 shape = MaterialTheme.shapes.large,
                             ) {
                                 Text(
@@ -214,11 +226,12 @@ private fun GestureServiceCard(
     onClick: () -> Unit,
     onAction: () -> Unit,
 ) {
-    Surface(
+    Card(
         onClick = onClick,
         modifier =
             modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        colors = homeCardColors,
+        border = homeCardBorder,
         shape = MaterialTheme.shapes.large,
     ) {
         Row(

@@ -104,12 +104,14 @@ import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
+import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.animationsEnabled
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.SystemActionFeedback
+import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeVoiceNotifyRunning
 import li.gkd.app.ui.platform.observeVoiceNotifySuspended
@@ -198,6 +200,7 @@ fun dashboardPage(
     val listenerEnabled = notificationListenerEnabled()
     val isRunning by observeVoiceNotifyRunning().collectAsStateWithLifecycle()
     val isSuspended by observeVoiceNotifySuspended().collectAsStateWithLifecycle()
+    val batteryUnrestricted = ignoresBatteryOptimizations()
     val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
     if (showRestrictionDetails) {
         GkPermissionRestrictionDialog(
@@ -236,6 +239,16 @@ fun dashboardPage(
         }
     }
     val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
+    // 主无障碍服务只在工作模式选了“无障碍”时才要求：选了“自动化”时点击滑动走特权服务，
+    // 系统还会自动关闭主无障碍服务，所以自动化下无障碍不计入未完成数。
+    val a11yRequired = automatorMode == AutomatorMode.A11y
+    val remainingPermissions =
+        listOfNotNull(
+                if (a11yRequired) platform.a11yEnabled else null,
+                listenerEnabled,
+                batteryUnrestricted,
+            )
+            .count { !it }
     // 首页订阅行只显示开着的订阅；多个开着时优先取 667；
     // 一个都没开着时不显示订阅行。
     val enabledSubItems = subscriptionsState.value?.subItems?.filter { it.enable }.orEmpty()
@@ -331,10 +344,11 @@ fun dashboardPage(
             val showBanner =
                 callDndSnapshot.state == CallDndFeatureState.On ||
                     callDndSnapshot.state == CallDndFeatureState.PendingRestore
-            // 条件块（来电提示条、警告卡）出现时排在主卡上面，
+            // 条件块（来电提示条、权限卡、警告卡）出现时排在主卡上面，
             // 高度估算含各自下面的 14dp 间距。
             val optionalHeight =
                 (if (showBanner) 68.dp + 14.dp else 0.dp) +
+                    (if (remainingPermissions > 0) 88.dp + 14.dp else 0.dp) +
                     (if (warningTitle != null) 104.dp + 14.dp else 0.dp)
             // 主卡高估算：内边距 32 + 图标 72 + 间距 8
             // + 状态/订阅两行（20 + 2 + 16，随字体缩放）+ 间距 10
@@ -345,6 +359,7 @@ fun dashboardPage(
             var gapTop = 14.dp
             var gapMiddle = 20.dp
             var gapBottom = 16.dp
+            var showWorkHint = automatorMode == AutomatorMode.A11y
             fun totalHeight(): Dp =
                 optionalHeight +
                     gapTop +
@@ -353,6 +368,7 @@ fun dashboardPage(
                     (rowMinHeight * 3 + 2.dp) +
                     gapBottom +
                     40.dp +
+                    (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
             fun fits() = totalHeight() <= availHeight - 16.dp
             // a. 三份空隙一点点缩到 10dp。
@@ -361,6 +377,8 @@ fun dashboardPage(
                 if (gapMiddle > 10.dp) gapMiddle = maxOf(10.dp, gapMiddle - 1.dp)
                 if (gapBottom > 10.dp) gapBottom = maxOf(10.dp, gapBottom - 1.dp)
             }
+            // b. 隐藏工作模式小字。
+            if (!fits()) showWorkHint = false
             val scrollable = !fits()
             // 多出来的高度平均分成三份空隙，不拉高块、不在下面留整块空白。
             if (!scrollable) {
@@ -420,6 +438,16 @@ fun dashboardPage(
                                     modifier = Modifier.padding(16.dp),
                                 )
                             }
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        // 权限没齐时权限卡继续放在标题下面、主卡上面，逻辑不变。
+                        if (remainingPermissions > 0) {
+                            PermissionGuideCard(
+                                remainingPermissions = remainingPermissions,
+                                onClick = {
+                                    mainVm.navigator.navigate(PermissionSetupRoute)
+                                },
+                            )
                             Spacer(Modifier.height(14.dp))
                         }
                         if (warningTitle != null) AnimatedVisibility(
@@ -539,12 +567,30 @@ fun dashboardPage(
                             )
                         }
                         Spacer(Modifier.height(gapBottom))
-                        // 工作模式胶囊，左对齐，点进上游工作模式页。
+                        // 权限、工作模式、特权三个小胶囊 + 工作模式小字，左对齐。
                         HomeEntrance(index = 2, play = playEntrance) {
+                            Column {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                HomePill(
+                                    text =
+                                        if (remainingPermissions == 0) {
+                                            "✓ " +
+                                                stringResource(
+                                                    Res.string.home_permissions_ready
+                                                )
+                                        } else {
+                                            stringResource(
+                                                Res.string.home_permissions_not_ready
+                                            )
+                                        },
+                                    warning = remainingPermissions > 0,
+                                    onClick = {
+                                        mainVm.navigator.navigate(PermissionSetupRoute)
+                                    },
+                                )
                                 HomePill(
                                     text =
                                         stringResource(Res.string.work_mode_title) +
@@ -576,6 +622,18 @@ fun dashboardPage(
                                         mainVm.navigator.navigate(PrivilegeServiceRoute)
                                     },
                                 )
+                            }
+                            if (showWorkHint) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text =
+                                        stringResource(Res.string.home_work_mode_a11y_hint),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                            }
                             }
                         }
                         // 最后一行距底部导航至少 12dp，滚动时同样保留。
@@ -1116,6 +1174,49 @@ private fun DashboardWarningCard(
                 Text(description, style = MaterialTheme.typography.bodyMedium)
             }
             GkIcon(GkIcons.KeyboardArrowRight)
+        }
+    }
+}
+
+
+/** 首页权限卡：权限没齐时标题“第一步：开启权限”、副标题“还差 N 项，点这里一步步开启”，点开进引导页。 */
+@Composable
+private fun PermissionGuideCard(
+    remainingPermissions: Int,
+    onClick: () -> Unit,
+) {
+    val label = stringResource(Res.string.home_permissions_first_step)
+    Card(
+        modifier =
+            Modifier.fillMaxWidth().semantics {
+                this.onClick(label = label, action = null)
+            },
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+        onClick = onClick,
+    ) {
+        IconTextCard(imageVector = GkIcons.VerifiedUser) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text =
+                        stringResource(
+                            Res.string.home_permissions_remaining_prompt,
+                            remainingPermissions.toString(),
+                        ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GkIcon(
+                imageVector = GkIcons.KeyboardArrowRight,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = null,
+            )
         }
     }
 }

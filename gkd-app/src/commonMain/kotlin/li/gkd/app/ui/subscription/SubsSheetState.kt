@@ -30,7 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -43,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +64,7 @@ import li.gkd.app.error.ErrorMessage
 import li.gkd.app.error.messageResource
 import li.gkd.app.record.TriggerSummary
 import li.gkd.app.record.summarizeTriggers
+import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.RawSubscription
@@ -77,6 +81,7 @@ import li.gkd.app.ui.component.GkModalBottomSheet
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkPageBottomSpaceDefaults
 import li.gkd.app.ui.component.GkRetainedSheet
+import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTriggerCount
 import li.gkd.app.ui.component.SheetRequest
 import li.gkd.app.ui.navigation.ActionLogRoute
@@ -209,6 +214,120 @@ class SubsSheetState(
                         style = MaterialTheme.typography.titleLarge,
                         modifier = childModifier,
                     )
+                    // 使用开关与立即更新（旧版详情行）：开关走上游 requestEnabled，
+                    // 可同时开多个；需要耗电提醒确认时弹上游同款确认框。
+                    var showPowerWarning by remember { mutableStateOf(false) }
+                    if (showPowerWarning) {
+                        GkAlertDialog(
+                            title = {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            Res.string.subscription_battery_warning
+                                        )
+                                )
+                            },
+                            text = {
+                                Column {
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string
+                                                    .subscription_multiple_enabled_warning
+                                            )
+                                    )
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.subscription_battery_help
+                                            ),
+                                        modifier =
+                                            Modifier.clickable(
+                                                onClick = {
+                                                    showPowerWarning = false
+                                                    navigator.openWebPage(
+                                                        AppLinks.BackgroundRunningHelp
+                                                    )
+                                                }
+                                            ),
+                                        textDecoration = TextDecoration.Underline,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            },
+                            onDismissRequest = {},
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        showPowerWarning = false
+                                        scope.launchUi {
+                                            SubscriptionRepository.requestEnabled(
+                                                subsItem.id,
+                                                true,
+                                                confirmed = true,
+                                            )
+                                        }
+                                    },
+                                    colors =
+                                        ButtonDefaults.textButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        ),
+                                ) {
+                                    Text(text = stringResource(Res.string.enable_anyway))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showPowerWarning = false }) {
+                                    Text(text = stringResource(Res.string.action_cancel))
+                                }
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = childModifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.subs_use),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (subscription != null && !subsItem.isLocal) {
+                            TextButton(
+                                onClick = {
+                                    scope.launchUi {
+                                        SubscriptionRepository.refresh(subsItem.id)
+                                            .message()
+                                            ?.let { ToastUtils.show(it) }
+                                    }
+                                },
+                                enabled = !displayed.loading,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Text(text = stringResource(Res.string.subs_update_now))
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            GkSwitch(
+                                checked = subsItem.enable,
+                                onCheckedChange = { enabled ->
+                                    scope.launchUi {
+                                        if (
+                                            !SubscriptionRepository.requestEnabled(
+                                                subsItem.id,
+                                                enabled,
+                                            )
+                                        ) {
+                                            showPowerWarning = true
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                     AnimatedSheetSection(displayed.loadError) { error ->
                         SubsErrorCard(
                             title = stringResource(Res.string.subscription_load_failed),

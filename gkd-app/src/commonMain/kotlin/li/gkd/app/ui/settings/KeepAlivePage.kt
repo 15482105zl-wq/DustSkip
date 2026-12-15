@@ -2,6 +2,9 @@ package li.gkd.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -9,10 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,7 +39,11 @@ import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.gkTopAppBarScroll
+import li.gkd.app.ui.home.glassBackdrop
+import li.gkd.app.ui.home.homeCardBorder
+import li.gkd.app.ui.home.homeCardColors
 import li.gkd.app.ui.home.dashboardPlatformState
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -45,7 +53,9 @@ import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openRecents
 import li.gkd.app.ui.platform.setStatusServiceEnabled
 import li.gkd.app.ui.share.launchUiAction
+import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.titleItemPadding
+import androidx.compose.ui.graphics.Color
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -146,6 +156,11 @@ fun KeepAlivePage() {
         topBar = {
             GkTopAppBar(
                 scrollBehavior = scrollBehavior,
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
+                    ),
                 navigationIcon = {
                     GkIconButton(imageVector = GkIcons.ArrowBack, onClick = mainVm.navigator::pop)
                 },
@@ -154,7 +169,8 @@ fun KeepAlivePage() {
         },
     ) { contentPadding ->
         Column(
-            Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().then(Modifier.glassBackdrop()).padding(contentPadding)
+                .verticalScroll(rememberScrollState()),
         ) {
             Text(
                 stringResource(Res.string.keep_alive_app_measures),
@@ -162,6 +178,13 @@ fun KeepAlivePage() {
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
+                shape = MaterialTheme.shapes.large,
+                colors = homeCardColors,
+                border = homeCardBorder,
+            ) {
+                Column {
             GkTextSwitch(
                 title = stringResource(Res.string.persistent_notification),
                 checked = platform.statusRunning && store.enableStatusService,
@@ -172,12 +195,21 @@ fun KeepAlivePage() {
                 checked = store.enableStatusOverlay,
                 onCheckedChange = vm::requestStatusOverlayEnabled,
             )
+                }
+            }
             Text(
                 stringResource(Res.string.keep_alive_system_settings),
                 modifier = Modifier.titleItemPadding(),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
+                shape = MaterialTheme.shapes.large,
+                colors = homeCardColors,
+                border = homeCardBorder,
+            ) {
+                Column {
             GkSettingItem(
                 title = stringResource(Res.string.battery_optimization_ignore),
                 imageVector = if (batteryUnrestricted) GkIcons.Check else GkIcons.OpenInNew,
@@ -237,6 +269,9 @@ fun KeepAlivePage() {
                 title = stringResource(Res.string.keep_alive_title),
                 onClick = { vm.setShowKeepAlive(true) },
             )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             GkPageBottomSpace()
         }
     }

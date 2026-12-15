@@ -49,6 +49,7 @@ import li.gkd.app.ui.navigation.NotificationTextRoute
 import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
+import li.gkd.app.ui.platform.setStatusServiceEnabled
 import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.style.titleItemPadding
 import org.jetbrains.compose.resources.getString
@@ -194,6 +195,13 @@ fun AdvancedPage() {
                 title = stringResource(Res.string.hide_from_recents),
                 checked = store.excludeFromRecents,
                 onCheckedChange = ::setExcludeFromRecents,
+            )
+            // 常驻通知开关（旧版高级页原位；保活页里也有同一开关）。
+            GkTextSwitch(
+                title = stringResource(Res.string.persistent_notification),
+                subtitle = stringResource(Res.string.status_statistics_description),
+                checked = store.enableStatusService,
+                onCheckedChange = host::setStatusServiceEnabled,
             )
             val gestureServices by mainVm.gestureServices.collectAsStateWithLifecycle()
             val gestureServiceState = gestureServices
