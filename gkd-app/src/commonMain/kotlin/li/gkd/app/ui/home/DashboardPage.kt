@@ -474,18 +474,25 @@ fun dashboardPage(
                                     },
                                 skipChecked = platform.serviceEnabled,
                                 onSkipChange = { enabled ->
-                                    when (
-                                        val route =
-                                            platform.authorizationRoute(
-                                                enabled,
-                                                store,
-                                            )
+                                    if (
+                                        enabled &&
+                                            store.useA11y &&
+                                            !platform.writeSecureSettings
                                     ) {
-                                        PrivilegeServiceRoute ->
-                                            vm.setShowRestrictionDetails(true)
-                                        null -> switchAutomator()
-                                        else -> mainVm.navigator.navigate(route)
-                                    }
+                                        mainVm.navigator.navigate(PrivilegeServiceRoute)
+                                    } else
+                                        when (
+                                            val route =
+                                                platform.authorizationRoute(
+                                                    enabled,
+                                                    store,
+                                                )
+                                        ) {
+                                            PrivilegeServiceRoute ->
+                                                vm.setShowRestrictionDetails(true)
+                                            null -> switchAutomator()
+                                            else -> mainVm.navigator.navigate(route)
+                                        }
                                 },
                                 voiceStatus =
                                     when {
@@ -550,6 +557,19 @@ fun dashboardPage(
                                     warning = false,
                                     onClick = {
                                         mainVm.navigator.navigate(WorkModeRoute)
+                                    },
+                                )
+                                HomePill(
+                                    text =
+                                        "特权 · " +
+                                            stringResource(
+                                                platform.privilegeStatus.labelResource
+                                            ),
+                                    warning =
+                                        platform.privilegeStatus !=
+                                            DashboardPrivilegeStatus.Connected,
+                                    onClick = {
+                                        mainVm.navigator.navigate(PrivilegeServiceRoute)
                                     },
                                 )
                             }

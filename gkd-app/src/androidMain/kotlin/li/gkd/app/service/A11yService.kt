@@ -35,6 +35,7 @@ import li.gkd.app.matching.input.updateTopActivity
 import li.gkd.app.platform.lifecycle.LifecycleHooks
 import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
 import li.gkd.app.priv.hasInputInjectionPermission
+import li.gkd.app.priv.logPrivilegeDiagnostic
 import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.record.RuntimeRecordRepository
 import li.gkd.app.resources.*
@@ -217,6 +218,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     override fun onServiceConnected() {
         super.onServiceConnected()
         LogUtils.i("onA11yConnected -> ${this::class.simpleName}")
+        logPrivilegeDiagnostic("a11yOnServiceConnected")
         val useA11y = SettingsRepository.settings.value.useA11y
         if (!useA11y || this::class.componentName != preferredComponent) {
             if (!useA11y) {
@@ -247,6 +249,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        logPrivilegeDiagnostic("a11yOnUnbind")
         keepAliveOverlayJob?.cancel()
         return super.onUnbind(intent)
     }

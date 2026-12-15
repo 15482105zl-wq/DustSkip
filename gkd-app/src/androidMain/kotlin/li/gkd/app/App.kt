@@ -54,6 +54,7 @@ import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
 import li.gkd.app.priv.PrivilegeOwnerLifecycle
 import li.gkd.app.priv.gkdPrivilegeUiConfig
 import li.gkd.app.priv.initPrivilege
+import li.gkd.app.priv.logPrivilegeDiagnostic
 import li.gkd.app.priv.requestPrivilegeRecovery
 import li.gkd.app.service.clearDebugSubscription
 import li.gkd.app.settings.syncSystemLanguage
@@ -246,6 +247,14 @@ class App : Application() {
         AppInfoRepository.initialize()
         LogUtils.i()
         initializeRuntimeComponents()
+        logPrivilegeDiagnostic("appStart")
+        runCatching {
+            val packageInfo = packageManager.getPackageInfo(packageName, 0)
+            LogUtils.i(
+                "appInstallTimes firstInstallTime=${packageInfo.firstInstallTime}" +
+                    " lastUpdateTime=${packageInfo.lastUpdateTime}",
+            )
+        }
         initVoiceNotify()
     }
 

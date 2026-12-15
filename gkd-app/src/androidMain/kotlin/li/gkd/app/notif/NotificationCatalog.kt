@@ -24,6 +24,7 @@ enum class PostedNotificationKey(
     CallDndOngoing(id = 120, channel = AppNotificationChannel.CallDnd),
     CallDndRestore(id = 121, channel = AppNotificationChannel.CallDnd),
     CallDndResult(id = 122, channel = AppNotificationChannel.CallDnd),
+    PrivilegeBootDisconnected(id = 123, channel = AppNotificationChannel.Service),
 }
 
 sealed interface AppNotificationSpec {
@@ -103,6 +104,13 @@ object NotificationCatalog {
             title = Res.string.match_debug_saved.getSync(),
             text = Res.string.match_debug_saved_notification_help.getSync(),
             uri = "gkd://page/matching-diagnostics",
+        )
+
+    fun privilegeBootDisconnected() =
+        PostedNotification(
+            key = PostedNotificationKey.PrivilegeBootDisconnected,
+            title = "特权服务未连接，点这里重新授权",
+            uri = "gkd://page/4",
         )
 
     fun status(

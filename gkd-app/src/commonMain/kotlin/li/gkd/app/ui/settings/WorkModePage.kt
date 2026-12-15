@@ -116,6 +116,16 @@ fun WorkModePage() {
                     .verticalScroll(rememberScrollState())
                     .padding(contentPadding),
         ) {
+            if (!platform.writeSecureSettings) {
+                FlowRow(
+                    modifier =
+                        Modifier.padding(horizontal = itemHorizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PrivilegeAuthButton(onPrivilege)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Card(
                 modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
                 onClick = { SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value) },

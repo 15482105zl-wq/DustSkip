@@ -358,6 +358,15 @@ object SettingsRepository {
         val previous = settings.value
         settingsValue.update(transform)
         val current = settings.value
+        if (previous.automatorMode != current.automatorMode) {
+            LogUtils.i(
+                "automatorMode changed old=${previous.automatorMode}" +
+                    " new=${current.automatorMode} stack=" +
+                    Throwable().stackTrace.take(5).joinToString(" <- ") {
+                        "${it.className}.${it.methodName}"
+                    },
+            )
+        }
         if (previous.languageTag != current.languageTag) {
             applyAppLanguage(current.languageTag)
         }

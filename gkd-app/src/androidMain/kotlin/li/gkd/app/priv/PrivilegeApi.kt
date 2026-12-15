@@ -120,6 +120,12 @@ fun initPrivilege() {
             val disconnected = wasConnected && serverInfo == null
             wasConnected = serverInfo != null
             LogUtils.i("Privilege.serverState", serverInfo)
+            logPrivilegeDiagnostic("serverState")
+            if (disconnected) {
+                LogUtils.i(
+                    "privilegeDisconnected time=${System.currentTimeMillis()}",
+                )
+            }
             if (serverInfo != null) clearPrivilegeRecoveryCooldown()
             try {
                 updatePrivilegeContext(serverInfo)
