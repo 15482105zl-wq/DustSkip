@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -86,7 +87,7 @@ object AppRepository {
 				// or abnormal; fall back to querying the system directly.
 				val fromSource = AppSourceRegistry.source?.let { source ->
 					try {
-						withTimeoutInterruptible(15.seconds) { source.loadApps() }
+						withTimeoutOrNull(15.seconds) { source.loadApps() }
 					} catch (_: TimeoutCancellationException) {
 						Log.e(TAG, "Timed out waiting for host app catalog")
 						null
@@ -214,7 +215,7 @@ object AppRepository {
 			// fall back to the host catalog before giving up.
 			val fromSource = AppSourceRegistry.source?.let { source ->
 				try {
-					withTimeoutInterruptible(15.seconds) { source.loadApps() }
+					withTimeoutOrNull(15.seconds) { source.loadApps() }
 				} catch (_: Exception) {
 					null
 				}
