@@ -1,5 +1,7 @@
 package li.gkd.app.network
 
+import li.gkd.app.META
+
 object AppLinks {
     const val Home = "https://gkd.li"
     const val OfficialSite = "https://dustan.lovable.app"
@@ -17,7 +19,8 @@ object AppLinks {
     const val WorkModeHelp = "https://gkd.li?r=2"
     const val BackgroundRunningHelp = "https://gkd.li?r=6"
     const val SubscriptionHelp = "https://gkd.li?r=5"
-    const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
+    val PlayStore
+        get() = "https://play.google.com/store/apps/details?id=${META.appId}"
 
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"
