@@ -205,7 +205,7 @@ private suspend fun fixA11yService() {
                 component.flattenToShortString()
         )
         if (!canContinueA11yRequest(component, automatic = true)) return
-        if (!consumeA11yFixAttempt()) return
+        consumeA11yFixAttempt()
         if (!enableA11yService(component, restartIfEnabled = false, automatic = true)) return
         if (!awaitA11yBinding(component) && canContinueA11yRequest(component, automatic = true)) {
             ToastUtils.show(Res.string.a11y_restart_failed.getSync())
@@ -216,9 +216,9 @@ private suspend fun fixA11yService() {
     // A scoped resume may have submitted the component before its bind callback arrives.
     if (awaitA11yBinding(component) || !canContinueA11yRequest(component, automatic = true))
         return
-    // 回前台/状态同步的修复单独计数，不吃系统摘除的重挂额度；
-    // 进程内最多修 3 次，绑定成功或手动开关清零，避免死循环重挂。
-    if (!consumeA11yFixAttempt()) return
+    // 回前台/状态同步的修复不限次（与上游同款）：每次回前台都试着加回，
+    // 手动关的守卫在入口已拦住，不会把用户关掉的无障碍加回去。
+    consumeA11yFixAttempt()
     if (!enableA11yService(component, restartIfEnabled = true, automatic = true)) return
     if (!awaitA11yBinding(component) && canContinueA11yRequest(component, automatic = true)) {
         ToastUtils.show(Res.string.a11y_restart_failed.getSync())
@@ -547,14 +547,28 @@ fun resetA11yFixAttempts() {
     a11yFixAttempts = 0
 }
 
-private fun consumeA11yFixAttempt(): Boolean {
-    if (a11yFixAttempts >= 3) {
-        LogUtils.i("a11y fix exhausted attempts=$a11yFixAttempts")
-        return false
+/**
+ * 绑定成功即把重挂计数清掉一半（向下取整），已弹过耗尽提示的标记一并清掉，
+ * 下次被摘还能继续退避重挂；稳定绑定满 60 秒仍全清零。
+ */
+fun halveA11yRehangAttempts(reason: String) {
+    val current = settings.value
+    val halved = current.a11yRehangAttempts / 2
+    if (halved != current.a11yRehangAttempts || current.a11yRehangExhaustedNotified) {
+        LogUtils.i(
+            "a11y rehang attempts halved reason=$reason " +
+                "${current.a11yRehangAttempts}->$halved"
+        )
+        SettingsRepository.updateSettings {
+            it.copy(a11yRehangAttempts = halved, a11yRehangExhaustedNotified = false)
+        }
     }
+}
+
+private fun consumeA11yFixAttempt() {
+    // 只计数记日志，不设上限：回前台修复不限次。
     a11yFixAttempts += 1
     LogUtils.i("a11y fix attempt=$a11yFixAttempts")
-    return true
 }
 
 private fun updateScopedService(

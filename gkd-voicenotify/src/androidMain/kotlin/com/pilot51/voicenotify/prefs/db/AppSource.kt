@@ -15,8 +15,6 @@
  */
 package com.pilot51.voicenotify.prefs.db
 
-import kotlinx.coroutines.flow.Flow
-
 /** One app as seen by the host app catalog. */
 data class ExternalApp(
 	val packageName: String,
@@ -35,9 +33,6 @@ data class ExternalApp(
 interface AppSource {
 	suspend fun loadApps(): List<ExternalApp>?
 
-	/** Emits whenever the host catalog snapshot changes. */
-	val changes: Flow<Unit>
-
 	/** Ask the host to re-query its catalog now (e.g. permission just granted). */
 	fun requestRefresh() {}
 }
@@ -49,6 +44,5 @@ object AppSourceRegistry {
 
 	fun install(source: AppSource) {
 		this.source = source
-		AppRepository.onAppSourceInstalled(source)
 	}
 }

@@ -45,7 +45,6 @@ actual fun UiHost.setStatusServiceEnabled(enabled: Boolean) {
 }
 
 actual fun UiHost.openVoiceNotifySettings(): PlatformResult<Unit> {
-    app.startVoiceNotifyLogging()
     val intent =
         Intent().apply {
             component =
@@ -60,7 +59,6 @@ actual fun UiHost.openVoiceNotifySettings(): PlatformResult<Unit> {
 }
 
 actual fun UiHost.openVoiceNotifyAppList(): PlatformResult<Unit> {
-    app.startVoiceNotifyLogging()
     val intent =
         Intent().apply {
             component =

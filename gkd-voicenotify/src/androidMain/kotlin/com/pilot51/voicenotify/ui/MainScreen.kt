@@ -32,7 +32,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberPermissionState
 import com.judemanutd.autostarter.AutoStartPermissionHelper
@@ -83,8 +79,6 @@ fun MainScreen(
 	val autoStartHelper = remember { AutoStartPermissionHelper.getInstance() }
 	val settings by vm.getSettingsState(configApp)
 	val settingsCombo by vm.configuringSettingsComboState.collectAsState()
-	val phoneStatePermissionState = if (isPreview) null
-		else rememberPermissionState(Manifest.permission.READ_PHONE_STATE)
 	val isRunning by (if (isPreview) MutableStateFlow(false) else Service.isRunning).collectAsState()
 	var showRequireText by remember { mutableStateOf(false) }
 	var showIgnoreText by remember { mutableStateOf(false) }
@@ -101,9 +95,7 @@ fun MainScreen(
 		mutableStateOf(disableAutostartMsg == false && !isRunning &&
 			autoStartHelper.isAutoStartPermissionAvailable(context))
 	}
-	var showReadPhoneStateRationale by remember { mutableStateOf(false) }
 	var showPostNotificationRationale by remember { mutableStateOf(false) }
-	val lifeCycleOwner = LocalLifecycleOwner.current
 
 	val postNotificationPermissionState =
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isPreview) {
@@ -112,27 +104,18 @@ fun MainScreen(
 			}
 		} else null
 
-	DisposableEffect(lifeCycleOwner) {
-		val observer = LifecycleEventObserver { _, event ->
-			if (event == Lifecycle.Event.ON_CREATE) {
-				phoneStatePermissionState?.requestPermission {
-					showReadPhoneStateRationale = true
-				}
-			}
-		}
-		lifeCycleOwner.lifecycle.run {
-			addObserver(observer)
-			onDispose {
-				removeObserver(observer)
-			}
-		}
-	}
 	Column(
 		modifier = Modifier
 			.fillMaxSize()
 			.verticalScroll(rememberScrollState())
 	) {
 		if (settings.isGlobal) {
+			// Modified for DustSkip: this build asks for no phone-state or
+			// Bluetooth permission; say plainly what that degrades.
+			Text(
+				text = stringResource(R.string.permission_degrade_note),
+				modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+			)
 			PreferenceRowLink(
 				titleRes = R.string.app_list,
 				summaryRes = R.string.app_list_summary,
@@ -380,12 +363,6 @@ fun MainScreen(
 				}
 			}
 		)
-	}
-	if (showReadPhoneStateRationale) {
-		RationaleDialog(
-			permissionState = phoneStatePermissionState!!,
-			rationaleMsgId = R.string.permission_rationale_read_phone_state
-		) { showReadPhoneStateRationale = false }
 	}
 	if (showPostNotificationRationale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
 		RationaleDialog(

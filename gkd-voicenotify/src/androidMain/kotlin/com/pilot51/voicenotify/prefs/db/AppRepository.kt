@@ -57,12 +57,11 @@ object AppRepository {
 	val appsFlow = appDaoFlow.flatMapLatest { it.getAllFlow() }
 	val isUpdating = MutableStateFlow(false)
 
-	/** Host catalog injected: refresh now and follow later snapshot changes. */
-	fun onAppSourceInstalled(source: AppSource) {
-		ioScope.launch {
-			source.changes.collect { updateAppsList() }
-		}
-	}
+	// Modified for DustSkip: the host catalog is read on demand only
+	// (entering the app list, or after the installed-apps permission is
+	// granted). It used to be collected for the whole process lifetime, so
+	// every catalog snapshot change re-ran a full list merge in the
+	// background even when nobody was looking at the reading app list.
 
 	/**
 	 * Updates the app list from the system.

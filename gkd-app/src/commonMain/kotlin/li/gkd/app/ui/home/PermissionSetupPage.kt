@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -231,12 +233,11 @@ fun PermissionSetupPage() {
                 howTo = stringResource(Res.string.setup_battery_how),
                 howLabel = stringResource(Res.string.setup_how_to_battery),
             )
-            // 自启动卡：只做引导，不编号、不计入权限数量和进度条、不显示打勾，
-            // 应用读不到这个开关。
-            SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
-            // 后台保活卡：常驻通知默认开，这里给手动开/补权限的入口，
-            // 同样不编号、不计入权限数量和进度条。
-            SetupKeepAliveCard(
+            // vivo 必走清单：自启动、后台高耗电、锁定最近任务逐项勾完，
+            // 应用读不到这三个开关状态，不计入权限数量和进度条，
+            // 勾选只记在本页，帮用户逐项走完不漏项。
+            // 常驻通知保活入口并在同一张卡里。
+            SetupMustDoChecklistCard(
                 statusRunning = platform.statusRunning,
                 onEnable = { host.setStatusServiceEnabled(true) },
                 onRequestNotification =
@@ -247,6 +248,7 @@ fun PermissionSetupPage() {
                     mainVm.scope.launchUiAction {
                         mainVm.permissions.ensurePermissions(AppPermission.DrawOverlays)
                     },
+                onOpenAppDetails = ::openAppDetails,
             )
             GkPageBottomSpace()
         }
@@ -428,9 +430,19 @@ private fun SetupTryItCard(modifier: Modifier = Modifier) {
     }
 }
 
-/** 自启动卡：跟引导卡同款样式，不编号、不计入权限数量和进度条、不显示打勾。 */
+/** vivo 必走清单卡：三项逐项勾选，常驻通知保活入口并在卡内。 */
 @Composable
-private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
+private fun SetupMustDoChecklistCard(
+    statusRunning: Boolean,
+    onEnable: () -> Unit,
+    onRequestNotification: () -> Unit,
+    onRequestOverlay: () -> Unit,
+    onOpenAppDetails: () -> Unit,
+) {
+    var checked by rememberSaveable { mutableStateOf(listOf(false, false, false)) }
+    fun toggle(index: Int, value: Boolean) {
+        checked = checked.toMutableList().also { it[index] = value }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -446,7 +458,8 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 GkIcon(
-                    imageVector = GkIcons.PlayArrow,
+                    imageVector =
+                        if (checked.all { it }) GkIcons.Check else GkIcons.PlayArrow,
                     modifier =
                         Modifier.clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
@@ -457,16 +470,34 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(Res.string.setup_autostart_title),
+                        text = stringResource(Res.string.setup_checklist_title),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = stringResource(Res.string.setup_autostart_why),
+                        text = stringResource(Res.string.setup_checklist_why),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
+            SetupChecklistItem(
+                checked = checked[0],
+                onCheckedChange = { toggle(0, it) },
+                title = stringResource(Res.string.setup_checklist_autostart),
+                how = stringResource(Res.string.setup_checklist_autostart_how),
+            )
+            SetupChecklistItem(
+                checked = checked[1],
+                onCheckedChange = { toggle(1, it) },
+                title = stringResource(Res.string.setup_checklist_power),
+                how = stringResource(Res.string.setup_checklist_power_how),
+            )
+            SetupChecklistItem(
+                checked = checked[2],
+                onCheckedChange = { toggle(2, it) },
+                title = stringResource(Res.string.setup_checklist_lock),
+                how = stringResource(Res.string.setup_checklist_lock_how),
+            )
             GlassPrimaryButton(
                 onClick = onOpenAppDetails,
                 modifier = Modifier.fillMaxWidth(),
@@ -474,58 +505,14 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
                 Text(text = stringResource(Res.string.permission_open_settings))
             }
             Text(
-                text = stringResource(Res.string.setup_autostart_tip),
+                text = stringResource(Res.string.setup_keepalive_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(Res.string.setup_keepalive_why),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-/** 后台保活卡：跟自启动卡同款样式，常驻通知说明加可选权限入口。 */
-@Composable
-private fun SetupKeepAliveCard(
-    statusRunning: Boolean,
-    onEnable: () -> Unit,
-    onRequestNotification: () -> Unit,
-    onRequestOverlay: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        border = homeCardBorder,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(itemVerticalPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                GkIcon(
-                    imageVector = if (statusRunning) GkIcons.Check else GkIcons.Notifications,
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(8.dp)
-                            .size(24.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(Res.string.setup_keepalive_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = stringResource(Res.string.setup_keepalive_why),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             if (!statusRunning) {
                 GlassPrimaryButton(
                     onClick = onEnable,
@@ -540,8 +527,27 @@ private fun SetupKeepAliveCard(
             TextButton(onClick = onRequestOverlay) {
                 Text(text = stringResource(Res.string.setup_keepalive_overlay))
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupChecklistItem(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    title: String,
+    how: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Column(modifier = Modifier.weight(1f).padding(top = 12.dp)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
             Text(
-                text = stringResource(Res.string.setup_keepalive_tip),
+                text = how,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

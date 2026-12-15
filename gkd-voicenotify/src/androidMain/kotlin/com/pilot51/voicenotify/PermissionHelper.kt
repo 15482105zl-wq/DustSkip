@@ -112,14 +112,14 @@ object PermissionHelper {
 @Composable
 private fun RationaleDialogPreview() {
 	val permissionState = object : PermissionState {
-		override val permission = Manifest.permission.READ_PHONE_STATE
+		override val permission = Manifest.permission.POST_NOTIFICATIONS
 		override val status = PermissionStatus.Granted
 		override fun launchPermissionRequest() {}
 	}
 	AppTheme {
 		RationaleDialog(
 			permissionState = permissionState,
-			rationaleMsgId = R.string.permission_rationale_read_phone_state
+			rationaleMsgId = R.string.permission_rationale_post_notifications
 		) {}
 	}
 }

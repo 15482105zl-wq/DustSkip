@@ -298,9 +298,11 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         }
         instanceFlow.value = this
         isRunning.value = true
-        // 绑定成功即恢复成功：清临时关闭/外部摘除标记与回前台修复计数。
+        // 绑定成功即恢复成功：清临时关闭/外部摘除标记与回前台修复计数，
+        // 重挂计数清掉一半，稳定满 60 秒再全清零。
         clearA11yRecoveryMarkers()
         resetA11yFixAttempts()
+        halveA11yRehangAttempts("bound")
         updateEnableAutomator(true)
         StatusService.autoStart()
         attachKeepAliveOverlay()

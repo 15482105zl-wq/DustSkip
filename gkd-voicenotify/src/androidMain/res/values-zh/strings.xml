@@ -3,7 +3,7 @@
 <resources>
     <string name="service_running">语音通知服务正在运行</string>
     <string name="service_suspended">语音通知服务已暂停</string>
-    <string name="permission_rationale_read_phone_state">需要电话通话权限以防止语音通知在通话期间播报。</string>
+    <string name="permission_degrade_note">本应用不申请电话与蓝牙权限：通话中到达的通知仍不会朗读，但安卓 11 及以下通话中途开始可能打不断正在朗读的内容，蓝牙耳机连接时也不会打断朗读</string>
     <string name="permission_rationale_post_notifications">需要发送通知权限以允许语音通知发送测试通知。</string>
     <string name="service_disabled">语音通知服务已禁用</string>
     <string name="status_summary_notification_access_enabled">点击暂停语音通知。

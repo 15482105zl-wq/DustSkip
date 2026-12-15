@@ -26,8 +26,8 @@
 	<string name="service_suspended">Voice Notify service is suspended</string>
 
 	<!-- MainScreen and dialogs -->
-	<string name="permission_rationale_read_phone_state">The phone calls permission is required to prevent Voice Notify from speaking during a call.</string>
 	<string name="permission_rationale_post_notifications">The post notifications permission is required for Voice Notify to post a test notification.</string>
+	<string name="permission_degrade_note">No phone or Bluetooth permission is requested: notifications arriving during a call are still not read aloud, but on Android 11 and below a call starting mid-speech may not interrupt it, and connecting a Bluetooth headset will not interrupt speech either</string>
 	<string name="autostart_message">For Voice Notify to work reliably on this device, it must be allowed to autostart or run in the background.</string>
 	<string name="autostart_message_direct">\n\nPress %s to go to the relevant settings screen and enable Voice Notify if it isn\'t already.</string>
 	<string name="autostart_message_direct_failed">Failed to open the relevant settings screen</string>

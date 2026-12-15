@@ -16,9 +16,7 @@
  */
 package com.pilot51.voicenotify
 
-import android.Manifest
 import android.app.Notification
-import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -37,14 +35,11 @@ import android.service.notification.StatusBarNotification
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeech.OnInitListener
 import android.speech.tts.UtteranceProgressListener
-import android.telephony.PhoneStateListener
-import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.Display
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import com.pilot51.voicenotify.NotifyList.notifyListMutex
-import com.pilot51.voicenotify.PermissionHelper.isPermissionGranted
 import com.pilot51.voicenotify.prefs.DataStoreManager.getPrefStateFlow
 import com.pilot51.voicenotify.prefs.DataStoreManager.setPref
 import com.pilot51.voicenotify.prefs.PreferenceHelper
@@ -86,7 +81,6 @@ class Service : NotificationListenerService() {
 	private var latestTtsStatus = TextToSpeech.STOPPED
 	private var shouldRequestFocus = false
 	private lateinit var audioMan: AudioManager
-	private lateinit var telephonyMan: TelephonyManager
 	private val stateReceiver = DeviceStateReceiver()
 	private var repeaterJob: Job? = null
 	private val shake by lazy { Shake(appContext) }
@@ -99,15 +93,11 @@ class Service : NotificationListenerService() {
 				.setLegacyStreamType(AudioManager.STREAM_MUSIC).build())
 			.build()
 	}
-	private val phoneStateListener by lazy {
-		@Suppress("DEPRECATION")
-		object : PhoneStateListener() {
-			@Deprecated("Deprecated in Java")
-			override fun onCallStateChanged(state: Int, phoneNumber: String?) {
-				if (isPhoneStateInCall(state)) processIgnoreForQueue()
-			}
-		}
-	}
+	// Modified for DustSkip: no READ_PHONE_STATE permission and no phone
+	// state listener. Call suppression uses the audio mode instead, which
+	// needs no permission; on Android 11 and below a call starting mid-speech
+	// no longer interrupts the current utterance, but notifications arriving
+	// during a call are still not read aloud.
 	private val audioModeListener by lazy {
 		OnModeChangedListener { mode ->
 			if (isAudioModeInCall(mode)) processIgnoreForQueue()
@@ -311,6 +301,12 @@ class Service : NotificationListenerService() {
 	}
 
 	override fun onNotificationPosted(sbn: StatusBarNotification) {
+		// Modified for DustSkip: cheap filters first, before any database
+		// lookup or regex work. Our own notifications (the persistent status
+		// notification reposts often) are self-muted anyway; only the test
+		// notification from the reading page goes through.
+		if (sbn.packageName.isNullOrBlank()) return
+		if (sbn.packageName == appContext.packageName && !isTestNotification(sbn)) return
 		ioScope.launch {
 			val notification = sbn.notification
 			val app = AppRepository.findOrAddApp(sbn.packageName)
@@ -329,7 +325,8 @@ class Service : NotificationListenerService() {
 			if (info.isEmpty && settings.ignoreEmpty!!) {
 				info.addIgnoreReasons(IgnoreReason.EMPTY_MSG)
 			}
-			if (ttsMsg != null) {
+			val appIgnored = info.ignoreReasons.contains(IgnoreReason.APP)
+			if (ttsMsg != null && !appIgnored) {
 				fun containsOrMatchesRegex(it: String): Boolean {
 					return if (it.startsWith(Constants.REGEX_PREFIX))
 						try {
@@ -359,7 +356,7 @@ class Service : NotificationListenerService() {
 				}
 			}
 			val ignoreRepeat = settings.ignoreRepeat?.takeIf { it > -1 }?.run { Duration.ofSeconds(toLong()) }
-			if (ignoreRepeat?.isZero != true) {
+			if (!appIgnored && ignoreRepeat?.isZero != true) {
 				notifyListMutex.withLock {
 					for (priorInfo in NotifyList.notifyList) {
 						val elapsed = Duration.between(priorInfo.instant, info.instant)
@@ -512,7 +509,7 @@ class Service : NotificationListenerService() {
 		) {
 			ignoreReasons.add(IgnoreReason.SILENT)
 		}
-		if (isAudioModeInCall() || (usePhoneState && isPhoneStateInCall())) {
+		if (isAudioModeInCall()) {
 			ignoreReasons.add(IgnoreReason.CALL)
 		}
 		if (!isScreenOn() && !(settings.speakScreenOff!!)) {
@@ -564,18 +561,15 @@ class Service : NotificationListenerService() {
 
 	private fun onListenerConnectedInternal() {
 		audioMan = getSystemService(AUDIO_SERVICE) as AudioManager
-		if (usePhoneState) {
-			telephonyMan = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
-			@Suppress("DEPRECATION")
-			telephonyMan.listen(phoneStateListener, PhoneStateListener.LISTEN_CALL_STATE)
-		} else {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 			audioMan.addOnModeChangedListener(Executors.newSingleThreadExecutor(), audioModeListener)
 		}
 		val filter = IntentFilter().apply {
 			addAction(Intent.ACTION_HEADSET_PLUG)
-			addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-			addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-			addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+			// Modified for DustSkip: no BLUETOOTH permission, so no Bluetooth
+			// ACL connect/disconnect broadcasts. Headset state is still read
+			// from AudioManager when a notification arrives; only interrupting
+			// speech the moment a Bluetooth headset connects or drops is gone.
 			addAction(Intent.ACTION_SCREEN_ON)
 			addAction(Intent.ACTION_SCREEN_OFF)
 		}
@@ -614,10 +608,7 @@ class Service : NotificationListenerService() {
 			// some of these were never registered and unregistering throws.
 			// Guard each one so disconnect never crashes.
 			runCatching {
-				if (usePhoneState) {
-					@Suppress("DEPRECATION")
-					telephonyMan.listen(phoneStateListener, PhoneStateListener.LISTEN_NONE)
-				} else {
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 					audioMan.removeOnModeChangedListener(audioModeListener)
 				}
 			}.onFailure { Log.e(TAG, "onListenerDisconnected audio cleanup failed", it) }
@@ -675,17 +666,6 @@ class Service : NotificationListenerService() {
 		AudioManager.MODE_COMMUNICATION_REDIRECT
 	))
 
-	/**
-	 * @param state The phone state to check.
-	 * Defaults to `callState` from [telephonyMan] if `READ_PHONE_STATE` permission is granted, otherwise -1.
-	 * @return `true` if [state] is off-hook, `false` if not or if permission is denied for default value.
-	 */
-	private fun isPhoneStateInCall(
-		state: Int = if (isPermissionGranted(Manifest.permission.READ_PHONE_STATE)) {
-			@Suppress("DEPRECATION") telephonyMan.callState
-		} else -1
-	) = state == TelephonyManager.CALL_STATE_OFFHOOK
-
 	private inner class DeviceStateReceiver : BroadcastReceiver() {
 		override fun onReceive(context: Context, intent: Intent) {
 			val action = intent.action
@@ -741,7 +721,6 @@ class Service : NotificationListenerService() {
 		private val TAG = Service::class.simpleName
 		private val ttsQueueMutex = Mutex()
 		private val repeatListMutex = Mutex()
-		private val usePhoneState = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
 		private val isInitialized = MutableStateFlow(false)
 		private var lastQueuedUtteranceId = 0L
 		private var speakingUtteranceId: Long? = null

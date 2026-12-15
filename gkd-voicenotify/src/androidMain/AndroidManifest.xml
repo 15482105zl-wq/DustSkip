@@ -8,21 +8,18 @@
     explicit intent from the DustSkip home page
   - tile service and app widget declarations not carried over (out of scope)
   - FileProvider paths file renamed to vn_file_paths.xml (see S4)
+  - BLUETOOTH and READ_PHONE_STATE permissions removed for DustSkip;
+    call suppression uses audio mode, headset state uses AudioManager
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-feature
         android:name="android.hardware.touchscreen"
-        android:required="false" />
-    <uses-feature
-        android:name="android.hardware.bluetooth"
         android:required="false" />
     <application>
         <activity
