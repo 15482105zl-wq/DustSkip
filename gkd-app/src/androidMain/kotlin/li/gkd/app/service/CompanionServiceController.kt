@@ -95,8 +95,13 @@ object CompanionServiceController {
             LogUtils.i("Companion disable requested: reason=$stopReason, appId=$appId")
         }
         if (changed) {
-            if (shouldRun) app.putSecureInt(Settings.Secure.ACCESSIBILITY_ENABLED, 1)
-            app.putSecureA11yServices(names)
+            // 写回前重读启用名单，只增删伴生一项，避免旧快照覆盖系统刚写入的标准版
+            val fresh = app.getSecureA11yServices()
+            val freshChanged = if (shouldRun) fresh.add(component) else fresh.remove(component)
+            if (freshChanged) {
+                if (shouldRun) app.putSecureInt(Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+                app.putSecureA11yServices(fresh)
+            }
         }
     }
 }

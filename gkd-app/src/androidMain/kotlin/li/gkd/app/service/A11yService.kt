@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import li.gkd.app.app
 import li.gkd.app.appScope
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.AndroidAutomationSession
@@ -222,7 +223,13 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         LogUtils.i("onA11yConnected -> ${this::class.simpleName}")
         logPrivilegeDiagnostic("a11yOnServiceConnected")
         val useA11y = SettingsRepository.settings.value.useA11y
-        if (!useA11y || this::class.componentName != preferredComponent) {
+        // 无障碍模式下，用户手动开启的标准版不能因为特权连通（来电免打扰常连）
+        // 使首选翻成特权版就自关：首选版不在启用名单里时，当前版就是唯一在跑的，
+        // 直接接纳。首选版已在名单里（触摸优化切换已写入）才走换版自关。
+        val preferredListed =
+            runCatching { app.getSecureA11yServices() }.getOrDefault(emptySet())
+                .contains(preferredComponent)
+        if (!useA11y || (this::class.componentName != preferredComponent && preferredListed)) {
             if (!useA11y) {
                 ToastUtils.show(Res.string.a11y_automation_mode_notice.getSync(), forced = true)
             }
