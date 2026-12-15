@@ -70,6 +70,8 @@ data class SettingsStore(
     // 无障碍被系统外部摘掉后的自动重挂次数，持久化，进程重启不清零；
     // 稳定绑定满 60 秒或用户手动点开关才清零，最多重挂 3 次。
     val a11yRehangAttempts: Int = 0,
+    // 重挂 3 次用完后的引导只弹一次，状态同步时不反复弹；清零计数时一并复位。
+    val a11yRehangExhaustedNotified: Boolean = false,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

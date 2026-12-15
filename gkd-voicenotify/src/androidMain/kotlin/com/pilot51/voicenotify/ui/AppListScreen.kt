@@ -156,15 +156,23 @@ fun AppListScreen(
 ) {
 	// Modified for DustSkip: entering the app list asks for the
 	// GET_INSTALLED_APPS runtime permission some ROMs gate the list behind.
+	// Granting it refreshes the host catalog and this list immediately,
+	// no need to leave and re-enter.
 	val context = LocalContext.current
+	val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+		androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+	) { granted ->
+		if (granted) {
+			com.pilot51.voicenotify.prefs.db.AppSourceRegistry.source?.requestRefresh()
+			com.pilot51.voicenotify.prefs.db.AppRepository.updateAppsList()
+		}
+	}
 	LaunchedEffect(Unit) {
 		val permission = "com.android.permission.GET_INSTALLED_APPS"
 		if (context.checkSelfPermission(permission) !=
 			android.content.pm.PackageManager.PERMISSION_GRANTED
 		) {
-			(context as? android.app.Activity)?.requestPermissions(
-				arrayOf(permission), 0x564e
-			)
+			permissionLauncher.launch(permission)
 		}
 	}
 	val vmOwner = LocalViewModelStoreOwner.current!!.also { vmStoreOwner.value = it }

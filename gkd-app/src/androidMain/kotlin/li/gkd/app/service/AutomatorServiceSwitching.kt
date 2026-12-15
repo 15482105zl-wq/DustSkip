@@ -163,11 +163,24 @@ fun switchAutomatorService(@CallSite loc: String = "") =
 private suspend fun fixA11yService() {
     val component = effectiveA11yComponent()
     if (isA11yBound(component) || !PermissionStates.writeSecureSettings.updateAndGet()) return
-    if (component in app.getSecureA11yServices()) {
-        // A scoped resume may have submitted the component before its bind callback arrives.
-        if (awaitA11yBinding(component) || !canContinueA11yRequest(component, automatic = true))
-            return
+    // 延迟重挂已排队时不插队，避免同一轮摘除消耗两次次数。
+    if (pendingA11yRehang?.isActive == true) {
+        LogUtils.i("fixA11yService skip, rehang already pending")
+        return
     }
+    if (component !in app.getSecureA11yServices()) {
+        // 组件已不在系统名单：视为被关闭，任何自动路径都不能加回去，
+        // 只能用户手动开。开关状态跟系统对齐。
+        LogUtils.i(
+            "fixA11yService component not listed, mark disabled -> " +
+                component.flattenToShortString()
+        )
+        updateEnableAutomator(false)
+        return
+    }
+    // A scoped resume may have submitted the component before its bind callback arrives.
+    if (awaitA11yBinding(component) || !canContinueA11yRequest(component, automatic = true))
+        return
     // 开机、状态同步、磁贴的修复也走同一个限次，避免被系统反复摘时死循环重挂。
     if (!consumeA11yRehangAttempt("fixRestart")) return
     if (!enableA11yService(component, restartIfEnabled = true, automatic = true)) return
@@ -218,6 +231,15 @@ fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") {
                 if (isA11yBound(component) ||
                     !PermissionStates.writeSecureSettings.updateAndGet()
                 ) {
+                    return@launchServiceControl
+                }
+                val listed = app.getSecureA11yServices()
+                if (A11yService.standardComponent !in listed &&
+                    A11yService.privilegedComponent !in listed
+                ) {
+                    // 两个组件都不在名单：已被关闭，自动路径不加回去。
+                    LogUtils.i("privilege switch skip, no component listed, mark disabled")
+                    updateEnableAutomator(false)
                     return@launchServiceControl
                 }
                 LogUtils.i(
@@ -295,9 +317,13 @@ fun onTopTaskAppChanged(task: ForegroundIdentity) {
 
 
 fun resetA11yRehangAttempts(reason: String) {
-    if (settings.value.a11yRehangAttempts != 0) {
+    if (settings.value.a11yRehangAttempts != 0 ||
+        settings.value.a11yRehangExhaustedNotified
+    ) {
         LogUtils.i("a11y rehang attempts reset reason=$reason")
-        SettingsRepository.updateSettings { it.copy(a11yRehangAttempts = 0) }
+        SettingsRepository.updateSettings {
+            it.copy(a11yRehangAttempts = 0, a11yRehangExhaustedNotified = false)
+        }
     }
 }
 
@@ -306,7 +332,10 @@ private fun consumeA11yRehangAttempt(reason: String): Boolean {
     val attempts = settings.value.a11yRehangAttempts
     if (attempts >= 3) {
         LogUtils.i("a11y rehang exhausted reason=$reason attempts=$attempts")
-        ToastUtils.show(Res.string.a11y_removed_by_system.getSync(), forced = true)
+        if (!settings.value.a11yRehangExhaustedNotified) {
+            SettingsRepository.updateSettings { it.copy(a11yRehangExhaustedNotified = true) }
+            ToastUtils.show(Res.string.a11y_removed_by_system.getSync(), forced = true)
+        }
         return false
     }
     SettingsRepository.updateSettings { it.copy(a11yRehangAttempts = attempts + 1) }
@@ -319,7 +348,18 @@ private fun consumeA11yRehangAttempt(reason: String): Boolean {
  * 延迟 2 秒、10 秒、60 秒，最多 3 次；用户关闭、屏蔽名单应用内、
  * 最近任务界面时不重挂。没权限只弹引导（调用处已弹），不重试。
  */
+private var pendingA11yRehang: Job? = null
+
 fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
+    if (component !in app.getSecureA11yServices()) {
+        // 组件已不在名单：被用户或系统移除，视为关闭，不自动加回去。
+        LogUtils.i(
+            "onA11yRemovedBySystem component not listed, mark disabled -> " +
+                component.flattenToShortString()
+        )
+        updateEnableAutomator(false)
+        return
+    }
     if (!PermissionStates.writeSecureSettings.updateAndGet()) {
         LogUtils.i("onA11yRemovedBySystem no writeSecureSettings, guide only")
         return
@@ -331,7 +371,8 @@ fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
         2 -> 10_000L
         else -> 60_000L
     }
-    appScope.launch(Dispatchers.Main) {
+    pendingA11yRehang?.cancel()
+    pendingA11yRehang = appScope.launch(Dispatchers.Main) {
         delay(backoffMillis.milliseconds)
         while (topTaskAppId == systemRecentCn.packageName) {
             delay(2_000.milliseconds)
@@ -345,13 +386,21 @@ fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
         ) {
             return@launch
         }
+        if (component !in app.getSecureA11yServices()) {
+            // 等待期间被移出名单：视为关闭，不加回去。
+            LogUtils.i("onA11yRemovedBySystem no longer listed, mark disabled")
+            updateEnableAutomator(false)
+            return@launch
+        }
         LogUtils.i(
             "onA11yRemovedBySystem rehang attempt=$attempt -> " +
                 component.flattenToShortString()
         )
         launchServiceControl {
+            // 仍在名单里被系统解绑：先移除再添加才触发系统重绑，
+            // 写回原名单等于没操作。
             if (!isA11yBound(component)) {
-                enableA11yService(component, restartIfEnabled = false)
+                enableA11yService(component, restartIfEnabled = true, automatic = true)
             }
         }
     }

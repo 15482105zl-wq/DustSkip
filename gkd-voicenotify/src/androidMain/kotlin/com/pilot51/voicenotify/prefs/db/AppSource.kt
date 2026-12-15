@@ -37,6 +37,9 @@ interface AppSource {
 
 	/** Emits whenever the host catalog snapshot changes. */
 	val changes: Flow<Unit>
+
+	/** Ask the host to re-query its catalog now (e.g. permission just granted). */
+	fun requestRefresh() {}
 }
 
 object AppSourceRegistry {

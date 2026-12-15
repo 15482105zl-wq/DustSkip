@@ -247,6 +247,10 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // 朗读模块的 appContext 必须在任何朗读代码被触发前赋值：
+        // initializeRuntimeComponents 里注入应用来源会连带初始化朗读仓库，
+        // 它读 lateinit appContext，晚赋值会启动闪退。
+        VNApplication.appContext = applicationContext
         AndroidStorage.initialize()
         syncSystemLanguage()
         AndroidToastUtils.init()
@@ -323,7 +327,6 @@ class App : Application() {
     // VoiceNotify (gkd-voicenotify) runs inside this app, so its Application
     // subclass is never instantiated: hand it our context.
     private fun initVoiceNotify() {
-        VNApplication.appContext = applicationContext
         // 只在库里还没有自己这条记录时才写入，用户之后手动改过的开关不会被覆盖。
         SelfMute.muteAppIfAbsent(
             packageName,
@@ -404,6 +407,10 @@ class App : Application() {
 
                 override val changes: kotlinx.coroutines.flow.Flow<Unit> =
                     AppInfoRepository.snapshots.map { }
+
+                override fun requestRefresh() {
+                    AppInfoRepository.requestRefresh()
+                }
             }
         )
         initMatchingRuleObservers()
