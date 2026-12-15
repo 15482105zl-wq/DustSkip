@@ -139,6 +139,8 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         keepAliveOverlayJob?.cancel()
         if (temp) {
             tempShutdownFlag = true
+            // 临时关闭置持久化标记，恢复时凭标记加回；换版关闭不算临时关闭。
+            if (!replacementRequested) markScopedTempShutdown()
         }
         disableSelf()
     }
@@ -178,7 +180,10 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
                     ToastUtils.show(Res.string.a11y_partially_disabled.getSync())
                 } else if (intentionalShutdown) {
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
-                    if (ownsState) updateEnableAutomator(false)
+                    if (ownsState) {
+                        updateEnableAutomator(false)
+                        clearA11yRecoveryMarkers()
+                    }
                 } else if (ownsState) {
                     // 不是咱们关的：系统把刚绑上的服务摘了（vivo 受限设置回收
                     // 约 0.3 秒摘一次）。写日志、弹明确引导，保留开启意图，
@@ -295,6 +300,9 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         }
         instanceFlow.value = this
         isRunning.value = true
+        // 绑定成功即恢复成功：清临时关闭/外部摘除标记与回前台修复计数。
+        clearA11yRecoveryMarkers()
+        resetA11yFixAttempts()
         updateEnableAutomator(true)
         StatusService.autoStart()
         attachKeepAliveOverlay()

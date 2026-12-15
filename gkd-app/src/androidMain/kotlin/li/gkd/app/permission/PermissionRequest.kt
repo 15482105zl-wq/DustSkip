@@ -67,6 +67,7 @@ class PermissionRequests(
             *permissions
                 .map { permission ->
                     when (permission) {
+                        AppPermission.Notification -> PermissionStates.notification
                         AppPermission.LocalNetwork -> PermissionStates.localNetwork
                         AppPermission.IgnoreBatteryOptimizations ->
                             PermissionStates.ignoreBatteryOptimizations

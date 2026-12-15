@@ -57,6 +57,7 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openA11ySettings
 import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
+import li.gkd.app.ui.platform.setStatusServiceEnabled
 import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
@@ -233,6 +234,20 @@ fun PermissionSetupPage() {
             // 自启动卡：只做引导，不编号、不计入权限数量和进度条、不显示打勾，
             // 应用读不到这个开关。
             SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
+            // 后台保活卡：常驻通知默认开，这里给手动开/补权限的入口，
+            // 同样不编号、不计入权限数量和进度条。
+            SetupKeepAliveCard(
+                statusRunning = platform.statusRunning,
+                onEnable = { host.setStatusServiceEnabled(true) },
+                onRequestNotification =
+                    mainVm.scope.launchUiAction {
+                        mainVm.permissions.ensurePermissions(AppPermission.Notification)
+                    },
+                onRequestOverlay =
+                    mainVm.scope.launchUiAction {
+                        mainVm.permissions.ensurePermissions(AppPermission.DrawOverlays)
+                    },
+            )
             GkPageBottomSpace()
         }
     }
@@ -460,6 +475,73 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
             }
             Text(
                 text = stringResource(Res.string.setup_autostart_tip),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 后台保活卡：跟自启动卡同款样式，常驻通知说明加可选权限入口。 */
+@Composable
+private fun SetupKeepAliveCard(
+    statusRunning: Boolean,
+    onEnable: () -> Unit,
+    onRequestNotification: () -> Unit,
+    onRequestOverlay: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GkIcon(
+                    imageVector = if (statusRunning) GkIcons.Check else GkIcons.Notifications,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(8.dp)
+                            .size(24.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    contentDescription = null,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.setup_keepalive_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(Res.string.setup_keepalive_why),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (!statusRunning) {
+                GlassPrimaryButton(
+                    onClick = onEnable,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = stringResource(Res.string.persistent_notification_enable))
+                }
+            }
+            TextButton(onClick = onRequestNotification) {
+                Text(text = stringResource(Res.string.setup_keepalive_notification))
+            }
+            TextButton(onClick = onRequestOverlay) {
+                Text(text = stringResource(Res.string.setup_keepalive_overlay))
+            }
+            Text(
+                text = stringResource(Res.string.setup_keepalive_tip),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -78,7 +78,7 @@
     <string name="a11y_switching_notice">跳广告服务切换中</string>
     <string name="work_mode_touch_optimization_desc">特权服务连上时使用触摸优化版无障碍，减少触摸卡顿；关闭时固定使用普通版</string>
     <string name="a11y_stopped">无障碍已关闭</string>
-    <string name="a11y_removed_by_system">无障碍被系统关闭：请在应用信息里允许受限设置，给悬浮窗和通知权限，或在特权服务页授权后自动恢复</string>
+    <string name="a11y_removed_by_system">无障碍被系统关闭：请保持常驻通知开启，在最近任务里锁定本应用，在应用信息里允许受限设置，给悬浮窗和通知权限，或在特权服务页授权后自动恢复</string>
     <string name="work_mode_touch_optimization_unavailable">特权服务未连接，连接后才能打开；这不是跳广告主开关</string>
     <string name="a11y_not_running">无障碍未运行</string>
     <string name="a11y_touch_stutter">短暂触摸卡顿</string>
@@ -583,6 +583,11 @@
     <string name="setup_autostart_title">允许自启动（建议）</string>
     <string name="setup_autostart_why">避免重启手机或清理后台后功能停掉</string>
     <string name="setup_autostart_tip">在应用详情或权限管理里打开「自启动」，有的手机叫「后台启动」。找不到就跳过</string>
+    <string name="setup_keepalive_title">后台保活（建议）</string>
+    <string name="setup_keepalive_why">常驻通知让系统少清理本应用，切到桌面或别的应用时无障碍更不容易被关掉；没给通知权限也能保活，给了才能在通知栏看到运行状态</string>
+    <string name="setup_keepalive_notification">给通知权限（可选）</string>
+    <string name="setup_keepalive_overlay">给悬浮窗权限（可选）</string>
+    <string name="setup_keepalive_tip">还可以在最近任务里锁定本应用，并在系统设置的应用详情或电池设置里允许后台高耗电运行；悬浮窗权限可选，开了多一层保活</string>
     <string name="setup_guide_notice">无障碍仅用于在本机识别广告按钮；通知使用权仅用于朗读通知。内容不会上传</string>
     <string name="setup_how_to">怎么开？</string>
     <string name="setup_how_to_battery">怎么设？</string>

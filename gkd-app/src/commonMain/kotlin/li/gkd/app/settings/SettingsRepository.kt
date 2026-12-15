@@ -225,18 +225,29 @@ object SettingsRepository {
         encodeDefaults = true
     }
 
-    private fun decodeSettings(text: String): SettingsStore =
-        json.decodeFromJsonElement(
-            SettingsStore.serializer(),
-            JsonObject(
-                json
-                    .encodeToJsonElement(SettingsStore.serializer(), defaultSettings())
-                    .jsonObject
-                    .filterKeys { key ->
-                        key in setOf("actionToast", "customNotifTitle")
-                    } + json.parseToJsonElement(text).jsonObject,
-            ),
+    private fun decodeSettings(text: String): SettingsStore {
+        val parsed = json.parseToJsonElement(text).jsonObject
+        val decoded =
+            json.decodeFromJsonElement(
+                SettingsStore.serializer(),
+                JsonObject(
+                    json
+                        .encodeToJsonElement(SettingsStore.serializer(), defaultSettings())
+                        .jsonObject
+                        .filterKeys { key ->
+                            key in setOf("actionToast", "customNotifTitle")
+                        } + parsed,
+                ),
+            )
+        // 常驻通知保活一次性迁移：旧存档没有迁移标记时，
+        // 已开启自动化的老用户把常驻通知打开；迁移后标记落盘，
+        // 用户之后手动关掉不会被重新打开。
+        if ("statusServiceKeepAliveMigrated" in parsed) return decoded
+        return decoded.copy(
+            enableStatusService = decoded.enableStatusService || decoded.enableAutomator,
+            statusServiceKeepAliveMigrated = true,
         )
+    }
 
     private val settingsValue by lazy {
         PersistedValue(

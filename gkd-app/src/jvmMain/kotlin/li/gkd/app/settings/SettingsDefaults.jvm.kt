@@ -11,14 +11,16 @@ import li.gkd.app.META
 private val settingsJson = Json { ignoreUnknownKeys = true }
 
 actual fun defaultSettings(): SettingsStore {
-    return settingsJson.decodeFromJsonElement(
-        JsonObject(
-            mapOf(
-                "actionToast" to JsonPrimitive(META.appName),
-                "customNotifTitle" to JsonPrimitive(META.appName),
-            ) + DesktopProfile.settings,
-        ),
-    )
+    return settingsJson
+        .decodeFromJsonElement<SettingsStore>(
+            JsonObject(
+                mapOf(
+                    "actionToast" to JsonPrimitive(META.appName),
+                    "customNotifTitle" to JsonPrimitive(META.appName),
+                ) + DesktopProfile.settings,
+            ),
+        )
+        .copy(statusServiceKeepAliveMigrated = true)
 }
 
 actual fun defaultBlockMatchAppList(): Set<String> = DesktopProfile.blocked

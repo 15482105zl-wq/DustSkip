@@ -40,10 +40,8 @@ class StatusService : LifecycleHookService() {
         val automationRunning = uiAutomationFlow.value != null
         val store = settings.value
         val appId = topTaskAppId
-        val partiallyDisabled =
-            store.enableAutomator &&
-                store.enableBlockA11yAppList &&
-                appId in SettingsRepository.actualBlockA11yAppList
+        // 与临时关闭判定共用同一口径：本应用、系统设置、桌面永不算被屏蔽。
+        val partiallyDisabled = store.enableAutomator && currentAppBlocked
         val ruleSummary = SubscriptionState.ruleSummaryFlow.value
         val count = actionCount.value
         val privilegeServiceStatus = privilegeServiceStatusFlow.value
@@ -130,11 +128,12 @@ class StatusService : LifecycleHookService() {
         val isRunning: StateFlow<Boolean>
             field = MutableStateFlow(false)
 
+        // 前台服务本身不需要通知权限：通知被拒只是通知栏不显示，
+        // 保活照样要启动，不能拿通知权限当启动门槛。
         val needRestart
             get() =
                 settings.value.enableStatusService &&
                     !isRunning.value &&
-                    PermissionStates.notification.updateAndGet() &&
                     PermissionStates.foregroundServiceSpecialUse.updateAndGet()
 
         fun start() = IntentUtils.startForegroundService(StatusService::class)

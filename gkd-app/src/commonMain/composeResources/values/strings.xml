@@ -78,7 +78,7 @@
     <string name="a11y_switching_notice">Skip-ads service switching</string>
     <string name="work_mode_touch_optimization_desc">Use the touch-optimized accessibility service when the privilege service is connected; off keeps the standard service</string>
     <string name="a11y_stopped">Accessibility stopped</string>
-    <string name="a11y_removed_by_system">Accessibility was turned off by the system: allow restricted settings in app info, grant overlay and notification permissions, or authorize on the privilege service page for auto recovery</string>
+    <string name="a11y_removed_by_system">Accessibility was turned off by the system: keep the persistent notification on, lock this app in recents, allow restricted settings in app info, grant overlay and notification permissions, or authorize on the privilege service page for auto recovery</string>
     <string name="work_mode_touch_optimization_unavailable">Privilege service not connected yet, connect it first to turn this on; this is not the main skip-ads switch</string>
     <string name="a11y_not_running">Accessibility is not running</string>
     <string name="a11y_touch_stutter">Brief touch input interruption</string>
@@ -583,6 +583,11 @@
     <string name="setup_autostart_title">Allow autostart (recommended)</string>
     <string name="setup_autostart_why">Keeps the features working after a phone restart or after the system clears background apps</string>
     <string name="setup_autostart_tip">Turn on “Autostart” in the app details or permission settings; on some phones it is called “Background launch”. Skip this if you cannot find it</string>
+    <string name="setup_keepalive_title">Background keep-alive (recommended)</string>
+    <string name="setup_keepalive_why">The persistent notification makes the system less likely to clear this app in the background, so accessibility is less likely to turn off on the home screen or in other apps; keep-alive works without notification permission, which only controls whether the status shows in the notification shade</string>
+    <string name="setup_keepalive_notification">Grant notification permission (optional)</string>
+    <string name="setup_keepalive_overlay">Grant overlay permission (optional)</string>
+    <string name="setup_keepalive_tip">You can also lock this app in recents and allow high background power use in app details or battery settings; overlay permission is optional and adds another keep-alive layer</string>
     <string name="setup_guide_notice">Accessibility is only used on this device to find ad buttons; notification access is only used to read notifications aloud. Nothing is uploaded</string>
     <string name="setup_how_to">How to enable it</string>
     <string name="setup_how_to_battery">How to set it up</string>

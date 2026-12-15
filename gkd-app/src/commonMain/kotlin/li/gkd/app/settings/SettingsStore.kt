@@ -13,7 +13,9 @@ data class SettingsStore(
     val enableAutomator: Boolean = false,
     val automatorMode: Int = AutomatorMode.A11y.value,
     val enableMatch: Boolean = true,
-    val enableStatusService: Boolean = false,
+    // 常驻通知保活默认开：没有前台服务锚点时进程切后台容易被系统冻结，
+    // 无障碍随之被摘。老用户靠 statusServiceKeepAliveMigrated 一次性迁移打开。
+    val enableStatusService: Boolean = true,
     val enableStatusOverlay: Boolean = true,
     val excludeFromRecents: Boolean = false,
     val captureScreenshot: Boolean = false,
@@ -72,6 +74,16 @@ data class SettingsStore(
     val a11yRehangAttempts: Int = 0,
     // 重挂 3 次用完后的引导只弹一次，状态同步时不反复弹；清零计数时一并复位。
     val a11yRehangExhaustedNotified: Boolean = false,
+    // 常驻通知保活一次性迁移标记：迁移跑过后不再自动打开，
+    // 用户手动关掉常驻通知不会被迁移重新打开。
+    val statusServiceKeepAliveMigrated: Boolean = false,
+    // 分应用临时关闭无障碍的标记：临时关闭时置位，恢复绑定成功时清位；
+    // 标记在时组件不在系统名单是咱们自己临时关的，自动路径可以加回去，
+    // 不能当成用户手动关闭去清开启意图。
+    val scopedTempShutdown: Boolean = false,
+    // 无障碍被系统外部摘掉的标记：摘除时置位，重新绑定成功时清位；
+    // 标记在时开启意图保留，回前台自动恢复，不清 enableAutomator。
+    val a11yExternallyRemoved: Boolean = false,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

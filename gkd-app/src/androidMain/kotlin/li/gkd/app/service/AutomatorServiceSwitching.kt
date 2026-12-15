@@ -1,6 +1,7 @@
 package li.gkd.app.service
 
 import android.content.ComponentName
+import android.content.Intent
 import android.provider.Settings
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
@@ -138,8 +139,10 @@ private suspend fun startA11yService() {
 
 fun switchAutomatorService(@CallSite loc: String = "") =
     launchServiceControl(loc = loc) {
-        // 用户手动点开关，清零自动重挂计数。
+        // 用户手动点开关，清零自动重挂计数与恢复标记，手动决定优先。
         resetA11yRehangAttempts("manualSwitch")
+        resetA11yFixAttempts()
+        clearA11yRecoveryMarkers()
         if (A11yService.isRunning.value || uiAutomationFlow.value != null) {
             updateEnableAutomator(false)
             A11yService.instance?.shutdown()
@@ -169,20 +172,39 @@ private suspend fun fixA11yService() {
         return
     }
     if (component !in app.getSecureA11yServices()) {
-        // 组件已不在系统名单：视为被关闭，任何自动路径都不能加回去，
-        // 只能用户手动开。开关状态跟系统对齐。
+        val current = settings.value
+        if (!current.scopedTempShutdown && !current.a11yExternallyRemoved) {
+            // 组件不在名单且没有临时关闭/外部摘除标记：视为用户手动关闭，
+            // 自动路径不加回去，开关状态跟系统对齐。
+            LogUtils.i(
+                "fixA11yService component not listed, mark disabled -> " +
+                    component.flattenToShortString()
+            )
+            updateEnableAutomator(false)
+            return
+        }
+        // 咱们临时关的或被系统摘掉的：开启意图还在，回前台直接加回去，
+        // 不清 enableAutomator。标记等绑定成功后在 onServiceConnected 清。
         LogUtils.i(
-            "fixA11yService component not listed, mark disabled -> " +
+            "fixA11yService recover not listed scopedTemp=${current.scopedTempShutdown}" +
+                " externallyRemoved=${current.a11yExternallyRemoved} -> " +
                 component.flattenToShortString()
         )
-        updateEnableAutomator(false)
+        if (!canContinueA11yRequest(component, automatic = true)) return
+        if (!consumeA11yFixAttempt()) return
+        if (!enableA11yService(component, restartIfEnabled = false, automatic = true)) return
+        if (!awaitA11yBinding(component) && canContinueA11yRequest(component, automatic = true)) {
+            ToastUtils.show(Res.string.a11y_restart_failed.getSync())
+            showAccessRestrictedSettingsDialog()
+        }
         return
     }
     // A scoped resume may have submitted the component before its bind callback arrives.
     if (awaitA11yBinding(component) || !canContinueA11yRequest(component, automatic = true))
         return
-    // 开机、状态同步、磁贴的修复也走同一个限次，避免被系统反复摘时死循环重挂。
-    if (!consumeA11yRehangAttempt("fixRestart")) return
+    // 回前台/状态同步的修复单独计数，不吃系统摘除的重挂额度；
+    // 进程内最多修 3 次，绑定成功或手动开关清零，避免死循环重挂。
+    if (!consumeA11yFixAttempt()) return
     if (!enableA11yService(component, restartIfEnabled = true, automatic = true)) return
     if (!awaitA11yBinding(component) && canContinueA11yRequest(component, automatic = true)) {
         ToastUtils.show(Res.string.a11y_restart_failed.getSync())
@@ -237,7 +259,15 @@ fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") {
                 if (A11yService.standardComponent !in listed &&
                     A11yService.privilegedComponent !in listed
                 ) {
-                    // 两个组件都不在名单：已被关闭，自动路径不加回去。
+                    if (current.scopedTempShutdown || current.a11yExternallyRemoved) {
+                        // 临时关闭或被系统摘掉后不在名单：走恢复加回，
+                        // 不清开启意图。
+                        LogUtils.i("privilege switch recover, no component listed")
+                        enableA11yService(component, restartIfEnabled = false)
+                        CompanionServiceController.update()
+                        return@launchServiceControl
+                    }
+                    // 两个组件都不在名单且无恢复标记：已被手动关闭，自动路径不加回去。
                     LogUtils.i("privilege switch skip, no component listed, mark disabled")
                     updateEnableAutomator(false)
                     return@launchServiceControl
@@ -253,10 +283,62 @@ fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") {
         }
 }
 
+private val homeAppId: String? by lazy {
+    app.resolveAppId(Intent.ACTION_MAIN, Intent.CATEGORY_HOME)
+}
+
+/**
+ * 本应用、系统设置、桌面永不触发临时关闭：默认屏蔽名单（跟随匹配时）
+ * 本来就含这三者，耦合进来会把无障碍在设置/桌面/本应用里关掉。
+ */
+private fun isNeverScopedApp(appId: String?): Boolean =
+    appId == app.packageName || appId == "com.android.settings" || appId == homeAppId
+
 val currentAppBlocked
     get() =
         settings.value.enableBlockA11yAppList &&
+            !isNeverScopedApp(topTaskAppId) &&
             topTaskAppId in SettingsRepository.actualBlockA11yAppList
+
+/** 分应用临时关闭无障碍时置位，恢复绑定成功时清位。 */
+fun markScopedTempShutdown() {
+    if (!settings.value.scopedTempShutdown) {
+        SettingsRepository.updateSettings { it.copy(scopedTempShutdown = true) }
+    }
+}
+
+/** 无障碍被系统外部摘掉时置位，开启意图保留，恢复绑定成功时清位。 */
+fun markA11yExternallyRemoved() {
+    if (!settings.value.a11yExternallyRemoved) {
+        SettingsRepository.updateSettings { it.copy(a11yExternallyRemoved = true) }
+    }
+}
+
+fun clearA11yRecoveryMarkers() {
+    val current = settings.value
+    if (current.scopedTempShutdown || current.a11yExternallyRemoved) {
+        SettingsRepository.updateSettings {
+            it.copy(scopedTempShutdown = false, a11yExternallyRemoved = false)
+        }
+    }
+}
+
+/** 回前台修复的单独计数：不吃系统摘除重挂额度，绑定成功或手动开关清零。 */
+private var a11yFixAttempts = 0
+
+fun resetA11yFixAttempts() {
+    a11yFixAttempts = 0
+}
+
+private fun consumeA11yFixAttempt(): Boolean {
+    if (a11yFixAttempts >= 3) {
+        LogUtils.i("a11y fix exhausted attempts=$a11yFixAttempts")
+        return false
+    }
+    a11yFixAttempts += 1
+    LogUtils.i("a11y fix attempt=$a11yFixAttempts")
+    return true
+}
 
 private fun updateScopedService(
     disabled: Boolean,
@@ -267,18 +349,37 @@ private fun updateScopedService(
             return@launchServiceControl
         }
         if (disabled) {
+            markScopedTempShutdown()
             A11yService.instance?.shutdown(true)
             uiAutomationFlow.value?.shutdown(true)
             return@launchServiceControl
         }
         if (settings.value.useA11y) {
-            if (!PermissionStates.writeSecureSettings.value) {
+            // 恢复路径现查权限，不用缓存值，授权刚给上就能恢复。
+            if (!PermissionStates.writeSecureSettings.updateAndGet()) {
                 return@launchServiceControl
             }
             val component = effectiveA11yComponent()
-            if (!isA11yBound(component)) enableA11yService(component, restartIfEnabled = false)
+            if (isA11yBound(component)) {
+                clearA11yRecoveryMarkers()
+                return@launchServiceControl
+            }
+            val current = settings.value
+            if (component !in app.getSecureA11yServices() &&
+                !current.scopedTempShutdown &&
+                !current.a11yExternallyRemoved
+            ) {
+                // 不在名单又没有恢复标记：手动关闭的，不自动加回去。
+                LogUtils.i("updateScopedService skip recover, not listed and no marker")
+                return@launchServiceControl
+            }
+            // 标记等绑定成功后在 onServiceConnected 清，写名单成功不算恢复成功。
+            enableA11yService(component, restartIfEnabled = false)
         } else {
             AutomationService.tryConnect(true)
+            if (settings.value.scopedTempShutdown) {
+                SettingsRepository.updateSettings { it.copy(scopedTempShutdown = false) }
+            }
         }
     }
 
@@ -343,6 +444,15 @@ private fun consumeA11yRehangAttempt(reason: String): Boolean {
     return true
 }
 
+/** 延迟重挂因屏蔽/已恢复等原因放弃时退还次数，没真重挂不吃额度。 */
+private fun refundA11yRehangAttempt(reason: String) {
+    val attempts = settings.value.a11yRehangAttempts
+    if (attempts > 0) {
+        SettingsRepository.updateSettings { it.copy(a11yRehangAttempts = attempts - 1) }
+        LogUtils.i("a11y rehang refund reason=$reason attempts=${attempts - 1}")
+    }
+}
+
 /**
  * 无障碍被系统外部摘掉后的自愈：仅有写安全设置权限时重挂，
  * 延迟 2 秒、10 秒、60 秒，最多 3 次；用户关闭、屏蔽名单应用内、
@@ -351,17 +461,16 @@ private fun consumeA11yRehangAttempt(reason: String): Boolean {
 private var pendingA11yRehang: Job? = null
 
 fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
-    if (component !in app.getSecureA11yServices()) {
-        // 组件已不在名单：被用户或系统移除，视为关闭，不自动加回去。
-        LogUtils.i(
-            "onA11yRemovedBySystem component not listed, mark disabled -> " +
-                component.flattenToShortString()
-        )
-        updateEnableAutomator(false)
-        return
-    }
+    // 外部摘除不清开启意图：先置恢复标记，回前台靠 fix 加回，
+    // 不再出现被摘置 false、回本应用系统重绑又置 true 的循环。
+    markA11yExternallyRemoved()
     if (!PermissionStates.writeSecureSettings.updateAndGet()) {
-        LogUtils.i("onA11yRemovedBySystem no writeSecureSettings, guide only")
+        // 没权限加不回去：保留意图和标记，只走引导；
+        // 回前台时常驻保活先拉起，用户授权后 fix 即可恢复。
+        LogUtils.i(
+            "onA11yRemovedBySystem no writeSecureSettings, keep intent listed=" +
+                (component in app.getSecureA11yServices())
+        )
         return
     }
     val attempt = settings.value.a11yRehangAttempts + 1
@@ -379,19 +488,17 @@ fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
         }
         val current = settings.value
         if (!current.enableAutomator || !current.useA11y || currentAppBlocked) {
+            refundA11yRehangAttempt("abandoned blockedOrDisabled")
             return@launch
         }
         if (isA11yBound(component) ||
             !PermissionStates.writeSecureSettings.updateAndGet()
         ) {
+            refundA11yRehangAttempt("abandoned boundOrNoPermission")
             return@launch
         }
-        if (component !in app.getSecureA11yServices()) {
-            // 等待期间被移出名单：视为关闭，不加回去。
-            LogUtils.i("onA11yRemovedBySystem no longer listed, mark disabled")
-            updateEnableAutomator(false)
-            return@launch
-        }
+        // 等待期间被移出名单也照样加回：外部摘除标记在，意图保留，
+        // enableA11yService 对不在名单的组件直接添加、在名单的先移除再添加。
         LogUtils.i(
             "onA11yRemovedBySystem rehang attempt=$attempt -> " +
                 component.flattenToShortString()
