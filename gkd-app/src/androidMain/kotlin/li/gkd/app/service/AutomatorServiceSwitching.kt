@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import li.gkd.app.app
@@ -22,10 +24,13 @@ import li.gkd.app.matching.input.topTaskAppId
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.priv.AutomationService
 import li.gkd.app.priv.privilegeContextFlow
+import li.gkd.app.priv.queryPrivilegeCapabilities
 import li.gkd.app.priv.recoverPrivilegeContext
 import li.gkd.app.priv.requestPrivilegeRecovery
+import li.gkd.app.priv.startPrivilegeViaShizukuIfAuthorized
 import li.gkd.app.priv.uiAutomationFlow
 import li.gkd.app.resources.*
+import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.settings.SettingsRepository.settings
 import li.gkd.app.store.AppStore.updateEnableAutomator
@@ -143,6 +148,8 @@ fun switchAutomatorService(@CallSite loc: String = "") =
         resetA11yRehangAttempts("manualSwitch")
         resetA11yFixAttempts()
         clearA11yRecoveryMarkers()
+        // 用户手动决定优先：自动切换冷却一并清零，之后再被摘能立刻自动兜底。
+        lastAutoModeSwitchAtMillis = 0L
         if (A11yService.isRunning.value || uiAutomationFlow.value != null) {
             updateEnableAutomator(false)
             A11yService.instance?.shutdown()
@@ -164,6 +171,11 @@ fun switchAutomatorService(@CallSite loc: String = "") =
     }
 
 private suspend fun fixA11yService() {
+    if (!settings.value.enableAutomator) {
+        // 开启意图已关（用户手动关）：绝不把无障碍加回去。
+        LogUtils.i("fixA11yService skip, automator intent off")
+        return
+    }
     val component = effectiveA11yComponent()
     if (isA11yBound(component) || !PermissionStates.writeSecureSettings.updateAndGet()) return
     // 延迟重挂已排队时不插队，避免同一轮摘除消耗两次次数。
@@ -174,14 +186,16 @@ private suspend fun fixA11yService() {
     if (component !in app.getSecureA11yServices()) {
         val current = settings.value
         if (!current.scopedTempShutdown && !current.a11yExternallyRemoved) {
-            // 组件不在名单且没有临时关闭/外部摘除标记：视为用户手动关闭，
-            // 自动路径不加回去，开关状态跟系统对齐。
+            // 标记洞：进程被杀时销毁回调不跑，外部摘除标记置不上，回前台就是
+            // 这个样子。开启意图还在（入口已确认 enableAutomator=true）就按
+            // 外部摘除处理：保留意图、补置标记、走下面恢复加回，
+            // 不直接 updateEnableAutomator(false) 把开关打掉。
+            // 用户手动关时意图已 false，入口已返回，不会走到这里加回。
             LogUtils.i(
-                "fixA11yService component not listed, mark disabled -> " +
+                "fixA11yService not listed without marker, treat as externally removed -> " +
                     component.flattenToShortString()
             )
-            updateEnableAutomator(false)
-            return
+            markA11yExternallyRemoved()
         }
         // 咱们临时关的或被系统摘掉的：开启意图还在，回前台直接加回去，
         // 不清 enableAutomator。标记等绑定成功后在 onServiceConnected 清。
@@ -218,14 +232,213 @@ private fun fixAutomationService() {
     }
 }
 
+/** 自动模式切换（无障碍<->自动化）共用冷却，防两种模式来回横跳。 */
+private const val AUTO_MODE_SWITCH_COOLDOWN_MILLIS = 60_000L
+private const val SHIZUKU_AUTO_START_COOLDOWN_MILLIS = 60_000L
+private const val PRIVILEGE_CONTEXT_AWAIT_MILLIS = 10_000L
+private const val SHIZUKU_AUTO_START_AWAIT_MILLIS = 20_000L
+private const val AUTOMATION_FALLBACK_TIMEOUT_MILLIS = 30_000L
+
+@Volatile private var lastAutoModeSwitchAtMillis = 0L
+@Volatile private var lastShizukuAutoStartAtMillis = 0L
+private val autoSwitchMutex = Mutex()
+
+/** 无障碍确实坏了（没在跑且被摘除/不在名单）才考虑自动切自动化，健康时不动。 */
+private fun a11yBrokenForAutoSwitch(): Boolean {
+    if (A11yService.isRunning.value) return false
+    if (settings.value.a11yExternallyRemoved) return true
+    return effectiveA11yComponent() !in app.getSecureA11yServices()
+}
+
+/**
+ * 无障碍被系统外部摘掉后自动切自动化绕开：特权已连接且未受限、自动化没被
+ * 占用才切；特权未连接但 Shizuku 已授权时先拉起特权服务，连上再切。
+ * 被占用/受限/拉不起来都不切，返回 false 让调用方走原无障碍重挂，不静默停摆。
+ * Shizuku 拉起可能耗时，整段在 service control 锁外跑，只在真正切换时进锁。
+ */
+private suspend fun tryAutoSwitchToAutomation(reason: String): Boolean =
+    autoSwitchMutex.withLock {
+        val current = settings.value
+        if (!current.enableAutomator || !current.useA11y || currentAppBlocked) {
+            LogUtils.i(
+                "autoSwitchToAutomation skip reason=$reason enable=${current.enableAutomator}" +
+                    " useA11y=${current.useA11y} blocked=$currentAppBlocked"
+            )
+            return@withLock false
+        }
+        if (A11yService.isRunning.value) {
+            LogUtils.i("autoSwitchToAutomation skip reason=$reason a11y running")
+            return@withLock false
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastAutoModeSwitchAtMillis < AUTO_MODE_SWITCH_COOLDOWN_MILLIS) {
+            LogUtils.i("autoSwitchToAutomation skip reason=$reason cooldown")
+            return@withLock false
+        }
+        if (privilegeContextFlow.value == null) {
+            if (reason == "foreground" &&
+                now - lastShizukuAutoStartAtMillis < SHIZUKU_AUTO_START_COOLDOWN_MILLIS
+            ) {
+                LogUtils.i("autoSwitchToAutomation skip reason=$reason shizuku cooldown")
+                return@withLock false
+            }
+            lastShizukuAutoStartAtMillis = now
+            val serverInfo =
+                withTimeoutOrNull(SHIZUKU_AUTO_START_AWAIT_MILLIS.milliseconds) {
+                    startPrivilegeViaShizukuIfAuthorized()
+                }
+            if (serverInfo == null) {
+                LogUtils.i("autoSwitchToAutomation fail reason=$reason privilege not started")
+                return@withLock false
+            }
+            val context =
+                withTimeoutOrNull(PRIVILEGE_CONTEXT_AWAIT_MILLIS.milliseconds) {
+                    privilegeContextFlow.first { it != null }
+                }
+            if (context == null) {
+                LogUtils.i("autoSwitchToAutomation fail reason=$reason context await timeout")
+                return@withLock false
+            }
+        }
+        val latest = settings.value
+        if (!latest.enableAutomator || !latest.useA11y || currentAppBlocked ||
+            A11yService.isRunning.value
+        ) {
+            LogUtils.i("autoSwitchToAutomation abort reason=$reason state changed")
+            return@withLock false
+        }
+        val restricted =
+            runCatching { queryPrivilegeCapabilities().restricted }.getOrDefault(true)
+        if (restricted) {
+            LogUtils.i("autoSwitchToAutomation skip reason=$reason privilege restricted")
+            return@withLock false
+        }
+        if (AutomationService.isOtherUiAutomationRunning()) {
+            LogUtils.i("autoSwitchToAutomation skip reason=$reason automation occupied")
+            return@withLock false
+        }
+        withServiceControl {
+            val inside = settings.value
+            if (!inside.enableAutomator || !inside.useA11y || currentAppBlocked) {
+                return@withServiceControl false
+            }
+            LogUtils.i("autoSwitchToAutomation switching reason=$reason")
+            SettingsRepository.updateAutomatorMode(AutomatorMode.Automation.value)
+            SettingsRepository.updateSettings { it.copy(autoSwitchedToAutomation = true) }
+            AutomationService.tryConnect()
+            if (uiAutomationFlow.value == null) {
+                // 自动化没连上就切回无障碍模式，让调用方走原重挂，不留静默停摆。
+                LogUtils.i("autoSwitchToAutomation connect failed, revert to a11y")
+                SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value)
+                SettingsRepository.updateSettings { it.copy(autoSwitchedToAutomation = false) }
+                return@withServiceControl false
+            }
+            lastAutoModeSwitchAtMillis = System.currentTimeMillis()
+            ToastUtils.show(
+                Res.string.a11y_removed_switched_to_automation.getSync(),
+                forced = true,
+            )
+            CompanionServiceController.update()
+            true
+        }
+    }
+
+private var pendingAutomationFallback: Job? = null
+
+/**
+ * 反向兜底：自动化模式下特权断连、恢复超时还没连回来，自动切回无障碍并
+ * 重挂，防静默停摆。恢复期间先试普通恢复与 Shizuku 拉起（desiredEnabled
+ * 没开时普通恢复不会启动），连回来就不切；冷却期内不立刻切回，防横跳。
+ */
+fun onAutomationPrivilegeDisconnected() {
+    val current = settings.value
+    if (!current.enableAutomator || current.useA11y) {
+        LogUtils.i(
+            "automationFallback skip enable=${current.enableAutomator} useA11y=${current.useA11y}"
+        )
+        return
+    }
+    if (pendingAutomationFallback?.isActive == true) return
+    pendingAutomationFallback =
+        appScope.launchLogged(Dispatchers.IO) {
+            LogUtils.i(
+                "automationFallback wait ${AUTOMATION_FALLBACK_TIMEOUT_MILLIS}ms for recovery"
+            )
+            val deadline = System.currentTimeMillis() + AUTOMATION_FALLBACK_TIMEOUT_MILLIS
+            requestPrivilegeRecovery()
+            withTimeoutOrNull(SHIZUKU_AUTO_START_AWAIT_MILLIS.milliseconds) {
+                startPrivilegeViaShizukuIfAuthorized()
+            }
+            var recoveryRetried = false
+            while (System.currentTimeMillis() < deadline) {
+                val state = settings.value
+                if (!state.enableAutomator || state.useA11y) return@launchLogged
+                if (privilegeContextFlow.value != null) {
+                    withServiceControl { fixAutomationService() }
+                    if (uiAutomationFlow.value != null) {
+                        LogUtils.i("automationFallback recovered, keep automation")
+                        return@launchLogged
+                    }
+                }
+                if (!recoveryRetried &&
+                    System.currentTimeMillis() > deadline - AUTOMATION_FALLBACK_TIMEOUT_MILLIS / 2
+                ) {
+                    recoveryRetried = true
+                    requestPrivilegeRecovery()
+                }
+                delay(2_000.milliseconds)
+            }
+            val cooldownRemaining =
+                AUTO_MODE_SWITCH_COOLDOWN_MILLIS -
+                    (System.currentTimeMillis() - lastAutoModeSwitchAtMillis)
+            if (cooldownRemaining > 0) {
+                LogUtils.i("automationFallback cooldown wait ${cooldownRemaining}ms")
+                delay(cooldownRemaining.milliseconds)
+            }
+            withServiceControl {
+                val latest = settings.value
+                if (!latest.enableAutomator || latest.useA11y ||
+                    privilegeContextFlow.value != null
+                ) {
+                    LogUtils.i("automationFallback abort, state changed or recovered")
+                    return@withServiceControl
+                }
+                LogUtils.i("automationFallback timeout, switch back to a11y")
+                uiAutomationFlow.value?.shutdown(true)
+                SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value)
+                SettingsRepository.updateSettings {
+                    it.copy(autoSwitchedToAutomation = false, a11yExternallyRemoved = true)
+                }
+                lastAutoModeSwitchAtMillis = System.currentTimeMillis()
+                ToastUtils.show(
+                    Res.string.automation_disconnected_switched_to_a11y.getSync(),
+                    forced = true,
+                )
+                fixA11yService()
+            }
+            CompanionServiceController.update()
+        }
+}
+
 fun fixRestartAutomatorService(@CallSite loc: String = "") =
-    launchServiceControl(loc = loc) {
+    appScope.launchLogged(Dispatchers.IO, loc = loc) {
         if (settings.value.enableAutomator && !currentAppBlocked) {
             requestPrivilegeRecovery()
             if (settings.value.useA11y) {
-                fixA11yService()
+                // 回前台发现无障碍已被摘掉/不在名单：先试自动切自动化
+                // （特权已连接直接切，未连接但 Shizuku 已授权先拉起特权再切），
+                // 切不成再走原无障碍修复。拉起可能耗时，不能占着 service
+                // control 锁等，所以这段在锁外跑，修复本身仍进锁。
+                val switched =
+                    a11yBrokenForAutoSwitch() && tryAutoSwitchToAutomation("foreground")
+                if (!switched) {
+                    withServiceControl { fixA11yService() }
+                }
             } else {
-                fixAutomationService()
+                withServiceControl { fixAutomationService() }
+                if (privilegeContextFlow.value == null && uiAutomationFlow.value == null) {
+                    onAutomationPrivilegeDisconnected()
+                }
             }
         }
         CompanionServiceController.update()
@@ -259,17 +472,15 @@ fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") {
                 if (A11yService.standardComponent !in listed &&
                     A11yService.privilegedComponent !in listed
                 ) {
-                    if (current.scopedTempShutdown || current.a11yExternallyRemoved) {
-                        // 临时关闭或被系统摘掉后不在名单：走恢复加回，
-                        // 不清开启意图。
-                        LogUtils.i("privilege switch recover, no component listed")
-                        enableA11yService(component, restartIfEnabled = false)
-                        CompanionServiceController.update()
-                        return@launchServiceControl
+                    // 临时关闭、被系统摘掉、或进程被杀标记没置上（标记洞）：
+                    // 开启意图还在（上方已确认）就按外部摘除恢复加回，
+                    // 不清开启意图。手动关时意图已 false，上方已返回。
+                    if (!current.scopedTempShutdown && !current.a11yExternallyRemoved) {
+                        markA11yExternallyRemoved()
                     }
-                    // 两个组件都不在名单且无恢复标记：已被手动关闭，自动路径不加回去。
-                    LogUtils.i("privilege switch skip, no component listed, mark disabled")
-                    updateEnableAutomator(false)
+                    LogUtils.i("privilege switch recover, no component listed")
+                    enableA11yService(component, restartIfEnabled = false)
+                    CompanionServiceController.update()
                     return@launchServiceControl
                 }
                 LogUtils.i(
@@ -316,9 +527,15 @@ fun markA11yExternallyRemoved() {
 
 fun clearA11yRecoveryMarkers() {
     val current = settings.value
-    if (current.scopedTempShutdown || current.a11yExternallyRemoved) {
+    if (current.scopedTempShutdown || current.a11yExternallyRemoved ||
+        current.autoSwitchedToAutomation
+    ) {
         SettingsRepository.updateSettings {
-            it.copy(scopedTempShutdown = false, a11yExternallyRemoved = false)
+            it.copy(
+                scopedTempShutdown = false,
+                a11yExternallyRemoved = false,
+                autoSwitchedToAutomation = false,
+            )
         }
     }
 }
@@ -369,9 +586,13 @@ private fun updateScopedService(
                 !current.scopedTempShutdown &&
                 !current.a11yExternallyRemoved
             ) {
-                // 不在名单又没有恢复标记：手动关闭的，不自动加回去。
-                LogUtils.i("updateScopedService skip recover, not listed and no marker")
-                return@launchServiceControl
+                // 标记洞同 fixA11yService：开启意图还在就按外部摘除处理，
+                // 补置标记后照常加回；手动关时意图已 false，上方已返回。
+                LogUtils.i(
+                    "updateScopedService not listed without marker," +
+                        " treat as externally removed"
+                )
+                markA11yExternallyRemoved()
             }
             // 标记等绑定成功后在 onServiceConnected 清，写名单成功不算恢复成功。
             enableA11yService(component, restartIfEnabled = false)
@@ -464,6 +685,16 @@ fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
     // 外部摘除不清开启意图：先置恢复标记，回前台靠 fix 加回，
     // 不再出现被摘置 false、回本应用系统重绑又置 true 的循环。
     markA11yExternallyRemoved()
+    appScope.launchLogged(Dispatchers.IO) {
+        // 先试自动切自动化绕开（特权已连接直接切，未连接但 Shizuku
+        // 已授权先拉起特权再切）；切不成再走原退避重挂并弹引导。
+        if (tryAutoSwitchToAutomation("removedBySystem")) return@launchLogged
+        ToastUtils.show(Res.string.a11y_removed_by_system.getSync(), forced = true)
+        rehangA11yAfterExternalRemoval(component, livedMillis)
+    }
+}
+
+private fun rehangA11yAfterExternalRemoval(component: ComponentName, livedMillis: Long) {
     if (!PermissionStates.writeSecureSettings.updateAndGet()) {
         // 没权限加不回去：保留意图和标记，只走引导；
         // 回前台时常驻保活先拉起，用户授权后 fix 即可恢复。

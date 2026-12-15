@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import li.gkd.app.META
 import li.gkd.app.a11y.useA11yServiceEnabledFlow
+import li.gkd.app.logging.LogUtils
 import li.gkd.app.app
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.data.subscription.SubscriptionState
@@ -95,7 +96,9 @@ class StatusService : LifecycleHookService() {
             showStartToast = !app.justStarted,
         )
         onCreated {
-            if (!NotificationCatalog.status().startForeground()) return@onCreated
+            val foregroundStarted = NotificationCatalog.status().startForeground()
+            LogUtils.i("StatusService onCreated startForeground=$foregroundStarted")
+            if (!foregroundStarted) return@onCreated
             lifecycleScope.launch {
                 combine(
                         A11yService.isRunning,
@@ -129,26 +132,33 @@ class StatusService : LifecycleHookService() {
             field = MutableStateFlow(false)
 
         // 前台服务本身不需要通知权限：通知被拒只是通知栏不显示，
-        // 保活照样要启动，不能拿通知权限当启动门槛。
+        // 保活照样要启动，不能拿通知权限当启动门槛。specialUse 也不在这里
+        // 重复拦截，NotificationDispatcher 在服务内兜底（打日志并 stopSelf）。
         val needRestart
-            get() =
-                settings.value.enableStatusService &&
-                    !isRunning.value &&
-                    PermissionStates.foregroundServiceSpecialUse.updateAndGet()
+            get() = settings.value.enableStatusService && !isRunning.value
 
-        fun start() = IntentUtils.startForegroundService(StatusService::class)
+        fun start(): Boolean = IntentUtils.startForegroundService(StatusService::class)
 
         fun stop() = IntentUtils.stopService(StatusService::class)
 
         private var lastAutoStart = 0L
 
         fun autoStart() {
+            LogUtils.i(
+                "StatusService.autoStart enable=${settings.value.enableStatusService}" +
+                    " isRunning=${isRunning.value}" +
+                    " notification=${PermissionStates.notification.updateAndGet()}" +
+                    " specialUseAppOpMode=${PermissionStates.foregroundServiceSpecialUseMode()}"
+            )
             if (System.currentTimeMillis() - lastAutoStart < 1000) return
             // 重启自动打开通知栏状态服务
             // 需要前台、已有服务或开机广播等系统豁免场景，否则系统可能拒绝启动前台服务
             if (needRestart) {
-                start()
-                lastAutoStart = System.currentTimeMillis()
+                // 只在真的发出启动请求时置位节流时间：发出失败不吃节流，
+                // 下一次回前台/绑定成功还能立刻重试。
+                if (start()) {
+                    lastAutoStart = System.currentTimeMillis()
+                }
             } else if (!isRunning.value) {
                 // 常驻通知由旧版本进程发出后, 服务不再运行时它会一直留在通知栏并保持
                 // 首次渲染时的旧图标, 而此前没有任何代码清理它; 服务不在运行且不需要

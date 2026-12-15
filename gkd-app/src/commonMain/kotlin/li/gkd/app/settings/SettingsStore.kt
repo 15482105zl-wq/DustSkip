@@ -84,6 +84,10 @@ data class SettingsStore(
     // 无障碍被系统外部摘掉的标记：摘除时置位，重新绑定成功时清位；
     // 标记在时开启意图保留，回前台自动恢复，不清 enableAutomator。
     val a11yExternallyRemoved: Boolean = false,
+    // 无障碍被系统外部摘掉后自动切到自动化的标记：记录当前自动化是自动兜底
+    // 切过去的（不是用户手动选的），配合进程内冷却防两种模式来回横跳；
+    // 自动切回无障碍或用户手动开关时清位。
+    val autoSwitchedToAutomation: Boolean = false,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

@@ -201,10 +201,8 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
                             " intentional=$intentionalShutdown" +
                             " writeSecureSettings=${PermissionStates.writeSecureSettings.value}"
                     )
-                    ToastUtils.show(
-                        Res.string.a11y_removed_by_system.getSync(),
-                        forced = true,
-                    )
+                    // 引导提示不在这里弹：onA11yRemovedBySystem 先试自动切
+                    // 自动化，切成了只弹已切换提示，切不成再弹这条引导。
                     onA11yRemovedBySystem(this::class.componentName, livedMillis)
                 }
             }

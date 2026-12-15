@@ -155,6 +155,18 @@ object PermissionStates {
         )
     }
 
+    /** specialUse AppOp 的原始 mode，只用于日志定位；低版本无此 AppOp 时返回 null。 */
+    fun foregroundServiceSpecialUseMode(): Int? =
+        if (AndroidTarget.UPSIDE_DOWN_CAKE) {
+            app.appOpsManager.checkOpNoThrow(
+                AppOpsManagerHidden.OPSTR_FOREGROUND_SERVICE_SPECIAL_USE,
+                Process.myUid(),
+                app.packageName,
+            )
+        } else {
+            null
+        }
+
     // https://github.com/orgs/gkd-kit/discussions/1234
     private fun checkAccessA11y(): Boolean {
         return !AndroidTarget.Q || checkAllowedOp(AppOpsManagerHidden.OPSTR_ACCESS_ACCESSIBILITY)
