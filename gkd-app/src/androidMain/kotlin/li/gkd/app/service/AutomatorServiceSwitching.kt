@@ -184,6 +184,8 @@ fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") =
             return@launchServiceControl
         val component = A11yService.preferredComponent
         if (isA11yBound(component)) return@launchServiceControl
+        // 触摸优化版已在跑（手动开启）时不换版写出名单。
+        if (isA11yBound(A11yService.privilegedComponent)) return@launchServiceControl
         if (!PermissionStates.writeSecureSettings.updateAndGet()) {
             // 没写入安全设置权限就写不进启用名单，不能静默失败：
             // 提示用户去特权服务页授权，授权后特权连通会再次触发本函数。
