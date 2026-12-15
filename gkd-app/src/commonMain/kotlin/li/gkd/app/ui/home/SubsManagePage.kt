@@ -962,7 +962,7 @@ private fun SubsRow(
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
 @Composable
-fun subsUpdateText(mtime: Long): String {
+private fun subsUpdateText(mtime: Long): String {
     val zone = ZoneId.systemDefault()
     val updateDate = Instant.ofEpochMilli(mtime).atZone(zone).toLocalDate()
     return if (updateDate == LocalDate.now(zone)) {
