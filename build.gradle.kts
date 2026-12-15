@@ -27,7 +27,7 @@ plugins {
     alias(libs.plugins.littlerobots.version)
 }
 
-extra["gkdVersionName"] = "1.4.33" + project.gitInfo.versionNameSuffix.orEmpty()
+extra["gkdVersionName"] = "1.4.34" + project.gitInfo.versionNameSuffix.orEmpty()
 
 extra["gkdVersionCode"] = 10433
 

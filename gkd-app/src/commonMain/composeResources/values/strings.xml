@@ -883,7 +883,6 @@
     <string name="voice_notify_short_title">Reading</string>
     <string name="voice_notify_status_starting">Service is starting, please wait</string>
     <string name="voice_notify_rebind_manual_guide">Reading did not start: turn notification access off and back on here</string>
-    <string name="volume_key_mute_unavailable">Temporarily unavailable in this test build</string>
     <string name="voice_notify_suspended">Notification reading service is suspended</string>
     <string name="voice_notify_test">Test playback</string>
     <string name="voice_notify_test_need_notification">Allow notifications first, then tap Test playback</string>
