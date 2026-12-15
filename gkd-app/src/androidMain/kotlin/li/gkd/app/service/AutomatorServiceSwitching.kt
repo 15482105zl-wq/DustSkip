@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import li.gkd.app.app
 import li.gkd.app.appScope
 import li.gkd.app.error.BusinessError
+import li.gkd.app.logging.LogUtils
 import li.gkd.app.error.ErrorMessage
 import li.gkd.app.matching.input.ForegroundIdentity
 import li.gkd.app.matching.input.systemRecentCn
@@ -37,6 +38,20 @@ import li.songe.codeorigin.CallSite
 private const val A11Y_AWAIT_START_TIME = 2000L
 private const val A11Y_AWAIT_FIX_TIME = 1000L
 
+/**
+ * 没手动选过触摸优化时，系统名单里已经挂着哪个就用哪个（老用户已在特权版的不翻），
+ * 名单里都没有才用首选（普通版或正在跑的）。
+ */
+private fun effectiveA11yComponent(): ComponentName {
+    if (settings.value.enablePrivilegedA11y != null) return A11yService.preferredComponent
+    val listed = app.getSecureA11yServices()
+    return when {
+        A11yService.privilegedComponent in listed -> A11yService.privilegedComponent
+        A11yService.standardComponent in listed -> A11yService.standardComponent
+        else -> A11yService.preferredComponent
+    }
+}
+
 private fun isA11yBound(component: ComponentName): Boolean =
     A11yService.instance?.let { it::class.componentName } == component
 
@@ -51,7 +66,7 @@ private fun canContinueA11yRequest(component: ComponentName, automatic: Boolean)
     val current = settings.value
     return current.useA11y &&
         (!automatic || (current.enableAutomator && !currentAppBlocked)) &&
-        component == A11yService.preferredComponent
+        component == effectiveA11yComponent()
 }
 
 private class A11ySettingsWriteFailure(operation: String, cause: SecurityException? = null) :
@@ -112,7 +127,7 @@ private suspend fun startA11yService() {
         ToastUtils.show(Res.string.secure_settings_permission_required.getSync())
         return
     }
-    val component = A11yService.preferredComponent
+    val component = effectiveA11yComponent()
     if (isA11yBound(component) || !enableA11yService(component, restartIfEnabled = true)) return
     // https://github.com/orgs/gkd-kit/discussions/799
     if (!awaitA11yBinding(component) && canContinueA11yRequest(component, automatic = false)) {
@@ -144,7 +159,7 @@ fun switchAutomatorService(@CallSite loc: String = "") =
     }
 
 private suspend fun fixA11yService() {
-    val component = A11yService.preferredComponent
+    val component = effectiveA11yComponent()
     if (isA11yBound(component) || !PermissionStates.writeSecureSettings.updateAndGet()) return
     if (component in app.getSecureA11yServices()) {
         // A scoped resume may have submitted the component before its bind callback arrives.
@@ -177,18 +192,40 @@ fun fixRestartAutomatorService(@CallSite loc: String = "") =
         CompanionServiceController.update()
     }
 
-fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") =
-    launchServiceControl(loc = loc) {
-        val current = settings.value
-        if (!current.enableAutomator || !current.useA11y || currentAppBlocked)
-            return@launchServiceControl
-        val component = A11yService.preferredComponent
-        if (isA11yBound(component) || !PermissionStates.writeSecureSettings.updateAndGet()) {
-            return@launchServiceControl
+private const val PRIVILEGE_SWITCH_DEBOUNCE_TIME = 3000L
+
+private var pendingPrivilegeSwitch: Job? = null
+
+fun switchA11yServiceForPrivilegeChange(@CallSite loc: String = "") {
+    // 特权连接反复断连时不反复改写无障碍名单：等状态稳定再交接，
+    // 最近任务界面（底部上滑手势期间）不切换服务，避免手势被打断弹回。
+    pendingPrivilegeSwitch?.cancel()
+    pendingPrivilegeSwitch =
+        appScope.launch(Dispatchers.Main) {
+            delay(PRIVILEGE_SWITCH_DEBOUNCE_TIME.milliseconds)
+            while (topTaskAppId == systemRecentCn.packageName) {
+                delay(PRIVILEGE_SWITCH_DEBOUNCE_TIME.milliseconds)
+            }
+            launchServiceControl(loc = loc) {
+                val current = settings.value
+                if (!current.enableAutomator || !current.useA11y || currentAppBlocked)
+                    return@launchServiceControl
+                val component = effectiveA11yComponent()
+                if (isA11yBound(component) ||
+                    !PermissionStates.writeSecureSettings.updateAndGet()
+                ) {
+                    return@launchServiceControl
+                }
+                LogUtils.i(
+                    "switchA11yServiceForPrivilegeChange -> " +
+                        component.flattenToShortString()
+                )
+                ToastUtils.show(Res.string.a11y_switching_notice.getSync())
+                enableA11yService(component, restartIfEnabled = false)
+                CompanionServiceController.update()
+            }
         }
-        enableA11yService(component, restartIfEnabled = false)
-        CompanionServiceController.update()
-    }
+}
 
 val currentAppBlocked
     get() =
@@ -212,7 +249,7 @@ private fun updateScopedService(
             if (!PermissionStates.writeSecureSettings.value) {
                 return@launchServiceControl
             }
-            val component = A11yService.preferredComponent
+            val component = effectiveA11yComponent()
             if (!isA11yBound(component)) enableA11yService(component, restartIfEnabled = false)
         } else {
             AutomationService.tryConnect(true)
@@ -236,7 +273,7 @@ fun onTopTaskAppChanged(task: ForegroundIdentity) {
                     task.activityId == systemRecentCn.className &&
                     settings.value.useA11y &&
                     withContext(Dispatchers.IO) {
-                        A11yService.preferredComponent == A11yService.standardComponent
+                        effectiveA11yComponent() == A11yService.standardComponent
                     }
             if (!blocked && !delayResume) {
                 updateScopedService(false)

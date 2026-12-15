@@ -63,6 +63,10 @@ data class SettingsStore(
     val setupGuideAutoShown: Boolean = false,
     // 朗读页静音设置：音量静音开关，开着时按音量上/下键停止播报。
     val volumeKeySilence: Boolean = true,
+    // 触摸优化（特权版无障碍）：null=用户没手动选过，保持正在运行的那个，
+    // 特权连接通断不自动翻转服务；true=手动开，特权连上时切特权版；
+    // false=手动关，固定普通版。老用户已开特权版的靠 null 保持不动。
+    val enablePrivilegedA11y: Boolean? = null,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

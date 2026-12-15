@@ -29,6 +29,7 @@ import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
+import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.GkWorkModeCards
@@ -38,6 +39,7 @@ import li.gkd.app.ui.home.dashboardPlatformState
 import li.gkd.app.ui.icon.GkPrivilegeConnectionIcon
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.RefreshPermissions
+import li.gkd.app.ui.platform.setPrivilegedA11yEnabled
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -112,6 +114,31 @@ fun WorkModePage() {
                                     ),
                                 ),
                         ),
+                )
+            }
+            // 触摸优化手动开关：默认关，特权连上不自动翻特权版；
+            // 用户明确打开才切，避免交接重启打断底部上滑手势。
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.work_mode_privileged_optimization),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(Res.string.work_mode_touch_optimization_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                GkSwitch(
+                    checked = store.enablePrivilegedA11y == true,
+                    onCheckedChange = { setPrivilegedA11yEnabled(it) },
                 )
             }
             GkPageBottomSpace()

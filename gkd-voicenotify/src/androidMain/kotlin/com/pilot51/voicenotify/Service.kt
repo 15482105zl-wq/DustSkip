@@ -553,6 +553,16 @@ class Service : NotificationListenerService() {
 	override fun onListenerConnected() {
 		Log.i(TAG, "Notification listener connected")
 		if (isRunning.value) return
+		try {
+			onListenerConnectedInternal()
+		} catch (e: Exception) {
+			// 初始化抛错也不能让运行标志永远置不上，否则首页一直显示启动中。
+			Log.e(TAG, "onListenerConnected init failed", e)
+		}
+		setInitialized(true)
+	}
+
+	private fun onListenerConnectedInternal() {
 		audioMan = getSystemService(AUDIO_SERVICE) as AudioManager
 		if (usePhoneState) {
 			telephonyMan = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
@@ -574,7 +584,6 @@ class Service : NotificationListenerService() {
 			Log.i(TAG, "TTS silenced by shake")
 			silenceAll(IgnoreReason.SHAKE)
 		}
-		setInitialized(true)
 	}
 
 	/**

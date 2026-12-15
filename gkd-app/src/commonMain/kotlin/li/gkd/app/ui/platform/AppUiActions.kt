@@ -60,4 +60,14 @@ expect fun openA11ySettings()
 
 expect fun switchAutomator()
 
+/**
+ * Notification reading is authorized but the listener is not bound (common
+ * after reboot on some ROMs): ask the system to rebind instead of waiting.
+ * Throttled internally; no-op when unauthorized or already running.
+ */
+expect fun requestVoiceNotifyRebind()
+
+/** Manual touch-optimization choice; applies the accessibility handover. */
+expect fun setPrivilegedA11yEnabled(enabled: Boolean)
+
 expect fun dynamicColorAvailable(): Boolean

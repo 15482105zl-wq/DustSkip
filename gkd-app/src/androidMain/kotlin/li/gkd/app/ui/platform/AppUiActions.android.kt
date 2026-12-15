@@ -135,4 +135,26 @@ actual fun switchAutomator() {
     switchAutomatorService()
 }
 
+private var lastVoiceNotifyRebindAt = 0L
+
+actual fun requestVoiceNotifyRebind() {
+    if (Service.isRunning.value) return
+    if (!NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)) {
+        return
+    }
+    val now = System.currentTimeMillis()
+    if (now - lastVoiceNotifyRebindAt < 30_000L) return
+    lastVoiceNotifyRebindAt = now
+    android.service.notification.NotificationListenerService.requestRebind(
+        android.content.ComponentName(app, Service::class.java)
+    )
+}
+
+actual fun setPrivilegedA11yEnabled(enabled: Boolean) {
+    li.gkd.app.settings.SettingsRepository.updateSettings {
+        it.copy(enablePrivilegedA11y = enabled)
+    }
+    li.gkd.app.service.switchA11yServiceForPrivilegeChange()
+}
+
 actual fun dynamicColorAvailable() = AndroidTarget.S

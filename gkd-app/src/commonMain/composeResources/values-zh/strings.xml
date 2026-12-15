@@ -74,6 +74,9 @@
     <string name="a11y_start_timeout">无障碍启动超时，请尝试关闭重启</string>
     <string name="a11y_start_unreliable_warning">某些场景下服务刚启动时概率不工作，如多次遇到此情况则不建议使用此功能</string>
     <string name="a11y_started">无障碍已启动</string>
+    <string name="a11y_replaced_notice">跳广告服务正在切换，请稍候再打开</string>
+    <string name="a11y_switching_notice">跳广告服务切换中</string>
+    <string name="work_mode_touch_optimization_desc">特权服务连上时使用触摸优化版无障碍，减少触摸卡顿；关闭时固定使用普通版</string>
     <string name="a11y_stopped">无障碍已关闭</string>
     <string name="a11y_not_running">无障碍未运行</string>
     <string name="a11y_touch_stutter">短暂触摸卡顿</string>

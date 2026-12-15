@@ -74,6 +74,9 @@
     <string name="a11y_start_timeout">Accessibility startup timed out. Try stopping and restarting it.</string>
     <string name="a11y_start_unreliable_warning">The service may occasionally fail to work immediately after starting. If this happens repeatedly, consider turning this feature off.</string>
     <string name="a11y_started">Accessibility started</string>
+    <string name="a11y_replaced_notice">Skip-ads service is switching, please wait before turning it on</string>
+    <string name="a11y_switching_notice">Skip-ads service switching</string>
+    <string name="work_mode_touch_optimization_desc">Use the touch-optimized accessibility service when the privilege service is connected; off keeps the standard service</string>
     <string name="a11y_stopped">Accessibility stopped</string>
     <string name="a11y_not_running">Accessibility is not running</string>
     <string name="a11y_touch_stutter">Brief touch input interruption</string>

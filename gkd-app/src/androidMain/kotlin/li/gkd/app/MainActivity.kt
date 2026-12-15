@@ -154,6 +154,9 @@ class MainActivity : ComponentActivity() {
         // DustSkip：切回前台查更新（冷启动打开也算），每天最多查一次，
         // 查到新版直接弹；应用常驻后台时靠这个，不靠进程初始化
         mainVm.updateStatus?.checkUpdate()
+        // 切回前台时通知朗读已授权未运行就请系统重绑（内部节流），
+        // 治重启后服务一直卡在启动中。
+        li.gkd.app.ui.platform.requestVoiceNotifyRebind()
     }
 
     private fun fixTransparentNavigationBar() {
