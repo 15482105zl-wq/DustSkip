@@ -65,7 +65,10 @@ private object CompanionServiceState {
     }
 
     private fun check(): Boolean =
-        li.gkd.app.service.CompanionServiceController.isListed()
+        android.content.ComponentName(
+            app,
+            com.google.android.accessibility.selecttospeak.SelectToSpeakServiceCompanion::class.java,
+        ) in app.getSecureA11yServices()
 }
 
 @Composable

@@ -1024,6 +1024,21 @@ private fun formatAutoOffClock(millis: Long): String {
     return dateTime.format(DateTimeFormatter.ofPattern(pattern))
 }
 
+/** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。 */
+@Composable
+private fun subsUpdateText(mtime: Long): String {
+    val zone = ZoneId.systemDefault()
+    val updateDate = Instant.ofEpochMilli(mtime).atZone(zone).toLocalDate()
+    return if (updateDate == LocalDate.now(zone)) {
+        stringResource(Res.string.subs_updated_today)
+    } else {
+        stringResource(
+            Res.string.subs_updated_on,
+            updateDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
+        )
+    }
+}
+
 /** 订阅更新状态那段：沿用原来首页那行的数据和判断，没开订阅或快照缺失时不显示。 */
 @Composable
 private fun subsUpdatePart(

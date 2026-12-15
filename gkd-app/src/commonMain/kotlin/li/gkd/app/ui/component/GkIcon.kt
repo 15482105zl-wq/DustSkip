@@ -88,6 +88,7 @@ import li.gkd.app.ui.icon.Logo as SharedLogo
 import li.gkd.app.ui.icon.NetworkNode as SharedNetworkNode
 import li.gkd.app.ui.icon.PageInfo as SharedPageInfo
 import li.gkd.app.ui.icon.StackedDocuments as SharedStackedDocuments
+import li.gkd.app.ui.icon.TileStatus as SharedTileStatus
 import li.songe.morph.compose.AnimatedMorphIcon
 import org.jetbrains.compose.resources.stringResource
 
@@ -174,6 +175,9 @@ fun getIconDefaultDesc(imageVector: ImageVector): String? =
 object GkIcons {
     val NetworkNode
         get() = SharedNetworkNode
+
+    val TileStatus
+        get() = SharedTileStatus
 
     val Logo
         get() = SharedLogo

@@ -1456,4 +1456,7 @@
     <string name="subscription_battery_warning_setting">启用多条订阅时弹窗确认</string>
     <string name="subscription_multiple_enabled_warning">启用多个远程订阅可能导致执行大量重复规则, 这可能造成规则执行卡顿以及多余耗电\n\n请认真考虑后再确认开启！！！\n</string>
     <string name="subscription_help">订阅帮助</string>
+    <string name="update_channel">更新渠道</string>
+    <string name="update_channel_beta">测试版</string>
+    <string name="update_channel_stable">稳定版</string>
 </resources>

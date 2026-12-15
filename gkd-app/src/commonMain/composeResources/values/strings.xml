@@ -1462,4 +1462,7 @@
     <string name="subscription_battery_warning_setting">Confirm before enabling multiple subscriptions</string>
     <string name="subscription_multiple_enabled_warning">Enabling multiple remote subscriptions may run many duplicate rules, causing delays and unnecessary battery usage.\n\nPlease consider this carefully before enabling!\n</string>
     <string name="subscription_help">Subscription help</string>
+    <string name="update_channel">Update channel</string>
+    <string name="update_channel_beta">Beta</string>
+    <string name="update_channel_stable">Stable</string>
 </resources>
