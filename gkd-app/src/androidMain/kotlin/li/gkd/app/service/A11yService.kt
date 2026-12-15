@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import li.gkd.app.app
 import li.gkd.app.appScope
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.AndroidAutomationSession
@@ -32,6 +33,7 @@ import li.gkd.app.matching.diagnostics.MatchServiceEvent
 import li.gkd.app.matching.input.AndroidForegroundState
 import li.gkd.app.matching.input.currentTopActivity
 import li.gkd.app.matching.input.updateTopActivity
+import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.lifecycle.LifecycleHooks
 import li.gkd.app.platform.overlay.KeepAliveOverlayCoordinator
 import li.gkd.app.priv.hasInputInjectionPermission
@@ -113,6 +115,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     fun shutdownForReplacement() {
         if (replacementRequested) return
         replacementRequested = true
+        LogUtils.i("a11y shutdown reason=replacement -> ${this::class.simpleName}")
         shutdown(true)
     }
 
@@ -130,6 +133,9 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
 
     override fun shutdown(temp: Boolean) {
         intentionalShutdown = true
+        LogUtils.i(
+            "a11y shutdown reason=${if (temp) "temp" else "user"} -> ${this::class.simpleName}"
+        )
         keepAliveOverlayJob?.cancel()
         if (temp) {
             tempShutdownFlag = true
@@ -185,7 +191,10 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
                         }
                     LogUtils.i(
                         "onA11yRemovedBySystem -> ${this::class.simpleName}" +
-                            " livedMillis=$livedMillis"
+                            " livedMillis=$livedMillis" +
+                            " stillListed=${this::class.componentName in app.getSecureA11yServices()}" +
+                            " intentional=$intentionalShutdown" +
+                            " writeSecureSettings=${PermissionStates.writeSecureSettings.value}"
                     )
                     ToastUtils.show(
                         Res.string.a11y_removed_by_system.getSync(),
@@ -244,12 +253,21 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         // 没手动选过触摸优化时，普通版和特权版谁绑上认谁（老用户已在特权版的不动），
         // 不因首选计算把正在跑的服务自关；手动选过才按选择校验。
         val manualChoice = SettingsRepository.settings.value.enablePrivilegedA11y
+        val preferred = preferredComponent
+        // 只有首选组件确实能启用（有写安全设置权限或已在系统名单里）才允许
+        // 自关换版；否则认系统绑上的那个，避免特权未连接时特权版绑上即自关、
+        // 又没权限把普通版挂回去，跳广告直接停掉。
+        val preferredCanEnable =
+            PermissionStates.writeSecureSettings.updateAndGet() ||
+                preferred in app.getSecureA11yServices()
         if (!useA11y ||
-            (manualChoice != null && this::class.componentName != preferredComponent)
+            (manualChoice != null &&
+                this::class.componentName != preferred &&
+                preferredCanEnable)
         ) {
             LogUtils.i(
                 "onA11yConnected self-close -> ${this::class.simpleName}" +
-                    " useA11y=$useA11y preferred=${preferredComponent.flattenToShortString()}"
+                    " useA11y=$useA11y preferred=${preferred.flattenToShortString()}"
             )
             if (!useA11y) {
                 ToastUtils.show(Res.string.a11y_automation_mode_notice.getSync(), forced = true)
@@ -260,9 +278,21 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             scope.cancel()
             return
         }
+        if (manualChoice != null && this::class.componentName != preferred) {
+            LogUtils.i(
+                "onA11yConnected accept bound -> ${this::class.simpleName}" +
+                    " preferred=${preferred.flattenToShortString()} cannot enable yet"
+            )
+        }
         instance?.takeIf { it !== this }?.shutdownForReplacement()
         connected = true
         connectedAtMillis = System.currentTimeMillis()
+        scope.launch {
+            delay(60_000)
+            if (connected && instance === this@A11yService) {
+                resetA11yRehangAttempts("stable60s")
+            }
+        }
         instanceFlow.value = this
         isRunning.value = true
         updateEnableAutomator(true)
@@ -282,6 +312,13 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        LogUtils.i(
+            "onA11yUnbind -> ${this::class.simpleName}" +
+                " stillListed=${this::class.componentName in app.getSecureA11yServices()}" +
+                " intentional=$intentionalShutdown replacement=$replacementRequested" +
+                " temp=$tempShutdownFlag" +
+                " writeSecureSettings=${PermissionStates.writeSecureSettings.value}"
+        )
         keepAliveOverlayJob?.cancel()
         return super.onUnbind(intent)
     }

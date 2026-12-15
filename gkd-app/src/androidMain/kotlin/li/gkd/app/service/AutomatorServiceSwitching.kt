@@ -138,6 +138,8 @@ private suspend fun startA11yService() {
 
 fun switchAutomatorService(@CallSite loc: String = "") =
     launchServiceControl(loc = loc) {
+        // 用户手动点开关，清零自动重挂计数。
+        resetA11yRehangAttempts("manualSwitch")
         if (A11yService.isRunning.value || uiAutomationFlow.value != null) {
             updateEnableAutomator(false)
             A11yService.instance?.shutdown()
@@ -166,6 +168,8 @@ private suspend fun fixA11yService() {
         if (awaitA11yBinding(component) || !canContinueA11yRequest(component, automatic = true))
             return
     }
+    // 开机、状态同步、磁贴的修复也走同一个限次，避免被系统反复摘时死循环重挂。
+    if (!consumeA11yRehangAttempt("fixRestart")) return
     if (!enableA11yService(component, restartIfEnabled = true, automatic = true)) return
     if (!awaitA11yBinding(component) && canContinueA11yRequest(component, automatic = true)) {
         ToastUtils.show(Res.string.a11y_restart_failed.getSync())
@@ -289,33 +293,49 @@ fun onTopTaskAppChanged(task: ForegroundIdentity) {
 }
 
 
-private var a11yRehangAttempts = 0
-private var a11yRehangLastAtMillis = 0L
+
+fun resetA11yRehangAttempts(reason: String) {
+    if (settings.value.a11yRehangAttempts != 0) {
+        LogUtils.i("a11y rehang attempts reset reason=$reason")
+        SettingsRepository.updateSettings { it.copy(a11yRehangAttempts = 0) }
+    }
+}
+
+/** 持久化限次：最多 3 次，进程重启不清零；稳定绑定满 60 秒或手动开关才清零。 */
+private fun consumeA11yRehangAttempt(reason: String): Boolean {
+    val attempts = settings.value.a11yRehangAttempts
+    if (attempts >= 3) {
+        LogUtils.i("a11y rehang exhausted reason=$reason attempts=$attempts")
+        ToastUtils.show(Res.string.a11y_removed_by_system.getSync(), forced = true)
+        return false
+    }
+    SettingsRepository.updateSettings { it.copy(a11yRehangAttempts = attempts + 1) }
+    LogUtils.i("a11y rehang attempt=${attempts + 1} reason=$reason")
+    return true
+}
 
 /**
- * 无障碍被系统外部摘掉后的自愈：有写安全设置权限才重挂，
- * 退避 5 秒、15 秒、45 秒，最多 3 次，不跟系统对打成循环；
- * 服务稳定运行超过 2 分钟后被摘，重新计数。
+ * 无障碍被系统外部摘掉后的自愈：仅有写安全设置权限时重挂，
+ * 延迟 2 秒、10 秒、60 秒，最多 3 次；用户关闭、屏蔽名单应用内、
+ * 最近任务界面时不重挂。没权限只弹引导（调用处已弹），不重试。
  */
 fun onA11yRemovedBySystem(component: ComponentName, livedMillis: Long) {
-    val now = System.currentTimeMillis()
-    if (livedMillis > 120_000L || now - a11yRehangLastAtMillis > 600_000L) {
-        a11yRehangAttempts = 0
-    }
-    if (a11yRehangAttempts >= 3) {
-        LogUtils.i("onA11yRemovedBySystem rehang exhausted, wait for user")
+    if (!PermissionStates.writeSecureSettings.updateAndGet()) {
+        LogUtils.i("onA11yRemovedBySystem no writeSecureSettings, guide only")
         return
     }
-    a11yRehangAttempts += 1
-    a11yRehangLastAtMillis = now
-    val attempt = a11yRehangAttempts
+    val attempt = settings.value.a11yRehangAttempts + 1
+    if (!consumeA11yRehangAttempt("removedBySystem livedMillis=$livedMillis")) return
     val backoffMillis = when (attempt) {
-        1 -> 5_000L
-        2 -> 15_000L
-        else -> 45_000L
+        1 -> 2_000L
+        2 -> 10_000L
+        else -> 60_000L
     }
     appScope.launch(Dispatchers.Main) {
         delay(backoffMillis.milliseconds)
+        while (topTaskAppId == systemRecentCn.packageName) {
+            delay(2_000.milliseconds)
+        }
         val current = settings.value
         if (!current.enableAutomator || !current.useA11y || currentAppBlocked) {
             return@launch

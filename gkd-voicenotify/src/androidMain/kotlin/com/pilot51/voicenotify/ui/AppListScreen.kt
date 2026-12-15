@@ -46,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,6 +154,19 @@ fun AppListActions() {
 fun AppListScreen(
 	onConfigureApp: (app: App) -> Unit
 ) {
+	// Modified for DustSkip: entering the app list asks for the
+	// GET_INSTALLED_APPS runtime permission some ROMs gate the list behind.
+	val context = LocalContext.current
+	LaunchedEffect(Unit) {
+		val permission = "com.android.permission.GET_INSTALLED_APPS"
+		if (context.checkSelfPermission(permission) !=
+			android.content.pm.PackageManager.PERMISSION_GRANTED
+		) {
+			(context as? android.app.Activity)?.requestPermissions(
+				arrayOf(permission), 0x564e
+			)
+		}
+	}
 	val vmOwner = LocalViewModelStoreOwner.current!!.also { vmStoreOwner.value = it }
 	DisposableEffect(vmOwner) { onDispose { vmStoreOwner.value = null } }
 	val vm: AppListViewModel = viewModel(vmOwner)

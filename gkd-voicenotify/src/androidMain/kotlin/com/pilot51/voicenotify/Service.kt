@@ -610,13 +610,20 @@ class Service : NotificationListenerService() {
 	override fun onListenerDisconnected() {
 		Log.i(TAG, "Notification listener disconnected")
 		if (isRunning.value) {
-			if (usePhoneState) {
-				@Suppress("DEPRECATION")
-				telephonyMan.listen(phoneStateListener, PhoneStateListener.LISTEN_NONE)
-			} else {
-				audioMan.removeOnModeChangedListener(audioModeListener)
-			}
-			unregisterReceiver(stateReceiver)
+			// Modified for DustSkip: if onListenerConnected init threw partway,
+			// some of these were never registered and unregistering throws.
+			// Guard each one so disconnect never crashes.
+			runCatching {
+				if (usePhoneState) {
+					@Suppress("DEPRECATION")
+					telephonyMan.listen(phoneStateListener, PhoneStateListener.LISTEN_NONE)
+				} else {
+					audioMan.removeOnModeChangedListener(audioModeListener)
+				}
+			}.onFailure { Log.e(TAG, "onListenerDisconnected audio cleanup failed", it) }
+			runCatching {
+				unregisterReceiver(stateReceiver)
+			}.onFailure { Log.e(TAG, "onListenerDisconnected receiver cleanup failed", it) }
 			setInitialized(false)
 		}
 	}

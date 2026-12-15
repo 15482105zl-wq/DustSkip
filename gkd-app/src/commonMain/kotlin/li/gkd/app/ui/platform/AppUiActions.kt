@@ -67,6 +67,13 @@ expect fun switchAutomator()
  */
 expect fun requestVoiceNotifyRebind()
 
+/**
+ * Manual tap on the reading switch while authorized but not running:
+ * requestRebind, wait about 3s, toggle the listener component
+ * disabled/enabled, and finally open notification access settings.
+ */
+expect fun requestVoiceNotifyRebindManual()
+
 /** Manual touch-optimization choice; applies the accessibility handover. */
 expect fun setPrivilegedA11yEnabled(enabled: Boolean)
 

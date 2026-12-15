@@ -12,6 +12,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import li.gkd.app.appScope
+import li.gkd.app.logging.LogUtils
 import kotlinx.coroutines.withContext
 import androidx.core.app.NotificationManagerCompat
 import com.pilot51.voicenotify.Service
@@ -148,6 +151,58 @@ actual fun requestVoiceNotifyRebind() {
     android.service.notification.NotificationListenerService.requestRebind(
         android.content.ComponentName(app, Service::class.java)
     )
+}
+
+actual fun requestVoiceNotifyRebindManual() {
+    if (Service.isRunning.value) return
+    val component = android.content.ComponentName(app, Service::class.java)
+    fun authorized() =
+        NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
+    if (!authorized()) return
+    // 手动点击才走完整链：先请系统重绑，等约 3 秒；
+    // 还没运行就把朗读组件禁用再启用一次；仍不行跳通知使用权页，
+    // 提示关掉再打开。组件切换前确认授权没有丢。
+    android.service.notification.NotificationListenerService.requestRebind(component)
+    appScope.launch {
+        delay(3000)
+        if (Service.isRunning.value || !authorized()) return@launch
+        LogUtils.i("voiceNotify manual rebind: toggle component")
+        runCatching {
+            val pm = app.packageManager
+            pm.setComponentEnabledSetting(
+                component,
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP,
+            )
+            pm.setComponentEnabledSetting(
+                component,
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP,
+            )
+        }.onFailure { LogUtils.e("voiceNotify component toggle failed", it) }
+        delay(3000)
+        if (Service.isRunning.value || !authorized()) return@launch
+        ToastUtils.show(
+            Res.string.voice_notify_rebind_manual_guide.getSync(),
+            forced = true,
+        )
+        runCatching {
+            val intent =
+                android.content.Intent(
+                    android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+                ).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val args = android.os.Bundle().apply {
+                        putString(
+                            ":settings:fragment_args_key",
+                            component.flattenToShortString(),
+                        )
+                    }
+                    putExtra(":settings:show_fragment_args", args)
+                }
+            app.startActivity(intent)
+        }.onFailure { LogUtils.e("open notification listener settings failed", it) }
+    }
 }
 
 actual fun setPrivilegedA11yEnabled(enabled: Boolean) {

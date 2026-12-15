@@ -34,6 +34,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.calldnd.CallDndController
@@ -386,6 +388,24 @@ class App : Application() {
         NotificationChannels.initialize()
         CallDndController.initialize()
         PackageAppCatalog.initialize()
+        // 朗读应用列表读同一份应用目录快照（朗读模块不能反向依赖本模块，
+        // 由这里注入）：等快照加载完，过滤已卸载和其他用户的应用。
+        com.pilot51.voicenotify.prefs.db.AppSourceRegistry.install(
+            object : com.pilot51.voicenotify.prefs.db.AppSource {
+                override suspend fun loadApps() =
+                    AppInfoRepository.snapshots.first().let { snapshot ->
+                        snapshot.inventory.apps
+                            .filter { !it.hidden && it.userId == snapshot.inventory.userId }
+                            .map {
+                                com.pilot51.voicenotify.prefs.db.ExternalApp(it.id, it.name)
+                            }
+                            .ifEmpty { null }
+                    }
+
+                override val changes: kotlinx.coroutines.flow.Flow<Unit> =
+                    AppInfoRepository.snapshots.map { }
+            }
+        )
         initMatchingRuleObservers()
         initScreenEvents()
         initPrivilege()

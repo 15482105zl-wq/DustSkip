@@ -67,6 +67,9 @@ data class SettingsStore(
     // 特权连接通断不自动翻转服务；true=手动开，特权连上时切特权版；
     // false=手动关，固定普通版。老用户已开特权版的靠 null 保持不动。
     val enablePrivilegedA11y: Boolean? = null,
+    // 无障碍被系统外部摘掉后的自动重挂次数，持久化，进程重启不清零；
+    // 稳定绑定满 60 秒或用户手动点开关才清零，最多重挂 3 次。
+    val a11yRehangAttempts: Int = 0,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

@@ -126,13 +126,15 @@ fun voiceNotifyPage(): ScaffoldExt {
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = stringResource(Res.string.volume_key_mute_summary),
+                                text = stringResource(Res.string.volume_key_mute_unavailable),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Spacer(modifier = Modifier.width(itemHorizontalPadding))
                         GkSwitch(
+                            // 本版测试包去掉按键过滤，音量键静音暂时失效，开关置灰。
+                            enabled = false,
                             checked = store.volumeKeySilence,
                             onCheckedChange = { enabled ->
                                 SettingsRepository.updateSettings {

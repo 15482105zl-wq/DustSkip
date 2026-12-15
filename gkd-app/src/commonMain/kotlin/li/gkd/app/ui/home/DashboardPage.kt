@@ -116,7 +116,7 @@ import li.gkd.app.ui.platform.observeVoiceNotifyRunning
 import li.gkd.app.ui.platform.observeVoiceNotifySuspended
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
-import li.gkd.app.ui.platform.requestVoiceNotifyRebind
+import li.gkd.app.ui.platform.requestVoiceNotifyRebindManual
 import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
@@ -540,7 +540,7 @@ fun dashboardPage(
                                     } else if (!isRunning) {
                                         // 已授权未运行（重启后系统没绑上）：主动请系统重绑，
                                         // 不再只弹提示干等。
-                                        requestVoiceNotifyRebind()
+                                        requestVoiceNotifyRebindManual()
                                         ToastUtils.show(
                                             Res.string.voice_notify_status_starting.getSync(),
                                         )

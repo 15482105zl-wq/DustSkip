@@ -87,6 +87,8 @@ actual fun dynamicColorAvailable() = true
 
 actual fun requestVoiceNotifyRebind() {}
 
+actual fun requestVoiceNotifyRebindManual() {}
+
 actual fun setPrivilegedA11yEnabled(enabled: Boolean) {
     SettingsRepository.updateSettings { it.copy(enablePrivilegedA11y = enabled) }
 }

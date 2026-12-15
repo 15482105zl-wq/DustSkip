@@ -56,6 +56,13 @@ object AppRepository {
 	val appsFlow = appDaoFlow.flatMapLatest { it.getAllFlow() }
 	val isUpdating = MutableStateFlow(false)
 
+	/** Host catalog injected: refresh now and follow later snapshot changes. */
+	fun onAppSourceInstalled(source: AppSource) {
+		ioScope.launch {
+			source.changes.collect { updateAppsList() }
+		}
+	}
+
 	/**
 	 * Updates the app list from the system.
 	 *
@@ -74,6 +81,24 @@ object AppRepository {
 			try {
 				val apps = appsFlow.first()
 				val packMan = appContext.packageManager
+				// Host catalog first: it waits for its snapshot and already
+				// filters hidden and other-user apps. Null means unavailable
+				// or abnormal; fall back to querying the system directly.
+				val fromSource = AppSourceRegistry.source?.let { source ->
+					try {
+						withTimeoutInterruptible(15.seconds) { source.loadApps() }
+					} catch (_: TimeoutCancellationException) {
+						Log.e(TAG, "Timed out waiting for host app catalog")
+						null
+					} catch (e: Exception) {
+						Log.e(TAG, "Host app catalog failed", e)
+						null
+					}
+				}
+				if (fromSource != null) {
+					mergeApps(apps, fromSource, packMan)
+					return@launch
+				}
 				val installedByPackage = LinkedHashMap<String, ApplicationInfo>()
 				fun collect(infos: List<ApplicationInfo>) {
 					infos.forEach { installedByPackage.putIfAbsent(it.packageName, it) }
@@ -114,45 +139,53 @@ object AppRepository {
 					Log.e(TAG, "Timed out fetching list of installed apps")
 					return@launch
 				}
-				val installedApps = installedByPackage.values.toList()
-				Log.i(TAG, "updateAppsList found ${installedApps.size} apps")
-
-				// Remove uninstalled, only when the full list is visible;
-				// a restricted query must not wipe saved states.
-				val canSeeAllApps = appContext.checkSelfPermission(
-					"com.android.permission.GET_INSTALLED_APPS"
-				) == PackageManager.PERMISSION_GRANTED
-				if (canSeeAllApps) {
-					apps.forEach { app ->
-						if (installedApps.none { it.packageName == app.packageName }) {
-							delete(app)
+				val installedApps = installedByPackage.values.map { info ->
+					ExternalApp(
+						packageName = info.packageName,
+						label = try {
+							withTimeoutInterruptible(1.seconds) {
+								info.loadLabel(packMan)
+							}.toString()
+						} catch (_: TimeoutCancellationException) {
+							info.packageName
 						}
-					}
-				}
-
-				// Add new
-				for (appInfo in installedApps) {
-					if (apps.any { it.packageName == appInfo.packageName }) {
-						continue
-					}
-					val label = try {
-						withTimeoutInterruptible(1.seconds) {
-							appInfo.loadLabel(packMan)
-						}.toString()
-					} catch (_: TimeoutCancellationException) {
-						Log.e(TAG, "Timed out fetching app label for package ${appInfo.packageName}")
-						continue
-					}
-					val app = App(
-						packageName = appInfo.packageName,
-						label = label,
-						isEnabled = appDefaultEnable
 					)
-					addOrUpdate(app)
 				}
+				mergeApps(apps, installedApps, packMan)
 			} finally {
 				isUpdating.value = false
 			}
+		}
+	}
+
+	/**
+	 * Merges [installedApps] into the database, keeping saved enable/ignore
+	 * states. Prunes uninstalled apps only when the full list is visible and
+	 * the list looks sane; a restricted or abnormal list only adds records.
+	 */
+	private fun mergeApps(apps: List<App>, installedApps: List<ExternalApp>, packMan: PackageManager) {
+		Log.i(TAG, "updateAppsList found ${installedApps.size} apps")
+		val canSeeAllApps = appContext.checkSelfPermission(
+			"com.android.permission.GET_INSTALLED_APPS"
+		) == PackageManager.PERMISSION_GRANTED
+		if (canSeeAllApps && installedApps.isNotEmpty()) {
+			apps.forEach { app ->
+				if (installedApps.none { it.packageName == app.packageName }) {
+					delete(app)
+				}
+			}
+		}
+		for (external in installedApps) {
+			if (apps.any { it.packageName == external.packageName }) {
+				continue
+			}
+			addOrUpdate(
+				App(
+					packageName = external.packageName,
+					label = external.label,
+					isEnabled = appDefaultEnable
+				)
+			)
 		}
 	}
 
@@ -177,8 +210,20 @@ object AppRepository {
 				}
 			}
 		} catch (_: NameNotFoundException) {
-			Log.w(TAG, "App not found for package $pkg")
-			return null
+			// Restricted visibility can hide installed apps from PackageManager;
+			// fall back to the host catalog before giving up.
+			val fromSource = AppSourceRegistry.source?.let { source ->
+				try {
+					withTimeoutInterruptible(15.seconds) { source.loadApps() }
+				} catch (_: Exception) {
+					null
+				}
+			}?.firstOrNull { it.packageName == pkg }
+			if (fromSource == null) {
+				Log.w(TAG, "App not found for package $pkg")
+				return null
+			}
+			fromSource.label
 		} catch (_: TimeoutCancellationException) {
 			Log.e(TAG, "Timed out fetching app info/label for package $pkg")
 			return null
