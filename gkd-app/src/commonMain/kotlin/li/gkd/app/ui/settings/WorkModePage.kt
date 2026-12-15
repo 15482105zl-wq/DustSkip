@@ -46,10 +46,12 @@ import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.dashboardPlatformState
 import li.gkd.app.ui.navigation.CompanionScopeAppListRoute
+import li.gkd.app.ui.navigation.KeepAliveRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.style.iconTextSize
@@ -126,6 +128,17 @@ fun WorkModePage() {
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
+            Card(
+                modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
+                colors = surfaceCardColors,
+            ) {
+                GkSettingItem(
+                    title = stringResource(Res.string.keep_alive_strategy),
+                    subtitle = stringResource(Res.string.keep_alive_entry_subtitle),
+                    onClick = { mainVm.navigator.navigate(KeepAliveRoute) },
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Card(
                 modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
                 onClick = { SettingsRepository.updateAutomatorMode(AutomatorMode.A11y.value) },

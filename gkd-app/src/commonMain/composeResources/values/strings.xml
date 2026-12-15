@@ -65,9 +65,9 @@
     <string name="a11y_partial_disable_help">Selective disabling stops the service in allowlisted apps to address display issues, frame drops in games, or accessibility detection.</string>
     <string name="a11y_partial_disable_touch_warning">Switching services briefly interrupts touch input. Test this before editing the allowlist.</string>
     <string name="a11y_partially_disabled">Accessibility selectively disabled</string>
-    <string name="a11y_permission_grant">Grant accessibility permission once</string>
+    <string name="a11y_permission_grant">Turn on accessibility</string>
     <string name="a11y_permission_ready">Accessibility permission ready</string>
-    <string name="a11y_permission_regrant_description">Authorization is required again after accessibility is stopped</string>
+    <string name="a11y_permission_regrant_description">If it stops, turn it on again</string>
     <string name="a11y_restart_failed">Failed to restart accessibility</string>
     <string name="a11y_running">Accessibility is running</string>
     <string name="a11y_service_label">Accessibility service</string>
@@ -540,7 +540,7 @@
     <string name="permission_external_storage_description">Save screenshots or files to shared storage on Android 9 and earlier</string>
     <string name="permission_go_authorize">Authorize</string>
     <string name="permission_go_grant">Grant permission</string>
-    <string name="permission_grant">Grant permission</string>
+    <string name="permission_grant">Authorize</string>
     <string name="permission_ignore_battery_optimization">Ignore battery optimization</string>
     <string name="permission_ignore_battery_optimization_description">Reduce the chance of background services being suspended or stopped by the system</string>
     <string name="permission_local_network">Local network access</string>
@@ -779,8 +779,8 @@
     <string name="search_no_results">No search results</string>
     <string name="search_no_results_filter_hint">No results. Try adjusting the filters.</string>
     <string name="search_open">Search</string>
-    <string name="secure_settings_permission_description">Allow the app to turn accessibility on and off</string>
-    <string name="secure_settings_permission_grant">Grant write secure settings permission permanently</string>
+    <string name="secure_settings_permission_description">Accessibility can then turn on by itself</string>
+    <string name="secure_settings_permission_grant">Grant write secure settings once</string>
     <string name="secure_settings_permission_granted">Write secure settings permission granted</string>
     <string name="secure_settings_permission_required">Grant write secure settings permission first</string>
     <string name="selected">Selected</string>
@@ -1046,6 +1046,7 @@
     <string name="total_prefix">Total </string>
     <string name="keep_alive_strategy">Keep-alive settings</string>
     <string name="keep_alive_strategy_open">Open keep-alive settings</string>
+    <string name="keep_alive_entry_subtitle">Turn these on so the app stays running in the background</string>
     <string name="keep_alive_app_measures">App measures</string>
     <string name="keep_alive_system_settings">System settings</string>
     <string name="keep_alive_recents_lock">Lock in recent tasks</string>
@@ -1129,8 +1130,8 @@
     <string name="work_mode_basic">Manual start</string>
     <string name="work_mode_enhanced">Automatic start</string>
     <string name="work_mode_privileged_optimization">Touch optimization</string>
-    <string name="work_mode_privileged_a11y_description">Use the privileged service for clicks and swipes</string>
-    <string name="work_mode_privileged_input_description">Reduce touch stutter caused by accessibility</string>
+    <string name="work_mode_privileged_a11y_description">Clicks and swipes via the privilege service</string>
+    <string name="work_mode_privileged_input_description">Smoother taps and swipes</string>
     <string name="work_mode_privilege_connected">Privileged service connected ✓</string>
     <string name="work_mode_privilege_entry">Privilege service ›</string>
     <string name="work_mode_open">Open working mode</string>
