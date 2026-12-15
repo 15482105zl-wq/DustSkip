@@ -143,12 +143,11 @@ fun WorkModePage() {
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 GkSwitch(
-                    checked = store.enablePrivilegedA11y == true,
+                    // 没手动关过就是开（上游默认），特权连上自动走触摸优化版。
+                    checked = store.enablePrivilegedA11y != false,
                     onCheckedChange = { setPrivilegedA11yEnabled(it) },
-                    // 特权未连接时置灰，避免被当成跳广告主开关；
-                    // 已打开的仍可关掉。
                     enabled = privilegeConnected ||
-                        store.enablePrivilegedA11y == true,
+                        store.enablePrivilegedA11y != false,
                 )
             }
             GkPageBottomSpace()

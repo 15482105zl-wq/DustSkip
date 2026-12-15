@@ -253,10 +253,12 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         super.onServiceConnected()
         LogUtils.i("onA11yConnected -> ${this::class.simpleName}")
         val useA11y = SettingsRepository.settings.value.useA11y
-        // 没手动选过触摸优化时，普通版和特权版谁绑上认谁（老用户已在特权版的不动），
-        // 不因首选计算把正在跑的服务自关；手动选过才按选择校验。
+        // 没手动关过触摸优化时按上游默认：特权连上走特权版（触摸优化），
+        // vivo 上普通版切后台被系统摘、特权版能活。手动关过才固定普通版。
         val manualChoice = SettingsRepository.settings.value.enablePrivilegedA11y
         val preferred = preferredComponent
+        val privilegeConnected =
+            privilegeContextFlow.value != null && hasInputInjectionPermission()
         // 只有首选组件确实能启用（有写安全设置权限或已在系统名单里）才允许
         // 自关换版；否则认系统绑上的那个，避免特权未连接时特权版绑上即自关、
         // 又没权限把普通版挂回去，跳广告直接停掉。
@@ -264,7 +266,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             PermissionStates.writeSecureSettings.updateAndGet() ||
                 preferred in app.getSecureA11yServices()
         if (!useA11y ||
-            (manualChoice != null &&
+            ((manualChoice == false || privilegeConnected) &&
                 this::class.componentName != preferred &&
                 preferredCanEnable)
         ) {
@@ -281,7 +283,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             scope.cancel()
             return
         }
-        if (manualChoice != null && this::class.componentName != preferred) {
+        if (this::class.componentName != preferred) {
             LogUtils.i(
                 "onA11yConnected accept bound -> ${this::class.simpleName}" +
                     " preferred=${preferred.flattenToShortString()} cannot enable yet"
@@ -339,17 +341,14 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
                 when (SettingsRepository.settings.value.enablePrivilegedA11y) {
                     // 手动关触摸优化：固定普通版，特权通断都不翻。
                     false -> standardComponent
-                    // 手动开触摸优化：特权连上才用特权版；没连上先用正在跑的
-                    // 或普通版保跳广告可用，特权恢复后再交接。
-                    true ->
+                    // 手动开或没手动选过（上游默认）：特权连上用特权版；
+                    // 没连上先用正在跑的或普通版，特权恢复后防抖交接。
+                    true, null ->
                         if (privilegeContextFlow.value != null &&
                             hasInputInjectionPermission()
                         )
                             privilegedComponent
                         else instance?.let { it::class.componentName } ?: standardComponent
-                    // 没手动选过：谁在跑就认谁，不因特权连接恢复自动翻转，
-                    // 避免交接重启打断底部手势、首选不匹配静默自关。
-                    null -> instance?.let { it::class.componentName } ?: standardComponent
                 }
 
         val isRunning: StateFlow<Boolean>

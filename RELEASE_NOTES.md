@@ -1,3 +1,3 @@
-# DustSkip 1.4.25
+# DustSkip 1.4.26
 
-- 优化运行，修复部分bug
+优化运行，修复部分bug

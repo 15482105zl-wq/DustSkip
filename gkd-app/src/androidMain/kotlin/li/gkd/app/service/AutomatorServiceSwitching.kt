@@ -23,6 +23,7 @@ import li.gkd.app.matching.input.systemRecentCn
 import li.gkd.app.matching.input.topTaskAppId
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.priv.AutomationService
+import li.gkd.app.priv.hasInputInjectionPermission
 import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.priv.queryPrivilegeCapabilities
 import li.gkd.app.priv.recoverPrivilegeContext
@@ -45,11 +46,14 @@ private const val A11Y_AWAIT_START_TIME = 2000L
 private const val A11Y_AWAIT_FIX_TIME = 1000L
 
 /**
- * 没手动选过触摸优化时，系统名单里已经挂着哪个就用哪个（老用户已在特权版的不翻），
- * 名单里都没有才用首选（普通版或正在跑的）。
+ * 没手动关过触摸优化且特权已连上时用特权版（上游默认，vivo 上能活）；
+ * 特权没连上时名单里挂着哪个用哪个，都没有用首选。
  */
 private fun effectiveA11yComponent(): ComponentName {
-    if (settings.value.enablePrivilegedA11y != null) return A11yService.preferredComponent
+    if (settings.value.enablePrivilegedA11y == false) return A11yService.standardComponent
+    if (privilegeContextFlow.value != null && hasInputInjectionPermission()) {
+        return A11yService.privilegedComponent
+    }
     val listed = app.getSecureA11yServices()
     return when {
         A11yService.privilegedComponent in listed -> A11yService.privilegedComponent

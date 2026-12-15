@@ -76,12 +76,12 @@
     <string name="a11y_started">Accessibility started</string>
     <string name="a11y_replaced_notice">Skip-ads service is switching, please wait before turning it on</string>
     <string name="a11y_switching_notice">Skip-ads service switching</string>
-    <string name="work_mode_touch_optimization_desc">Use the touch-optimized accessibility service when the privilege service is connected; off keeps the standard service</string>
+    <string name="work_mode_touch_optimization_desc">On by default; uses the touch-optimized accessibility service once the privilege service connects; off keeps the standard service</string>
     <string name="a11y_stopped">Accessibility stopped</string>
     <string name="a11y_removed_switched_to_automation">Accessibility was turned off by the system, switched to automation automatically</string>
     <string name="automation_disconnected_switched_to_a11y">Automation disconnected, switched to accessibility automatically</string>
     <string name="a11y_removed_by_system">Accessibility was turned off by the system: keep the persistent notification on, lock this app in recents, allow restricted settings in app info, grant overlay and notification permissions, or authorize on the privilege service page for auto recovery</string>
-    <string name="work_mode_touch_optimization_unavailable">Privilege service not connected yet, connect it first to turn this on; this is not the main skip-ads switch</string>
+    <string name="work_mode_touch_optimization_unavailable">On by default; takes effect once the privilege service connects; this is not the main skip-ads switch</string>
     <string name="a11y_not_running">Accessibility is not running</string>
     <string name="a11y_touch_stutter">Brief touch input interruption</string>
     <string name="a11y_unauthorized">Accessibility not authorized</string>
