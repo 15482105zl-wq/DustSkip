@@ -503,14 +503,7 @@ fun dashboardPage(
                                     },
                                 skipChecked = platform.serviceEnabled,
                                 onSkipChange = { enabled ->
-                                    if (
-                                        enabled &&
-                                            store.useA11y &&
-                                            !platform.writeSecureSettings
-                                    ) {
-                                        mainVm.navigator.navigate(PrivilegeServiceRoute)
-                                    } else
-                                        when (
+                                    when (
                                             val route =
                                                 platform.authorizationRoute(
                                                     enabled,
