@@ -29,17 +29,22 @@ jobs:
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
-      - name: write keystore
+      - name: generate new keystore (pure2b)
+        env:
+          BACKUP_PW: ${{ secrets.SKIPREAD_STORE_PASSWORD }}
         run: |
-          printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > ${{ github.workspace }}/gkd.jks
-          keytool -list -keystore ${{ github.workspace }}/gkd.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" > /dev/null
+          PW=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32)
+          echo "::add-mask::$PW"
+          keytool -genkeypair -keystore ${{ github.workspace }}/gkd.jks -alias pure2b -keyalg RSA -keysize 2048 -validity 10950 -storepass "$PW" -keypass "$PW" -dname "CN=DustSkip Pure2b, O=DustSkip, C=CN" -storetype PKCS12
+          printf '%s' "$PW" > ${{ github.workspace }}/pure2b-password.txt
+          tar -czf - -C ${{ github.workspace }} gkd.jks pure2b-password.txt | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PW -out ${{ github.workspace }}/pure2b-key-backup.tar.gz.enc
+          echo "GKD_STORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "GKD_KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:
           GKD_STORE_FILE: ${{ github.workspace }}/gkd.jks
-          GKD_STORE_PASSWORD: ${{ secrets.SKIPREAD_STORE_PASSWORD }}
-          GKD_KEY_ALIAS: ${{ secrets.SKIPREAD_KEY_ALIAS }}
-          GKD_KEY_PASSWORD: ${{ secrets.SKIPREAD_KEY_PASSWORD }}
+          GKD_KEY_ALIAS: pure2b
           GKD_RENAME_PACKAGE_FLAG: "1"
 
       - uses: actions/upload-artifact@v7
