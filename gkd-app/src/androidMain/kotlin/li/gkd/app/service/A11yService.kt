@@ -12,7 +12,9 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.google.android.accessibility.selecttospeak.SelectToSpeakService
 import com.google.android.accessibility.selecttospeak.SelectToSpeakServicePrivileged
 import kotlin.coroutines.resume
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -165,6 +167,7 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
                 } else {
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
                     if (ownsState) updateEnableAutomator(false)
+                    a11yKilledProbe(packageName)
                 }
             }
             val context = privilegeContextFlow.value
@@ -248,6 +251,64 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
     }
 
     companion object {
+        private val a11yKilledProbeCount = AtomicInteger(0)
+
+        private fun a11yKilledProbe(pkg: String) {
+            if (a11yKilledProbeCount.incrementAndGet() > 5) return
+            if (privilegeContextFlow.value == null) {
+                LogUtils.i("a11yKilledProbe privilege=null")
+                return
+            }
+            appScope.launch(Dispatchers.IO) {
+                fun run(cmd: String): String = try {
+                    val m = Class.forName("rikka.shizuku.Shizuku").getMethod(
+                        "newProcess",
+                        Array<String>::class.java,
+                        Array<String>::class.java,
+                        String::class.java,
+                    )
+                    val proc = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+                    val out = proc.inputStream.bufferedReader().readText()
+                    val err = proc.errorStream.bufferedReader().readText()
+                    proc.waitFor()
+                    out + err
+                } catch (e: Throwable) {
+                    "error: ${e.javaClass.simpleName} ${e.message}"
+                }
+                try {
+                    LogUtils.i(
+                        "a11yKilledProbe settings get secure enabled_accessibility_services\n" +
+                            run("settings get secure enabled_accessibility_services"),
+                    )
+                    LogUtils.i(
+                        "a11yKilledProbe settings get secure accessibility_enabled\n" +
+                            run("settings get secure accessibility_enabled"),
+                    )
+                    val dumpLines = run("dumpsys accessibility").lines()
+                    val keep = sortedSetOf<Int>()
+                    dumpLines.forEachIndexed { i, line ->
+                        if (line.contains(pkg)) {
+                            for (j in (i - 3)..(i + 3)) {
+                                if (j in dumpLines.indices) keep.add(j)
+                            }
+                        }
+                    }
+                    LogUtils.i(
+                        "a11yKilledProbe dumpsys accessibility\n" +
+                            keep.joinToString("\n") { dumpLines[it] },
+                    )
+                    val keys = listOf("ccessib", pkg, "vivo", "iqoo", "bbk")
+                    LogUtils.i(
+                        "a11yKilledProbe logcat\n" +
+                            run("logcat -d -b all -t 800").lines()
+                                .filter { line -> keys.any { line.contains(it, ignoreCase = true) } }
+                                .joinToString("\n"),
+                    )
+                } catch (e: Throwable) {
+                    LogUtils.i("a11yKilledProbe error: ${e.javaClass.simpleName} ${e.message}")
+                }
+            }
+        }
         val standardComponent by lazy { SelectToSpeakService::class.componentName }
         val privilegedComponent by lazy { SelectToSpeakServicePrivileged::class.componentName }
         val preferredComponent
