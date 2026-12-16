@@ -22,7 +22,7 @@ plugins {
 android {
     namespace = "li.gkd.android"
     defaultConfig {
-        applicationId = "li.songe.gkd"
+        applicationId = "com.dustan.skipread.pure"
         versionCode = rootProject.extra["gkdVersionCode"] as Int
         versionName = rootProject.extra["gkdVersionName"] as String
 

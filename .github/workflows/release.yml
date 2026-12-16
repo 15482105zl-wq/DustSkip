@@ -1,5 +1,9 @@
 name: release
 
+# pure-gkd：上游 release.yml 只留 build-android 出安装包；签名 secrets 用
+# DustSkip 现行 SKIPREAD_* 映射到上游代码读的 GKD_* 环境变量名，代码不动。
+# pure 标签标预发布，不进应用内更新通道。
+
 on:
   push:
     tags:
@@ -22,43 +26,27 @@ jobs:
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
 
-      - name: write gkd keystore
-        run: echo ${{ secrets.GKD_STORE_FILE_BASE64 }} | base64 --decode > ${{ github.workspace }}/gkd.jks
+      - name: write keystore
+        run: |
+          printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > ${{ github.workspace }}/gkd.jks
+          keytool -list -keystore ${{ github.workspace }}/gkd.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" > /dev/null
 
-      - name: write play keystore
-        run: echo ${{ secrets.PLAY_STORE_FILE_BASE64 }} | base64 --decode > ${{ github.workspace }}/play.jks
-
-      - run: ./gradlew :gkd-android:assembleGkdRelease :gkd-android:bundlePlayRelease
+      - run: ./gradlew :gkd-android:assembleGkdRelease
         env:
-          GKD_GITHUB_COOKIE: ${{ secrets.GKD_GITHUB_COOKIE }}
-          GKD_SERVER_TOKEN: ${{ secrets.GKD_SERVER_TOKEN }}
           GKD_STORE_FILE: ${{ github.workspace }}/gkd.jks
-          GKD_STORE_PASSWORD: ${{ secrets.GKD_STORE_PASSWORD }}
-          GKD_KEY_ALIAS: ${{ secrets.GKD_KEY_ALIAS }}
-          GKD_KEY_PASSWORD: ${{ secrets.GKD_KEY_PASSWORD }}
-          PLAY_STORE_FILE: ${{ github.workspace }}/play.jks
-          PLAY_STORE_PASSWORD: ${{ secrets.PLAY_STORE_PASSWORD }}
-          PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
-          PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
+          GKD_STORE_PASSWORD: ${{ secrets.SKIPREAD_STORE_PASSWORD }}
+          GKD_KEY_ALIAS: ${{ secrets.SKIPREAD_KEY_ALIAS }}
+          GKD_KEY_PASSWORD: ${{ secrets.SKIPREAD_KEY_PASSWORD }}
+          GKD_RENAME_PACKAGE_FLAG: "1"
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gkd-apk
-          path: gkd-android/build/outputs/apk/gkd/release
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gkd-play-aab
-          path: gkd-android/build/outputs/bundle/playRelease
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gkd-${{ github.ref_name }}.outputs
-          path: gkd-android/build/outputs
+      - name: verify signing certificate
+        run: |
+          APK=$(ls gkd-android/build/outputs/apk/gkd/release/*.apk)
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
+          grep -qi "a33024ce21dbac49fc7c23da9f1c7d1fbde188770b3bf24be6311c056fc6770e" /tmp/cert.txt
 
       - run: |
           cp outputs/apk/gkd/release/*.apk "${GITHUB_WORKSPACE}/gkd-${GITHUB_REF_NAME}.apk"
-          zip -r "${GITHUB_WORKSPACE}/gkd-${GITHUB_REF_NAME}.outputs.zip" outputs
         working-directory: gkd-android/build
 
       - uses: softprops/action-gh-release@v3
@@ -66,43 +54,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
           body_path: ./CHANGELOG.md
-          prerelease: ${{ contains(github.ref_name, 'beta') }}
+          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'pure') }}
           fail_on_unmatched_files: true
           files: |
             gkd-*.apk
-            gkd-v*.outputs.zip
-
-  build-windows:
-    needs: build-android
-    permissions:
-      contents: write
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-
-      - name: build Windows portable package
-        run: ./gradlew.bat :gkd-app:packageWindowsPortable
-        env:
-          GKD_RENAME_PACKAGE_FLAG: "1"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          archive: false
-          include-hidden-files: true
-          if-no-files-found: error
-          path: .local/desktop-packages/gkd-v*.win-*.zip
-
-      - uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ github.ref_name }}
-          fail_on_unmatched_files: true
-          files: .local/desktop-packages/gkd-v*.win-*.zip
