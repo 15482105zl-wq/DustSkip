@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.codeorigin)
     alias(libs.plugins.remap)
+    alias(libs.plugins.google.ksp)
 }
 
 compose.resources {
@@ -98,6 +99,22 @@ kotlin {
             api(project(":gkd-aidl"))
             api(libs.androidx.lifecycle.service)
             implementation(libs.androidx.work.runtime.ktx)
+            // 1.6.3: restore runtime libraries that were only pulled in via the
+            // removed gkd-voicenotify module. WorkManager's initializer (declared
+            // in its AAR manifest) builds WorkDatabase through Room 2.x at
+            // startup; without room2-runtime on the classpath the app crashes
+            // in InitializationProvider before any UI. The rest are restored
+            // as-is from the 1.6.1 runtime classpath for safety.
+            implementation(libs.androidx.room2.runtime)
+            implementation(libs.androidx.room2.ktx)
+            implementation(libs.androidx.datastore.preferences)
+            implementation(libs.androidx.preference)
+            implementation(libs.androidx.navigation.compose)
+            implementation(libs.accompanist.permissions)
+            implementation(libs.androidx.material.icons.extended)
+            implementation(libs.kotlin.reflect)
+            implementation(libs.autostarter)
+            implementation(libs.compose.ui.tooling.preview)
             api(libs.compose.activity)
             api(libs.rikka.shizuku.api)
             api(libs.rikka.shizuku.provider)
@@ -228,4 +245,8 @@ if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
         archiveFileName.set("$archiveBaseName.win-$archiveArchitecture.zip")
         destinationDirectory.set(rootProject.layout.projectDirectory.dir(".local/desktop-packages"))
     }
+}
+
+dependencies {
+    add("kspAndroid", libs.androidx.room2.compiler)
 }
