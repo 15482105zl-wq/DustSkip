@@ -748,8 +748,7 @@ private fun SubsRow(
                 Spacer(modifier = Modifier.width(8.dp))
                 // 开关本身只有 20dp 高，外面包一层 48dp 的点击区。
                 Box(
-                    modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     GkSwitch(
