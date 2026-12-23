@@ -22,6 +22,8 @@ import androidx.lifecycle.viewmodel.initializer
 import java.io.File
 import kotlinx.coroutines.launch
 import li.gkd.app.calldnd.CallDndController
+import li.gkd.app.crash.CrashDisplayActivity
+import li.gkd.app.crash.CrashPending
 import li.gkd.app.development.DesktopProfileExport
 import li.gkd.app.permission.PermissionRequests
 import li.gkd.app.permission.PermissionStates
@@ -111,6 +113,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 上次崩溃未确认：先看崩溃页，点继续进入应用才进主界面。
+        if (
+            !intent.getBooleanExtra(CrashPending.EXTRA_BYPASS, false) &&
+                CrashPending.hasPending(this)
+        ) {
+            startActivity(Intent(this, CrashDisplayActivity::class.java))
+            finish()
+            return
+        }
         installThemedSplashScreen()
         enableEdgeToEdge()
         fixTransparentNavigationBar()

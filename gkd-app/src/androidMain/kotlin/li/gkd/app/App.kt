@@ -37,7 +37,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.calldnd.CallDndController
+import li.gkd.app.crash.CrashDisplayActivity
 import li.gkd.app.crash.CrashMetadata
+import li.gkd.app.crash.CrashPending
 import li.gkd.app.crash.CrashRecorder
 import li.gkd.app.crash.CrashRestartGuard
 import li.gkd.app.crash.FileCrashStorage
@@ -117,6 +119,8 @@ class App : Application() {
 
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)
+        // 崩溃显示页进程不装崩溃处理、不做任何初始化。
+        if (base != null && isCrashProcess(base)) return
         installCrashHandler()
         if (AndroidTarget.P) {
             HiddenApiBypass.addHiddenApiExemptions("L")
@@ -233,6 +237,8 @@ class App : Application() {
             }
 
     override fun onCreate() {
+        // :crash 进程只显示崩溃页，什么都不初始化。
+        if (isCrashProcess(this)) return
         super.onCreate()
         AndroidStorage.initialize()
         syncSystemLanguage()
@@ -241,6 +247,24 @@ class App : Application() {
         AppInfoRepository.initialize()
         LogUtils.i()
         initializeRuntimeComponents()
+    }
+
+    private fun isCrashProcess(context: Context): Boolean {
+        val processName =
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Application.getProcessName()
+                } else {
+                    val manager =
+                        context.getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                    manager.runningAppProcesses
+                        ?.firstOrNull { it.pid == myPid() }
+                        ?.processName
+                }
+            } catch (_: Exception) {
+                null
+            }
+        return processName?.endsWith(":crash") == true
     }
 
     private fun installCrashHandler() {
@@ -271,6 +295,18 @@ class App : Application() {
         val restartGuard = CrashRestartGuard(filesDir.resolve("crash-restart-history"))
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             recorder.record(t, e)
+            CrashPending.mark(this)
+            val crashPageShown =
+                try {
+                    startActivity(
+                        Intent(this, CrashDisplayActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    true
+                } catch (failure: Exception) {
+                    Log.e("GKD", "Cannot show crash page", failure)
+                    false
+                }
             val allowRestart =
                 try {
                     restartGuard.recordCrash(System.currentTimeMillis())
@@ -291,7 +327,7 @@ class App : Application() {
             appScope.launchLogged(Dispatchers.IO) {
                 try {
                     delay(1500.milliseconds)
-                    if (allowRestart && MainActivityVisibility.isVisible) {
+                    if (allowRestart && !crashPageShown && MainActivityVisibility.isVisible) {
                         startLaunchActivity()
                         PrivilegeOwnerLifecycle.prepareAppRestart()
                     }

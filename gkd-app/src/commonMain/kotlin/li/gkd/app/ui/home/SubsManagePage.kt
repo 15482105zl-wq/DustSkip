@@ -59,6 +59,7 @@ import li.gkd.app.subscription.matchesSearch
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAppBarTextField
+import li.gkd.app.ui.component.showSubscriptionUpdateResult
 import li.gkd.app.ui.component.GkAppFilterContent
 import li.gkd.app.ui.component.GkAppNameText
 import li.gkd.app.ui.component.GkEmptyState
@@ -124,7 +125,11 @@ fun subsManagePage(
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
 
     val refreshSub: (Long) -> Unit = { id ->
-        vm.scope.launchUi { vm.refreshSubscription(id).message()?.let { ToastUtils.show(it) } }
+        vm.scope.launchUi {
+            mainVm.dialogRequests.showSubscriptionUpdateResult(
+                vm.refreshSubscription(id),
+            )
+        }
     }
     val toggleUse: (SubsItem, Boolean) -> Unit = { item, enabled ->
         vm.scope.launchUi { vm.requestSubscriptionEnabled(item, enabled) }
@@ -157,8 +162,10 @@ fun subsManagePage(
                 val newUrl = mainVm.subsLinkDialog.request(currentUrl) ?: return@launchUi
                 val result = SubscriptionRepository.addOrModifyRemote(newUrl, item.id)
                 if (result is SubscriptionResult.Success) {
-                    // 链接改完再重新下载校验；失败时行里本来就有红色内联报错，这里再弹 Toast。
-                    vm.refreshSubscription(item.id).message()?.let { ToastUtils.show(it) }
+                    // 链接改完再重新下载校验，结果弹框显示。
+                    mainVm.dialogRequests.showSubscriptionUpdateResult(
+                        vm.refreshSubscription(item.id),
+                    )
                 } else {
                     result.message()?.let { ToastUtils.show(it) }
                 }

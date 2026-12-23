@@ -96,6 +96,7 @@ import li.gkd.app.ui.component.glassSurface
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPermissionRestrictionDialog
 import li.gkd.app.ui.component.GkPullToRefreshBox
+import li.gkd.app.ui.component.showSubscriptionUpdateResult
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.dialogFillColor
@@ -327,7 +328,9 @@ fun dashboardPage(
                 refreshing = true
                 refreshScope.launch {
                     try {
-                        vm.refreshSubscriptions()
+                        val result = vm.refreshSubscriptions()
+                        refreshing = false
+                        mainVm.dialogRequests.showSubscriptionUpdateResult(result)
                     } finally {
                         refreshing = false
                     }

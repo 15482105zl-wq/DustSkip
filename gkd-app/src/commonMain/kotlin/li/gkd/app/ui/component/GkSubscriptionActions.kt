@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import li.gkd.app.resources.*
+import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.SubscriptionResult
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -70,5 +73,57 @@ fun RowScope.GkSubscriptionActions(
                 },
             )
         }
+    }
+}
+
+
+/** 订阅更新结果弹框：手动和下拉刷新成功、失败都弹，失败写明原因。 */
+suspend fun DialogRequests.showSubscriptionUpdateResult(result: SubscriptionResult) {
+    val state = SubscriptionRepository.updateState.value
+    val reason =
+        when (state.failure) {
+            SubscriptionRepository.UpdateFailure.Network ->
+                getString(Res.string.subs_failure_network)
+            SubscriptionRepository.UpdateFailure.Request ->
+                getString(Res.string.subs_failure_request)
+            SubscriptionRepository.UpdateFailure.Parse ->
+                getString(Res.string.subs_failure_parse)
+            SubscriptionRepository.UpdateFailure.Other ->
+                getString(Res.string.subs_failure_other)
+            SubscriptionRepository.UpdateFailure.None -> null
+        }
+    when (result) {
+        is SubscriptionResult.Success -> {
+            val title =
+                if (state.version > 0) {
+                    getString(
+                        Res.string.subs_updated_just_now_version,
+                        state.version.toString(),
+                    )
+                } else {
+                    getString(Res.string.subs_updated_just_now)
+                }
+            val body =
+                buildString {
+                    append(result.message() ?: getString(Res.string.updates_none))
+                    if (result.failedCount > 0 && reason != null) {
+                        append('\n').append(reason)
+                    }
+                }
+            showMessage(title, body)
+        }
+        is SubscriptionResult.Failure -> {
+            val body =
+                buildString {
+                    append(result.message())
+                    if (reason != null) append('\n').append(reason)
+                }
+            showMessage(getString(Res.string.subscription_update_failed), body)
+        }
+        SubscriptionResult.Busy ->
+            showMessage(
+                getString(Res.string.subs_updating),
+                result.message(),
+            )
     }
 }

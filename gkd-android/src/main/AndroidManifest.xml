@@ -82,6 +82,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name="li.gkd.app.crash.CrashDisplayActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name="li.gkd.app.entry.OpenSchemeActivity"
             android:exported="true"
             android:theme="@style/TransparentTheme">
