@@ -1,5 +1,10 @@
 package li.gkd.app.ui.home
 
+import androidx.compose.ui.unit.sp
+import li.gkd.app.ui.component.glassDividerColor
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -260,7 +266,15 @@ fun subsManagePage(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
-                title = { Text(text = BottomNavItem.SkipAds.label) },
+                title = {
+                        Text(
+                            text = BottomNavItem.SkipAds.label,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontSize = 28.sp,
+                            lineHeight = 34.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    },
             )
         },
     ) { contentPadding ->
@@ -278,7 +292,7 @@ fun subsManagePage(
                 Row(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .padding(start = itemHorizontalPadding, end = 24.dp),
+                            .padding(start = 16.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val canRetry = subsUpdateCanRetry(subsUpdateState)
@@ -316,7 +330,7 @@ fun subsManagePage(
                                             stringResource(currentInterval.labelResource)
                                         } +
                                         " ⌄",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.bodyMedium,
                             )
                         }
                         DropdownMenu(
@@ -464,95 +478,6 @@ fun subsManagePage(
                     }
                 }
             }
-            item("advanced") {
-                Card(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        GkSettingItem(
-                            title = stringResource(Res.string.advanced_settings),
-                            imageVector =
-                                if (advancedExpanded) GkIcons.ExpandLess
-                                else GkIcons.ExpandMore,
-                            onClick = { advancedExpanded = !advancedExpanded },
-                        )
-                        AnimatedVisibility(visible = advancedExpanded) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                GkSettingItem(
-                                    title = stringResource(Res.string.skip_advanced_title),
-                                    onClick = {
-                                        mainVm.navigator.navigate(AdvancedPageRoute)
-                                    },
-                                )
-                                GkSettingItem(
-                                    title = stringResource(Res.string.subscription_add),
-                                    onClick = {
-                                        vm.scope.launchUi {
-                                            // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
-                                            mainVm.subsLinkDialog.request()
-                                        }
-                                    },
-                                )
-                                if (enabledId != null) {
-                                    GkSettingItem(
-                                        title = stringResource(Res.string.rule_categories),
-                                        onClick = {
-                                            mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
-                                        },
-                                    )
-                                    GkSettingItem(
-                                        title = stringResource(Res.string.global_rules),
-                                        onClick = {
-                                            mainVm.navigator.navigate(
-                                                SubsGlobalGroupListRoute(enabledId),
-                                            )
-                                        },
-                                    )
-                                }
-                                GkSettingItem(
-                                    title = stringResource(Res.string.subs_local),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            SubsAppListRoute(SubscriptionIds.LOCAL),
-                                        )
-                                    },
-                                )
-                                GkSettingItem(
-                                    title = stringResource(Res.string.app_rule_add),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            UpsertRuleGroupRoute(
-                                                subsId = SubscriptionIds.LOCAL,
-                                                groupKey = null,
-                                                appId = "",
-                                                forward = true,
-                                            ),
-                                        )
-                                    },
-                                )
-                                GkSettingItem(
-                                    title = stringResource(Res.string.global_rule_add),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            UpsertRuleGroupRoute(
-                                                subsId = SubscriptionIds.LOCAL,
-                                                groupKey = null,
-                                                appId = null,
-                                                forward = true,
-                                            ),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
             if (enabledItem != null) {
                 item("app-search") {
                     Card(
@@ -653,12 +578,20 @@ fun subsManagePage(
                             modifier = Modifier.padding(horizontal = itemHorizontalPadding),
                         ) {
                             GkSubsAppCard(
-                                appIcon = { GkAppIcon(app.id, 32.dp) },
+                                appIcon = {
+                                    Box(
+                                        Modifier.size(40.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                            .padding(5.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) { GkAppIcon(app.id, 30.dp) }
+                                },
                                 appName = { GkAppNameText(app.id, app.name) },
                                 subsId = enabledItem.id,
                                 rawApp = app,
                                 enabledGroupCount = enabledGroupCount,
-                                triggerSummary = appState.triggerStats?.app(app.id),
+                                triggerSummary = null,
                                 appInfo = appInfoMap[app.id],
                                 control =
                                     environment.app(
@@ -700,6 +633,95 @@ fun subsManagePage(
                     }
                 }
             }
+            item("advanced") {
+                Card(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = homeCardColors,
+                    border = homeCardBorder,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        GkSettingItem(
+                            title = stringResource(Res.string.advanced_settings),
+                            imageVector =
+                                if (advancedExpanded) GkIcons.ExpandLess
+                                else GkIcons.ExpandMore,
+                            onClick = { advancedExpanded = !advancedExpanded },
+                        )
+                        AnimatedVisibility(visible = advancedExpanded) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                GkSettingItem(
+                                    title = stringResource(Res.string.skip_advanced_title),
+                                    onClick = {
+                                        mainVm.navigator.navigate(AdvancedPageRoute)
+                                    },
+                                )
+                                GkSettingItem(
+                                    title = stringResource(Res.string.subscription_add),
+                                    onClick = {
+                                        vm.scope.launchUi {
+                                            // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
+                                            mainVm.subsLinkDialog.request()
+                                        }
+                                    },
+                                )
+                                if (enabledId != null) {
+                                    GkSettingItem(
+                                        title = stringResource(Res.string.rule_categories),
+                                        onClick = {
+                                            mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
+                                        },
+                                    )
+                                    GkSettingItem(
+                                        title = stringResource(Res.string.global_rules),
+                                        onClick = {
+                                            mainVm.navigator.navigate(
+                                                SubsGlobalGroupListRoute(enabledId),
+                                            )
+                                        },
+                                    )
+                                }
+                                GkSettingItem(
+                                    title = stringResource(Res.string.subs_local),
+                                    onClick = {
+                                        mainVm.navigator.navigate(
+                                            SubsAppListRoute(SubscriptionIds.LOCAL),
+                                        )
+                                    },
+                                )
+                                GkSettingItem(
+                                    title = stringResource(Res.string.app_rule_add),
+                                    onClick = {
+                                        mainVm.navigator.navigate(
+                                            UpsertRuleGroupRoute(
+                                                subsId = SubscriptionIds.LOCAL,
+                                                groupKey = null,
+                                                appId = "",
+                                                forward = true,
+                                            ),
+                                        )
+                                    },
+                                )
+                                GkSettingItem(
+                                    title = stringResource(Res.string.global_rule_add),
+                                    onClick = {
+                                        mainVm.navigator.navigate(
+                                            UpsertRuleGroupRoute(
+                                                subsId = SubscriptionIds.LOCAL,
+                                                groupKey = null,
+                                                appId = null,
+                                                forward = true,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             gkPageBottomSpace()
         }
     }
@@ -728,15 +750,13 @@ private fun SubsRow(
             Modifier.fillMaxWidth()
                 .padding(horizontal = itemHorizontalPadding, vertical = 4.dp)
                 .then(dragModifier),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(24.dp),
         colors = homeCardColors,
-        border =
-            if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            else homeCardBorder,
+        border = homeCardBorder,
         onClick = onSelect,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
@@ -745,7 +765,7 @@ private fun SubsRow(
             ) {
                 Text(
                     text = subsDisplayName(item.id, raw),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -765,11 +785,17 @@ private fun SubsRow(
                     )
                 }
             }
+            HorizontalDivider(color = glassDividerColor)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (raw != null) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape)
+                            .background(Color(0xFF2E9E63))
+                    )
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text =
                             stringResource(
@@ -818,29 +844,6 @@ private fun SubsRow(
                         text = stringResource(Res.string.action_delete),
                         color = MaterialTheme.colorScheme.error,
                     )
-                }
-                if (raw != null) {
-                    TextButton(
-                        onClick = onRefresh,
-                        enabled = !refreshing,
-                        modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    ) {
-                        Text(
-                            text =
-                                stringResource(
-                                    when {
-                                        refreshing -> Res.string.subs_updating
-                                        subsUpdateCanRetry(updateState) ->
-                                            Res.string.action_retry
-                                        updateState.status ==
-                                            SubscriptionRepository.UpdateStatus.Success ->
-                                            Res.string.subs_updated_just_now
-                                        else -> Res.string.subs_update_now
-                                    },
-                                ),
-                        )
-                    }
                 }
             }
             if (raw != null && refreshError != null) {

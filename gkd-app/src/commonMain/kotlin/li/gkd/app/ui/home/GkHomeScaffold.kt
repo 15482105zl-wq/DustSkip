@@ -49,12 +49,12 @@ fun GkHomeScaffold(
                         .windowInsetsPadding(
                             LocalHomeNavigationInsets.current ?: WindowInsets.navigationBars
                         )
-                        .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
             ) {
                 Row(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .glassSurface(RoundedCornerShape(28.dp), fill = dialogFillColor.copy(alpha = 0.94f))
+                            .glassSurface(RoundedCornerShape(32.dp), fill = dialogFillColor.copy(alpha = 0.94f))
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
@@ -68,7 +68,7 @@ fun GkHomeScaffold(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(
                                         if (selected) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
                                         } else {
                                             androidx.compose.ui.graphics.Color.Transparent
                                         }
@@ -81,7 +81,7 @@ fun GkHomeScaffold(
                                 item.icon,
                                 contentDescription = item.label,
                                 tint =
-                                    if (selected) MaterialTheme.colorScheme.primary
+                                    if (selected) MaterialTheme.colorScheme.onSurface
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -91,7 +91,7 @@ fun GkHomeScaffold(
                                 lineHeight = 16.sp,
                                 maxLines = 1,
                                 color =
-                                    if (selected) MaterialTheme.colorScheme.primary
+                                    if (selected) MaterialTheme.colorScheme.onSurface
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

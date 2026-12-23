@@ -7,6 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import li.gkd.app.META
+import li.gkd.app.ui.component.glassDividerColor
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +79,15 @@ fun settingsPage(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
                     ),
-                title = { Text(BottomNavItem.Settings.label) },
+                title = {
+                        Text(
+                            BottomNavItem.Settings.label,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 28.sp,
+                            lineHeight = 34.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    },
             )
         },
         content = { padding ->
@@ -80,26 +96,30 @@ fun settingsPage(
                     Modifier.fillMaxSize()
                         .then(Modifier.glassBackdrop())
                         .padding(padding)
-                        .padding(horizontal = itemHorizontalPadding)
+                        .padding(horizontal = 16.dp)
                         .verticalScroll(scroll.scrollState),
                 verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
             ) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                     colors = homeCardColors,
                     border = homeCardBorder,
                 ) {
                     GkTextMenu(
                         title = stringResource(Res.string.theme_mode),
+                        subtitle = "白天浅色，夜里深色",
                         option = DarkThemeOption.objects.findOption(selectedTheme),
                         onOptionChange = { interfaceVm.setTheme(it.value) },
                     )
+                    HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
                     GkTextMenu(
                         title = stringResource(Res.string.settings_language),
+                        subtitle = "界面显示的语言",
                         option = LanguageOption.objects.findOption(selectedLanguage),
                         onOptionChange = { interfaceVm.setLanguage(it.value) },
                     )
+                    HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
                     if (mainVm.updateStatus != null) {
                         Row(
                             modifier =
@@ -111,24 +131,50 @@ fun settingsPage(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(Res.string.update_check),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
+                            Column {
+                                Text(
+                                    text = stringResource(Res.string.update_check),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = "当前已是最新版本",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             GkRotatingLoadingIcon(loading = checkingUpdate)
                         }
                     }
                     GkSettingItem(
                         title = stringResource(Res.string.official_website),
+                        subtitle = "用浏览器打开",
                         onClick = {
                             SystemActionFeedback.openExternal(AppLinks.OfficialSite)
                         },
                     )
                     GkSettingItem(
                         title = stringResource(Res.string.about_title),
+                        subtitle = "版本、开源许可",
                         onClick = {
                             mainVm.navigator.navigate(AboutRoute)
                         },
+                    )
+                }
+                Spacer(Modifier.height(120.dp))
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "DustSkip " + META.versionName,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 19.sp,
+                        lineHeight = 24.sp,
+                    )
+                    Text(
+                        text = "基于 GKD 与 Voice Notify 开源项目",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 GkPageBottomSpace()

@@ -275,53 +275,31 @@ fun dashboardPage(
                 title = {
                     Text(
                         text = appName,
-                        style =
-                            TextStyle(
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic,
-                                brush =
-                                    Brush.horizontalGradient(
-                                        if (LocalDarkTheme.current) {
-                                            listOf(Color(0xFF86EFAC), Color(0xFF4ADE80))
-                                        } else {
-                                            listOf(Color(0xFF166534), Color(0xFF14532D))
-                                        },
-                                    ),
-                                shadow =
-                                    Shadow(
-                                        color =
-                                            if (LocalDarkTheme.current) {
-                                                Color(0xFF86EFAC).copy(alpha = 0.4f)
-                                            } else {
-                                                Color(0xFF22C55E).copy(alpha = 0.35f)
-                                            },
-                                        offset = Offset(0f, 2f),
-                                        blurRadius = 8f,
-                                    ),
-                            ),
-                        modifier = Modifier.padding(end = 4.dp),
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 28.sp,
+                        lineHeight = 34.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                 },
                 actions = {
-                    TextButton(
-                        onClick = { SystemActionFeedback.openExternal(AppLinks.OfficialSite) },
-                        modifier = Modifier.padding(end = 12.dp),
+                    Box(
+                        modifier =
+                            Modifier.padding(end = 16.dp)
+                                .glassSurface(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    SystemActionFeedback.openExternal(AppLinks.OfficialSite)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
                             text = stringResource(Res.string.official_website),
-                            style =
-                                TextStyle(
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontStyle = FontStyle.Italic,
-                                    brush =
-                                        Brush.horizontalGradient(
-                                            if (LocalDarkTheme.current) {
-                                                listOf(Color(0xFF86EFAC), Color(0xFF4ADE80))
-                                            } else {
-                                                listOf(Color(0xFF166534), Color(0xFF14532D))
-                                            },
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
                                         ),
                                 ),
                         )
@@ -375,8 +353,8 @@ fun dashboardPage(
             // + 状态/订阅两行（20 + 2 + 16，随字体缩放）+ 间距 10
             // + 分隔线 1 + 间距 10 + 最后一行（标签 16 + 数字 26，随字体缩放）。
             // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
-            val mainCardHeight = 104.dp + 64.dp * fontScale
-            val rowMinHeight = 72.dp
+            val mainCardHeight = 252.dp + 30.dp * fontScale
+            val rowMinHeight = 62.dp
             var gapTop = 10.dp
             var gapMiddle = 12.dp
             var gapBottom = 12.dp
@@ -416,7 +394,7 @@ fun dashboardPage(
                   LocalDensity provides Density(systemDensity.density, fontScale)
               ) {
                 Box(
-                    Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(
@@ -601,12 +579,12 @@ fun dashboardPage(
                         Card(
                             modifier =
                                 Modifier.fillMaxWidth().clickable { showKeepAlive = true },
-                            shape = MaterialTheme.shapes.large,
+                            shape = RoundedCornerShape(24.dp),
                             colors = homeCardColors,
                             border = homeCardBorder,
                         ) {
                             Row(
-                                Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -635,7 +613,7 @@ fun dashboardPage(
                         // 两个小胶囊 + 工作模式小字，左对齐。
                         HomeEntrance(index = 2, play = playEntrance) {
                             Column {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
                                     HomePill(
                                         text =
                                             if (remainingPermissions == 0) {
@@ -775,151 +753,112 @@ private fun HomeMainCard(
             alignment = LineHeightStyle.Alignment.Center,
             trim = LineHeightStyle.Trim.Both,
         )
-    GlassSurface(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column {
-            // Compact card: small icon on the left, status and the
-            // subscription update line beside it.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                GkDustanLogo(modifier = Modifier.size(40.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier.size(9.dp)
-                                    .alpha(if (breathing) dotAlpha else 1f)
-                                    .clip(CircleShape)
-                                    .background(dotColor),
+        // 设计图比例：外圆约占内容宽 52%，内圆约外圆 82%，矮屏按高度收。
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val outer = minOf(maxWidth * 0.52f, 196.dp)
+            Box(
+                modifier =
+                    Modifier.size(outer)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f),
+                                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
+                                )
+                            )
                         )
+                        .border(1.dp, glassDividerColor, CircleShape)
+                        .clickable(onClick = onOpenActionLog),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier =
+                        Modifier.size(outer * 0.82f)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
+                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                                    )
+                                )
+                            )
+                            .border(1.dp, glassDividerColor, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = status,
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            color =
-                                if (warning) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    if (subscriptionLine != null) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = subscriptionLine,
+                            text = stringResource(Res.string.home_today_skipped),
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
-                            maxLines = 2,
-                            color =
-                                if (subscriptionFailed) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            modifier =
-                                if (onSubscriptionClick != null) {
-                                    Modifier.clickable(onClick = onSubscriptionClick)
-                                } else {
-                                    Modifier
-                                },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier.fillMaxWidth().height(1.dp).background(glassDividerColor)
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 点今日跳过这一块进动作记录页，和原来点大圆圈同一页。
-                Column(
-                    modifier =
-                        Modifier.weight(1f)
-                            .clickable(onClick = onOpenActionLog)
-                            .semantics(mergeDescendants = true) {
-                                this.onClick(action = null)
-                            },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.home_today_skipped),
-                        style = LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = if (countValue == null) "—" else animatedCount.toString(),
-                            style =
-                                LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                            fontSize = 22.sp,
-                            lineHeight = 24.sp,
-                            autoSize =
-                                TextAutoSize.StepBased(
-                                    minFontSize = 20.sp,
-                                    maxFontSize = 22.sp,
-                                ),
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 54.sp,
+                            lineHeight = 58.sp,
                             maxLines = 1,
-                            softWrap = false,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = stringResource(Res.string.home_today_skipped_unit),
-                            style =
-                                LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                            fontSize = 16.sp,
-                            lineHeight = 24.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                Box(
-                    Modifier.width(1.dp).height(36.dp).background(glassDividerColor)
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.today_saved_label),
-                        style = LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = savedText,
-                        style = LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                        fontSize = 18.sp,
-                        lineHeight = 22.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
             }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(Res.string.today_saved_label) + " " + savedText,
+            fontSize = 16.sp,
+            lineHeight = 21.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(
+                modifier =
+                    Modifier.size(8.dp)
+                        .alpha(if (breathing) dotAlpha else 1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (warning) MaterialTheme.colorScheme.error
+                            else if (serviceEnabled) Color(0xFF2E9E63)
+                            else MaterialTheme.colorScheme.outline
+                        ),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text =
+                    listOfNotNull(status, subscriptionLine)
+                        .joinToString(" · "),
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                color =
+                    if (warning || subscriptionFailed) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier =
+                    if (onSubscriptionClick != null) {
+                        Modifier.clickable(onClick = onSubscriptionClick)
+                    } else {
+                        Modifier
+                    },
+            )
         }
     }
 }
@@ -940,7 +879,7 @@ private fun HomeFeatureList(
 ) {
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
     ) {
         Column {
             HomeFeatureRow(
@@ -956,7 +895,7 @@ private fun HomeFeatureList(
             }
             Box(
                 Modifier.fillMaxWidth()
-                    .padding(start = 68.dp)
+                    .padding(horizontal = 18.dp)
                     .height(1.dp)
                     .background(glassDividerColor)
             )
@@ -976,7 +915,7 @@ private fun HomeFeatureList(
             }
             Box(
                 Modifier.fillMaxWidth()
-                    .padding(start = 68.dp)
+                    .padding(horizontal = 18.dp)
                     .height(1.dp)
                     .background(glassDividerColor)
             )
@@ -1050,24 +989,9 @@ private fun HomeFeatureRow(
                     indication = null,
                     onClick = onClick,
                 )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier =
-                Modifier.size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            GkIcon(
-                imageVector = imageVector,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.primary,
-                contentDescription = null,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),

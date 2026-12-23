@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import li.gkd.app.resources.*
 import li.gkd.app.ui.style.itemPadding
 import org.jetbrains.compose.resources.stringResource
@@ -49,7 +50,7 @@ fun GkSettingItem(
                     }
                 }
                 .fillMaxWidth()
-                .itemPadding(),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(

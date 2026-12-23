@@ -57,13 +57,13 @@ fun GkRuleListItem(
         animateColorAsState(
             targetValue =
                 if (selected || highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
-                else MaterialTheme.colorScheme.surfaceContainer,
+                else glassFillColor,
             animationSpec = tween(durationMillis = 300),
             label = "Rule card background",
         )
     Card(
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 3.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
         colors =
             CardDefaults.cardColors(
                 containerColor = containerColor,
@@ -113,12 +113,12 @@ fun GkRuleListItem(
                             this.selected = selected
                         }
                     }
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = 62.dp)
                     .padding(end = if (!selectedMode && trailing == null) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.weight(1f).padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.weight(1f).padding(start = 14.dp, top = 9.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {

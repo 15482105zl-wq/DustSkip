@@ -25,6 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import li.gkd.app.ui.component.GkTopAppBar
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -86,7 +89,28 @@ fun speakPage(): ScaffoldExt {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
     RefreshPermissions()
-    return ScaffoldExt(BottomNavItem.Speak) { padding ->
+    return ScaffoldExt(
+        BottomNavItem.Speak,
+        topBar = {
+            GkTopAppBar(
+                canScroll = false,
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                title = {
+                    Text(
+                        text = BottomNavItem.Speak.label,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 28.sp,
+                        lineHeight = 34.sp,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                },
+            )
+        },
+    ) { padding ->
         val permissionGranted = notificationListenerEnabled()
         val masterEnabled by observeSpeakMasterEnabled().collectAsStateWithLifecycle()
         val speaking by observeSpeakSpeaking().collectAsStateWithLifecycle()
@@ -101,9 +125,9 @@ fun speakPage(): ScaffoldExt {
             Modifier.fillMaxSize()
                 .then(Modifier.glassBackdrop())
                 .padding(padding)
-                .padding(horizontal = itemHorizontalPadding),
+                .padding(horizontal = 16.dp),
         ) {
-            val circleSize = (maxHeight * 0.245f).coerceIn(112.dp, 178.dp)
+            val circleSize = minOf(maxWidth * 0.46f, maxHeight * 0.24f).coerceIn(104.dp, 176.dp)
             val compact = maxHeight < 680.dp
             Column(
                 Modifier.fillMaxSize(),
@@ -206,7 +230,7 @@ fun speakPage(): ScaffoldExt {
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(24.dp),
                 colors = homeCardColors,
                 border = homeCardBorder,
             ) {
@@ -238,7 +262,7 @@ fun speakPage(): ScaffoldExt {
                         onCheckedChange = { setSpeakShakeStop(it) },
                     )
                     SpeakDivider()
-                    Column(Modifier.fillMaxWidth().padding(itemVerticalPadding)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp)) {
                         var sliderPosition by remember(shakeSensitivity) {
                             mutableFloatStateOf(shakeSensitivity.toFloat())
                         }
@@ -314,7 +338,7 @@ fun speakPage(): ScaffoldExt {
 @Composable
 private fun SpeakDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = itemHorizontalPadding),
+        modifier = Modifier.padding(horizontal = 16.dp),
         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
     )
 }
@@ -327,7 +351,7 @@ private fun SpeakNavRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(itemVerticalPadding),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -362,7 +386,7 @@ private fun SpeakSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(itemVerticalPadding),
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {

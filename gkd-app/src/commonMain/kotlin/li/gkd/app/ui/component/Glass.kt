@@ -44,12 +44,12 @@ val GlassShapeSmall = RoundedCornerShape(16.dp)
 
 /** 玻璃填充：浅色白 38%，深色白 12%，比之前更透。 */
 val glassFillColor: Color
-    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.12f else 0.38f)
+    @Composable get() = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.10f else 0.52f)
 
 /** 弹窗/菜单/抽屉填充：接近实色，不透底下文字，深浅主题都保证看清。 */
 val dialogFillColor: Color
     @Composable
-    get() = if (LocalDarkTheme.current) Color(0xFF14261C) else Color(0xFFF2FAF4)
+    get() = if (LocalDarkTheme.current) Color(0xFF1B222E) else Color(0xFFF1F4F9)
 
 /** 玻璃亮边：左上亮、右下淡的 1.5dp 渐变边框，亮度加重。 */
 val glassBorderBrush: Brush
@@ -73,7 +73,7 @@ val glassDividerColor: Color
     @Composable
     get() =
         if (LocalDarkTheme.current) Color.White.copy(alpha = 0.22f)
-        else Color(0xFF166534).copy(alpha = 0.18f)
+        else Color(0xFF2E3440).copy(alpha = 0.14f)
 
 /**
  * 给已有容器套玻璃质感：柔和投影（仅浅色）、半透明填充、渐变亮边、顶部内侧高光线。
@@ -159,7 +159,7 @@ fun GlassSurface(
 }
 
 /**
- * 页面背景：柔和渐变加两三个大色块（绿、青、淡黄），位置固定不随滚动。
+ * 页面背景：柔和渐变加蓝灰、淡紫、淡粉色块，位置固定不随滚动。
  * 色块用径向渐变模拟约 80dp 高斯模糊，不做真实模糊以免拖慢滚动。
  */
 @Composable
@@ -170,13 +170,13 @@ fun Modifier.glassBackground(): Modifier {
             brush =
                 Brush.verticalGradient(
                     if (isDark) {
-                        listOf(Color(0xFF04120C), Color(0xFF0E2E20))
+                        listOf(Color(0xFF070A10), Color(0xFF141A26))
                     } else {
-                        listOf(Color(0xFFDFF5E7), Color(0xFFB9EAD0))
+                        listOf(Color(0xFFE8EDF5), Color(0xFFD9DEEB))
                     }
                 )
         )
-        val blobAlpha = if (isDark) 0.22f else 0.55f
+        val blobAlpha = if (isDark) 0.20f else 0.42f
         val radius = 320.dp.toPx() / 2 + 100.dp.toPx()
         fun blob(color: Color, center: Offset) {
             drawCircle(
@@ -190,9 +190,9 @@ fun Modifier.glassBackground(): Modifier {
                 center = center,
             )
         }
-        blob(Color(0xFF4ADE80), Offset(size.width * 0.08f, size.height * 0.02f))
-        blob(Color(0xFF2DD4BF), Offset(size.width * 0.95f, size.height * 0.38f))
-        blob(Color(0xFFFDE68A), Offset(size.width * 0.18f, size.height * 1.0f))
+        blob(Color(0xFF9FB6D8), Offset(size.width * 0.08f, size.height * 0.02f))
+        blob(Color(0xFFC3B8DD), Offset(size.width * 0.95f, size.height * 0.38f))
+        blob(Color(0xFFE5CBD8), Offset(size.width * 0.18f, size.height * 1.0f))
     }
 }
 
@@ -207,7 +207,7 @@ fun GlassBackground(modifier: Modifier = Modifier, content: @Composable () -> Un
     }
 }
 
-/** 主按钮：绿色实心，上半部白色 20% 渐变高光，圆角 999dp。 */
+/** 主按钮：深灰银实心，上半部白色 20% 渐变高光，圆角 999dp。 */
 @Composable
 fun GlassPrimaryButton(
     onClick: () -> Unit,
@@ -244,7 +244,7 @@ fun GlassPrimaryButton(
     }
 }
 
-/** 次要按钮：玻璃底加绿色文字。 */
+/** 次要按钮：玻璃底加深灰文字。 */
 @Composable
 fun GlassSecondaryButton(
     onClick: () -> Unit,
@@ -268,18 +268,18 @@ fun GlassSecondaryButton(
     }
 }
 
-/** 开关配色：滑块玻璃小圆球（白 90% 加亮边），轨道开启绿色、关闭玻璃色。 */
+/** 开关配色：滑块玻璃小圆球（白 90% 加亮边），轨道开启深灰银、关闭玻璃色。 */
 @Composable
 fun glassSwitchColors(): SwitchColors {
     val isDark = LocalDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     return SwitchDefaults.colors(
-        checkedThumbColor = if (isDark) Color(0xFF04170D) else Color.White,
+        checkedThumbColor = if (isDark) Color(0xFF171C24) else Color.White,
         checkedTrackColor = primary,
         checkedBorderColor = primary,
         checkedIconColor = primary,
-        uncheckedThumbColor = if (isDark) Color(0xFFC4E0D0) else Color.White,
+        uncheckedThumbColor = if (isDark) Color(0xFF9AA5B5) else Color.White,
         uncheckedTrackColor = onSurfaceVariant.copy(alpha = if (isDark) 0.35f else 0.30f),
         uncheckedBorderColor = onSurfaceVariant.copy(alpha = 0.70f),
         uncheckedIconColor = onSurfaceVariant,

@@ -16,7 +16,7 @@
     <string name="today_saved_hours">%1$s 小时</string>
     <string name="home_voice_status_running">通知朗读运行中</string>
     <string name="home_voice_status_off">通知朗读未开启</string>
-    <string name="home_call_dnd_status_off">已关闭 · 别人打电话会听到关机或无法接通，你照常上网、用微信</string>
+    <string name="home_call_dnd_status_off">已关闭 · 别人打电话会听到关机或无法接通</string>
     <string name="home_call_dnd_status_on">已开启 · 别人现在打不进来</string>
     <string name="home_call_dnd_status_on_auto">已开启 · 别人现在打不进来，将在 %1$s 自动关闭</string>
     <string name="home_call_dnd_status_pending">待还原 · 来电限制还没还原，点这里还原</string>
@@ -1125,7 +1125,7 @@
     <string name="work_mode_title">工作模式</string>
     <string name="home_work_mode_a11y">无障碍模式</string>
     <string name="home_work_mode_a11y_hint">工作模式不懂就不用动，默认就能用</string>
-    <string name="home_work_mode_automation">自动模式</string>
+    <string name="home_work_mode_automation">自动化</string>
     <string name="work_mode_ready">已就绪</string>
     <string name="touch_optimization_title">触摸优化</string>
     <string name="touch_optimization_description">部分设备开启手势服务后可能出现触摸卡顿。关闭手势服务或切换到无需无障碍手势的服务可减少影响</string>
