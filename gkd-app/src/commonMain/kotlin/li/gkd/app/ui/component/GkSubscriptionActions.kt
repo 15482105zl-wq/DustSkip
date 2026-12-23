@@ -123,7 +123,7 @@ suspend fun DialogRequests.showSubscriptionUpdateResult(result: SubscriptionResu
         SubscriptionResult.Busy ->
             showMessage(
                 getString(Res.string.subs_updating),
-                result.message(),
+                result.message() ?: getString(Res.string.subscription_busy_retry),
             )
     }
 }
