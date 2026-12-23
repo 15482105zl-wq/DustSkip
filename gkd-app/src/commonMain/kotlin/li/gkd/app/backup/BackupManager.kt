@@ -29,6 +29,10 @@ private data class PreparedBackup(
     val dbData: SubscriptionConfigSnapshot?,
     val storeEntries: Map<String, String>,
     val subscriptions: List<RawSubscription>,
+    // Extra sections (reading / call do-not-disturb). Null in old
+    // backups: those sections are skipped, never an error.
+    val speakBackup: String?,
+    val callDndBackup: String?,
 )
 
 object BackupManager {
@@ -58,6 +62,14 @@ object BackupManager {
                             BackupDatabaseData.fromSnapshot(subscriptionBackup.configuration),
                         ),
                     )
+                // One archive, three blocks: skip-ads above, plus
+                // notification reading and call do-not-disturb here.
+                exportSpeakBackup()?.let { text ->
+                    tempDir.resolve("speak.json").writeText(text)
+                }
+                exportCallDndBackup()?.let { text ->
+                    tempDir.resolve("calldnd.json").writeText(text)
+                }
                 tempDir.resolve("subscription").run {
                     mkdir()
                     subscriptionBackup.subscriptions.forEach { subs ->
@@ -104,7 +116,16 @@ object BackupManager {
         }
     }
 
-    private suspend fun applyPreparedBackup(prepared: PreparedBackup): Int =
+    private suspend fun applyPreparedBackup(prepared: PreparedBackup): Int {
+        val skipped = applySkipAdsBackup(prepared)
+        // Extra sections restore after the skip-ads part succeeds;
+        // each guards itself, so a bad section cannot fail the import.
+        prepared.speakBackup?.let { importSpeakBackup(it) }
+        prepared.callDndBackup?.let { importCallDndBackup(it) }
+        return skipped
+    }
+
+    private suspend fun applySkipAdsBackup(prepared: PreparedBackup): Int =
         SubscriptionRepository.withBackupTransaction(prepared.subscriptions) { subscriptions ->
             val previousFiles = subscriptions.associate { subscription ->
                 subscription.id to SubscriptionRepository.files.readBytes(subscription.id)
@@ -182,10 +203,16 @@ object BackupManager {
                 } else {
                     emptyList()
                 }
+            fun extraSection(name: String): String? {
+                val file = unzipDir.resolve(name)
+                return if (file.exists() && file.isFile) file.readText() else null
+            }
             PreparedBackup(
                 dbData = dbData,
                 storeEntries = storeEntries.toMap(),
                 subscriptions = subscriptions,
+                speakBackup = extraSection("speak.json"),
+                callDndBackup = extraSection("calldnd.json"),
             )
         }
 }

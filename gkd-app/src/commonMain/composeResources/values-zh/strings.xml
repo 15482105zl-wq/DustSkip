@@ -243,12 +243,13 @@
     <string name="backup_archive_too_large">备份压缩包超过大小限制</string>
     <string name="backup_duplicate_subscription_id">备份中存在重复订阅id</string>
     <string name="backup_export">导出备份</string>
-    <string name="backup_import_confirmation">备份会写入应用设置、订阅和规则配置，是否继续？</string>
+    <string name="backup_import_confirmation">备份包含跳广告设置与订阅、朗读勾选应用与设置、来电免打扰设置，导入会一起恢复，是否继续？</string>
     <string name="backup_import_label">导入备份</string>
     <string name="backup_import_progress">导入备份中...</string>
     <string name="backup_import_skipped_config_count">导入成功，已跳过 %1$s 条所属订阅已不存在的配置</string>
     <string name="backup_invalid_archive">解压失败，非法备份文件</string>
     <string name="backup_reselect_file">无法读取备份文件，请重新选择文件</string>
+    <string name="backup_restore_description">跳广告、朗读、来电免打扰三块一起备份</string>
     <string name="backup_restore">备份恢复</string>
     <string name="backup_share">分享备份文件</string>
     <string name="backup_unknown_rule_config_type">备份中存在未知的规则配置类型</string>

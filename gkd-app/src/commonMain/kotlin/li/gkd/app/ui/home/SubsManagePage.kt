@@ -256,10 +256,10 @@ fun subsManagePage(
                     .then(Modifier.glassBackdrop()),
         ) {
             item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
-            val statusText =
-                subsUpdateStatusText(subsUpdateState, store.lastSubsUpdateSuccessAt)
-            if (statusText != null) {
-                item("subs-update-status") {
+            item("subs-update-status") {
+                val statusText =
+                    subsUpdateStatusText(subsUpdateState, store.lastSubsUpdateSuccessAt)
+                if (statusText != null) {
                     val canRetry = subsUpdateCanRetry(subsUpdateState)
                     Text(
                         text = statusText,

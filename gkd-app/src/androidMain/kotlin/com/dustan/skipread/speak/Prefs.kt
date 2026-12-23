@@ -2,6 +2,8 @@ package com.dustan.skipread.speak
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * All DustSkip settings, stored in SharedPreferences so the notification
@@ -220,6 +222,86 @@ object Prefs {
 
     fun setShakeSensitivity(context: Context, value: Int) =
         prefs(context).edit().putInt("shake_sensitivity", value.coerceIn(0, 100)).apply()
+
+    /**
+     * Backup export: reading settings and checked apps only.
+     * History, spoken records and guide/update flags are not backed up.
+     */
+    fun exportBackupJson(context: Context): String =
+        JSONObject()
+            .put("version", 1)
+            .put("masterEnabled", masterEnabled(context))
+            .put("volumeStop", volumeStop(context))
+            .put("shakeStop", shakeStop(context))
+            .put("notificationSwitch", notificationSwitch(context))
+            .put("selectedApps", JSONArray(selectedApps(context).sorted()))
+            .put("readMode", readMode(context))
+            .put("maxLength", maxLength(context))
+            .put("ignoreWords", ignoreWords(context))
+            .put("screenOnSpeak", screenOnSpeak(context))
+            .put("silentNoSpeak", silentNoSpeak(context))
+            .put("dndNoSpeak", dndNoSpeak(context))
+            .put("quietEnabled", quietEnabled(context))
+            .put("quietStart", quietStart(context))
+            .put("quietEnd", quietEnd(context))
+            .put("dedupe", dedupe(context))
+            .put("skipGroupSummary", skipGroupSummary(context))
+            .put("duckMusic", duckMusic(context))
+            .put("shakeLevel", shakeLevel(context))
+            .put("shakeSensitivity", shakeSensitivity(context))
+            .toString()
+
+    /**
+     * Backup import through this storage interface only. Missing keys
+     * keep their current values; unknown keys are ignored. Returns
+     * false when the text is not a readable backup object.
+     */
+    fun importBackupJson(context: Context, text: String): Boolean {
+        val json = try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            return false
+        }
+        fun bool(key: String, setter: (Context, Boolean) -> Unit) {
+            if (json.has(key) && !json.isNull(key)) {
+                runCatching { setter(context, json.getBoolean(key)) }
+            }
+        }
+        fun int(key: String, setter: (Context, Int) -> Unit) {
+            if (json.has(key) && !json.isNull(key)) {
+                runCatching { setter(context, json.getInt(key)) }
+            }
+        }
+        bool("masterEnabled", ::setMasterEnabled)
+        bool("volumeStop", ::setVolumeStop)
+        bool("shakeStop", ::setShakeStop)
+        bool("notificationSwitch", ::setNotificationSwitch)
+        json.optJSONArray("selectedApps")?.let { array ->
+            val packages = mutableSetOf<String>()
+            for (i in 0 until array.length()) {
+                val pkg = array.optString(i)
+                if (pkg.isNotBlank()) packages += pkg
+            }
+            setSelectedApps(context, packages)
+        }
+        int("readMode", ::setReadMode)
+        int("maxLength", ::setMaxLength)
+        if (json.has("ignoreWords") && !json.isNull("ignoreWords")) {
+            runCatching { setIgnoreWords(context, json.getString("ignoreWords")) }
+        }
+        bool("screenOnSpeak", ::setScreenOnSpeak)
+        bool("silentNoSpeak", ::setSilentNoSpeak)
+        bool("dndNoSpeak", ::setDndNoSpeak)
+        bool("quietEnabled", ::setQuietEnabled)
+        int("quietStart", ::setQuietStart)
+        int("quietEnd", ::setQuietEnd)
+        bool("dedupe", ::setDedupe)
+        bool("skipGroupSummary", ::setSkipGroupSummary)
+        bool("duckMusic", ::setDuckMusic)
+        int("shakeLevel", ::setShakeLevel)
+        int("shakeSensitivity", ::setShakeSensitivity)
+        return true
+    }
 
     // Repeat tracking: the most recent spoken notifications (hash +
     // when), newest first, so A-B-A inside the window is still a

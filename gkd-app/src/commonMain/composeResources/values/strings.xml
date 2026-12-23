@@ -243,12 +243,13 @@
     <string name="backup_archive_too_large">Backup archive exceeds the size limit</string>
     <string name="backup_duplicate_subscription_id">Duplicate subscription IDs in backup</string>
     <string name="backup_export">Export backup</string>
-    <string name="backup_import_confirmation">This backup will write app settings, subscriptions, and rule configuration. Continue?</string>
+    <string name="backup_import_confirmation">This backup contains skip-ads settings and subscriptions, notification reading apps and settings, and call do-not-disturb settings. Importing restores all of them. Continue?</string>
     <string name="backup_import_label">Import backup</string>
     <string name="backup_import_progress">Importing backup…</string>
     <string name="backup_import_skipped_config_count">Imported. Skipped %1$s configurations whose subscriptions no longer exist.</string>
     <string name="backup_invalid_archive">Extraction failed: invalid backup file</string>
     <string name="backup_reselect_file">Cannot read backup. Select the file again.</string>
+    <string name="backup_restore_description">Skip-ads, reading and call do-not-disturb in one backup</string>
     <string name="backup_restore">Backup and restore</string>
     <string name="backup_share">Share backup</string>
     <string name="backup_unknown_rule_config_type">Unknown rule configuration type in backup</string>

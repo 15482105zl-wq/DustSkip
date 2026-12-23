@@ -202,6 +202,7 @@ fun AdvancedPage() {
             )
             GkSettingItem(
                 title = stringResource(Res.string.backup_restore),
+                subtitle = stringResource(Res.string.backup_restore_description),
                 onClick = {
                     vm.setBackupDialog(BackupDialog.Main)
                 },
