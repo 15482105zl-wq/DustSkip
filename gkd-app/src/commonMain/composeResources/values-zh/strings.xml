@@ -1064,7 +1064,7 @@
     <string name="subscription_error_heading">%1$s · %2$s</string>
     <string name="subscription_error_details">查看完整错误</string>
     <string name="subscription_update_error_dismiss">关闭更新错误提示</string>
-    <string name="update_frequency">更新频率</string>
+    <string name="update_frequency">自动更新</string>
     <string name="update_auto_interval">自动更新 %1$s</string>
     <string name="update_auto_paused">已暂停</string>
     <string name="update_interval_daily">每天</string>
@@ -1120,8 +1120,8 @@
     <string name="work_mode_privilege_connected">特权服务已连接 ✓</string>
     <string name="work_mode_privilege_entry">特权服务 ›</string>
     <string name="work_mode_open">前往工作模式页面</string>
-    <string name="work_mode_a11y_enough">多数人用这个就够了</string>
-    <string name="work_mode_advanced_optional">高级（可选）</string>
+    <string name="work_mode_a11y_enough">不用特权服务，开启无障碍就能用</string>
+    <string name="work_mode_default">默认</string>
     <string name="work_mode_title">工作模式</string>
     <string name="home_work_mode_a11y">无障碍模式</string>
     <string name="home_work_mode_a11y_hint">工作模式不懂就不用动，默认就能用</string>
@@ -1344,7 +1344,7 @@
     <string name="call_dnd_probe_running">正在处理，请稍候</string>
     <string name="call_dnd_shizuku_status_title">Shizuku 状态</string>
     <string name="call_dnd_shizuku_not_installed">还没安装 Shizuku，这个功能需要它</string>
-    <string name="call_dnd_shizuku_not_running">Shizuku 还没运行，先打开它并启动</string>
+    <string name="call_dnd_shizuku_not_running">已安装 · 未开启</string>
     <string name="call_dnd_shizuku_not_authorized">Shizuku 还没给 DustSkip 授权</string>
     <string name="call_dnd_shizuku_too_old">这个 Shizuku 版本太旧，请更新后再试</string>
     <string name="call_dnd_shizuku_ready">Shizuku 已就绪</string>

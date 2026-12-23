@@ -364,15 +364,8 @@ fun CallDndPage() {
                                         softWrap = false,
                                     )
                                 }
-                            CallDndShizukuStatus.Ready ->
-                                Text(
-                                    text = stringResource(Res.string.call_dnd_ready),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                            // 已就绪只在状态文字里说一次，不再重复一个。
+                            CallDndShizukuStatus.Ready -> Unit
                             CallDndShizukuStatus.Unsupported -> Unit
                         }
                     }

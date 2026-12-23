@@ -95,7 +95,6 @@ import li.gkd.app.ui.component.glassDividerColor
 import li.gkd.app.ui.component.glassSurface
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPermissionRestrictionDialog
-import li.gkd.app.ui.component.GkPullToRefreshBox
 import li.gkd.app.ui.component.showSubscriptionUpdateResult
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
@@ -661,19 +660,9 @@ fun dashboardPage(
                 }
               }
             }
-            // 手动更新订阅规则的函数已有（HomeViewModel.refreshSubscriptions），加下拉刷新；
-            // 系统关闭动画时不加，免得刷新指示器还在动。
-            if (animationsEnabled) {
-                GkPullToRefreshBox(
-                    isRefreshing = refreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    content()
-                }
-            } else {
-                content()
-            }
+            // 不做下拉刷新：订阅更新走跳广告页订阅卡的立即更新；
+            // onRefresh 只留给首页订阅失败状态的点按重试。
+            content()
         }
     }
 }

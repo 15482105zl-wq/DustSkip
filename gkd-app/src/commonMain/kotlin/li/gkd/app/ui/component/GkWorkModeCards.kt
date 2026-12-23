@@ -134,7 +134,7 @@ fun GkWorkModeCards(
                 )
             }
             Text(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
                 text = stringResource(Res.string.work_mode_a11y_enough),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,11 +239,11 @@ fun GkWorkModeCards(
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.work_mode_advanced_optional),
+                    text = stringResource(Res.string.work_mode_default),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

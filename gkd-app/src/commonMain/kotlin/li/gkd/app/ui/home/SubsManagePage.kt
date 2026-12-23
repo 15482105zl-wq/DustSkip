@@ -5,7 +5,6 @@ import li.gkd.app.ui.component.glassDividerColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -83,7 +82,6 @@ import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkLoadingState
 import li.gkd.app.ui.component.GkMatchingBanner
-import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTextMenu
@@ -115,7 +113,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除，长按可拖拽排序），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅），搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
+ * 跳广告页：标题右上高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅），订阅行（每个订阅一行：名字、版本和更新时间、使用开关，底部状态和立即更新/编辑/删除，长按可拖拽排序），自动更新行，搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
  * 下面列表显示开着的那个远程订阅，没有开着的就显示空态；点订阅行打开它的详情。
  */
 @Composable
@@ -277,6 +275,94 @@ fun subsManagePage(
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     },
+                actions = {
+                    Box {
+                        TextButton(onClick = { advancedExpanded = true }) {
+                            Text(
+                                text = stringResource(Res.string.advanced_settings) + " ›",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = advancedExpanded,
+                            onDismissRequest = { advancedExpanded = false },
+                            containerColor = dialogFillColor,
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.skip_advanced_title)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(AdvancedPageRoute)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.subscription_add)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    vm.scope.launchUi {
+                                        // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
+                                        mainVm.subsLinkDialog.request()
+                                    }
+                                },
+                            )
+                            if (enabledId != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.rule_categories)) },
+                                    onClick = {
+                                        advancedExpanded = false
+                                        mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.global_rules)) },
+                                    onClick = {
+                                        advancedExpanded = false
+                                        mainVm.navigator.navigate(
+                                            SubsGlobalGroupListRoute(enabledId),
+                                        )
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.subs_local)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(
+                                        SubsAppListRoute(SubscriptionIds.LOCAL),
+                                    )
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.app_rule_add)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(
+                                        UpsertRuleGroupRoute(
+                                            subsId = SubscriptionIds.LOCAL,
+                                            groupKey = null,
+                                            appId = "",
+                                            forward = true,
+                                        ),
+                                    )
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.global_rule_add)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(
+                                        UpsertRuleGroupRoute(
+                                            subsId = SubscriptionIds.LOCAL,
+                                            groupKey = null,
+                                            appId = null,
+                                            forward = true,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                },
             )
         },
     ) { contentPadding ->
@@ -458,7 +544,7 @@ fun subsManagePage(
                         }
                     }
                 }
-                // 没有开着的订阅：空状态跟在订阅行后面、更新频率卡前面，
+                // 没有开着的订阅：空状态跟在订阅行后面，
                 // 不再沉在页面最底下；订阅存在但全关时文案与“没有任何订阅”区分开，
                 // 并在这里直接给本地订阅入口。
                 if (remoteItems.isNotEmpty() && enabledItem == null) {
@@ -635,95 +721,6 @@ fun subsManagePage(
                     }
                 }
             }
-            item("advanced") {
-                Card(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        GkSettingItem(
-                            title = stringResource(Res.string.advanced_settings),
-                            imageVector =
-                                if (advancedExpanded) GkIcons.ExpandLess
-                                else GkIcons.ExpandMore,
-                            onClick = { advancedExpanded = !advancedExpanded },
-                        )
-                        AnimatedVisibility(visible = advancedExpanded) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                GkSettingItem(
-                                    title = stringResource(Res.string.skip_advanced_title),
-                                    onClick = {
-                                        mainVm.navigator.navigate(AdvancedPageRoute)
-                                    },
-                                )
-                                GkSettingItem(
-                                    title = stringResource(Res.string.subscription_add),
-                                    onClick = {
-                                        vm.scope.launchUi {
-                                            // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
-                                            mainVm.subsLinkDialog.request()
-                                        }
-                                    },
-                                )
-                                if (enabledId != null) {
-                                    GkSettingItem(
-                                        title = stringResource(Res.string.rule_categories),
-                                        onClick = {
-                                            mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
-                                        },
-                                    )
-                                    GkSettingItem(
-                                        title = stringResource(Res.string.global_rules),
-                                        onClick = {
-                                            mainVm.navigator.navigate(
-                                                SubsGlobalGroupListRoute(enabledId),
-                                            )
-                                        },
-                                    )
-                                }
-                                GkSettingItem(
-                                    title = stringResource(Res.string.subs_local),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            SubsAppListRoute(SubscriptionIds.LOCAL),
-                                        )
-                                    },
-                                )
-                                GkSettingItem(
-                                    title = stringResource(Res.string.app_rule_add),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            UpsertRuleGroupRoute(
-                                                subsId = SubscriptionIds.LOCAL,
-                                                groupKey = null,
-                                                appId = "",
-                                                forward = true,
-                                            ),
-                                        )
-                                    },
-                                )
-                                GkSettingItem(
-                                    title = stringResource(Res.string.global_rule_add),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            UpsertRuleGroupRoute(
-                                                subsId = SubscriptionIds.LOCAL,
-                                                groupKey = null,
-                                                appId = null,
-                                                forward = true,
-                                            ),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
             gkPageBottomSpace()
         }
     }
@@ -788,7 +785,7 @@ private fun SubsRow(
                 }
             }
             HorizontalDivider(color = glassDividerColor)
-            // 底部行：状态文字完整显示不截省略号，空间不够时编辑/删除换到下一行。
+            // 底部行：状态文字完整显示不截省略号，立即更新/编辑/删除空间不够时换到下一行。
             val subsFailed = raw != null && refreshError != null
             val statusLine: @Composable (Modifier) -> Unit = { textModifier ->
                 if (raw != null) {
@@ -854,6 +851,14 @@ private fun SubsRow(
                 }
             }
             val editDeleteButtons: @Composable () -> Unit = {
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !refreshing,
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                ) {
+                    Text(text = stringResource(Res.string.subs_update_now))
+                }
                 // 链接能改：667 也能改，后备链不动；没链接的订阅没有编辑入口。
                 if (item.updateUrl != null) {
                     TextButton(
@@ -877,7 +882,7 @@ private fun SubsRow(
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth < 340.dp) {
+                if (maxWidth < 440.dp) {
                     Column(Modifier.fillMaxWidth()) {
                         statusLine(Modifier.fillMaxWidth())
                         Row(
