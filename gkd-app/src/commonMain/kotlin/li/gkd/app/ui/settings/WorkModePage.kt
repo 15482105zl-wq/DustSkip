@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import li.gkd.app.model.findOption
@@ -43,7 +42,7 @@ import li.gkd.app.ui.platform.setPrivilegedA11yEnabled
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 工作模式页：特权服务入口在两张卡下面（绿渐变文字）；两张卡只在工作模式页用。
+ * 工作模式页：特权服务入口在两张卡下面（蓝灰渐变文字）；两张卡只在工作模式页用。
  */
 @Composable
 fun WorkModePage() {
@@ -84,7 +83,7 @@ fun WorkModePage() {
                 platform = platform,
                 automatorMode = automatorMode,
             )
-            // 特权服务入口挪到两张卡下面：小火箭 + 绿渐变文字，居中，点进特权服务页。
+            // 特权服务入口挪到两张卡下面：小火箭 + 蓝灰渐变文字，居中，点进特权服务页。
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -108,9 +107,8 @@ fun WorkModePage() {
                             brush =
                                 Brush.linearGradient(
                                     listOf(
-                                        Color(0xFF86EFAC),
-                                        Color(0xFF22C55E),
-                                        Color(0xFF15803D),
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.secondary,
                                     ),
                                 ),
                         ),

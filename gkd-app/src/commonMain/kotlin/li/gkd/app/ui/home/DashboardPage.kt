@@ -336,12 +336,13 @@ fun dashboardPage(
             val showBanner =
                 callDndSnapshot.state == CallDndFeatureState.On ||
                     callDndSnapshot.state == CallDndFeatureState.PendingRestore
-            // 条件块（来电提示条、权限卡、警告卡）出现时排在主卡上面，
-            // 高度估算含各自下面的 14dp 间距。
+            // 条件块（来电提示条、权限卡、警告卡）排在圆圈下面、功能列表上面，
+            // 圆圈位置和比例不被提醒挤动；全完成时一块都不显示。
+            // 高度估算含各自下面的 10dp 间距，放不下整页滚动。
             val optionalHeight =
-                (if (showBanner) 60.dp + 14.dp else 0.dp) +
-                    (if (remainingPermissions > 0) 76.dp + 14.dp else 0.dp) +
-                    (if (warningTitle != null) 92.dp + 14.dp else 0.dp)
+                (if (showBanner) 56.dp + 10.dp else 0.dp) +
+                    (if (remainingPermissions > 0) 76.dp + 10.dp else 0.dp) +
+                    (if (warningTitle != null) 92.dp + 10.dp else 0.dp)
             // 主卡高估算：内边距 32 + 图标 72 + 间距 8
             // + 状态/订阅两行（20 + 2 + 16，随字体缩放）+ 间距 10
             // + 分隔线 1 + 间距 10 + 最后一行（标签 16 + 数字 26，随字体缩放）。
@@ -402,61 +403,6 @@ fun dashboardPage(
                             ),
                     ) {
                         Spacer(Modifier.height(gapTop))
-                        if (showBanner) {
-                            Card(
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .clickable { mainVm.navigator.navigate(CallDndRoute) },
-                                shape = MaterialTheme.shapes.large,
-                                colors =
-                                    CardDefaults.cardColors(
-                                        containerColor =
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                    ),
-                            ) {
-                                Text(
-                                    text =
-                                        if (callDndSnapshot.state == CallDndFeatureState.On) {
-                                            stringResource(Res.string.call_dnd_home_banner_on)
-                                        } else {
-                                            stringResource(
-                                                Res.string.call_dnd_home_banner_pending,
-                                                callDndSimLabel(callDndSnapshot),
-                                            )
-                                        },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(16.dp),
-                                )
-                            }
-                            Spacer(Modifier.height(14.dp))
-                        }
-                        // 权限没齐时权限卡继续放在标题下面、主卡上面，逻辑不变。
-                        if (remainingPermissions > 0) {
-                            PermissionGuideCard(
-                                remainingPermissions = remainingPermissions,
-                                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
-                            )
-                            Spacer(Modifier.height(14.dp))
-                        }
-                        if (warningTitle != null) AnimatedVisibility(
-                            visible = warningTitle != null,
-                            enter = expandVertically(expandFrom = Alignment.Top),
-                            exit = shrinkVertically(shrinkTowards = Alignment.Top),
-                        ) {
-                            DashboardWarningCard(
-                                title = stringResource(requireNotNull(retainedWarningTitle)),
-                                description =
-                                    stringResource(
-                                        if (retainedWarningTitle == Res.string.adb_permission_restricted)
-                                            Res.string.adb_restricted_privilege_notice
-                                        else Res.string.permission_restricted_privilege_notice,
-                                    ),
-                                onClickLabel = openRestrictionDetails,
-                                onClick = { vm.setShowRestrictionDetails(true) },
-                            )
-                        }
-                        if (warningTitle != null) Spacer(Modifier.height(14.dp))
                         // 主卡：状态、订阅、今日跳过和省下的时间。
                         HomeEntrance(index = 0, play = playEntrance) {
                             HomeMainCard(
@@ -486,6 +432,61 @@ fun dashboardPage(
                             )
                         }
                         Spacer(Modifier.height(gapMiddle))
+                        if (showBanner) {
+                            Card(
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .clickable { mainVm.navigator.navigate(CallDndRoute) },
+                                shape = MaterialTheme.shapes.large,
+                                colors =
+                                    CardDefaults.cardColors(
+                                        containerColor =
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                    ),
+                            ) {
+                                Text(
+                                    text =
+                                        if (callDndSnapshot.state == CallDndFeatureState.On) {
+                                            stringResource(Res.string.call_dnd_home_banner_on)
+                                        } else {
+                                            stringResource(
+                                                Res.string.call_dnd_home_banner_pending,
+                                                callDndSimLabel(callDndSnapshot),
+                                            )
+                                        },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        // 权限没齐时权限卡在圆圈下面，点开进引导页，逻辑不变。
+                        if (remainingPermissions > 0) {
+                            PermissionGuideCard(
+                                remainingPermissions = remainingPermissions,
+                                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+                            )
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        if (warningTitle != null) AnimatedVisibility(
+                            visible = warningTitle != null,
+                            enter = expandVertically(expandFrom = Alignment.Top),
+                            exit = shrinkVertically(shrinkTowards = Alignment.Top),
+                        ) {
+                            DashboardWarningCard(
+                                title = stringResource(requireNotNull(retainedWarningTitle)),
+                                description =
+                                    stringResource(
+                                        if (retainedWarningTitle == Res.string.adb_permission_restricted)
+                                            Res.string.adb_restricted_privilege_notice
+                                        else Res.string.permission_restricted_privilege_notice,
+                                    ),
+                                onClickLabel = openRestrictionDetails,
+                                onClick = { vm.setShowRestrictionDetails(true) },
+                            )
+                        }
+                        if (warningTitle != null) Spacer(Modifier.height(10.dp))
                         // 功能列表：三个功能一行一个。
                         HomeEntrance(index = 1, play = playEntrance) {
                             HomeFeatureList(

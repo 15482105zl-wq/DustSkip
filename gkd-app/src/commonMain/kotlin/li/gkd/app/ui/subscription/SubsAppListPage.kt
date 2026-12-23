@@ -3,7 +3,7 @@ package li.gkd.app.ui.subscription
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.runtime.Composable
@@ -42,6 +42,7 @@ import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkPageBottomSpaceDefaults
 import li.gkd.app.ui.component.GkRuleBatchMenuItems
 import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.GkGroupedRow
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkTwoLineText
 import li.gkd.app.ui.component.autoFocus
@@ -264,7 +265,7 @@ fun SubsAppListPage(
             modifier = Modifier.scaffoldPadding(contentPadding),
             state = listState,
         ) {
-            items(apps, { it.id }) { app ->
+            itemsIndexed(apps, { _, app -> app.id }) { index, app ->
                 val enabledGroupCount =
                     remember(app, state, environment) {
                         val current = checkNotNull(state)
@@ -282,7 +283,9 @@ fun SubsAppListPage(
                                 .configuredEnabled
                         }
                     }
+                GkGroupedRow(first = index == 0, last = index == apps.lastIndex) {
                 GkSubsAppCard(
+                    grouped = true,
                     appIcon = { GkAppIcon(app.id, 32.dp) },
                     appName = { GkAppNameText(app.id, app.name) },
                     subsId = subsItemId,
@@ -318,6 +321,7 @@ fun SubsAppListPage(
                         }
                     },
                 )
+                }
             }
             item(ListPlaceholder.KEY, ListPlaceholder.TYPE) {
                 if (apps.isEmpty() && !firstLoading) {

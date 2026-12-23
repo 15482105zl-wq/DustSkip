@@ -45,16 +45,15 @@ import li.gkd.app.ui.option.DarkThemeOption
 import li.gkd.app.ui.option.LanguageOption
 import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.settings.InterfaceSettingsViewModel
+import li.gkd.app.ui.update.UpdateCheckState
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemPadding
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 设置页只留五项：主题、检查更新、导出日志、官方网站、关于，外加一行“高级”。
- * 工作模式不在这里：首页的工作模式区和工作模式页本身还在，
- * 工作模式页从首页跳广告开关的授权流程里进。
- * 点击提示、通知栏文字、从最近任务隐藏、保活策略、触摸优化、部分禁用与白名单、
- * 界面设置、备份与恢复都收进“高级”。
+ * 设置页一张卡五项：主题、语言、检查更新、官方网站、关于。
+ * 工作模式不在这里，从首页胶囊进；跳广告高级从跳广告页右上角进，
+ * 备份恢复和导出日志在关于页。
  */
 @Composable
 fun settingsPage(
@@ -66,6 +65,9 @@ fun settingsPage(
     val selectedLanguage by interfaceVm.selectedLanguage.collectAsStateWithLifecycle()
     val checkingUpdate =
         mainVm.updateStatus?.checkUpdatingFlow?.collectAsStateWithLifecycle()?.value ?: false
+    val updateCheckState =
+        mainVm.updateStatus?.checkStateFlow?.collectAsStateWithLifecycle()?.value
+            ?: UpdateCheckState.Unknown
     val scroll = rememberColumnScrollState()
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Settings, scroll::resetScrollAndAwait)
     return ScaffoldExt(
@@ -108,14 +110,14 @@ fun settingsPage(
                 ) {
                     GkTextMenu(
                         title = stringResource(Res.string.theme_mode),
-                        subtitle = "白天浅色，夜里深色",
+                        subtitle = stringResource(Res.string.theme_mode_subtitle),
                         option = DarkThemeOption.objects.findOption(selectedTheme),
                         onOptionChange = { interfaceVm.setTheme(it.value) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
                     GkTextMenu(
                         title = stringResource(Res.string.settings_language),
-                        subtitle = "界面显示的语言",
+                        subtitle = stringResource(Res.string.settings_language_subtitle),
                         option = LanguageOption.objects.findOption(selectedLanguage),
                         onOptionChange = { interfaceVm.setLanguage(it.value) },
                     )
@@ -137,7 +139,25 @@ fun settingsPage(
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
                                 Text(
-                                    text = "当前已是最新版本",
+                                    text =
+                                        when (val state = updateCheckState) {
+                                            UpdateCheckState.Checking ->
+                                                stringResource(Res.string.update_status_checking)
+                                            UpdateCheckState.Latest ->
+                                                stringResource(Res.string.update_status_latest)
+                                            is UpdateCheckState.Available ->
+                                                stringResource(
+                                                    Res.string.update_status_available,
+                                                    state.versionName,
+                                                )
+                                            UpdateCheckState.Failed ->
+                                                stringResource(Res.string.update_status_failed)
+                                            UpdateCheckState.Unknown ->
+                                                stringResource(
+                                                    Res.string.update_status_unknown,
+                                                    META.versionName,
+                                                )
+                                        },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -147,14 +167,14 @@ fun settingsPage(
                     }
                     GkSettingItem(
                         title = stringResource(Res.string.official_website),
-                        subtitle = "用浏览器打开",
+                        subtitle = stringResource(Res.string.official_website_subtitle),
                         onClick = {
                             SystemActionFeedback.openExternal(AppLinks.OfficialSite)
                         },
                     )
                     GkSettingItem(
                         title = stringResource(Res.string.about_title),
-                        subtitle = "版本、开源许可",
+                        subtitle = stringResource(Res.string.about_subtitle),
                         onClick = {
                             mainVm.navigator.navigate(AboutRoute)
                         },
@@ -172,7 +192,7 @@ fun settingsPage(
                         lineHeight = 24.sp,
                     )
                     Text(
-                        text = "基于 GKD 与 Voice Notify 开源项目",
+                        text = stringResource(Res.string.about_based_on),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -9,21 +9,21 @@
     </style>
 
     <style name="SplashScreenLightTheme" parent="Theme.SplashScreen">
-        <!-- Match Material3 lightColorScheme().background. -->
-        <item name="windowSplashScreenBackground">#EEF6F1</item>
+        <!-- 蓝灰浅色背景，与现界面一致。 -->
+        <item name="windowSplashScreenBackground">#E3E8F1</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/gkd_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
         <item name="windowSplashScreenAnimationDuration">1000</item>
         <item name="postSplashScreenTheme">@style/AppLightTheme</item>
     </style>
 
     <style name="SplashScreenNightTheme" parent="Theme.SplashScreen">
-        <!-- Match Material3 darkColorScheme().background. -->
-        <item name="windowSplashScreenBackground">#07140E</item>
+        <!-- 蓝灰深色背景，与现界面一致。 -->
+        <item name="windowSplashScreenBackground">#0B0E14</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/gkd_white</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
         <item name="windowSplashScreenAnimationDuration">1000</item>
         <item name="postSplashScreenTheme">@style/AppNightTheme</item>
     </style>

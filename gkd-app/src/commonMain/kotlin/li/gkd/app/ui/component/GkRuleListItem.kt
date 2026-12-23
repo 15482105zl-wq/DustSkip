@@ -3,6 +3,13 @@ package li.gkd.app.ui.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +57,8 @@ fun GkRuleListItem(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable (Modifier) -> Unit)? = null,
     trailingInfo: (@Composable () -> Unit)? = null,
+    // 一张大卡里的分隔线行：自己不画卡片底和边框，底色边框由 GkGroupedRow 分段画
+    grouped: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val selectionLabel = stringResource(Res.string.selection_mode_enter)
@@ -61,15 +70,7 @@ fun GkRuleListItem(
             animationSpec = tween(durationMillis = 300),
             label = "Rule card background",
         )
-    Card(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        colors =
-            CardDefaults.cardColors(
-                containerColor = containerColor,
-            ),
-        border = glassBorderStroke,
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
             modifier =
                 Modifier.fillMaxWidth()
@@ -142,6 +143,85 @@ fun GkRuleListItem(
                     }
                 }
             }
+        }
+    }
+    if (grouped) {
+        Box(
+            modifier =
+                modifier.fillMaxWidth()
+                    .background(
+                        if (selected || highlighted) containerColor else Color.Transparent,
+                    ),
+        ) {
+            rowContent()
+        }
+    } else {
+        Card(
+            modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = containerColor),
+            border = glassBorderStroke,
+        ) {
+            rowContent()
+        }
+    }
+}
+
+/**
+ * 一张大卡分段行：长列表逐行懒加载，每行只画自己那段底色和左右边，
+ * 首行补上边圆角、末行补下边圆角，行间分隔线，拼起来是一张卡。
+ */
+@Composable
+fun GkGroupedRow(
+    first: Boolean,
+    last: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val shape =
+        RoundedCornerShape(
+            topStart = if (first) 24.dp else 0.dp,
+            topEnd = if (first) 24.dp else 0.dp,
+            bottomStart = if (last) 24.dp else 0.dp,
+            bottomEnd = if (last) 24.dp else 0.dp,
+        )
+    val fill = glassFillColor
+    val line = glassDividerColor
+    Column(
+        modifier =
+            modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(shape)
+                .background(fill)
+                .drawBehind {
+                    val stroke = 1.dp.toPx()
+                    val inset = stroke / 2
+                    drawLine(line, Offset(inset, 0f), Offset(inset, size.height), stroke)
+                    drawLine(
+                        line,
+                        Offset(size.width - inset, 0f),
+                        Offset(size.width - inset, size.height),
+                        stroke,
+                    )
+                    if (first) {
+                        drawLine(line, Offset(0f, inset), Offset(size.width, inset), stroke)
+                    }
+                    if (last) {
+                        drawLine(
+                            line,
+                            Offset(0f, size.height - inset),
+                            Offset(size.width, size.height - inset),
+                            stroke,
+                        )
+                    }
+                },
+    ) {
+        content()
+        if (!last) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 66.dp),
+                color = glassDividerColor,
+            )
         }
     }
 }

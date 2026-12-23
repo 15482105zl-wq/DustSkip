@@ -1092,6 +1092,16 @@
     <string name="updates_none">No updates available</string>
     <string name="update_latest_title">You're up to date</string>
     <string name="update_current_version">Current version %1$s</string>
+    <string name="update_status_unknown">Version %1$s, tap to check</string>
+    <string name="update_status_checking">Checking for updates</string>
+    <string name="update_status_latest">Already on the latest version</string>
+    <string name="update_status_available">New version %1$s available</string>
+    <string name="update_status_failed">Check failed, tap to retry</string>
+    <string name="theme_mode_subtitle">Light by day, dark at night</string>
+    <string name="settings_language_subtitle">Interface language</string>
+    <string name="official_website_subtitle">Open in browser</string>
+    <string name="about_subtitle">Version and open-source licenses</string>
+    <string name="about_based_on">Based on the GKD and Voice Notify open-source projects</string>
     <string name="update_found_title">New version available</string>
     <string name="update_never_prompt">Don\'t remind again</string>
     <string name="update_snooze_prompt">Remind me later</string>

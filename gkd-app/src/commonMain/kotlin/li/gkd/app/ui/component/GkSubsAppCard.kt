@@ -31,6 +31,7 @@ fun GkSubsAppCard(
     selectionEnabled: Boolean = true,
     onLongClick: () -> Unit = {},
     onSelect: () -> Unit = {},
+    grouped: Boolean = false,
     appIcon: @Composable () -> Unit,
     appName: @Composable () -> Unit,
 ) {
@@ -42,6 +43,7 @@ fun GkSubsAppCard(
         selectionEnabled = selectionEnabled,
         onLongClick = onLongClick,
         onSelect = onSelect,
+        grouped = grouped,
         leading = appIcon,
         trailingInfo = {
             triggerSummary

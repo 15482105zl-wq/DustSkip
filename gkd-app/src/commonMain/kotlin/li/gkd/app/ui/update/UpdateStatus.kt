@@ -81,6 +81,9 @@ class UpdateStatus(
 
     val checkUpdatingFlow: StateFlow<Boolean>
         field = MutableStateFlow(false)
+    // 设置页副标题用的真实检查状态：没查过不冒充已是最新
+    val checkStateFlow: StateFlow<UpdateCheckState>
+        field = MutableStateFlow(UpdateCheckState.Unknown)
     private val newVersion = MutableStateFlow<NewVersion?>(null)
     // 手动检查无新版时要弹的当前版本说明：null 不弹，空字符串只显示版本号
     private val currentVersionDesc = MutableStateFlow<String?>(null)
@@ -142,6 +145,8 @@ class UpdateStatus(
     fun checkUpdate(manual: Boolean = false) {
         if (checkUpdatingFlow.value) return
         checkUpdatingFlow.value = true
+        val previousState = checkStateFlow.value
+        checkStateFlow.value = UpdateCheckState.Checking
         scope.launch {
             try {
                 val now = System.currentTimeMillis()
@@ -154,12 +159,18 @@ class UpdateStatus(
                 if (!manual) {
                     val lastCheckTime = withContext(Dispatchers.IO) { readLastCheckTime() }
                     if (!autoCheckDue(now, lastCheckTime, snoozed)) {
-                        // 每天中午 12 点后查一次，手动检查不受限制
+                        // 每天中午 12 点后查一次，手动检查不受限制；没真查不改状态
+                        checkStateFlow.value = previousState
                         return@launch
                     }
                 }
                 if (!isNetworkRequestAllowed()) {
-                    if (manual) ToastUtils.show(getString(Res.string.network_unavailable))
+                    if (manual) {
+                        checkStateFlow.value = UpdateCheckState.Failed
+                        ToastUtils.show(getString(Res.string.network_unavailable))
+                    } else {
+                        checkStateFlow.value = previousState
+                    }
                     return@launch
                 }
                 val url = AppLinks.StableUpdate
@@ -169,6 +180,9 @@ class UpdateStatus(
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
                     withContext(Dispatchers.IO) { writeLastCheckTime(now) }
                 }
+                checkStateFlow.value =
+                    if (result.versionCode <= META.versionCode) UpdateCheckState.Latest
+                    else UpdateCheckState.Available(result.versionName)
                 if (result.versionCode <= META.versionCode) {
                     if (manual) {
                         // 显示当前这版的更新内容：优先清单里当前版条目，
@@ -192,6 +206,7 @@ class UpdateStatus(
                 throw e
             } catch (e: Exception) {
                 logNetworkFailure("Update check failed", e)
+                checkStateFlow.value = UpdateCheckState.Failed
                 if (manual) ToastUtils.show(e.displayMessage())
             } finally {
                 checkUpdatingFlow.value = false
@@ -427,3 +442,11 @@ class UpdateStatus(
     }
 }
 
+/** 更新检查真实状态，设置页副标题按它显示。 */
+sealed interface UpdateCheckState {
+    data object Unknown : UpdateCheckState
+    data object Checking : UpdateCheckState
+    data object Latest : UpdateCheckState
+    data class Available(val versionName: String) : UpdateCheckState
+    data object Failed : UpdateCheckState
+}

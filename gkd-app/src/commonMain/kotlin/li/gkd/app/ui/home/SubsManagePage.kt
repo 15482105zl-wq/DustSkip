@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -82,6 +83,7 @@ import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkLoadingState
 import li.gkd.app.ui.component.GkMatchingBanner
+import li.gkd.app.ui.component.GkGroupedRow
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTextMenu
@@ -647,7 +649,7 @@ fun subsManagePage(
                     item("apps-loading") { GkLoadingState() }
                 }
                 if (appState != null && configIndex != null) {
-                    items(apps, { it.id }) { app ->
+                    itemsIndexed(apps, { _, app -> app.id }) { index, app ->
                         val enabledGroupCount =
                             remember(app, appState, environment) {
                                 app.groups.count { group ->
@@ -662,10 +664,12 @@ fun subsManagePage(
                                         .configuredEnabled
                                 }
                             }
-                        Box(
-                            modifier = Modifier.padding(horizontal = itemHorizontalPadding),
+                        GkGroupedRow(
+                            first = index == 0,
+                            last = index == apps.lastIndex,
                         ) {
                             GkSubsAppCard(
+                                grouped = true,
                                 appIcon = {
                                     Box(
                                         Modifier.size(40.dp)
