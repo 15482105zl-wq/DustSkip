@@ -128,7 +128,6 @@ import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.ui.subscription.SubsManageUiState
-import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.util.ToastUtils
 import java.time.Instant
 import java.time.LocalDate
@@ -470,10 +469,8 @@ fun dashboardPage(
                                     subsUpdatePart(
                                         heroSubItem,
                                         heroSubRaw,
-                                        subsUpdateStatusText(
-                                            subsUpdateState,
-                                            store.lastSubsUpdateSuccessAt,
-                                        ),
+                                        subsUpdateState,
+                                        store.lastSubsUpdateSuccessAt,
                                     ),
                                 subscriptionFailed =
                                     subsUpdateCanRetry(subsUpdateState),
@@ -843,6 +840,10 @@ private fun HomeMainCard(
                         .joinToString(" · "),
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
+                maxLines = 1,
+                softWrap = false,
+                autoSize =
+                    TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
                 color =
                     if (warning || subscriptionFailed) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1085,17 +1086,39 @@ private fun formatAutoOffClock(millis: Long): String {
 private fun subsUpdatePart(
     heroSubItem: li.gkd.db.SubsItem?,
     heroSubRaw: li.gkd.app.subscription.RawSubscription?,
-    statusText: String?,
+    updateState: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
 ): String? {
     // 快照缺失时不显示裸 id：667 有固定名可以显示，其余订阅等快照回来再显示。
     if (heroSubItem == null || (heroSubItem.id != 667L && heroSubRaw == null)) {
-        return statusText
+        return null
     }
-    return stringResource(
-        Res.string.subs_update_line,
-        subsDisplayName(heroSubItem.id, heroSubRaw),
-        statusText ?: subsUpdateText(heroSubItem.mtime),
-    )
+    // 首页状态行短写法：订阅 667 · 16:25 更新，保证一行放下。
+    val shortName =
+        stringResource(Res.string.home_subs_short_name, heroSubItem.id.toString())
+    return when (updateState.status) {
+        SubscriptionRepository.UpdateStatus.Updating ->
+            stringResource(Res.string.home_subs_updating, shortName)
+        SubscriptionRepository.UpdateStatus.Failure ->
+            stringResource(Res.string.home_subs_failed, shortName)
+        else -> {
+            val atMillis =
+                when {
+                    lastSuccessAt > 0L -> lastSuccessAt
+                    updateState.atMillis > 0L -> updateState.atMillis
+                    else -> heroSubItem.mtime
+                }
+            val zone = ZoneId.systemDefault()
+            val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+            val timeText =
+                if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+                    dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+                } else {
+                    dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+                }
+            stringResource(Res.string.home_subs_updated_at, shortName, timeText)
+        }
+    }
 }
 
 

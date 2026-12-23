@@ -69,7 +69,7 @@
     <string name="a11y_permission_ready">无障碍权限已就绪</string>
     <string name="a11y_permission_regrant_description">无障碍关闭后需重新授权</string>
     <string name="a11y_restart_failed">重启无障碍失败</string>
-    <string name="a11y_running">无障碍正在运行</string>
+    <string name="a11y_running">无障碍运行中</string>
     <string name="a11y_service_label">无障碍服务</string>
     <string name="a11y_start_timeout">无障碍启动超时，请尝试关闭重启</string>
     <string name="a11y_start_unreliable_warning">某些场景下服务刚启动时概率不工作，如多次遇到此情况则不建议使用此功能</string>
@@ -227,7 +227,7 @@
     <string name="automation_tutorial_step_pair">配对应用 — 回到本应用，进入特权服务页，点 ADB → 配对，允许通知权限；再打开系统无线调试里的「使用配对码配对设备」，保持配对码窗口打开，跳广告开着时，配对码会自动提交；如果没有自动提交，下拉通知栏，在本应用的配对通知里输入六位配对码</string>
     <string name="automation_tutorial_step_start">点击启动 — 配对成功后，回到特权服务页点启动，保持无线调试开启，等服务显示已连接</string>
     <string name="automation_tutorial_reuse">以后断开重连：连上 Wi-Fi、打开无线调试，回到应用点 ADB → 启动；只有应用提示未配对时才需要重新配对</string>
-    <string name="automation_running">自动化正在运行</string>
+    <string name="automation_running">自动化运行中</string>
     <string name="automation_service_occupied">自动化服务被占用</string>
     <string name="automation_service_occupied_description">自动化服务已被其他进程或应用占用，无法启动。此服务同一时间只能由一个使用方运行。\n\n由于 Android 系统限制，DustSkip 无法获知具体是哪个进程或应用占用了该服务。\n\n请停止其他工具正在运行的自动化任务或测试服务，然后重试。若无法确定占用来源，可尝试重启设备后再启动 DustSkip 自动化</string>
     <string name="automation_start_failed">自动化启动失败：%1$s</string>
@@ -1557,6 +1557,12 @@
     <string name="subs_failure_parse">规则解析失败</string>
     <string name="subs_failure_other">请检查网络后重试</string>
     <string name="subs_last_success">上次成功更新 %1$s</string>
+    <string name="home_subs_short_name">订阅 %1$s</string>
+    <string name="home_subs_updated_at">%1$s · %2$s 更新</string>
+    <string name="home_subs_updating">%1$s · 更新中</string>
+    <string name="home_subs_failed">%1$s · 更新失败</string>
+    <string name="subs_updated_at_short">已更新 %1$s</string>
+    <string name="subs_update_failed_tap">更新失败 · 点这里重试</string>
     <string name="subs_apps_intro">以下应用可手动配置规则</string>
     <string name="speak_legacy_import_failed">旧版勾选的应用没能导入，请重新勾选要朗读的应用</string>
     <string name="keepalive_guide_title">保活引导</string>

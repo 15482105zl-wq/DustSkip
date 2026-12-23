@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -83,7 +84,7 @@ import org.jetbrains.compose.resources.stringResource
  * 就停、摇一摇就停和灵敏度、试听一条、朗读设置。停止全走
  * DustSkip 自己的音量变化监听和摇一摇，不依赖无障碍。
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun speakPage(): ScaffoldExt {
     val host = LocalUiHost.current
@@ -283,6 +284,8 @@ fun speakPage(): ScaffoldExt {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        // 设计图滑块：细轨道 6dp 圆角，已选银色，圆形滑块 24dp。
+                        val silver = Color(0xFFB9C2CF)
                         Slider(
                             value = sliderPosition,
                             onValueChange = { sliderPosition = it },
@@ -292,11 +295,52 @@ fun speakPage(): ScaffoldExt {
                             valueRange = 0f..100f,
                             enabled = shakeStop,
                             colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.onSurface,
-                                activeTrackColor = MaterialTheme.colorScheme.onSurface,
+                                thumbColor = silver,
+                                activeTrackColor = silver,
                                 inactiveTrackColor =
                                     MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                disabledThumbColor = silver.copy(alpha = 0.5f),
+                                disabledActiveTrackColor = silver.copy(alpha = 0.5f),
                             ),
+                            thumb = {
+                                Box(
+                                    Modifier.size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (shakeStop) silver
+                                            else silver.copy(alpha = 0.5f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outline
+                                                .copy(alpha = 0.45f),
+                                            CircleShape,
+                                        )
+                                )
+                            },
+                            track = {
+                                val fraction =
+                                    (sliderPosition / 100f).coerceIn(0f, 1f)
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.outline
+                                                .copy(alpha = 0.35f)
+                                        )
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth(fraction)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(
+                                                if (shakeStop) silver
+                                                else silver.copy(alpha = 0.5f)
+                                            )
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

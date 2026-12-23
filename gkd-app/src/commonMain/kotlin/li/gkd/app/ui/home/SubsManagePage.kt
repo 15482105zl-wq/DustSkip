@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -47,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -787,51 +788,79 @@ private fun SubsRow(
                 }
             }
             HorizontalDivider(color = glassDividerColor)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // 底部行：状态文字完整显示不截省略号，空间不够时编辑/删除换到下一行。
+            val subsFailed = raw != null && refreshError != null
+            val statusLine: @Composable (Modifier) -> Unit = { textModifier ->
                 if (raw != null) {
-                    Box(
-                        Modifier.size(8.dp).clip(CircleShape)
-                            .background(Color(0xFF2E9E63))
-                    )
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        text =
-                            stringResource(
-                                Res.string.subs_version_update,
-                                stringResource(
-                                    Res.string.version_prefixed,
-                                    raw.version.toString(),
-                                ),
-                                if (lastSuccessAt > 0L) {
-                                    subsLastSuccessText(lastSuccessAt)
+                    Row(
+                        modifier = textModifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(8.dp).clip(CircleShape)
+                                .background(
+                                    if (subsFailed) MaterialTheme.colorScheme.error
+                                    else Color(0xFF2E9E63)
+                                )
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text =
+                                if (subsFailed) {
+                                    stringResource(Res.string.subs_update_failed_tap)
                                 } else {
-                                    subsUpdateText(item.mtime)
+                                    stringResource(
+                                        Res.string.subs_version_update,
+                                        stringResource(
+                                            Res.string.version_prefixed,
+                                            raw.version.toString(),
+                                        ),
+                                        subsUpdatedShortText(
+                                            updateState,
+                                            lastSuccessAt,
+                                            item.mtime,
+                                        ),
+                                    )
                                 },
-                            ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                if (subsFailed) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            autoSize =
+                                TextAutoSize.StepBased(
+                                    minFontSize = 11.sp,
+                                    maxFontSize = 14.sp,
+                                ),
+                            modifier =
+                                if (subsFailed) {
+                                    Modifier.clickable(
+                                        enabled = !refreshing,
+                                        onClick = onRefresh,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                        )
+                    }
                 } else {
                     Text(
                         text = (loadError ?: refreshError)?.messageResource().orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
+                        modifier = textModifier,
                     )
                 }
+            }
+            val editDeleteButtons: @Composable () -> Unit = {
                 // 链接能改：667 也能改，后备链不动；没链接的订阅没有编辑入口。
                 if (item.updateUrl != null) {
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
                         modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_edit))
                     }
@@ -839,7 +868,7 @@ private fun SubsRow(
                 TextButton(
                     onClick = onDelete,
                     modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = stringResource(Res.string.action_delete),
@@ -847,28 +876,25 @@ private fun SubsRow(
                     )
                 }
             }
-            if (raw != null && refreshError != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text =
-                            stringResource(
-                                Res.string.subs_update_failed_retry,
-                                subsFailureText(updateState.failure),
-                            ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onRefresh,
-                        enabled = !refreshing,
-                        modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 340.dp) {
+                    Column(Modifier.fillMaxWidth()) {
+                        statusLine(Modifier.fillMaxWidth())
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            editDeleteButtons()
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(text = stringResource(Res.string.action_retry))
+                        statusLine(Modifier.weight(1f))
+                        editDeleteButtons()
                     }
                 }
             }
@@ -890,6 +916,39 @@ private fun SubsRow(
             }
         }
     }
+}
+
+/**
+ * 订阅卡底部短写法：刚更新写“已更新 刚刚”，否则“已更新 16:25”
+ * （跨天带日期），保证“版本 v668 · 已更新 刚刚”一行完整显示。
+ */
+@Composable
+fun subsUpdatedShortText(
+    state: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
+    mtime: Long,
+): String {
+    val atMillis =
+        when {
+            lastSuccessAt > 0L -> lastSuccessAt
+            state.atMillis > 0L -> state.atMillis
+            else -> mtime
+        }
+    if (
+        state.status == SubscriptionRepository.UpdateStatus.Success &&
+            System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
+    ) {
+        return stringResource(Res.string.subs_updated_just_now)
+    }
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+    val timeText =
+        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+        }
+    return stringResource(Res.string.subs_updated_at_short, timeText)
 }
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
