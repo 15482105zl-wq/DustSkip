@@ -1101,7 +1101,9 @@
     <string name="settings_language_subtitle">Interface language</string>
     <string name="official_website_subtitle">Open in browser</string>
     <string name="about_subtitle">Version and open-source licenses</string>
-    <string name="about_based_on">Based on the GKD and Voice Notify open-source projects</string>
+    <string name="settings_based_on">Based on the GKD and Voice Notify open-source projects</string>
+    <string name="official_website_pill">Official website  dustan.lovable.app</string>
+    <string name="official_website_hint">Tap to open in browser</string>
     <string name="update_found_title">New version available</string>
     <string name="update_never_prompt">Don\'t remind again</string>
     <string name="update_snooze_prompt">Remind me later</string>

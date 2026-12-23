@@ -1095,7 +1095,9 @@
     <string name="settings_language_subtitle">界面显示的语言</string>
     <string name="official_website_subtitle">用浏览器打开</string>
     <string name="about_subtitle">版本、开源许可</string>
-    <string name="about_based_on">基于 GKD 与 Voice Notify 开源项目</string>
+    <string name="settings_based_on">基于 GKD 与 Voice Notify 开源项目</string>
+    <string name="official_website_pill">官方网站  dustan.lovable.app</string>
+    <string name="official_website_hint">点击用浏览器打开</string>
     <string name="update_found_title">发现新版本</string>
     <string name="update_never_prompt">不再提示</string>
     <string name="update_snooze_prompt">稍后提示</string>

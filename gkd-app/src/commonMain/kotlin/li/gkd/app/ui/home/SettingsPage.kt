@@ -2,6 +2,7 @@ package li.gkd.app.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import li.gkd.app.META
 import li.gkd.app.ui.component.glassDividerColor
+import li.gkd.app.ui.component.glassSurface
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +53,7 @@ import li.gkd.app.ui.style.itemPadding
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 设置页一张卡五项：主题、语言、检查更新、官方网站、关于。
+ * 设置页一张卡四项：主题、语言、检查更新、关于；官方网站在最下方银色胶囊。
  * 工作模式不在这里，从首页胶囊进；跳广告高级从跳广告页右上角进，
  * 备份恢复和导出日志在关于页。
  */
@@ -165,13 +167,7 @@ fun settingsPage(
                             GkRotatingLoadingIcon(loading = checkingUpdate)
                         }
                     }
-                    GkSettingItem(
-                        title = stringResource(Res.string.official_website),
-                        subtitle = stringResource(Res.string.official_website_subtitle),
-                        onClick = {
-                            SystemActionFeedback.openExternal(AppLinks.OfficialSite)
-                        },
-                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
                     GkSettingItem(
                         title = stringResource(Res.string.about_title),
                         subtitle = stringResource(Res.string.about_subtitle),
@@ -180,7 +176,7 @@ fun settingsPage(
                         },
                     )
                 }
-                Spacer(Modifier.height(120.dp))
+                Spacer(Modifier.height(96.dp))
                 Column(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -191,9 +187,33 @@ fun settingsPage(
                         fontSize = 19.sp,
                         lineHeight = 24.sp,
                     )
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = stringResource(Res.string.about_based_on),
+                        text = stringResource(Res.string.settings_based_on),
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(28.dp))
+                    Box(
+                        modifier =
+                            Modifier.glassSurface(
+                                    androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                                )
+                                .clickable {
+                                    SystemActionFeedback.openExternal(AppLinks.OfficialSite)
+                                }
+                                .padding(horizontal = 22.dp, vertical = 11.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.official_website_pill),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(Res.string.official_website_hint),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
