@@ -1597,4 +1597,6 @@
     <string name="keepalive_battery_body">把 DustSkip 设为不优化/允许后台运行，锁屏和重启后更稳。</string>
     <string name="keepalive_battery_button">去设置电池优化</string>
     <string name="skip_advanced_title">跳广告高级</string>
+    <string name="snapshot_node_overlap">此处有 %1$s 个层叠节点</string>
+    <string name="snapshot_node_overlap_details">#%1$s · %2$s</string>
 </resources>

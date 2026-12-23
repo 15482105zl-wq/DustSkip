@@ -1603,4 +1603,6 @@
     <string name="keepalive_battery_body">Set DustSkip to not optimized / allow background running for better stability after lock screen and restart.</string>
     <string name="keepalive_battery_button">Open battery settings</string>
     <string name="skip_advanced_title">Skip-ads advanced</string>
+    <string name="snapshot_node_overlap">%1$s overlapping nodes</string>
+    <string name="snapshot_node_overlap_details">#%1$s · %2$s</string>
 </resources>

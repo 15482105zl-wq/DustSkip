@@ -93,6 +93,16 @@ data class ActionLogRoute(
 
 @Serializable data object MatchDebugRoute : AppRoute
 
+@Serializable data object SnapshotPageRoute : AppRoute
+
+@Serializable
+data class SnapshotPreviewRoute(
+    val snapshotId: Long,
+    val snapshotIds: List<Long>,
+) : AppRoute
+
+@Serializable data object SnapshotSettingsRoute : AppRoute
+
 @Serializable data object WorkModeRoute : AppRoute
 
 @Serializable data object SpeakAppsRoute : AppRoute

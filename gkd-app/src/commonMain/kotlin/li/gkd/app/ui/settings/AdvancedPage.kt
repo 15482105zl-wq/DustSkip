@@ -42,6 +42,8 @@ import li.gkd.app.ui.navigation.BlockA11yAppListRoute
 import li.gkd.app.ui.navigation.BlockA11ySetupRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.NotificationTextRoute
+import li.gkd.app.ui.navigation.SnapshotPageRoute
+import li.gkd.app.ui.navigation.SnapshotSettingsRoute
 import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
@@ -54,7 +56,7 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * 高级页：只留日志与诊断，
  * 再加从设置页收进来的点击提示、通知栏文字、从最近任务隐藏、备份与恢复、部分禁用与白名单。
- * 快照、调试服务、悬浮窗开关、事件日志、通知栏磁贴、外部调用、上传分享都已删除，不再出现。
+ * 快照采集入口在本页；调试服务、事件日志、外部调用、上传分享已删除，不再出现。
  */
 @Composable
 fun AdvancedPage() {
@@ -178,6 +180,15 @@ fun AdvancedPage() {
                 subtitleMaxLines = 1,
                 subtitleOverflow = TextOverflow.Ellipsis,
                 onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
+            )
+            GkSettingItem(
+                title = stringResource(Res.string.snapshot_records),
+                subtitle = stringResource(Res.string.snapshot_button_description),
+                onClick = { mainVm.navigator.navigate(SnapshotPageRoute) },
+            )
+            GkSettingItem(
+                title = stringResource(Res.string.snapshot_settings),
+                onClick = { mainVm.navigator.navigate(SnapshotSettingsRoute) },
             )
             GkTextSwitch(
                 title = stringResource(Res.string.service_partial_disable),

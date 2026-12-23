@@ -30,6 +30,8 @@ sealed interface GkdLink {
                                 )
 
                             "/matching-diagnostics" -> Page(MatchDebugRoute)
+                            "/2" -> Page(SnapshotPageRoute)
+                            "/snapshot-settings" -> Page(SnapshotSettingsRoute)
                             "/call-dnd" -> Page(CallDndRoute)
                             "/4" -> Page(PrivilegeServiceRoute)
                             else -> null

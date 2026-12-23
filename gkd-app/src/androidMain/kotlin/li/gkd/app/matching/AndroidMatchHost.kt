@@ -214,6 +214,9 @@ class AndroidMatchHost(private val service: AndroidAutomationSession) {
     fun onA11yEvent(event: AccessibilityEvent?) {
         // Own content changes are ignored by matching; omit their diagnostic noise as well.
         if (event?.eventType == CONTENT_CHANGED && event.packageName == META.appId) return
+        if (event != null && event.eventType == STATE_CHANGED) {
+            runCatching { li.gkd.app.snapshot.captureScreenshotOnEvent(event) }
+        }
         val diagnosticEventId =
             if (event != null && coordinator.diagnostics.enabled)
                 diagnosticEventIds.incrementAndGet()

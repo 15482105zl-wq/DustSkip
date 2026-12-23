@@ -25,6 +25,9 @@ import li.gkd.app.ui.settings.AppWhitelistPage
 import li.gkd.app.ui.settings.ServiceScopeAppListPage
 import li.gkd.app.ui.settings.ServiceScopeKind
 import li.gkd.app.ui.settings.WorkModePage
+import li.gkd.app.ui.snapshot.SnapshotPage
+import li.gkd.app.ui.snapshot.SnapshotPreviewPage
+import li.gkd.app.ui.snapshot.SnapshotSettingsPage
 import li.gkd.app.ui.subscription.ActionLogPage
 import li.gkd.app.ui.subscription.AppConfigPage
 import li.gkd.app.ui.subscription.CategoryEditorPage
@@ -81,6 +84,9 @@ fun GkAppNavigation() {
                 AdvancedPageRoute -> AdvancedPage()
                 CallDndRoute -> CallDndPage()
                 MatchDebugRoute -> MatchDebugPage()
+                SnapshotPageRoute -> SnapshotPage()
+                is SnapshotPreviewRoute -> SnapshotPreviewPage(route)
+                SnapshotSettingsRoute -> SnapshotSettingsPage()
                 PrivilegeServiceRoute -> PrivilegeServicePage()
                 CrashReportRoute -> CrashReportPage()
             }

@@ -14,6 +14,7 @@ object AppLinks {
     const val ServerScript =
         "https://registry.npmmirror.com/@gkd-kit/config/latest/files/dist/server.js"
     const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
+    const val SnapshotHelp = "https://gkd.li?r=15"
 
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"

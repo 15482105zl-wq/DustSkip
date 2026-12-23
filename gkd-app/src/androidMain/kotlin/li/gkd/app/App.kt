@@ -247,6 +247,7 @@ class App : Application() {
         AppInfoRepository.initialize()
         LogUtils.i()
         initializeRuntimeComponents()
+        runCatching { li.gkd.app.snapshot.initVolumeSnapshotTrigger() }
     }
 
     private fun isCrashProcess(context: Context): Boolean {
