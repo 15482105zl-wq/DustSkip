@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
@@ -57,10 +59,12 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openA11ySettings
 import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
+import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.util.ToastUtils
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -233,6 +237,8 @@ fun PermissionSetupPage() {
             // 自启动卡：只做引导，不编号、不计入权限数量和进度条、不显示打勾，
             // 应用读不到这个开关。
             SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
+            // 保活引导含后台隐藏：跟自启动一样不编号、不计入权限数量。
+            SetupHideFromRecentsCard()
             GkPageBottomSpace()
         }
     }
@@ -464,5 +470,45 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+
+/** 后台隐藏卡：保活引导的一部分，开关与高级页同一个设置。 */
+@Composable
+private fun SetupHideFromRecentsCard() {
+    val mainVm = MainViewModel.requireCurrent()
+    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = homeCardColors,
+        border = homeCardBorder,
+    ) {
+        GkTextSwitch(
+            title = stringResource(Res.string.hide_from_recents),
+            subtitle = stringResource(Res.string.hide_from_recents_description),
+            checked = store.excludeFromRecents,
+            onCheckedChange = { enabled ->
+                scope.launchUi {
+                    if (
+                        !enabled ||
+                            mainVm.dialogRequests.confirm(
+                                title = getString(Res.string.hide_from_recents),
+                                text =
+                                    getString(Res.string.hide_from_recents_description) +
+                                        "\n\n" +
+                                        getString(Res.string.hide_from_recents_warning),
+                                confirmText = getString(Res.string.action_continue),
+                            )
+                    ) {
+                        SettingsRepository.updateSettings {
+                            it.copy(excludeFromRecents = enabled)
+                        }
+                    }
+                }
+            },
+        )
     }
 }

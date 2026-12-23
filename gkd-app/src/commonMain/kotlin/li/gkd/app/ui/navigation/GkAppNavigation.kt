@@ -13,6 +13,9 @@ import li.gkd.app.ui.home.HomePage
 import li.gkd.app.ui.home.NotificationTextPage
 import li.gkd.app.ui.home.PermissionSetupPage
 import li.gkd.app.ui.home.RestrictedSettingsPage
+import li.gkd.app.ui.home.SpeakAppsPage
+import li.gkd.app.ui.home.SpeakSettingsPage
+import li.gkd.app.ui.home.SpeakTutorialPage
 import li.gkd.app.ui.log.MatchDebugPage
 import li.gkd.app.ui.settings.AboutPage
 import li.gkd.app.ui.settings.AdvancedPage
@@ -67,6 +70,9 @@ fun GkAppNavigation() {
                 ActionToastRoute -> ActionToastPage()
                 NotificationTextRoute -> NotificationTextPage()
                 WorkModeRoute -> WorkModePage()
+                SpeakAppsRoute -> SpeakAppsPage()
+                SpeakSettingsRoute -> SpeakSettingsPage()
+                SpeakTutorialRoute -> SpeakTutorialPage()
                 AboutRoute -> AboutPage()
                 PrivacyInfoRoute -> PrivacyInfoPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()

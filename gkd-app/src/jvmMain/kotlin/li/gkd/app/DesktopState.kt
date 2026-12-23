@@ -246,7 +246,7 @@ class DesktopState(
             mapOf(
                 BottomNavItem.Dashboard.key to "dashboard",
                 BottomNavItem.SkipAds.key to "subscriptions",
-                BottomNavItem.VoiceNotify.key to "voice-notify",
+                BottomNavItem.Speak.key to "speak",
                 BottomNavItem.Settings.key to "settings",
             )
         }

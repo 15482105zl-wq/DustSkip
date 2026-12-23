@@ -16,12 +16,21 @@ sealed interface SubscriptionResult {
     data class Success(
         val kind: SuccessKind = SuccessKind.None,
         val count: Int = 0,
+        val failedCount: Int = 0,
     ) : SubscriptionResult {
         override suspend fun message(): String? {
             val resource = kind.messageResource ?: return null
             return if (kind == SuccessKind.Refreshed) {
-                if (count > 0) getString(resource, count.toString())
-                else getString(Res.string.updates_none)
+                when {
+                    failedCount > 0 ->
+                        getString(
+                            Res.string.subscriptions_updated_partial,
+                            count.toString(),
+                            failedCount.toString(),
+                        )
+                    count > 0 -> getString(resource, count.toString())
+                    else -> getString(Res.string.updates_none)
+                }
             } else getString(resource)
         }
     }
@@ -68,5 +77,6 @@ sealed interface SubscriptionResult {
         Save(Res.string.subscription_file_save_failed),
         NetworkUnavailable(Res.string.network_unavailable),
         NotFound(Res.string.subscription_not_found),
+        UpdateFailed(Res.string.subscription_update_failed),
     }
 }

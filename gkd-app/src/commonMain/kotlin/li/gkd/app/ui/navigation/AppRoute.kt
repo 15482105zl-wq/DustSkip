@@ -95,6 +95,11 @@ data class ActionLogRoute(
 
 @Serializable data object WorkModeRoute : AppRoute
 
+@Serializable data object SpeakAppsRoute : AppRoute
+
+@Serializable data object SpeakSettingsRoute : AppRoute
+
+@Serializable data object SpeakTutorialRoute : AppRoute
 @Serializable
 data class CategoryEditorRoute(val subsId: Long, val categoryKey: Int? = null) : AppRoute {
     override val transition

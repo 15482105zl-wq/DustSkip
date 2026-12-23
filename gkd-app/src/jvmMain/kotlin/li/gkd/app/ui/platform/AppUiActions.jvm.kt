@@ -33,26 +33,37 @@ actual fun ignoresBatteryOptimizations(): Boolean? =
         .android
         .ignoreBatteryOptimizations
 
-// VoiceNotify is Android only; there is no Desktop equivalent.
+// Notification reading is Android only; there is no Desktop equivalent.
 @Composable actual fun notificationListenerEnabled(): Boolean = false
 
-// No companion service on Desktop; never show the missing-companion prompt.
-@Composable actual fun companionServiceEnabled(): Boolean = true
+actual fun observeSpeakRunning(): StateFlow<Boolean> = MutableStateFlow(false)
 
-actual fun observeVoiceNotifyRunning(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun observeSpeakMasterEnabled(): StateFlow<Boolean> = MutableStateFlow(true)
 
-actual fun observeVoiceNotifySuspended(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun toggleSpeakMaster(): PlatformResult<Boolean> = PlatformResult.Unsupported
 
-actual fun toggleVoiceNotifySuspend(): PlatformResult<Boolean> = PlatformResult.Unsupported
+actual fun observeSpeakSpeaking(): StateFlow<Boolean> = MutableStateFlow(false)
 
-// VoiceNotify is Android only; there is no Desktop equivalent.
-actual fun observeShakeThreshold(): StateFlow<Int> = MutableStateFlow(100)
+actual fun stopSpeakCurrent() {}
 
-actual fun observeShakeSensitivity(): StateFlow<Int> = MutableStateFlow(50)
+actual fun stopSpeakAll() {}
 
-actual fun setShakeMuteEnabled(enabled: Boolean) {}
+actual fun observeSpeakVolumeStop(): StateFlow<Boolean> = MutableStateFlow(true)
+
+actual fun setSpeakVolumeStop(enabled: Boolean) {}
+
+actual fun observeSpeakShakeStop(): StateFlow<Boolean> = MutableStateFlow(true)
+
+actual fun setSpeakShakeStop(enabled: Boolean) {}
+
+actual fun observeShakeSensitivity(): StateFlow<Int> = MutableStateFlow(80)
 
 actual fun setShakeSensitivity(sensitivity: Int) {}
+
+actual fun observeSpeakSelectedCount(): StateFlow<Int> = MutableStateFlow(0)
+
+actual fun speakLegacyImportFailed(): Boolean = false
+
 
 @Composable actual fun RefreshPermissions() {}
 
@@ -85,8 +96,10 @@ actual fun switchAutomator() {
 
 actual fun dynamicColorAvailable() = true
 
-actual fun requestVoiceNotifyRebind() {}
+actual fun requestSpeakRebind() {}
 
 actual fun setPrivilegedA11yEnabled(enabled: Boolean) {
     SettingsRepository.updateSettings { it.copy(enablePrivilegedA11y = enabled) }
 }
+actual fun requestSpeakRebindManual() {}
+

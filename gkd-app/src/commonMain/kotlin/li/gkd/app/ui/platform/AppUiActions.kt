@@ -12,40 +12,50 @@ import li.gkd.app.platform.PlatformResult
 /**
  * Whether the system notification-listener access is granted to this app.
  * Read through a flow so the value refreshes when [RefreshPermissions] runs
- * after returning from system settings; the check itself is the same one
- * VoiceNotify's MainScreen uses
- * (NotificationManagerCompat.getEnabledListenerPackages contains this package).
+ * after returning from system settings; the check itself is
+ * NotificationManagerCompat.getEnabledListenerPackages contains this package.
  */
 @Composable expect fun notificationListenerEnabled(): Boolean
 
-/**
- * Whether the companion accessibility service is in the system's enabled list.
- * In automation mode it is the only volume-key receiver: if it was never added
- * (privilege never connected), volume-key silence has no receiver at all.
- * Read through a flow so the value refreshes when [RefreshPermissions] runs.
- */
-@Composable expect fun companionServiceEnabled(): Boolean
+/** Reading listener bound state (SpeakService.isRunning). */
+expect fun observeSpeakRunning(): StateFlow<Boolean>
 
-/** VoiceNotify service running state, read-only (Service.isRunning). */
-expect fun observeVoiceNotifyRunning(): StateFlow<Boolean>
+/** Reading master switch (Prefs.masterEnabled), true = reading on. */
+expect fun observeSpeakMasterEnabled(): StateFlow<Boolean>
 
-/** VoiceNotify service suspended state, read-only (Service.isSuspendedFlow). */
-expect fun observeVoiceNotifySuspended(): StateFlow<Boolean>
+/** Flips the reading master switch; pausing stops speech at once. */
+expect fun toggleSpeakMaster(): PlatformResult<Boolean>
 
-/** Toggles VoiceNotify's suspended state, as its own status row does. */
-expect fun toggleVoiceNotifySuspend(): PlatformResult<Boolean>
+/** True while an utterance is being spoken (test playback included). */
+expect fun observeSpeakSpeaking(): StateFlow<Boolean>
 
-/** VoiceNotify shake-to-silence switch state (shake_threshold, 0 = off; only on/off matters). */
-expect fun observeShakeThreshold(): StateFlow<Int>
+/** Stops the current utterance; queued ones still speak. */
+expect fun stopSpeakCurrent()
 
-/** Shake sensitivity slider position (0..100, default 70); threshold = 100 - sensitivity, min 10. */
+/** Stops the current utterance and clears the queue. */
+expect fun stopSpeakAll()
+
+/** 按音量键就停 switch (volume-change stop, no key interception). */
+expect fun observeSpeakVolumeStop(): StateFlow<Boolean>
+
+expect fun setSpeakVolumeStop(enabled: Boolean)
+
+/** 摇一摇就停 switch. */
+expect fun observeSpeakShakeStop(): StateFlow<Boolean>
+
+expect fun setSpeakShakeStop(enabled: Boolean)
+
+/** Shake sensitivity slider position (0..100, default 80); threshold = 100 - sensitivity. */
 expect fun observeShakeSensitivity(): StateFlow<Int>
 
-/** Enables/disables shake-to-silence; enabling restores the threshold from the sensitivity slider. */
-expect fun setShakeMuteEnabled(enabled: Boolean)
-
-/** Sets the shake sensitivity slider position (0..100); updates the threshold when enabled. */
 expect fun setShakeSensitivity(sensitivity: Int)
+
+/** How many apps are ticked for reading. */
+expect fun observeSpeakSelectedCount(): StateFlow<Int>
+
+/** True when old checked apps could not be imported; prompt to re-check. */
+expect fun speakLegacyImportFailed(): Boolean
+
 
 @Composable expect fun RefreshPermissions()
 
@@ -65,9 +75,15 @@ expect fun switchAutomator()
  * after reboot on some ROMs): ask the system to rebind instead of waiting.
  * Throttled internally; no-op when unauthorized or already running.
  */
-expect fun requestVoiceNotifyRebind()
+expect fun requestSpeakRebind()
 
 /** Manual touch-optimization choice; applies the accessibility handover. */
 expect fun setPrivilegedA11yEnabled(enabled: Boolean)
+/**
+ * Manual tap on the reading switch while authorized but not running:
+ * requestRebind, wait about 3s, toggle the listener component
+ * disabled/enabled, and finally open notification access settings.
+ */
+expect fun requestSpeakRebindManual()
 
 expect fun dynamicColorAvailable(): Boolean

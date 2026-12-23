@@ -120,6 +120,7 @@ fun subsManagePage(
     val enabledId = enabledItem?.id
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
+    val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
 
     val refreshSub: (Long) -> Unit = { id ->
@@ -255,6 +256,35 @@ fun subsManagePage(
                     .then(Modifier.glassBackdrop()),
         ) {
             item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
+            val statusText =
+                subsUpdateStatusText(subsUpdateState, store.lastSubsUpdateSuccessAt)
+            if (statusText != null) {
+                item("subs-update-status") {
+                    val canRetry = subsUpdateCanRetry(subsUpdateState)
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color =
+                            if (canRetry) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .then(
+                                    if (canRetry) {
+                                        Modifier.clickable {
+                                            enabledItem?.let { refreshSub(it.id) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(
+                                    horizontal = itemHorizontalPadding,
+                                    vertical = 6.dp,
+                                ),
+                    )
+                }
+            }
             if (loadableState is Loadable.Failure) {
                 item("load-error") {
                     Text(
@@ -301,6 +331,8 @@ fun subsManagePage(
                                     refreshError = refreshErrors[item.id],
                                     selected = item.id == enabledId,
                                     refreshing = refreshing,
+                                    updateState = subsUpdateState,
+                                    lastSuccessAt = store.lastSubsUpdateSuccessAt,
                                     onSelect = { mainVm.subsSheet.show(item.id) },
                                     onRefresh = { refreshSub(item.id) },
                                     onToggleUse = { enabled -> toggleUse(item, enabled) },
@@ -532,7 +564,9 @@ fun subsManagePage(
                         border = homeCardBorder,
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             GkIcon(
@@ -664,6 +698,8 @@ private fun SubsRow(
     refreshError: Exception?,
     selected: Boolean,
     refreshing: Boolean,
+    updateState: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
     onSelect: () -> Unit,
     onRefresh: () -> Unit,
     onToggleUse: (Boolean) -> Unit,
@@ -726,7 +762,11 @@ private fun SubsRow(
                                     Res.string.version_prefixed,
                                     raw.version.toString(),
                                 ),
-                                subsUpdateText(item.mtime),
+                                if (lastSuccessAt > 0L) {
+                                    subsLastSuccessText(lastSuccessAt)
+                                } else {
+                                    subsUpdateText(item.mtime)
+                                },
                             ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -765,7 +805,20 @@ private fun SubsRow(
                         enabled = !refreshing,
                         modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
-                        Text(text = stringResource(Res.string.subs_update_now))
+                        Text(
+                            text =
+                                stringResource(
+                                    when {
+                                        refreshing -> Res.string.subs_updating
+                                        subsUpdateCanRetry(updateState) ->
+                                            Res.string.action_retry
+                                        updateState.status ==
+                                            SubscriptionRepository.UpdateStatus.Success ->
+                                            Res.string.subs_updated_just_now
+                                        else -> Res.string.subs_update_now
+                                    },
+                                ),
+                        )
                     }
                 }
             }
@@ -775,7 +828,11 @@ private fun SubsRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = refreshError.messageResource(),
+                        text =
+                            stringResource(
+                                Res.string.subs_update_failed_retry,
+                                subsFailureText(updateState.failure),
+                            ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
@@ -822,3 +879,83 @@ fun subsUpdateText(mtime: Long): String {
         )
     }
 }
+
+/** Failure reason wording for the visible update status. */
+@Composable
+fun subsFailureText(
+    failure: SubscriptionRepository.UpdateFailure,
+): String =
+    stringResource(
+        when (failure) {
+            SubscriptionRepository.UpdateFailure.Network ->
+                Res.string.subs_failure_network
+            SubscriptionRepository.UpdateFailure.Request ->
+                Res.string.subs_failure_request
+            SubscriptionRepository.UpdateFailure.Parse ->
+                Res.string.subs_failure_parse
+            else -> Res.string.subs_failure_other
+        },
+    )
+
+/** Clock/date wording for the last successful update. */
+@Composable
+fun subsLastSuccessText(atMillis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+    val text =
+        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        }
+    return stringResource(Res.string.subs_last_success, text)
+}
+
+/**
+ * One visible update status line shared by home and the subscription
+ * page: updating, updated just now (with rule version), failed with
+ * a reason and tap-to-retry, otherwise the last successful time.
+ * Null when there is nothing to show yet.
+ */
+@Composable
+fun subsUpdateStatusText(
+    state: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
+): String? =
+    when (state.status) {
+        SubscriptionRepository.UpdateStatus.Updating ->
+            stringResource(Res.string.subs_updating)
+        SubscriptionRepository.UpdateStatus.Failure ->
+            stringResource(
+                Res.string.subs_update_failed_retry,
+                subsFailureText(state.failure),
+            )
+        SubscriptionRepository.UpdateStatus.Success ->
+            if (state.failedCount > 0) {
+                stringResource(
+                    Res.string.subs_update_partial_retry,
+                    subsFailureText(state.failure),
+                )
+            } else if (
+                System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
+            ) {
+                if (state.version > 0) {
+                    stringResource(
+                        Res.string.subs_updated_just_now_version,
+                        state.version.toString(),
+                    )
+                } else {
+                    stringResource(Res.string.subs_updated_just_now)
+                }
+            } else {
+                subsLastSuccessText(state.atMillis)
+            }
+        SubscriptionRepository.UpdateStatus.Idle ->
+            if (lastSuccessAt > 0L) subsLastSuccessText(lastSuccessAt) else null
+    }
+
+/** Whether tapping the status line should retry the update. */
+fun subsUpdateCanRetry(state: SubscriptionRepository.UpdateState): Boolean =
+    state.status == SubscriptionRepository.UpdateStatus.Failure ||
+        (state.status == SubscriptionRepository.UpdateStatus.Success &&
+            state.failedCount > 0)

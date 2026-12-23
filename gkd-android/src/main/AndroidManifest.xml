@@ -24,6 +24,11 @@
     <!-- Call do-not-disturb auto turn-off uses an exact alarm; the user
          grants this in system settings, with an inexact fallback. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Notification reading (SpeakService): vibrate/audio settings
+         for TTS focus handling. POST_NOTIFICATIONS, FOREGROUND_SERVICE
+         and FOREGROUND_SERVICE_SPECIAL_USE are declared above. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:name="li.gkd.app.App"
@@ -125,6 +130,21 @@
             </intent-filter>
         </receiver>
 
+        <!-- 通知栏开关的暂停/继续按钮，只收自己发的广播。 -->
+        <receiver
+            android:name="com.dustan.skipread.speak.ToggleMasterReceiver"
+            android:exported="false" />
+
+        <!-- 朗读自己的开机/更新恢复，不缠跳广告与防骚扰的开机逻辑。 -->
+        <receiver
+            android:name="com.dustan.skipread.speak.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -183,6 +203,20 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/a11y_info_companion" />
+        </service>
+
+        <service
+            android:name="com.dustan.skipread.speak.SpeakService"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:label="DustSkip"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Notification reading switch in the notification shade: shows whether reading is on and lets the user pause or resume it" />
         </service>
 
         <service

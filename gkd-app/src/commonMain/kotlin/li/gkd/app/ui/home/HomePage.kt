@@ -22,7 +22,7 @@ fun HomePage() {
             BottomNavItem.Dashboard ->
                 dashboardPage(vm, todayCount.value, last7Days.value, subscriptions.value)
             BottomNavItem.SkipAds -> subsManagePage(vm, subscriptions.value)
-            BottomNavItem.VoiceNotify -> voiceNotifyPage()
+            BottomNavItem.Speak -> speakPage()
             BottomNavItem.Settings -> settingsPage(vm)
         }
     }

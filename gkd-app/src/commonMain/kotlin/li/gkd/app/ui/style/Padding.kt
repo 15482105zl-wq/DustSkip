@@ -11,7 +11,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 val itemHorizontalPadding = 16.dp
-val itemVerticalPadding = 12.dp
+val itemVerticalPadding = 10.dp
 
 fun Modifier.itemPadding() = this.padding(itemHorizontalPadding, itemVerticalPadding)
 

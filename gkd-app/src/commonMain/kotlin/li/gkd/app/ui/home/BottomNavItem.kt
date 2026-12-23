@@ -29,10 +29,10 @@ sealed class BottomNavItem(
             icon = GkIcons.SkipNext,
         )
 
-    object VoiceNotify :
+    object Speak :
         BottomNavItem(
             key = 2,
-            labelResource = Res.string.voice_notify_short_title,
+            labelResource = Res.string.speak_short_title,
             icon = GkIcons.VolumeUp,
         )
 
@@ -44,6 +44,6 @@ sealed class BottomNavItem(
         )
 
     companion object {
-        val allSubObjects by lazy { arrayOf(Dashboard, SkipAds, VoiceNotify, Settings) }
+        val allSubObjects by lazy { arrayOf(Dashboard, SkipAds, Speak, Settings) }
     }
 }

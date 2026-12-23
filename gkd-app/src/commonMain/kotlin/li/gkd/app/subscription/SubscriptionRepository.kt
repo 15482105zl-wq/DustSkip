@@ -40,6 +40,22 @@ object SubscriptionRepository {
     val refreshing: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
+    /** Visible subscription update state for home and subscription pages. */
+    enum class UpdateStatus { Idle, Updating, Success, Failure }
+
+    enum class UpdateFailure { None, Network, Request, Parse, Other }
+
+    data class UpdateState(
+        val status: UpdateStatus = UpdateStatus.Idle,
+        val atMillis: Long = 0L,
+        val version: Int = 0,
+        val failedCount: Int = 0,
+        val failure: UpdateFailure = UpdateFailure.None,
+    )
+
+    val updateState: StateFlow<UpdateState>
+        field = MutableStateFlow(UpdateState())
+
     val updating
         get() = updateMutex.state
 
@@ -627,6 +643,11 @@ object SubscriptionRepository {
             var result: SubscriptionResult = SubscriptionResult.Busy
             val acquired = updateMutex.tryWithStateLock {
                 refreshing.value = true
+                updateState.value = updateState.value.copy(
+                    status = UpdateStatus.Updating,
+                    failure = UpdateFailure.None,
+                    failedCount = 0,
+                )
                 try {
                     val items =
                         try {
@@ -655,6 +676,11 @@ object SubscriptionRepository {
                         UpdateEntry(item, snapshot.subscriptions[item.id])
                     }
                     if (entries.any { !it.subsItem.isLocal } && !isNetworkRequestAllowed()) {
+                        updateState.value = UpdateState(
+                            status = UpdateStatus.Failure,
+                            atMillis = System.currentTimeMillis(),
+                            failure = UpdateFailure.Network,
+                        )
                         result =
                             SubscriptionResult.Failure(
                                 SubscriptionResult.FailureReason.NetworkUnavailable,
@@ -663,20 +689,32 @@ object SubscriptionRepository {
                     }
                     LogUtils.i("开始检测更新")
                     var successCount = 0
+                    var checkedCount = 0
+                    var latestVersion = 0
+                    var failureCount = 0
+                    var lastFailure: Exception? = null
                     entries
                         .filter { !it.subsItem.isLocal }
                         .forEach { entry ->
                             try {
                                 val subscription = fetchUpdate(entry)
+                                checkedCount++
                                 if (subscription != null) {
                                     saveLocked(subscription)
                                     successCount++
+                                    latestVersion =
+                                        maxOf(latestVersion, subscription.version)
                                 } else {
                                     clearUpdateError(entry.subsItem.id)
+                                    entry.subscription?.let {
+                                        latestVersion = maxOf(latestVersion, it.version)
+                                    }
                                 }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
+                                failureCount++
+                                lastFailure = e
                                 setUpdateError(entry.subsItem.id, e)
                                 val operation =
                                     "Subscription update failed subsId=${entry.subsItem.id}"
@@ -692,11 +730,51 @@ object SubscriptionRepository {
                                 }
                             }
                         }
+                    val nowMillis = System.currentTimeMillis()
+                    if (checkedCount > 0) {
+                        SettingsRepository.updateSettings {
+                            it.copy(lastSubsUpdateSuccessAt = nowMillis)
+                        }
+                    }
+                    updateState.value =
+                        when {
+                            failureCount > 0 && checkedCount == 0 ->
+                                UpdateState(
+                                    status = UpdateStatus.Failure,
+                                    atMillis = nowMillis,
+                                    failedCount = failureCount,
+                                    failure = updateFailureOf(lastFailure),
+                                )
+                            checkedCount > 0 ->
+                                UpdateState(
+                                    status = UpdateStatus.Success,
+                                    atMillis = nowMillis,
+                                    version = latestVersion,
+                                    failedCount = failureCount,
+                                    failure =
+                                        if (failureCount > 0) {
+                                            updateFailureOf(lastFailure)
+                                        } else {
+                                            UpdateFailure.None
+                                        },
+                                )
+                            else -> UpdateState()
+                        }
                     result =
-                        SubscriptionResult.Success(
-                            kind = SubscriptionResult.SuccessKind.Refreshed,
-                            count = successCount,
-                        )
+                        if (failureCount > 0 && successCount == 0 && checkedCount == 0) {
+                            // Every candidate failed: say so, never
+                            // report it as "no updates".
+                            SubscriptionResult.Failure(
+                                reason = SubscriptionResult.FailureReason.UpdateFailed,
+                                cause = lastFailure,
+                            )
+                        } else {
+                            SubscriptionResult.Success(
+                                kind = SubscriptionResult.SuccessKind.Refreshed,
+                                count = successCount,
+                                failedCount = failureCount,
+                            )
+                        }
                     LogUtils.i("结束检测更新")
                 } finally {
                     refreshing.value = false
@@ -843,6 +921,14 @@ object SubscriptionRepository {
                     listOf(id.toString()),
                 ))
     }
+
+    private fun updateFailureOf(error: Exception?): UpdateFailure =
+        when ((error as? SubscriptionException)?.reason) {
+            SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed ->
+                UpdateFailure.Request
+            SubscriptionFailureReason.TextParseFailed -> UpdateFailure.Parse
+            else -> UpdateFailure.Other
+        }
 
     /**
      * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 4 个后备），全部失败才报错，

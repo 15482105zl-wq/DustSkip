@@ -112,12 +112,12 @@ import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
-import li.gkd.app.ui.platform.observeVoiceNotifyRunning
-import li.gkd.app.ui.platform.observeVoiceNotifySuspended
+import li.gkd.app.ui.platform.observeSpeakRunning
+import li.gkd.app.ui.platform.observeSpeakMasterEnabled
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
-import li.gkd.app.ui.platform.requestVoiceNotifyRebind
-import li.gkd.app.ui.platform.toggleVoiceNotifySuspend
+import li.gkd.app.ui.platform.requestSpeakRebindManual
+import li.gkd.app.ui.platform.toggleSpeakMaster
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
@@ -125,6 +125,7 @@ import li.gkd.app.ui.settings.callDndStateFlow
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
+import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.util.ToastUtils
@@ -197,8 +198,8 @@ fun dashboardPage(
     val platform = dashboardPlatformState()
     RefreshPermissions()
     val listenerEnabled = notificationListenerEnabled()
-    val isRunning by observeVoiceNotifyRunning().collectAsStateWithLifecycle()
-    val isSuspended by observeVoiceNotifySuspended().collectAsStateWithLifecycle()
+    val isRunning by observeSpeakRunning().collectAsStateWithLifecycle()
+    val masterEnabled by observeSpeakMasterEnabled().collectAsStateWithLifecycle()
     val batteryUnrestricted = ignoresBatteryOptimizations()
     val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
     if (showRestrictionDetails) {
@@ -257,6 +258,7 @@ fun dashboardPage(
     val heroSubItem =
         enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
     val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
+    val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
     return ScaffoldExt(
         BottomNavItem.Dashboard,
         topBar = {
@@ -349,15 +351,15 @@ fun dashboardPage(
             // 条件块（来电提示条、权限卡、警告卡）出现时排在主卡上面，
             // 高度估算含各自下面的 14dp 间距。
             val optionalHeight =
-                (if (showBanner) 68.dp + 14.dp else 0.dp) +
-                    (if (remainingPermissions > 0) 88.dp + 14.dp else 0.dp) +
-                    (if (warningTitle != null) 104.dp + 14.dp else 0.dp)
+                (if (showBanner) 60.dp + 14.dp else 0.dp) +
+                    (if (remainingPermissions > 0) 76.dp + 14.dp else 0.dp) +
+                    (if (warningTitle != null) 92.dp + 14.dp else 0.dp)
             // 主卡高估算：内边距 32 + 图标 72 + 间距 8
             // + 状态/订阅两行（20 + 2 + 16，随字体缩放）+ 间距 10
             // + 分隔线 1 + 间距 10 + 最后一行（标签 16 + 数字 26，随字体缩放）。
             // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
-            val mainCardHeight = 143.dp + 80.dp * fontScale
-            val rowMinHeight = 84.dp
+            val mainCardHeight = 104.dp + 64.dp * fontScale
+            val rowMinHeight = 72.dp
             var gapTop = 14.dp
             var gapMiddle = 20.dp
             var gapBottom = 16.dp
@@ -475,7 +477,23 @@ fun dashboardPage(
                                 serviceEnabled = platform.serviceEnabled,
                                 warning = serviceWarning,
                                 animationsEnabled = animationsEnabled,
-                                subscriptionLine = subsUpdatePart(heroSubItem, heroSubRaw),
+                                subscriptionLine =
+                                    subsUpdatePart(
+                                        heroSubItem,
+                                        heroSubRaw,
+                                        subsUpdateStatusText(
+                                            subsUpdateState,
+                                            store.lastSubsUpdateSuccessAt,
+                                        ),
+                                    ),
+                                subscriptionFailed =
+                                    subsUpdateCanRetry(subsUpdateState),
+                                onSubscriptionClick =
+                                    if (subsUpdateCanRetry(subsUpdateState)) {
+                                        { onRefresh() }
+                                    } else {
+                                        null
+                                    },
                                 todayCount = todayCount,
                                 onOpenActionLog = {
                                     mainVm.navigator.navigate(ActionLogRoute())
@@ -521,7 +539,7 @@ fun dashboardPage(
                                         !listenerEnabled ->
                                             stringResource(Res.string.home_status_unauthorized) to
                                                 MaterialTheme.colorScheme.error
-                                        isSuspended && isRunning ->
+                                        !masterEnabled && isRunning ->
                                             stringResource(Res.string.home_status_paused) to
                                                 MaterialTheme.colorScheme.error
                                         isRunning ->
@@ -533,19 +551,19 @@ fun dashboardPage(
                                                 Res.string.home_voice_status_off
                                             ) to null
                                     },
-                                voiceChecked = listenerEnabled && isRunning && !isSuspended,
+                                voiceChecked = listenerEnabled && isRunning && masterEnabled,
                                 onVoiceChange = {
                                     if (!listenerEnabled) {
                                         openListenerSettings()
                                     } else if (!isRunning) {
                                         // 已授权未运行（重启后系统没绑上）：主动请系统重绑，
                                         // 不再只弹提示干等。
-                                        requestVoiceNotifyRebind()
+                                        requestSpeakRebindManual()
                                         ToastUtils.show(
-                                            Res.string.voice_notify_status_starting.getSync(),
+                                            Res.string.speak_status_starting.getSync(),
                                         )
                                     } else if (
-                                        toggleVoiceNotifySuspend() ==
+                                        toggleSpeakMaster() ==
                                             PlatformResult.Unsupported
                                     ) {
                                         ToastUtils.show(
@@ -649,6 +667,8 @@ private fun HomeMainCard(
     warning: Boolean,
     animationsEnabled: Boolean,
     subscriptionLine: String?,
+    subscriptionFailed: Boolean = false,
+    onSubscriptionClick: (() -> Unit)? = null,
     todayCount: Loadable<Int>,
     onOpenActionLog: () -> Unit,
 ) {
@@ -703,62 +723,66 @@ private fun HomeMainCard(
         )
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            GkDustanLogo(modifier = Modifier.size(72.dp))
+        Column {
+            // Compact card: small icon on the left, status and the
+            // subscription update line beside it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GkDustanLogo(modifier = Modifier.size(40.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier.size(9.dp)
+                                    .alpha(if (breathing) dotAlpha else 1f)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                        )
+                        Text(
+                            text = status,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            color =
+                                if (warning) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (subscriptionLine != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subscriptionLine,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 2,
+                            color =
+                                if (subscriptionFailed) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            modifier =
+                                if (onSubscriptionClick != null) {
+                                    Modifier.clickable(onClick = onSubscriptionClick)
+                                } else {
+                                    Modifier
+                                },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier =
-                        Modifier.size(9.dp)
-                            .alpha(if (breathing) dotAlpha else 1f)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                )
-                Text(
-                    text = status,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    autoSize =
-                        TextAutoSize.StepBased(
-                            minFontSize = 14.sp,
-                            maxFontSize = 16.sp,
-                        ),
-                    color =
-                        if (warning) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            if (subscriptionLine != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subscriptionLine,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    autoSize =
-                        TextAutoSize.StepBased(
-                            minFontSize = 11.sp,
-                            maxFontSize = 13.sp,
-                        ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
             Box(
                 Modifier.fillMaxWidth().height(1.dp).background(glassDividerColor)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -787,12 +811,12 @@ private fun HomeMainCard(
                             text = if (countValue == null) "—" else animatedCount.toString(),
                             style =
                                 LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                            fontSize = 26.sp,
-                            lineHeight = 26.sp,
+                            fontSize = 22.sp,
+                            lineHeight = 24.sp,
                             autoSize =
                                 TextAutoSize.StepBased(
-                                    minFontSize = 24.sp,
-                                    maxFontSize = 26.sp,
+                                    minFontSize = 20.sp,
+                                    maxFontSize = 22.sp,
                                 ),
                             maxLines = 1,
                             softWrap = false,
@@ -806,7 +830,7 @@ private fun HomeMainCard(
                             style =
                                 LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
                             fontSize = 16.sp,
-                            lineHeight = 26.sp,
+                            lineHeight = 24.sp,
                             maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.SemiBold,
@@ -815,7 +839,7 @@ private fun HomeMainCard(
                     }
                 }
                 Box(
-                    Modifier.width(1.dp).height(42.dp).background(glassDividerColor)
+                    Modifier.width(1.dp).height(36.dp).background(glassDividerColor)
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -833,8 +857,8 @@ private fun HomeMainCard(
                     Text(
                         text = savedText,
                         style = LocalTextStyle.current.copy(lineHeightStyle = lineHeightStyle),
-                        fontSize = 20.sp,
-                        lineHeight = 24.sp,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
                         maxLines = 1,
                         softWrap = false,
                         fontWeight = FontWeight.Bold,
@@ -878,7 +902,7 @@ private fun HomeFeatureList(
             }
             Box(
                 Modifier.fillMaxWidth()
-                    .padding(start = 76.dp)
+                    .padding(start = 68.dp)
                     .height(1.dp)
                     .background(glassDividerColor)
             )
@@ -886,7 +910,7 @@ private fun HomeFeatureList(
                 rowMinHeight = rowMinHeight,
                 animationsEnabled = animationsEnabled,
                 imageVector = GkIcons.VolumeUp,
-                title = stringResource(Res.string.voice_notify_title),
+                title = stringResource(Res.string.speak_title),
                 status = voiceStatus.first,
                 statusColor = voiceStatus.second,
                 onClick = onVoiceChange,
@@ -898,7 +922,7 @@ private fun HomeFeatureList(
             }
             Box(
                 Modifier.fillMaxWidth()
-                    .padding(start = 76.dp)
+                    .padding(start = 68.dp)
                     .height(1.dp)
                     .background(glassDividerColor)
             )
@@ -972,13 +996,13 @@ private fun HomeFeatureRow(
                     indication = null,
                     onClick = onClick,
                 )
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier =
-                Modifier.size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                Modifier.size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -989,7 +1013,7 @@ private fun HomeFeatureRow(
                 contentDescription = null,
             )
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1088,13 +1112,16 @@ private fun formatAutoOffClock(millis: Long): String {
 private fun subsUpdatePart(
     heroSubItem: li.gkd.db.SubsItem?,
     heroSubRaw: li.gkd.app.subscription.RawSubscription?,
+    statusText: String?,
 ): String? {
     // 快照缺失时不显示裸 id：667 有固定名可以显示，其余订阅等快照回来再显示。
-    if (heroSubItem == null || (heroSubItem.id != 667L && heroSubRaw == null)) return null
+    if (heroSubItem == null || (heroSubItem.id != 667L && heroSubRaw == null)) {
+        return statusText
+    }
     return stringResource(
         Res.string.subs_update_line,
         subsDisplayName(heroSubItem.id, heroSubRaw),
-        subsUpdateText(heroSubItem.mtime),
+        statusText ?: subsUpdateText(heroSubItem.mtime),
     )
 }
 
@@ -1118,7 +1145,7 @@ private fun DashboardWarningCard(
         onClick = onClick,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1216,7 +1243,7 @@ private fun IconTextCard(
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(itemVerticalPadding),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GkIcon(
@@ -1224,8 +1251,8 @@ private fun IconTextCard(
             modifier =
                 Modifier.clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(8.dp)
-                    .size(24.dp),
+                    .padding(6.dp)
+                    .size(22.dp),
             tint = MaterialTheme.colorScheme.primary,
             contentDescription = null,
         )
