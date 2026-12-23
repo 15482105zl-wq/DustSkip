@@ -300,11 +300,6 @@ fun dashboardPage(
                         )
                     }
                 },
-                                        ),
-                                ),
-                        )
-                    }
-                },
             )
         },
     ) { padding ->
