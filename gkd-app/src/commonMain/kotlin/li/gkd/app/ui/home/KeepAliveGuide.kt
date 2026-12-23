@@ -32,7 +32,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * 保活引导：首页卡片点开。允许自启动、电池优化、后台隐藏、
- * 常驻通知、朗读通知栏开关都在这里，不再散在权限页/高级/朗读设置。
+ * 常驻通知在这里，不再散在权限页/高级/朗读设置。
  */
 @Composable
 fun KeepAliveGuideDialog(onDismiss: () -> Unit) {
@@ -120,7 +120,6 @@ fun KeepAliveGuideDialog(onDismiss: () -> Unit) {
                     checked = store.enableStatusService,
                     onCheckedChange = host::setStatusServiceEnabled,
                 )
-                SpeakNotificationSwitchRow()
             }
         },
         confirmButton = {

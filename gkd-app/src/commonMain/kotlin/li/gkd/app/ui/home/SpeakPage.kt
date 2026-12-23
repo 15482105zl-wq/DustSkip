@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,9 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -45,7 +44,6 @@ import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
-import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.navigation.SpeakAppsRoute
 import li.gkd.app.ui.navigation.SpeakSettingsRoute
@@ -93,20 +91,25 @@ fun speakPage(): ScaffoldExt {
         val shakeStop by observeSpeakShakeStop().collectAsStateWithLifecycle()
         val shakeSensitivity by observeShakeSensitivity().collectAsStateWithLifecycle()
         val haptic = LocalHapticFeedback.current
-        Column(
+        // 一屏全显示、不上下滑：圆圈大小按可用高度自适应，
+        // 矮屏自动缩小圆圈和间距，内容始终完整落在底部导航上方。
+        BoxWithConstraints(
             Modifier.fillMaxSize()
                 .then(Modifier.glassBackdrop())
-                .verticalScroll(rememberScrollState())
                 .padding(padding)
                 .padding(horizontal = itemHorizontalPadding),
-            verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.height(8.dp))
+            val circleSize = (maxHeight * 0.235f).coerceIn(104.dp, 172.dp)
+            val compact = maxHeight < 680.dp
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             // 大圆圈：正在念显示停下；没开通知读取显示未开启，
             // 点它去授权页，不偷偷翻总开关。
             Box(
-                modifier = Modifier.size(190.dp)
+                modifier = Modifier.size(circleSize)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
@@ -136,7 +139,7 @@ fun speakPage(): ScaffoldExt {
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier.size(160.dp)
+                    modifier = Modifier.size(circleSize * 0.84f)
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
@@ -167,7 +170,7 @@ fun speakPage(): ScaffoldExt {
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        fontSize = 30.sp,
+                        fontSize = if (compact) 24.sp else 28.sp,
                         fontFamily = FontFamily.Serif,
                         letterSpacing = 4.sp,
                         maxLines = 1,
@@ -312,7 +315,7 @@ fun speakPage(): ScaffoldExt {
                     )
                 }
             }
-            GkPageBottomSpace()
+            }
         }
     }
 }
