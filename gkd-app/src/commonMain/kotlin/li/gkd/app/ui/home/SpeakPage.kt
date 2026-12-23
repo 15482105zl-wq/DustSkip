@@ -3,6 +3,7 @@ package li.gkd.app.ui.home
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,7 +103,7 @@ fun speakPage(): ScaffoldExt {
                 .padding(padding)
                 .padding(horizontal = itemHorizontalPadding),
         ) {
-            val circleSize = (maxHeight * 0.235f).coerceIn(104.dp, 172.dp)
+            val circleSize = (maxHeight * 0.245f).coerceIn(112.dp, 178.dp)
             val compact = maxHeight < 680.dp
             Column(
                 Modifier.fillMaxSize(),
@@ -219,18 +223,21 @@ fun speakPage(): ScaffoldExt {
                         ),
                         onClick = { mainVm.navigator.navigate(SpeakAppsRoute) },
                     )
+                    SpeakDivider()
                     SpeakSwitchRow(
                         title = stringResource(Res.string.speak_volume_stop),
                         subtitle = stringResource(Res.string.speak_volume_stop_summary),
                         checked = volumeStop,
                         onCheckedChange = { setSpeakVolumeStop(it) },
                     )
+                    SpeakDivider()
                     SpeakSwitchRow(
                         title = stringResource(Res.string.speak_shake_stop),
                         subtitle = stringResource(Res.string.speak_shake_stop_summary),
                         checked = shakeStop,
                         onCheckedChange = { setSpeakShakeStop(it) },
                     )
+                    SpeakDivider()
                     Column(Modifier.fillMaxWidth().padding(itemVerticalPadding)) {
                         var sliderPosition by remember(shakeSensitivity) {
                             mutableFloatStateOf(shakeSensitivity.toFloat())
@@ -247,17 +254,9 @@ fun speakPage(): ScaffoldExt {
                             Text(
                                 text = stringResource(
                                     sensitivityBandResource(sliderPosition.roundToInt()),
-                                ),
+                                ) + " · " + sliderPosition.roundToInt().toString(),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (shakeStop) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = sliderPosition.roundToInt().toString(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (shakeStop) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 4.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Slider(
@@ -268,24 +267,16 @@ fun speakPage(): ScaffoldExt {
                             },
                             valueRange = 0f..100f,
                             enabled = shakeStop,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.onSurface,
+                                activeTrackColor = MaterialTheme.colorScheme.onSurface,
+                                inactiveTrackColor =
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.sensitivity_low),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = stringResource(Res.string.sensitivity_high),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
+                    SpeakDivider()
                     SpeakNavRow(
                         title = stringResource(Res.string.speak_more_settings),
                         subtitle = stringResource(Res.string.speak_description),
@@ -296,7 +287,7 @@ fun speakPage(): ScaffoldExt {
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(50),
                 colors = homeCardColors,
                 border = homeCardBorder,
                 onClick = {
@@ -306,7 +297,7 @@ fun speakPage(): ScaffoldExt {
                 },
             ) {
                 Box(
-                    Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -321,20 +312,22 @@ fun speakPage(): ScaffoldExt {
 }
 
 @Composable
+private fun SpeakDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = itemHorizontalPadding),
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+    )
+}
+
+@Composable
 private fun SpeakNavRow(
     title: String,
     subtitle: String,
     value: String,
     onClick: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        onClick = onClick,
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(itemVerticalPadding),
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(itemVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -358,7 +351,6 @@ private fun SpeakNavRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 contentDescription = null,
             )
-        }
     }
 }
 

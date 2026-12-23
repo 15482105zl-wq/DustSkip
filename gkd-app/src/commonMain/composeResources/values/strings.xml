@@ -567,7 +567,7 @@
     <string name="sensitivity_high">High</string>
     <string name="sensitivity_low">Low</string>
     <string name="sensitivity_medium">Medium</string>
-    <string name="shake_sensitivity">Sensitivity</string>
+    <string name="shake_sensitivity">Shake sensitivity</string>
     <string name="setup_a11y_how">1. Tap “Go to enable” to open system accessibility settings\n2. Find DustSkip in the list (on some phones it is under “Downloaded apps” or “Installed services”)\n3. Turn it on and tap “Allow” in the prompt\n4. Press back to return to this app; this step checks itself off</string>
     <string name="setup_a11y_why">Reads on-screen content to find the skip button on ads. Recognition happens only on this device</string>
     <string name="setup_purpose_a11y">Needed for ad skipping</string>

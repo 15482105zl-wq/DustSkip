@@ -567,7 +567,7 @@
     <string name="sensitivity_high">高</string>
     <string name="sensitivity_low">低</string>
     <string name="sensitivity_medium">中</string>
-    <string name="shake_sensitivity">灵敏度</string>
+    <string name="shake_sensitivity">摇动灵敏度</string>
     <string name="setup_a11y_how">1. 点「去开启」，进入系统的无障碍设置\n2. 在列表里找到 DustSkip（有的手机在「已下载的应用」或「已安装的服务」里）\n3. 打开开关，在弹窗里点「允许」\n4. 按返回键回到本应用，这一步会自动打勾</string>
     <string name="setup_a11y_why">用来读取屏幕内容，找到广告上的「跳过」按钮。识别只在本机进行</string>
     <string name="setup_purpose_a11y">跳广告需要</string>
