@@ -111,9 +111,6 @@ fun SnapshotPage() {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
     val imageLoader = appImageLoader()
-,
-            onFinished,
-        )
     val vm = viewModel { SnapshotViewModel() }
     val shareProgress by vm.shareProgress.collectAsStateWithLifecycle()
 
@@ -266,8 +263,6 @@ fun SnapshotPage() {
                                 enabled = selectedSnapshots.isNotEmpty(),
                                 onDismiss = dismiss,
                                 onClick = { saveSelected(selectedSnapshots, toAlbum = true) },
-                            )
-,
                             )
                             GkBatchActionMenuItem(
                                 text = stringResource(Res.string.action_delete),
