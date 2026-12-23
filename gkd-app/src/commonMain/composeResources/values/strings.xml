@@ -1139,7 +1139,7 @@
     <string name="work_mode_privilege_entry">Privilege service ›</string>
     <string name="work_mode_open">Open working mode</string>
     <string name="work_mode_a11y_enough">No privilege service needed, just enable accessibility</string>
-    <string name="work_mode_default">Default</string>
+    <string name="work_mode_default">Default · Needs the privilege service, steadier ad skipping</string>
     <string name="work_mode_title">Working mode</string>
     <string name="home_work_mode_a11y">Accessibility mode</string>
     <string name="home_work_mode_a11y_hint">No need to change the work mode, the default just works</string>
@@ -1581,6 +1581,16 @@
     <string name="home_subs_failed">%1$s · update failed</string>
     <string name="subs_updated_at_short">Updated %1$s</string>
     <string name="subs_update_failed_tap">Update failed · tap to retry</string>
+    <string name="subs_synced_title">Sync update succeeded</string>
+    <string name="subs_connected_title">Connected</string>
+    <string name="subs_latest_version">Already the latest version v%1$s</string>
+    <string name="subs_synced_added">Synced to v%1$s, %2$s new apps and %3$s new rules</string>
+    <string name="subs_synced_version">Synced to v%1$s</string>
+    <string name="subs_connected_just_now">Connected · just now</string>
+    <string name="subs_connected_latest_version">Connected · already latest v%1$s</string>
+    <string name="subs_connected_at_short">Connected %1$s</string>
+    <string name="subs_last_connected">Last connected %1$s</string>
+    <string name="home_subs_connected_at">%1$s · connected %2$s</string>
     <string name="subs_apps_intro">Apps below can be configured manually</string>
     <string name="speak_legacy_import_failed">Apps checked in the old version could not be imported; please select them again</string>
     <string name="keepalive_guide_title">Keep-alive guide</string>

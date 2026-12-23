@@ -94,23 +94,24 @@ suspend fun DialogRequests.showSubscriptionUpdateResult(result: SubscriptionResu
         }
     when (result) {
         is SubscriptionResult.Success -> {
+            // 三种说法分清：真同步到新版才叫同步更新成功；连上但没新版
+            // 只叫连接成功；有失败且一条没同步成按更新失败报。
             val title =
-                if (state.version > 0) {
-                    getString(
-                        Res.string.subs_updated_just_now_version,
-                        state.version.toString(),
-                    )
-                } else {
-                    getString(Res.string.subs_updated_just_now)
+                when {
+                    result.count > 0 -> getString(Res.string.subs_synced_title)
+                    result.failedCount > 0 ->
+                        getString(Res.string.subscription_update_failed)
+                    else -> getString(Res.string.subs_connected_title)
                 }
             val body =
                 buildString {
-                    append(result.message() ?: getString(Res.string.updates_none))
+                    append(result.message().orEmpty())
                     if (result.failedCount > 0 && reason != null) {
-                        append('\n').append(reason)
+                        if (isNotEmpty()) append('\n')
+                        append(reason)
                     }
                 }
-            showMessage(title, body)
+            showMessage(title, body, compact = true)
         }
         is SubscriptionResult.Failure -> {
             val body =
@@ -118,12 +119,13 @@ suspend fun DialogRequests.showSubscriptionUpdateResult(result: SubscriptionResu
                     append(result.message())
                     if (reason != null) append('\n').append(reason)
                 }
-            showMessage(getString(Res.string.subscription_update_failed), body)
+            showMessage(getString(Res.string.subscription_update_failed), body, compact = true)
         }
         SubscriptionResult.Busy ->
             showMessage(
                 getString(Res.string.subs_updating),
                 result.message() ?: getString(Res.string.subscription_busy_retry),
+                compact = true,
             )
     }
 }

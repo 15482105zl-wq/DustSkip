@@ -947,7 +947,10 @@ fun subsUpdatedShortText(
         state.status == SubscriptionRepository.UpdateStatus.Success &&
             System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
     ) {
-        return stringResource(Res.string.subs_updated_just_now)
+        return stringResource(
+            if (state.synced) Res.string.subs_updated_just_now
+            else Res.string.subs_connected_just_now,
+        )
     }
     val zone = ZoneId.systemDefault()
     val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
@@ -957,7 +960,15 @@ fun subsUpdatedShortText(
         } else {
             dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
         }
-    return stringResource(Res.string.subs_updated_at_short, timeText)
+    // 没同步到新版时这里是连接时间，不写“已更新”。
+    return stringResource(
+        if (state.status == SubscriptionRepository.UpdateStatus.Success && state.synced) {
+            Res.string.subs_updated_at_short
+        } else {
+            Res.string.subs_connected_at_short
+        },
+        timeText,
+    )
 }
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
@@ -1006,6 +1017,20 @@ fun subsLastSuccessText(atMillis: Long): String {
     return stringResource(Res.string.subs_last_success, text)
 }
 
+/** Clock/date wording for the last successful connection (no new version synced). */
+@Composable
+fun subsLastConnectedText(atMillis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+    val text =
+        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        }
+    return stringResource(Res.string.subs_last_connected, text)
+}
+
 /**
  * One visible update status line shared by home and the subscription
  * page: updating, updated just now (with rule version), failed with
@@ -1034,19 +1059,27 @@ fun subsUpdateStatusText(
             } else if (
                 System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
             ) {
-                if (state.version > 0) {
-                    stringResource(
-                        Res.string.subs_updated_just_now_version,
-                        state.version.toString(),
-                    )
-                } else {
-                    stringResource(Res.string.subs_updated_just_now)
+                when {
+                    state.synced && state.version > 0 ->
+                        stringResource(
+                            Res.string.subs_updated_just_now_version,
+                            state.version.toString(),
+                        )
+                    state.synced -> stringResource(Res.string.subs_updated_just_now)
+                    state.version > 0 ->
+                        stringResource(
+                            Res.string.subs_connected_latest_version,
+                            state.version.toString(),
+                        )
+                    else -> stringResource(Res.string.subs_connected_just_now)
                 }
-            } else {
+            } else if (state.synced) {
                 subsLastSuccessText(state.atMillis)
+            } else {
+                subsLastConnectedText(state.atMillis)
             }
         SubscriptionRepository.UpdateStatus.Idle ->
-            if (lastSuccessAt > 0L) subsLastSuccessText(lastSuccessAt) else null
+            if (lastSuccessAt > 0L) subsLastConnectedText(lastSuccessAt) else null
     }
 
 /** Whether tapping the status line should retry the update. */

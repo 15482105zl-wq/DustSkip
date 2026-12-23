@@ -1,5 +1,6 @@
 package li.gkd.app.ui.component
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
@@ -9,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +33,7 @@ data class DialogRequest(
     val dismissText: String?,
     val dismissOnRequest: Boolean,
     val error: Boolean,
+    val compact: Boolean = false,
 )
 
 class DialogRequests {
@@ -44,17 +47,20 @@ class DialogRequests {
         title: String,
         text: String,
         confirmText: String? = null,
+        compact: Boolean = false,
     ) =
         showMessage(
             title = title,
             text = AnnotatedString(text),
             confirmText = confirmText,
+            compact = compact,
         )
 
     suspend fun showMessage(
         title: String,
         text: AnnotatedString,
         confirmText: String? = null,
+        compact: Boolean = false,
     ) {
         request(
             DialogRequest(
@@ -64,6 +70,7 @@ class DialogRequests {
                 dismissText = null,
                 dismissOnRequest = true,
                 error = false,
+                compact = compact,
             ),
         )
     }
@@ -114,7 +121,21 @@ class DialogRequests {
         val currentRequest = request
         if (currentRequest != null) {
             GkAlertDialog(
-                title = { Text(text = currentRequest.title) },
+                modifier =
+                    if (currentRequest.compact) Modifier.widthIn(max = 300.dp)
+                    else Modifier,
+                textToButtonsSpacing = if (currentRequest.compact) 10.dp else null,
+                title = {
+                    Text(
+                        text = currentRequest.title,
+                        style =
+                            if (currentRequest.compact) {
+                                MaterialTheme.typography.titleLarge
+                            } else {
+                                MaterialTheme.typography.headlineSmall
+                            },
+                    )
+                },
                 text = {
                     Text(
                         text = currentRequest.text,

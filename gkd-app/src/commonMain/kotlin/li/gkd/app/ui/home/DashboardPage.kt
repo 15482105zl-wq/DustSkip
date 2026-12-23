@@ -1106,7 +1106,18 @@ private fun subsUpdatePart(
                 } else {
                     dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
                 }
-            stringResource(Res.string.home_subs_updated_at, shortName, timeText)
+            stringResource(
+                if (
+                    updateState.status ==
+                        SubscriptionRepository.UpdateStatus.Success && updateState.synced
+                ) {
+                    Res.string.home_subs_updated_at
+                } else {
+                    Res.string.home_subs_connected_at
+                },
+                shortName,
+                timeText,
+            )
         }
     }
 }

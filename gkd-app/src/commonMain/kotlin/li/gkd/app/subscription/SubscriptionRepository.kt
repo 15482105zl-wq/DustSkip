@@ -51,6 +51,8 @@ object SubscriptionRepository {
         val version: Int = 0,
         val failedCount: Int = 0,
         val failure: UpdateFailure = UpdateFailure.None,
+        /** True only when a newer subscription was actually synced down. */
+        val synced: Boolean = false,
     )
 
     val updateState: StateFlow<UpdateState>
@@ -691,6 +693,9 @@ object SubscriptionRepository {
                     var successCount = 0
                     var checkedCount = 0
                     var latestVersion = 0
+                    var addedApps = 0
+                    var addedRules = 0
+                    var diffKnown = true
                     var failureCount = 0
                     var lastFailure: Exception? = null
                     entries
@@ -700,6 +705,14 @@ object SubscriptionRepository {
                                 val subscription = fetchUpdate(entry)
                                 checkedCount++
                                 if (subscription != null) {
+                                    val old = entry.subscription
+                                    if (old == null) {
+                                        diffKnown = false
+                                    } else {
+                                        addedApps += subscription.apps.size - old.apps.size
+                                        addedRules +=
+                                            subscription.appGroups.size - old.appGroups.size
+                                    }
                                     saveLocked(subscription)
                                     successCount++
                                     latestVersion =
@@ -750,6 +763,7 @@ object SubscriptionRepository {
                                     status = UpdateStatus.Success,
                                     atMillis = nowMillis,
                                     version = latestVersion,
+                                    synced = successCount > 0,
                                     failedCount = failureCount,
                                     failure =
                                         if (failureCount > 0) {
@@ -773,6 +787,11 @@ object SubscriptionRepository {
                                 kind = SubscriptionResult.SuccessKind.Refreshed,
                                 count = successCount,
                                 failedCount = failureCount,
+                                version = latestVersion,
+                                addedApps =
+                                    if (diffKnown && addedApps >= 0) addedApps else null,
+                                addedRules =
+                                    if (diffKnown && addedRules >= 0) addedRules else null,
                             )
                         }
                     LogUtils.i("结束检测更新")

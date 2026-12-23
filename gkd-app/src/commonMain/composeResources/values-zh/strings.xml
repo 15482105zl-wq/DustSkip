@@ -1133,7 +1133,7 @@
     <string name="work_mode_privilege_entry">特权服务 ›</string>
     <string name="work_mode_open">前往工作模式页面</string>
     <string name="work_mode_a11y_enough">不用特权服务，开启无障碍就能用</string>
-    <string name="work_mode_default">默认</string>
+    <string name="work_mode_default">默认 · 需要特权服务，跳广告更稳</string>
     <string name="work_mode_title">工作模式</string>
     <string name="home_work_mode_a11y">无障碍模式</string>
     <string name="home_work_mode_a11y_hint">工作模式不懂就不用动，默认就能用</string>
@@ -1575,6 +1575,16 @@
     <string name="home_subs_failed">%1$s · 更新失败</string>
     <string name="subs_updated_at_short">已更新 %1$s</string>
     <string name="subs_update_failed_tap">更新失败 · 点这里重试</string>
+    <string name="subs_synced_title">同步更新成功</string>
+    <string name="subs_connected_title">连接成功</string>
+    <string name="subs_latest_version">已是最新版本 v%1$s</string>
+    <string name="subs_synced_added">已同步到 v%1$s，新增 %2$s 个应用、%3$s 条规则</string>
+    <string name="subs_synced_version">已同步到 v%1$s</string>
+    <string name="subs_connected_just_now">连接成功 · 刚刚</string>
+    <string name="subs_connected_latest_version">连接成功 · 已是最新 v%1$s</string>
+    <string name="subs_connected_at_short">连接成功 %1$s</string>
+    <string name="subs_last_connected">上次连接成功 %1$s</string>
+    <string name="home_subs_connected_at">%1$s · %2$s 连接成功</string>
     <string name="subs_apps_intro">以下应用可手动配置规则</string>
     <string name="speak_legacy_import_failed">旧版勾选的应用没能导入，请重新勾选要朗读的应用</string>
     <string name="keepalive_guide_title">保活引导</string>
