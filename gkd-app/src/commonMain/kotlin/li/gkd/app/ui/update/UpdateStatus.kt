@@ -83,7 +83,7 @@ class UpdateStatus(
         field = MutableStateFlow(false)
     // 设置页副标题用的真实检查状态：没查过不冒充已是最新
     val checkStateFlow: StateFlow<UpdateCheckState>
-        field = MutableStateFlow(UpdateCheckState.Unknown)
+        field = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Unknown)
     private val newVersion = MutableStateFlow<NewVersion?>(null)
     // 手动检查无新版时要弹的当前版本说明：null 不弹，空字符串只显示版本号
     private val currentVersionDesc = MutableStateFlow<String?>(null)
