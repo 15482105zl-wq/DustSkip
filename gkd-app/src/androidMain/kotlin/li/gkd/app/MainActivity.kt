@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -147,6 +148,9 @@ class MainActivity : ComponentActivity() {
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
             CompositionLocalProvider(
                 LocalTopBarWindowInsets provides topBarWindowInsets,
+                // 朗读设置页用 rememberLauncherForActivityResult 申请通知权限，
+                // 宿主必须显式提供，否则进设置页就崩。
+                LocalActivityResultRegistryOwner provides this@MainActivity,
             ) {
                 AppRoot()
             }

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -36,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -240,6 +244,9 @@ fun subsManagePage(
         BottomNavItem.SkipAds,
         pageScrollState::resetScrollAndAwait,
     )
+    val effectiveInterval =
+        SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
+    val currentInterval = UpdateTimeOption.objects.findOption(effectiveInterval)
     return ScaffoldExt(
         navItem = BottomNavItem.SkipAds,
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -252,6 +259,49 @@ fun subsManagePage(
                         scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
                 title = { Text(text = BottomNavItem.SkipAds.label) },
+                actions = {
+                    Box {
+                        TextButton(
+                            onClick = { frequencyExpanded = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text =
+                                    stringResource(Res.string.update_frequency) +
+                                        " · " +
+                                        if (currentInterval == UpdateTimeOption.Pause) {
+                                            stringResource(Res.string.update_auto_paused)
+                                        } else {
+                                            stringResource(currentInterval.labelResource)
+                                        } +
+                                        " ⌄",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = frequencyExpanded,
+                            onDismissRequest = { frequencyExpanded = false },
+                            containerColor = dialogFillColor,
+                        ) {
+                            UpdateTimeOption.objects.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text =
+                                                (if (option.value == effectiveInterval) "✓ " else "") +
+                                                    stringResource(option.labelResource),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    },
+                                    onClick = {
+                                        vm.setUpdateInterval(option.value)
+                                        frequencyExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
             )
         },
     ) { contentPadding ->
@@ -412,68 +462,6 @@ fun subsManagePage(
                     }
                 }
             }
-            item("update-frequency") {
-                Card(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // 已存的旧值（比如删掉的每年）显示时回落到每天。
-                        val effectiveInterval =
-                            SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
-                        val currentInterval =
-                            UpdateTimeOption.objects.findOption(effectiveInterval)
-                        GkSettingItem(
-                            title = stringResource(Res.string.update_frequency),
-                            subtitle =
-                                if (currentInterval == UpdateTimeOption.Pause) {
-                                    stringResource(Res.string.update_auto_paused)
-                                } else {
-                                    stringResource(
-                                        Res.string.update_auto_interval,
-                                        stringResource(currentInterval.labelResource),
-                                    )
-                                },
-                            imageVector =
-                                if (frequencyExpanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
-                            onClick = { frequencyExpanded = !frequencyExpanded },
-                        )
-                        AnimatedVisibility(visible = frequencyExpanded) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                UpdateTimeOption.objects.forEach { option ->
-                                    Row(
-                                        modifier =
-                                            Modifier.fillMaxWidth()
-                                                .clickable {
-                                                    vm.setUpdateInterval(option.value)
-                                                    frequencyExpanded = false
-                                                }
-                                                .padding(
-                                                    horizontal = itemHorizontalPadding,
-                                                    vertical = 12.dp,
-                                                ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(
-                                            selected = option.value == effectiveInterval,
-                                            onClick = null,
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = stringResource(option.labelResource),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             item("advanced") {
                 Card(
                     modifier =
@@ -564,7 +552,7 @@ fun subsManagePage(
                             Modifier.fillMaxWidth()
                                 .padding(
                                     horizontal = itemHorizontalPadding,
-                                    vertical = itemVerticalPadding,
+                                    vertical = 4.dp,
                                 ),
                         shape = MaterialTheme.shapes.large,
                         colors = homeCardColors,
@@ -573,10 +561,11 @@ fun subsManagePage(
                         Row(
                             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             GkIcon(
+                                modifier = Modifier.height(20.dp),
                                 imageVector = Icons.Filled.Search,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 contentDescription = null,
@@ -620,6 +609,18 @@ fun subsManagePage(
                             }
                         }
                     }
+                }
+                item("apps-intro") {
+                    Text(
+                        text = stringResource(Res.string.subs_apps_intro),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier =
+                            Modifier.padding(
+                                horizontal = itemHorizontalPadding,
+                                vertical = 6.dp,
+                            ),
+                    )
                 }
                 if (appListState is Loadable.Loading) {
                     item("apps-loading") { GkLoadingState() }
@@ -727,8 +728,8 @@ private fun SubsRow(
         onClick = onSelect,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(itemVerticalPadding),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -747,7 +748,8 @@ private fun SubsRow(
                 Spacer(modifier = Modifier.width(8.dp))
                 // 开关本身只有 20dp 高，外面包一层 48dp 的点击区。
                 Box(
-                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     GkSwitch(
@@ -778,6 +780,8 @@ private fun SubsRow(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else {
                     Text(
@@ -792,14 +796,16 @@ private fun SubsRow(
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_edit))
                     }
                 }
                 TextButton(
                     onClick = onDelete,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = stringResource(Res.string.action_delete),
@@ -810,7 +816,8 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(
                             text =
@@ -847,7 +854,8 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))
                     }
@@ -862,7 +870,8 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))
                     }

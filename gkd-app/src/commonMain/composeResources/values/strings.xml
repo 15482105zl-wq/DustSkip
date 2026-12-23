@@ -194,7 +194,7 @@
     <string name="app_rules">App rules</string>
     <string name="app_rules_batch_setting_confirmation">Apply “%2$s” to all %1$s selected rule groups?</string>
     <string name="app_rules_view_list">View app rules</string>
-    <string name="app_search_hint">Search app, rule group, category or package name</string>
+    <string name="app_search_hint">Search apps</string>
     <string name="app_sort_filter">Sort and filter apps</string>
     <string name="app_sort_name">By app name</string>
     <string name="app_sort_recent_trigger">By last triggered</string>
@@ -627,7 +627,7 @@
     <string name="restricted_note">If you cannot find it, go back and tap the greyed-out switch once, then come back here</string>
     <string name="restricted_open_details">Open app details</string>
     <string name="restricted_steps">1. Tap “Open app details” below\n2. Tap the ⋮ (three dots) at the top right\n3. Choose “Allow restricted settings” and confirm\n4. Return to this app and tap “Go to enable” again</string>
-    <string name="restricted_title">The switch is greyed out, or it says “Restricted setting”?</string>
+    <string name="restricted_title">Switch greyed out?</string>
     <string name="restricted_settings_permission_description">Access to restricted settings is blocked. Authorize again on the privileged service page.</string>
     <string name="restrictions_description_title">About restrictions</string>
     <string name="restrictions_view">View restrictions</string>
@@ -1563,5 +1563,6 @@
     <string name="subs_failure_parse">rule parsing failed</string>
     <string name="subs_failure_other">check the network and retry</string>
     <string name="subs_last_success">Last successful update %1$s</string>
+    <string name="subs_apps_intro">Apps below can be configured manually</string>
     <string name="speak_legacy_import_failed">Apps checked in the old version could not be imported; please select them again</string>
 </resources>
