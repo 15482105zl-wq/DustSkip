@@ -258,24 +258,6 @@ actual fun SpeakSettingsPage() {
     var dedupe by remember { mutableStateOf(Prefs.dedupe(context)) }
     var skipGroup by remember { mutableStateOf(Prefs.skipGroupSummary(context)) }
     var duckMusic by remember { mutableStateOf(Prefs.duckMusic(context)) }
-    var notificationSwitch by remember { mutableStateOf(Prefs.notificationSwitch(context)) }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            notificationSwitch = true
-            Prefs.setNotificationSwitch(context, true)
-            NotificationSwitch.refresh(context)
-        } else {
-            notificationSwitch = false
-            Prefs.setNotificationSwitch(context, false)
-            Toast.makeText(
-                context,
-                Res.string.speak_notification_switch_no_permission.getSync(),
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
     var dialog by remember { mutableStateOf<String?>(null) }
 
     SpeakScaffold(stringResource(Res.string.speak_settings_title)) { contentPadding ->
@@ -411,26 +393,6 @@ actual fun SpeakSettingsPage() {
             }
             SpeakSectionTitle(stringResource(Res.string.speak_section_other))
             SpeakSettingsCard {
-                SpeakSwitchRow(
-                    title = stringResource(Res.string.speak_notification_switch),
-                    subtitle = stringResource(Res.string.speak_notification_switch_summary),
-                    checked = notificationSwitch,
-                    onCheckedChange = { wantOn ->
-                        if (!wantOn) {
-                            notificationSwitch = false
-                            Prefs.setNotificationSwitch(context, false)
-                            NotificationSwitch.refresh(context)
-                        } else if (NotificationSwitch.hasPermission(context)) {
-                            notificationSwitch = true
-                            Prefs.setNotificationSwitch(context, true)
-                            NotificationSwitch.refresh(context)
-                        } else {
-                            notificationPermissionLauncher.launch(
-                                Manifest.permission.POST_NOTIFICATIONS,
-                            )
-                        }
-                    },
-                )
                 SpeakNavRow(
                     title = stringResource(Res.string.speak_tutorial),
                     subtitle = stringResource(Res.string.speak_tutorial_summary),
@@ -585,6 +547,7 @@ private fun openTtsSettings(context: Context) {
     )
     for (intent in candidates) {
         try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
             return
         } catch (e: Exception) {
@@ -817,8 +780,8 @@ actual fun SpeakTutorialPage() {
                 number = "7",
                 title = stringResource(Res.string.speak_tut7_title),
                 body = stringResource(Res.string.speak_tut7_body),
-                buttonText = stringResource(Res.string.speak_tut3_button),
-                onButton = { mainVm.navigator.navigate(SpeakAppsRoute) },
+                buttonText = null,
+                onButton = null,
             )
             Spacer(Modifier.height(12.dp))
             Text(
@@ -887,9 +850,51 @@ private fun openSpeakAppDetails(context: Context) {
             Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + context.packageName),
-            ),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     } catch (e: Exception) {
-        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+        context.startActivity(
+            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
+}
+
+/** 保活引导里的朗读通知栏开关：原朗读设置那行搬到这里，逻辑不变。 */
+@Composable
+actual fun SpeakNotificationSwitchRow() {
+    val context = LocalContext.current
+    var notificationSwitch by remember { mutableStateOf(Prefs.notificationSwitch(context)) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationSwitch = granted
+        Prefs.setNotificationSwitch(context, granted)
+        if (granted) {
+            NotificationSwitch.refresh(context)
+        } else {
+            Toast.makeText(
+                context,
+                Res.string.speak_notification_switch_no_permission.getSync(),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    SpeakSwitchRow(
+        title = stringResource(Res.string.speak_notification_switch),
+        subtitle = stringResource(Res.string.speak_notification_switch_summary),
+        checked = notificationSwitch,
+        onCheckedChange = { wantOn ->
+            if (!wantOn) {
+                notificationSwitch = false
+                Prefs.setNotificationSwitch(context, false)
+                NotificationSwitch.refresh(context)
+            } else if (NotificationSwitch.hasPermission(context)) {
+                notificationSwitch = true
+                Prefs.setNotificationSwitch(context, true)
+                NotificationSwitch.refresh(context)
+            } else {
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        },
+    )
 }

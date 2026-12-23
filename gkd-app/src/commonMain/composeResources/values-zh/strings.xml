@@ -1559,4 +1559,14 @@
     <string name="subs_last_success">上次成功更新 %1$s</string>
     <string name="subs_apps_intro">以下应用可手动配置规则</string>
     <string name="speak_legacy_import_failed">旧版勾选的应用没能导入，请重新勾选要朗读的应用</string>
+    <string name="keepalive_guide_title">保活引导</string>
+    <string name="keepalive_guide_subtitle">手机老停掉功能？点这里设置</string>
+    <string name="keepalive_guide_body">有些手机会把后台应用停掉，停了就不跳广告、不念了。把下面几处打开，能稳很多。</string>
+    <string name="keepalive_autostart">允许自启动</string>
+    <string name="keepalive_autostart_body">点下面按钮去系统设置，找到 DustSkip 打开自启动。跳不过去的话，在手机设置里搜「自启动」。</string>
+    <string name="keepalive_autostart_button">去打开自启动</string>
+    <string name="keepalive_battery">电池优化</string>
+    <string name="keepalive_battery_body">把 DustSkip 设为不优化/允许后台运行，锁屏和重启后更稳。</string>
+    <string name="keepalive_battery_button">去设置电池优化</string>
+    <string name="skip_advanced_title">跳广告高级</string>
 </resources>

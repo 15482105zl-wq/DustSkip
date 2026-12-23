@@ -283,6 +283,12 @@ fun speakPage(): ScaffoldExt {
                             )
                         }
                     }
+                    SpeakNavRow(
+                        title = stringResource(Res.string.speak_more_settings),
+                        subtitle = stringResource(Res.string.speak_description),
+                        value = "",
+                        onClick = { mainVm.navigator.navigate(SpeakSettingsRoute) },
+                    )
                 }
             }
             Card(
@@ -296,68 +302,13 @@ fun speakPage(): ScaffoldExt {
                     }
                 },
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(itemVerticalPadding),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    GkIcon(
-                        imageVector = GkIcons.PlayArrow,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                        contentDescription = null,
-                    )
-                    Spacer(modifier = Modifier.width(itemHorizontalPadding))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.speak_test),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = stringResource(Res.string.speak_test_sent),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    GkIcon(
-                        imageVector = GkIcons.KeyboardArrowRight,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        contentDescription = null,
-                    )
-                }
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = homeCardColors,
-                border = homeCardBorder,
-                onClick = { mainVm.navigator.navigate(SpeakSettingsRoute) },
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(itemVerticalPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GkIcon(
-                        imageVector = GkIcons.Settings,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                        contentDescription = null,
-                    )
-                    Spacer(modifier = Modifier.width(itemHorizontalPadding))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.speak_more_settings),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = stringResource(Res.string.speak_description),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    GkIcon(
-                        imageVector = GkIcons.KeyboardArrowRight,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        contentDescription = null,
+                    Text(
+                        text = stringResource(Res.string.speak_test),
+                        style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -84,6 +85,7 @@ import li.gkd.app.ui.component.rememberPinnedListScrollState
 import li.gkd.app.ui.component.rememberReorderSession
 import li.gkd.app.ui.component.rememberRuleControlEnvironment
 import li.gkd.app.ui.image.GkAppIcon
+import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.navigation.SubsAppListRoute
 import li.gkd.app.ui.navigation.SubsCategoryRoute
@@ -259,11 +261,50 @@ fun subsManagePage(
                         scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
                 title = { Text(text = BottomNavItem.SkipAds.label) },
-                actions = {
+            )
+        },
+    ) { contentPadding ->
+        LazyColumn(
+            state = lazyListState,
+            modifier =
+                Modifier.padding(contentPadding)
+                    .fillMaxSize()
+                    .then(Modifier.glassBackdrop()),
+        ) {
+            item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
+            item("subs-update-status") {
+                val statusText =
+                    subsUpdateStatusText(subsUpdateState, store.lastSubsUpdateSuccessAt)
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(start = itemHorizontalPadding, end = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val canRetry = subsUpdateCanRetry(subsUpdateState)
+                    Text(
+                        text = statusText.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color =
+                            if (canRetry) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier =
+                            Modifier.weight(1f)
+                                .then(
+                                    if (canRetry && statusText != null) {
+                                        Modifier.clickable {
+                                            enabledItem?.let { refreshSub(it.id) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(vertical = 6.dp),
+                    )
                     Box {
                         TextButton(
                             onClick = { frequencyExpanded = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                         ) {
                             Text(
                                 text =
@@ -301,45 +342,6 @@ fun subsManagePage(
                             }
                         }
                     }
-                },
-            )
-        },
-    ) { contentPadding ->
-        LazyColumn(
-            state = lazyListState,
-            modifier =
-                Modifier.padding(contentPadding)
-                    .fillMaxSize()
-                    .then(Modifier.glassBackdrop()),
-        ) {
-            item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
-            item("subs-update-status") {
-                val statusText =
-                    subsUpdateStatusText(subsUpdateState, store.lastSubsUpdateSuccessAt)
-                if (statusText != null) {
-                    val canRetry = subsUpdateCanRetry(subsUpdateState)
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color =
-                            if (canRetry) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .then(
-                                    if (canRetry) {
-                                        Modifier.clickable {
-                                            enabledItem?.let { refreshSub(it.id) }
-                                        }
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .padding(
-                                    horizontal = itemHorizontalPadding,
-                                    vertical = 6.dp,
-                                ),
-                    )
                 }
             }
             if (loadableState is Loadable.Failure) {
@@ -482,6 +484,12 @@ fun subsManagePage(
                         AnimatedVisibility(visible = advancedExpanded) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 GkSettingItem(
+                                    title = stringResource(Res.string.skip_advanced_title),
+                                    onClick = {
+                                        mainVm.navigator.navigate(AdvancedPageRoute)
+                                    },
+                                )
+                                GkSettingItem(
                                     title = stringResource(Res.string.subscription_add),
                                     onClick = {
                                         vm.scope.launchUi {
@@ -554,7 +562,7 @@ fun subsManagePage(
                                     horizontal = itemHorizontalPadding,
                                     vertical = 4.dp,
                                 ),
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(28.dp),
                         colors = homeCardColors,
                         border = homeCardBorder,
                     ) {

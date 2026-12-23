@@ -22,3 +22,5 @@ private fun SpeakUnsupportedPage() {
 @Composable actual fun SpeakSettingsPage() = SpeakUnsupportedPage()
 
 @Composable actual fun SpeakTutorialPage() = SpeakUnsupportedPage()
+
+@Composable actual fun SpeakNotificationSwitchRow() {}

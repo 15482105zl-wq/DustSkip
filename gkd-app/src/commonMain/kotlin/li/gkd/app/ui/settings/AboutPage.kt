@@ -45,6 +45,11 @@ import li.gkd.app.ui.component.GlassShapeSmall
 import li.gkd.app.ui.component.GlassSurface
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.glassBackdrop
+import li.gkd.app.ui.page.GkBackupDialogs
+import li.gkd.app.ui.page.BackupDialog
+import li.gkd.app.ui.home.shareAppBackup
+import li.gkd.app.ui.home.saveAppBackup
+import li.gkd.app.ui.home.importAppBackup
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.CrashReportRoute
 import li.gkd.app.ui.navigation.PrivacyInfoRoute
@@ -64,6 +69,16 @@ fun AboutPage() {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
     val vm = viewModel { AboutViewModel() }
+    val advancedVm = viewModel { AdvancedViewModel() }
+    val backupDialog by advancedVm.backupDialog.collectAsStateWithLifecycle()
+    GkBackupDialogs(
+        dialog = backupDialog,
+        onDismiss = { advancedVm.setBackupDialog(null) },
+        onExport = { advancedVm.setBackupDialog(BackupDialog.Export) },
+        onImport = host::importAppBackup,
+        onShare = host::shareAppBackup,
+        onSaveDownloads = host::saveAppBackup,
+    )
     val showVersionInfoDialog by vm.showVersionInfoDialog.collectAsStateWithLifecycle()
     val showShareAppDialog by vm.showShareAppDialog.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -155,6 +170,20 @@ fun AboutPage() {
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
+            AboutCard {
+                GkSettingItem(
+                    title = stringResource(Res.string.backup_restore),
+                    subtitle = stringResource(Res.string.backup_restore_description),
+                    onClick = { advancedVm.setBackupDialog(BackupDialog.Main) },
+                )
+            }
+            AboutCard {
+                GkSettingItem(
+                    title = stringResource(Res.string.logs_export),
+                    imageVector = GkIcons.Share,
+                    onClick = { mainVm.shareLog.show() },
+                )
+            }
             AboutCard {
                 GkSettingItem(
                     imageVector = null,

@@ -1565,4 +1565,14 @@
     <string name="subs_last_success">Last successful update %1$s</string>
     <string name="subs_apps_intro">Apps below can be configured manually</string>
     <string name="speak_legacy_import_failed">Apps checked in the old version could not be imported; please select them again</string>
+    <string name="keepalive_guide_title">Keep-alive guide</string>
+    <string name="keepalive_guide_subtitle">Phone keeps stopping features? Set it up here</string>
+    <string name="keepalive_guide_body">Some phones stop background apps, and then ad skipping and reading stop too. Turn on the items below for much better stability.</string>
+    <string name="keepalive_autostart">Allow auto-start</string>
+    <string name="keepalive_autostart_body">Tap below to open system settings and allow DustSkip to auto-start. If it does not open, search for auto-start in phone settings.</string>
+    <string name="keepalive_autostart_button">Open auto-start settings</string>
+    <string name="keepalive_battery">Battery optimization</string>
+    <string name="keepalive_battery_body">Set DustSkip to not optimized / allow background running for better stability after lock screen and restart.</string>
+    <string name="keepalive_battery_button">Open battery settings</string>
+    <string name="skip_advanced_title">Skip-ads advanced</string>
 </resources>

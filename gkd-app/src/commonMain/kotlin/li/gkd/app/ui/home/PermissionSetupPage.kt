@@ -237,8 +237,6 @@ fun PermissionSetupPage() {
             // 自启动卡：只做引导，不编号、不计入权限数量和进度条、不显示打勾，
             // 应用读不到这个开关。
             SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
-            // 保活引导含后台隐藏：跟自启动一样不编号、不计入权限数量。
-            SetupHideFromRecentsCard()
             GkPageBottomSpace()
         }
     }
@@ -474,41 +472,3 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
 }
 
 
-/** 后台隐藏卡：保活引导的一部分，开关与高级页同一个设置。 */
-@Composable
-private fun SetupHideFromRecentsCard() {
-    val mainVm = MainViewModel.requireCurrent()
-    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = homeCardColors,
-        border = homeCardBorder,
-    ) {
-        GkTextSwitch(
-            title = stringResource(Res.string.hide_from_recents),
-            subtitle = stringResource(Res.string.hide_from_recents_description),
-            checked = store.excludeFromRecents,
-            onCheckedChange = { enabled ->
-                scope.launchUi {
-                    if (
-                        !enabled ||
-                            mainVm.dialogRequests.confirm(
-                                title = getString(Res.string.hide_from_recents),
-                                text =
-                                    getString(Res.string.hide_from_recents_description) +
-                                        "\n\n" +
-                                        getString(Res.string.hide_from_recents_warning),
-                                confirmText = getString(Res.string.action_continue),
-                            )
-                    ) {
-                        SettingsRepository.updateSettings {
-                            it.copy(excludeFromRecents = enabled)
-                        }
-                    }
-                }
-            },
-        )
-    }
-}

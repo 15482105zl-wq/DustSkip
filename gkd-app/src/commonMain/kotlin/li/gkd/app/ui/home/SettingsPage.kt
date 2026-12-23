@@ -95,25 +95,11 @@ fun settingsPage(
                         option = DarkThemeOption.objects.findOption(selectedTheme),
                         onOptionChange = { interfaceVm.setTheme(it.value) },
                     )
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
                     GkTextMenu(
                         title = stringResource(Res.string.settings_language),
                         option = LanguageOption.objects.findOption(selectedLanguage),
                         onOptionChange = { interfaceVm.setLanguage(it.value) },
                     )
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
                     if (mainVm.updateStatus != null) {
                         Row(
                             modifier =
@@ -132,26 +118,6 @@ fun settingsPage(
                             GkRotatingLoadingIcon(loading = checkingUpdate)
                         }
                     }
-                    GkSettingItem(
-                        title = stringResource(Res.string.logs_export),
-                        imageVector = GkIcons.Share,
-                        onClick = {
-                            mainVm.shareLog.show()
-                        },
-                    )
-                    GkSettingItem(
-                        title = stringResource(Res.string.advanced_settings),
-                        onClick = {
-                            mainVm.navigator.navigate(AdvancedPageRoute)
-                        },
-                    )
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
                     GkSettingItem(
                         title = stringResource(Res.string.official_website),
                         onClick = {

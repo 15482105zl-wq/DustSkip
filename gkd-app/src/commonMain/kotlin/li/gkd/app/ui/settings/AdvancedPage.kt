@@ -105,7 +105,7 @@ fun AdvancedPage() {
                         onClick = mainVm.navigator::pop,
                     )
                 },
-                title = { Text(text = stringResource(Res.string.advanced_settings)) },
+                title = { Text(text = stringResource(Res.string.skip_advanced_title)) },
             )
         },
     ) { contentPadding ->
@@ -116,15 +116,7 @@ fun AdvancedPage() {
                     .padding(contentPadding)
                     .verticalScroll(rememberScrollState()),
         ) {
-            AdvancedSectionTitle(
-                stringResource(Res.string.advanced_troubleshooting),
-                showTop = false,
-            )
-            GkSettingItem(
-                title = stringResource(Res.string.advanced_logs_diagnostics),
-                onClick = { mainVm.navigator.navigate(MatchDebugRoute) },
-            )
-            AdvancedSectionTitle(stringResource(Res.string.settings_general))
+            AdvancedSectionTitle(stringResource(Res.string.settings_general), showTop = false)
             GkSettingItem(
                 title = stringResource(Res.string.action_toast),
                 subtitle =
@@ -186,26 +178,6 @@ fun AdvancedPage() {
                 subtitleMaxLines = 1,
                 subtitleOverflow = TextOverflow.Ellipsis,
                 onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
-            )
-            GkTextSwitch(
-                title = stringResource(Res.string.hide_from_recents),
-                checked = store.excludeFromRecents,
-                onCheckedChange = ::setExcludeFromRecents,
-            )
-            // 常驻通知开关：保活页删了之后全应用只剩“部分禁用”能把它打开、
-            // 却没有任何地方能关掉；恢复到高级页。
-            GkTextSwitch(
-                title = stringResource(Res.string.persistent_notification),
-                subtitle = stringResource(Res.string.status_statistics_description),
-                checked = store.enableStatusService,
-                onCheckedChange = host::setStatusServiceEnabled,
-            )
-            GkSettingItem(
-                title = stringResource(Res.string.backup_restore),
-                subtitle = stringResource(Res.string.backup_restore_description),
-                onClick = {
-                    vm.setBackupDialog(BackupDialog.Main)
-                },
             )
             GkTextSwitch(
                 title = stringResource(Res.string.service_partial_disable),

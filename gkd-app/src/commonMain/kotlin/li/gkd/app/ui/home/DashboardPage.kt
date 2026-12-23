@@ -306,10 +306,24 @@ fun dashboardPage(
                 actions = {
                     TextButton(
                         onClick = { SystemActionFeedback.openExternal(AppLinks.OfficialSite) },
+                        modifier = Modifier.padding(end = 12.dp),
                     ) {
                         Text(
                             text = stringResource(Res.string.official_website),
-                            color = MaterialTheme.colorScheme.primary,
+                            style =
+                                TextStyle(
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    brush =
+                                        Brush.horizontalGradient(
+                                            if (LocalDarkTheme.current) {
+                                                listOf(Color(0xFF86EFAC), Color(0xFF4ADE80))
+                                            } else {
+                                                listOf(Color(0xFF166534), Color(0xFF14532D))
+                                            },
+                                        ),
+                                ),
                         )
                     }
                 },
@@ -363,9 +377,9 @@ fun dashboardPage(
             // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
             val mainCardHeight = 104.dp + 64.dp * fontScale
             val rowMinHeight = 72.dp
-            var gapTop = 14.dp
-            var gapMiddle = 20.dp
-            var gapBottom = 16.dp
+            var gapTop = 10.dp
+            var gapMiddle = 12.dp
+            var gapBottom = 12.dp
             var showWorkHint = automatorMode == AutomatorMode.A11y
             fun totalHeight(): Dp =
                 optionalHeight +
@@ -374,6 +388,8 @@ fun dashboardPage(
                     gapMiddle +
                     (rowMinHeight * 3 + 2.dp) +
                     gapBottom +
+                    76.dp +
+                    12.dp +
                     40.dp +
                     (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
@@ -389,12 +405,9 @@ fun dashboardPage(
             val scrollable = !fits()
             // 多出来的高度平均分成三份空隙，不拉高块、不在下面留整块空白。
             if (!scrollable) {
-                val extra = (availHeight - totalHeight()) / 3
-                if (extra > 0.dp) {
-                    gapTop += extra
-                    gapMiddle += extra
-                    gapBottom += extra
-                }
+                // 卡片拉近：多余高度只给顶部一点，不再把卡片撑远。
+                val extra = availHeight - totalHeight()
+                if (extra > 0.dp) gapTop += minOf(extra, 18.dp)
             }
 
             val content: @Composable () -> Unit = {
@@ -581,6 +594,44 @@ fun dashboardPage(
                             )
                         }
                         Spacer(Modifier.height(gapBottom))
+                        var showKeepAlive by remember { mutableStateOf(false) }
+                        if (showKeepAlive) {
+                            KeepAliveGuideDialog(onDismiss = { showKeepAlive = false })
+                        }
+                        Card(
+                            modifier =
+                                Modifier.fillMaxWidth().clickable { showKeepAlive = true },
+                            shape = MaterialTheme.shapes.large,
+                            colors = homeCardColors,
+                            border = homeCardBorder,
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(Res.string.keepalive_guide_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.keepalive_guide_subtitle,
+                                            ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 20.sp,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
                         // 两个小胶囊 + 工作模式小字，左对齐。
                         HomeEntrance(index = 2, play = playEntrance) {
                             Column {
