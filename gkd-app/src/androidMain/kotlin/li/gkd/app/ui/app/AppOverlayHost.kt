@@ -101,7 +101,7 @@ private fun A11yKilledNotice(mainVm: MainViewModel) {
                 text =
                     if (switched) Res.string.a11y_killed_switched.getSync()
                     else Res.string.a11y_killed_not_switched.getSync(),
-                confirmText = Res.string.work_mode_open.getSync(),
+                confirmText = Res.string.a11y_killed_go_work_mode.getSync(),
                 dismissText = Res.string.action_understood.getSync(),
             )
         if (goWorkMode) mainVm.navigator.navigate(WorkModeRoute)

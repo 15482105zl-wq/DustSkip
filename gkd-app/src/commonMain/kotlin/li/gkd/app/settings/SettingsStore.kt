@@ -68,8 +68,8 @@ data class SettingsStore(
     val enablePrivilegedA11y: Boolean? = null,
     // Last successful subscription update check (epoch millis, 0 = never).
     val lastSubsUpdateSuccessAt: Long = 0L,
-    // 无障碍被外部（手机安全中心等）关闭的计数与最近一次时间戳；
-    // 60 秒内累计 2 次认定被系统反复关闭。状态落盘，重启后首页状态行仍对。
+    // 无障碍被系统清空的次数与最近一次时间戳（按 settings dump 最后写入者判断，
+    // 第一次就处理）。状态落盘，重启后首页状态行仍对。
     val a11yExternalCloseCount: Int = 0,
     val a11yExternalCloseLastAt: Long = 0L,
     val a11yKilledBySystem: Boolean = false,

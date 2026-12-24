@@ -33,6 +33,7 @@ import li.gkd.app.ui.app.showAccessRestrictedSettingsDialog
 import li.gkd.app.ui.share.launchUi
 import li.gkd.app.util.ToastUtils
 import li.gkd.app.util.componentName
+import li.gkd.app.util.dump
 import li.gkd.app.util.launchLogged
 import li.songe.codeorigin.CallSite
 
@@ -140,6 +141,7 @@ private suspend fun startA11yService() {
 fun switchAutomatorService(@CallSite loc: String = "") =
     launchServiceControl(loc = loc) {
         if (A11yService.isRunning.value || uiAutomationFlow.value != null) {
+            markOwnA11yClose()
             updateEnableAutomator(false)
             A11yService.instance?.shutdown()
             uiAutomationFlow.value?.shutdown()
@@ -159,36 +161,38 @@ fun switchAutomatorService(@CallSite loc: String = "") =
         CompanionServiceController.update()
     }
 
-private const val A11Y_EXTERNAL_CLOSE_WINDOW = 60_000L
+private const val A11Y_OWN_CLOSE_WINDOW = 3_000L
 
-/**
- * 无障碍被外部关闭（不是我们自己发起、用户也没在软件里点关）时记一次。
- * 60 秒内累计 2 次认定被系统反复关闭：停止自动重开（fixA11yService 直接返回），
- * 自动化可用就切到自动化模式，提示只弹一次（高级页可重置）。
- * 不按具体包名判断，其他品牌的类似行为同样适用。返回是否已认定被系统关闭。
- */
-fun onA11yExternalClose(): Boolean {
+@Volatile private var lastOwnA11yCloseAt = 0L
+
+/** switchAutomatorService 关闭路径打点，3 秒内的销毁算我们自己关的。 */
+fun markOwnA11yClose() {
+    lastOwnA11yCloseAt = System.currentTimeMillis()
+}
+
+private fun readEnabledA11yLastWriter(): String? {
+    val service = checkNotNull(android.os.ServiceManager.getService("settings"))
     val now = System.currentTimeMillis()
-    val current = settings.value
-    val count =
-        if (now - current.a11yExternalCloseLastAt <= A11Y_EXTERNAL_CLOSE_WINDOW) {
-            current.a11yExternalCloseCount + 1
-        } else {
-            1
+    val records =
+        service.dump { reader ->
+            li.gkd.app.matching.diagnostics.parseAccessibilitySettingsDump(
+                reader.lineSequence(),
+                now,
+                now,
+                "a11y-destroyed",
+            )
         }
-    val killed = count >= 2
-    LogUtils.i("onA11yExternalClose count=$count killed=$killed")
-    if (!killed) {
-        SettingsRepository.updateSettings {
-            it.copy(a11yExternalCloseCount = count, a11yExternalCloseLastAt = now)
-        }
-        return false
-    }
+    val matches = records.filter { it.name == "enabled_accessibility_services" }
+    return (matches.firstOrNull { it.userId == 0 } ?: matches.firstOrNull())?.sourcePackage
+}
+
+private fun onA11yKilledBySystem(sourcePackage: String?) {
+    LogUtils.i("onA11yKilledBySystem source=$sourcePackage")
     val automationAvailable = privilegeContextFlow.value != null
     SettingsRepository.updateSettings {
         it.copy(
-            a11yExternalCloseCount = count,
-            a11yExternalCloseLastAt = now,
+            a11yExternalCloseCount = it.a11yExternalCloseCount + 1,
+            a11yExternalCloseLastAt = System.currentTimeMillis(),
             a11yKilledBySystem = true,
             a11yKilledNoticePending = !it.a11yKilledNoticeShown,
             a11yKilledNoticeSwitched = automationAvailable,
@@ -201,7 +205,39 @@ fun onA11yExternalClose(): Boolean {
         AutomationService.tryConnect()
     }
     CompanionServiceController.update()
-    return true
+}
+
+/**
+ * 无障碍销毁且不是 replacement/temp 时，在 updateEnableAutomator(false) 之前判断：
+ * 最近 3 秒内软件自己点过关闭，或最后写入者是系统设置/我们自己，按原逻辑处理；
+ * 最后写入者是其他包（安全中心等）或读不到，第一次就按被系统清空处理：
+ * 停止自动重开（fixA11yService 直接返回），自动化可用自动切换，提示只弹一次。
+ * 不按具体包名写死，其他品牌的类似行为同样适用。
+ */
+fun onA11yDestroyedCheckExternal() {
+    if (System.currentTimeMillis() - lastOwnA11yCloseAt <= A11Y_OWN_CLOSE_WINDOW) {
+        ToastUtils.show(Res.string.a11y_stopped.getSync())
+        updateEnableAutomator(false)
+        return
+    }
+    appScope.launchLogged(Dispatchers.IO) {
+        val source =
+            try {
+                readEnabledA11yLastWriter()
+            } catch (e: Exception) {
+                LogUtils.e("read settings dump failed", e)
+                null
+            }
+        withContext(Dispatchers.Main) {
+            if (source == "com.android.settings" || source == app.packageName) {
+                // 用户在系统里自己关的，或我们自己写的名单，按原逻辑处理。
+                ToastUtils.show(Res.string.a11y_stopped.getSync())
+                updateEnableAutomator(false)
+            } else {
+                onA11yKilledBySystem(source)
+            }
+        }
+    }
 }
 
 /** 无障碍成功连上并稳定存活后清掉被系统关闭状态，状态行不永远卡住。 */
