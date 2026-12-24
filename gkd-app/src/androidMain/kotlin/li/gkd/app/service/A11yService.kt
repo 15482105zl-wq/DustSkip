@@ -164,6 +164,16 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             if (!replacementRequested) {
                 if (tempShutdownFlag) {
                     ToastUtils.show(Res.string.a11y_partially_disabled.getSync())
+                } else if (
+                    ownsState && SettingsRepository.settings.value.enableAutomator
+                ) {
+                    // 不是我们自己关的、用户也没在软件里点关：记一次被外部关闭。
+                    // 已认定被系统反复关闭时由 onA11yExternalClose 切模式/弹提示，
+                    // 不再弹“无障碍已关闭”。
+                    if (!onA11yExternalClose()) {
+                        ToastUtils.show(Res.string.a11y_stopped.getSync())
+                        updateEnableAutomator(false)
+                    }
                 } else {
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
                     if (ownsState) updateEnableAutomator(false)
@@ -240,6 +250,11 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         instanceFlow.value = this
         isRunning.value = true
         updateEnableAutomator(true)
+        // 成功连上并稳定存活 60 秒，清掉被系统关闭状态。
+        scope.launch {
+            delay(60_000)
+            if (connected && instance === this@A11yService) onA11yStable()
+        }
         StatusService.autoStart()
         attachKeepAliveOverlay()
         ToastUtils.show(Res.string.a11y_started.getSync())

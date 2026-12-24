@@ -215,7 +215,8 @@ fun dashboardPage(
     val serviceSubtitleRes = platform.subtitle(store)
     val serviceSubtitle = stringResource(serviceSubtitleRes)
     val serviceWarning =
-        serviceSubtitleRes == Res.string.a11y_fault ||
+        serviceSubtitleRes == Res.string.a11y_killed_by_system ||
+            serviceSubtitleRes == Res.string.a11y_fault ||
             serviceSubtitleRes == Res.string.a11y_unauthorized ||
             serviceSubtitleRes == Res.string.a11y_partially_disabled ||
             serviceSubtitleRes == Res.string.automation_unauthorized ||

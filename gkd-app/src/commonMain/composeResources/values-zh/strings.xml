@@ -78,6 +78,12 @@
     <string name="a11y_switching_notice">跳广告服务切换中</string>
     <string name="work_mode_touch_optimization_desc">特权服务连上时使用触摸优化版无障碍，减少触摸卡顿；关闭时固定使用普通版</string>
     <string name="a11y_stopped">无障碍已关闭</string>
+    <string name="a11y_killed_by_system">无障碍被系统关闭</string>
+    <string name="a11y_killed_switched">你的手机的安全中心会自动关闭无障碍，已为你切换到自动化模式。</string>
+    <string name="a11y_killed_not_switched">你的手机的安全中心会自动关闭无障碍，请在手机管家或安全中心里放行 DustSkip，或使用自动化模式。</string>
+    <string name="a11y_killed_reset">重置无障碍被关闭提示</string>
+    <string name="a11y_killed_reset_desc">下次无障碍再被系统反复关闭时重新弹出提示</string>
+    <string name="a11y_killed_reset_done">已重置</string>
     <string name="a11y_not_running">无障碍未运行</string>
     <string name="a11y_touch_stutter">短暂触摸卡顿</string>
     <string name="a11y_unauthorized">无障碍未授权</string>

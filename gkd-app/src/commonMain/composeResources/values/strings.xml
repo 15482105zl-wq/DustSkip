@@ -78,6 +78,12 @@
     <string name="a11y_switching_notice">Skip-ads service switching</string>
     <string name="work_mode_touch_optimization_desc">Use the touch-optimized accessibility service when the privilege service is connected; off keeps the standard service</string>
     <string name="a11y_stopped">Accessibility stopped</string>
+    <string name="a11y_killed_by_system">Accessibility turned off by system</string>
+    <string name="a11y_killed_switched">Your phone\'s security center keeps turning accessibility off. Switched to automation mode for you.</string>
+    <string name="a11y_killed_not_switched">Your phone\'s security center keeps turning accessibility off. Allow DustSkip in your phone manager or security center, or use automation mode.</string>
+    <string name="a11y_killed_reset">Reset accessibility turned-off notice</string>
+    <string name="a11y_killed_reset_desc">Show the notice again next time the system keeps turning accessibility off</string>
+    <string name="a11y_killed_reset_done">Reset done</string>
     <string name="a11y_not_running">Accessibility is not running</string>
     <string name="a11y_touch_stutter">Brief touch input interruption</string>
     <string name="a11y_unauthorized">Accessibility not authorized</string>

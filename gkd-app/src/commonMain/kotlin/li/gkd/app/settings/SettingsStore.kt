@@ -68,6 +68,16 @@ data class SettingsStore(
     val enablePrivilegedA11y: Boolean? = null,
     // Last successful subscription update check (epoch millis, 0 = never).
     val lastSubsUpdateSuccessAt: Long = 0L,
+    // 无障碍被外部（手机安全中心等）关闭的计数与最近一次时间戳；
+    // 60 秒内累计 2 次认定被系统反复关闭。状态落盘，重启后首页状态行仍对。
+    val a11yExternalCloseCount: Int = 0,
+    val a11yExternalCloseLastAt: Long = 0L,
+    val a11yKilledBySystem: Boolean = false,
+    // 提示每次安装只弹一次（高级页可重置）；pending 表示已触发但还没弹出来，
+    // 应用不在前台时先记下，下次打开再弹。
+    val a11yKilledNoticeShown: Boolean = false,
+    val a11yKilledNoticePending: Boolean = false,
+    val a11yKilledNoticeSwitched: Boolean = false,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

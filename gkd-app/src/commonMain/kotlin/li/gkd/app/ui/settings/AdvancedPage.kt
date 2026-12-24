@@ -49,6 +49,7 @@ import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.setStatusServiceEnabled
 import li.gkd.app.ui.share.launchUi
+import li.gkd.app.util.ToastUtils
 import li.gkd.app.ui.style.titleItemPadding
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -194,6 +195,19 @@ fun AdvancedPage() {
                 title = stringResource(Res.string.match_debug_collect),
                 subtitle = stringResource(Res.string.match_debug_intro),
                 onClick = { mainVm.navigator.navigate(MatchDebugRoute) },
+            )
+            GkSettingItem(
+                title = stringResource(Res.string.a11y_killed_reset),
+                subtitle = stringResource(Res.string.a11y_killed_reset_desc),
+                onClick = {
+                    SettingsRepository.updateSettings {
+                        it.copy(
+                            a11yKilledNoticeShown = false,
+                            a11yKilledNoticePending = false,
+                        )
+                    }
+                    ToastUtils.show(Res.string.a11y_killed_reset_done.getSync())
+                },
             )
             GkTextSwitch(
                 title = stringResource(Res.string.service_partial_disable),
