@@ -107,7 +107,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           cp "dustskip-${TAG}.apk" update/dustskip.apk
-          git add update/index.json update/dustskip.apk
+          git add update/index.json && git add -f update/dustskip.apk
           git commit -m "update/index.json 升到 ${TAG}（${version_name}）"
           git push origin main
           curl -s "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/update/index.json"
