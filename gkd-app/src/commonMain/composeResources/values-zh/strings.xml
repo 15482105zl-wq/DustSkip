@@ -506,6 +506,8 @@
     <string name="loading_progress">加载中...</string>
     <string name="logs_export">导出日志</string>
     <string name="logs_share_file">分享日志文件</string>
+    <string name="logs_export_privacy_notice">日志里包含已安装应用名单和最近使用记录，请只发给你信任的人。</string>
+    <string name="logs_export_continue">继续导出</string>
     <string name="logs_title">日志</string>
     <string name="mode_switch">切换模式</string>
     <string name="more_actions">更多操作</string>

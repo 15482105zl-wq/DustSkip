@@ -143,7 +143,7 @@
         <!-- 朗读自己的开机/更新恢复，不缠跳广告与防骚扰的开机逻辑。 -->
         <receiver
             android:name="com.dustan.skipread.speak.BootReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

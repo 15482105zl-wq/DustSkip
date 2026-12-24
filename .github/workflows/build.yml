@@ -40,7 +40,7 @@ jobs:
           printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > ${{ github.workspace }}/skipread.jks
           keytool -list -keystore ${{ github.workspace }}/skipread.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" | head -5
 
-      - run: ./gradlew :gkd-app:testAndroidHostTest --tests "com.dustan.skipread.speak.LogicTest"
+      - run: ./gradlew :gkd-app:testAndroidHostTest --tests "com.dustan.skipread.speak.LogicTest" --tests "li.gkd.app.a11y.A11yCloseDecisionTest"
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:

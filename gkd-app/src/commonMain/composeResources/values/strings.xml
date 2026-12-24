@@ -506,6 +506,8 @@
     <string name="loading_progress">Loading…</string>
     <string name="logs_export">Export logs</string>
     <string name="logs_share_file">Share log file</string>
+    <string name="logs_export_privacy_notice">Logs contain your installed app list and recent usage records. Only send them to people you trust.</string>
+    <string name="logs_export_continue">Continue exporting</string>
     <string name="logs_title">Logs</string>
     <string name="mode_switch">Switch mode</string>
     <string name="more_actions">More actions</string>
