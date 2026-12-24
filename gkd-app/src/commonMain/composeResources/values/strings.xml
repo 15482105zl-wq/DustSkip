@@ -355,6 +355,7 @@
     <string name="download_complete">Download complete</string>
     <string name="download_directory_create_failed">Failed to create download directory</string>
     <string name="download_failed">Download failed</string>
+    <string name="download_failed_description">Check your network and try again</string>
     <string name="download_file_create_failed">Failed to create download file</string>
     <string name="download_file_open_failed">Failed to open downloaded file</string>
     <string name="edit_discard">Discard edits</string>

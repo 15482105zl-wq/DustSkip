@@ -173,8 +173,8 @@ class UpdateStatus(
                     }
                     return@launch
                 }
-                val url = AppLinks.StableUpdate
-                val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
+                val (url, result) =
+                    withContext(Dispatchers.IO) { UpdateClient.fetchLatest(AppLinks.StableUpdateUrls) }
                 if (!manual) {
                     // 查成功才记时间；断网没查成不记，下次切回前台重试。
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
@@ -214,9 +214,12 @@ class UpdateStatus(
         }
     }
 
+    private var lastDownloadVersion: NewVersion? = null
+
     private fun startDownload(version: NewVersion) {
         if (installState.value is UpdateInstallState.Active) return
         if (downloadJob?.isActive == true) return
+        lastDownloadVersion = version
         newVersion.value = null
         downloadStatus.value = UpdateDownloadState.Loading(0f)
         downloaded = null
@@ -228,11 +231,13 @@ class UpdateStatus(
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
                     val transfer = currentCoroutineContext()
-                    UpdateClient.download(
-                        URI(versionUrl).resolve(version.downloadUrl).toString(),
-                        file,
-                        version.fileSize,
-                    ) {
+                    // 国内备用地址优先，GitHub 直连兜底；任一失败自动换下一个
+                    val urls =
+                        listOfNotNull(
+                            version.mirrorDownloadUrl,
+                            URI(versionUrl).resolve(version.downloadUrl).toString(),
+                        )
+                    UpdateClient.downloadAny(urls, file, version.fileSize) {
                         if (transfer.isActive)
                             downloadStatus.value = UpdateDownloadState.Loading(it.coerceIn(0f, 1f))
                     }
@@ -421,6 +426,7 @@ class UpdateStatus(
                     UpdateDownloadState.Failure(Exception(Res.string.download_abort.getSync()))
             },
             onDismissDownload = { downloadStatus.value = null },
+            onRetryDownload = { lastDownloadVersion?.let(::startDownload) },
             installCapability = capability,
             installState = installation,
             downloadedVersion = downloadedVersion?.versionName,

@@ -56,6 +56,7 @@ fun GkUpgradeDialogs(
     onSnooze: () -> Unit,
     onCancelDownload: () -> Unit,
     onDismissDownload: () -> Unit,
+    onRetryDownload: () -> Unit = {},
     onInstall: () -> Unit,
     installCapability: PackageInstallCapability,
     installState: UpdateInstallState,
@@ -119,15 +120,13 @@ fun GkUpgradeDialogs(
                 GkAlertDialog(
                     title = { Text(text = stringResource(Res.string.download_failed)) },
                     text = {
-                        Text(
-                            text =
-                                downloadStatusVal.exception.let {
-                                    it.message ?: it.toString()
-                                },
-                        )
+                        Text(text = stringResource(Res.string.download_failed_description))
                     },
                     onDismissRequest = { onDismissDownload() },
                     confirmButton = {
+                        TextButton(onClick = onRetryDownload) {
+                            Text(text = stringResource(Res.string.action_retry))
+                        }
                         TextButton(
                             onClick = {
                                 onDismissDownload()

@@ -190,6 +190,11 @@ fun AdvancedPage() {
                 title = stringResource(Res.string.snapshot_settings),
                 onClick = { mainVm.navigator.navigate(SnapshotSettingsRoute) },
             )
+            GkSettingItem(
+                title = stringResource(Res.string.match_debug_collect),
+                subtitle = stringResource(Res.string.match_debug_intro),
+                onClick = { mainVm.navigator.navigate(MatchDebugRoute) },
+            )
             GkTextSwitch(
                 title = stringResource(Res.string.service_partial_disable),
                 checked = store.enableBlockA11yAppList,

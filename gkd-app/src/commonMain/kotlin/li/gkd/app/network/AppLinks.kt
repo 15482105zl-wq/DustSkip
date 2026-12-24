@@ -9,6 +9,16 @@ object AppLinks {
     const val PrivilegeRepository = "$Github/priv-kit/priv-kit"
     const val WebView2Download = "https://developer.microsoft.com/microsoft-edge/webview2/"
     const val StableUpdate = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json"
+
+    // 更新清单多地址：各 CDN 边缘缓存刷新有先后，全部查一遍取版本号最高的，
+    // 免得某一台边缘还是旧清单就查不出新版
+    val StableUpdateUrls =
+        listOf(
+            StableUpdate,
+            "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json",
+            "https://gcore.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json",
+            "https://cdn.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json",
+        )
     const val DocConfig = "https://registry.npmmirror.com/@gkd-kit/docs/latest/files/_config.json"
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =
