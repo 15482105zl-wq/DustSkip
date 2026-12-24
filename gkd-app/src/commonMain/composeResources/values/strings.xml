@@ -82,6 +82,12 @@
     <string name="a11y_killed_switched">Your phone\'s security center keeps turning accessibility off. Switched to automation mode for you.</string>
     <string name="a11y_killed_not_switched">Your phone\'s security center keeps turning accessibility off. Use automation mode, or allow DustSkip in your phone manager and security center.</string>
     <string name="a11y_killed_go_work_mode">Go to working mode</string>
+    <string name="a11y_killed_other_switched">Another app (%1$s) changed the accessibility settings and accessibility was turned off. Switched to automation mode for you.</string>
+    <string name="a11y_killed_other_not_switched">Another app (%1$s) changed the accessibility settings and accessibility was turned off. Use automation mode, or allow DustSkip in your phone manager and security center.</string>
+    <string name="a11y_killed_unknown_switched">Another app changed the accessibility settings and accessibility was turned off. Switched to automation mode for you.</string>
+    <string name="a11y_killed_unknown_not_switched">Another app changed the accessibility settings and accessibility was turned off. Use automation mode, or allow DustSkip in your phone manager and security center.</string>
+    <string name="a11y_killed_last_changer">Last changed by: %1$s</string>
+    <string name="a11y_killed_last_changer_unknown">Last changed by: unknown</string>
     <string name="a11y_killed_reset">Reset accessibility turned-off notice</string>
     <string name="a11y_killed_reset_desc">Show the notice again next time the system keeps turning accessibility off</string>
     <string name="a11y_killed_reset_done">Reset done</string>

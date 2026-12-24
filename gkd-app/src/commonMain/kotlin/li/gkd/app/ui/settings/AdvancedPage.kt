@@ -204,6 +204,7 @@ fun AdvancedPage() {
                         it.copy(
                             a11yKilledNoticeShown = false,
                             a11yKilledNoticePending = false,
+                            a11yKilledBySource = null,
                         )
                     }
                     ToastUtils.show(Res.string.a11y_killed_reset_done.getSync())

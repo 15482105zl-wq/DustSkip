@@ -196,6 +196,7 @@ private fun onA11yKilledBySystem(sourcePackage: String?) {
             a11yKilledBySystem = true,
             a11yKilledNoticePending = !it.a11yKilledNoticeShown,
             a11yKilledNoticeSwitched = automationAvailable,
+            a11yKilledBySource = sourcePackage,
             automatorMode =
                 if (automationAvailable) AutomatorMode.Automation.value else it.automatorMode,
             enableAutomator = automationAvailable,
@@ -248,6 +249,7 @@ fun onA11yStable() {
             a11yExternalCloseCount = 0,
             a11yExternalCloseLastAt = 0L,
             a11yKilledBySystem = false,
+            a11yKilledBySource = null,
         )
     }
 }

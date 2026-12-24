@@ -78,6 +78,8 @@ data class SettingsStore(
     val a11yKilledNoticeShown: Boolean = false,
     val a11yKilledNoticePending: Boolean = false,
     val a11yKilledNoticeSwitched: Boolean = false,
+    // 最后写入 enabled_accessibility_services 的包名，读不到为 null，提示里显示真正的改动者。
+    val a11yKilledBySource: String? = null,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value

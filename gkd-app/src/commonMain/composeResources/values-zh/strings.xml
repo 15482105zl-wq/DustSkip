@@ -82,6 +82,12 @@
     <string name="a11y_killed_switched">你的手机的安全中心会自动关闭无障碍，已为你切换到自动化模式。</string>
     <string name="a11y_killed_not_switched">你的手机的安全中心会自动关闭无障碍，请使用自动化模式，或在手机管家和安全中心里放行 DustSkip。</string>
     <string name="a11y_killed_go_work_mode">去工作模式</string>
+    <string name="a11y_killed_other_switched">有程序（%1$s）改动了无障碍设置，无障碍被关闭了。已为你切换到自动化模式。</string>
+    <string name="a11y_killed_other_not_switched">有程序（%1$s）改动了无障碍设置，无障碍被关闭了。请使用自动化模式，或在手机管家和安全中心里放行 DustSkip。</string>
+    <string name="a11y_killed_unknown_switched">有程序改动了无障碍设置，无障碍被关闭了。已为你切换到自动化模式。</string>
+    <string name="a11y_killed_unknown_not_switched">有程序改动了无障碍设置，无障碍被关闭了。请使用自动化模式，或在手机管家和安全中心里放行 DustSkip。</string>
+    <string name="a11y_killed_last_changer">最后改动者：%1$s</string>
+    <string name="a11y_killed_last_changer_unknown">最后改动者：未知</string>
     <string name="a11y_killed_reset">重置无障碍被关闭提示</string>
     <string name="a11y_killed_reset_desc">下次无障碍再被系统反复关闭时重新弹出提示</string>
     <string name="a11y_killed_reset_done">已重置</string>
