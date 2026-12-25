@@ -76,8 +76,72 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 argument
                     ?.takeIf { PACKAGE_NAME.matches(it) }
                     ?.let { pkg -> listOf("pm", "enable", "--user", "0", pkg) }
-            else -> null
+            // Carrier quiet: only the two known carrier packages, only
+            // user 0, and chain3 can be turned on but never off here.
+            "quiet-chain3-on" ->
+                listOf("cmd", "connectivity", "set-chain3-enabled", "true")
+            "quiet-chain3-get" ->
+                listOf("cmd", "connectivity", "get-chain3-enabled")
+            "quiet-pkg-net-off" -> quietPackage(argument)?.let { pkg ->
+                listOf(
+                    "cmd", "connectivity",
+                    "set-package-networking-enabled", "false", pkg,
+                )
+            }
+            "quiet-pkg-net-on" -> quietPackage(argument)?.let { pkg ->
+                listOf(
+                    "cmd", "connectivity",
+                    "set-package-networking-enabled", "true", pkg,
+                )
+            }
+            "quiet-pkg-net-get" -> quietPackage(argument)?.let { pkg ->
+                listOf(
+                    "cmd", "connectivity",
+                    "get-package-networking-enabled", pkg,
+                )
+            }
+            "quiet-force-stop" -> quietPackage(argument)?.let { pkg ->
+                listOf("am", "force-stop", "--user", "0", pkg)
+            }
+            "quiet-pidof" -> quietPackage(argument)?.let { pkg ->
+                listOf("pidof", pkg)
+            }
+            "quiet-dumpsys-pkg" -> quietPackage(argument)?.let { pkg ->
+                listOf("dumpsys", "package", pkg)
+            }
+            else -> quietPermissionCommand(operation, argument)
         }
+    }
+
+    /** Carrier-quiet package argument: only the two known packages. */
+    private fun quietPackage(argument: String?): String? =
+        argument?.takeIf { it in QUIET_TARGET_PACKAGES }
+
+    /**
+     * Carrier-quiet permission operations encode the permission in the
+     * operation name (quiet-revoke-bg-location and friends), so the
+     * single argument stays the package. Only the four target
+     * permissions, only user 0.
+     */
+    private fun quietPermissionCommand(
+        operation: String?,
+        argument: String?,
+    ): List<String>? {
+        val pkg = quietPackage(argument) ?: return null
+        val parts = operation?.split("-") ?: return null
+        if (parts.size < 3 || parts[0] != "quiet") return null
+        val action = parts[1]
+        if (action != "revoke" && action != "grant") return null
+        val permission = when (parts.drop(2).joinToString("-")) {
+            "bg-location" ->
+                "android.permission.ACCESS_BACKGROUND_LOCATION"
+            "fine-location" -> "android.permission.ACCESS_FINE_LOCATION"
+            "coarse-location" ->
+                "android.permission.ACCESS_COARSE_LOCATION"
+            "send-sms" -> "android.permission.SEND_SMS"
+            else -> return null
+        }
+        return listOf("pm", action, "--user", "0", pkg, permission)
     }
 
     private fun runShell(command: String): JSONObject = runProcess(command, listOf("sh", "-c", command))
@@ -121,6 +185,11 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private const val COMMAND_TIMEOUT_MS = 10_000L
         private const val EXIT_PROCESS_KILLED = -3
         private const val EXIT_FAILURE = -1
+
+        private val QUIET_TARGET_PACKAGES = setOf(
+            "com.vivo.devicereg",
+            "com.mobiletools.systemhelper",
+        )
 
         private val BINARY_MASK = Regex("[01]{16,32}")
         private val PACKAGE_NAME = Regex("[A-Za-z0-9._]+")

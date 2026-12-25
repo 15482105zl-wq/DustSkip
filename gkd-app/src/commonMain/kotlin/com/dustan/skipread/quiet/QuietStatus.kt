@@ -1,0 +1,67 @@
+package com.dustan.skipread.quiet
+
+enum class QuietStatus {
+    SILENCED,
+    PARTIAL,
+    NOT_SILENCED,
+    UNKNOWN,
+}
+
+/**
+ * One-glance status, derived from the real state read back from the
+ * system. Three things count: networking denied, every requested
+ * target permission off, and the process not running.
+ */
+fun quietStatus(state: PackageState?): QuietStatus {
+    if (state == null) return QuietStatus.UNKNOWN
+
+    val networking: Boolean? = when (state.networking) {
+        NetworkingState.DENY -> true
+        NetworkingState.ALLOW -> false
+        NetworkingState.UNKNOWN -> null
+    }
+    val requested = state.permissions.filter { it.requested }
+    val permissionsOff: Boolean? = when {
+        requested.any { it.granted == true } -> false
+        requested.any { it.granted == null } -> null
+        else -> true
+    }
+    val stopped: Boolean? = state.runningPids?.let { it.isEmpty() }
+
+    val criteria = listOf(networking, permissionsOff, stopped)
+    val trueCount = criteria.count { it == true }
+    val falseCount = criteria.count { it == false }
+    return when {
+        trueCount == criteria.size -> QuietStatus.SILENCED
+        trueCount > 0 -> QuietStatus.PARTIAL
+        falseCount == criteria.size -> QuietStatus.NOT_SILENCED
+        else -> QuietStatus.UNKNOWN
+    }
+}
+
+/**
+ * Parses the target config file (assets/carrier_quiet_targets.json).
+ * Duplicate packages keep the first entry, so the same package shows
+ * once. A broken or unreadable config yields an empty list, never a
+ * guessed package. Entries outside the validator allow-list are
+ * dropped as well.
+ */
+object QuietConfig {
+    fun parse(json: String): List<QuietTarget> {
+        val result = mutableListOf<QuietTarget>()
+        val seen = mutableSetOf<String>()
+        val entry = Regex(
+            "\"package\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"note\"\\s*:\\s*\"([^\"]*)\"" +
+                "|\"note\"\\s*:\\s*\"([^\"]*)\"\\s*,\\s*\"package\"\\s*:\\s*\"([^\"]+)\""
+        )
+        for (match in entry.findAll(json)) {
+            val pkg = match.groupValues[1].ifEmpty { match.groupValues[4] }
+            val note = match.groupValues[2].ifEmpty { match.groupValues[3] }
+            if (pkg.isEmpty() || pkg in seen) continue
+            if (pkg !in QuietValidator.TARGET_PACKAGES) continue
+            seen += pkg
+            result += QuietTarget(pkg, note)
+        }
+        return result
+    }
+}

@@ -33,6 +33,7 @@ sealed interface GkdLink {
                             "/2" -> Page(SnapshotPageRoute)
                             "/snapshot-settings" -> Page(SnapshotSettingsRoute)
                             "/call-dnd" -> Page(CallDndRoute)
+                            "/carrier-quiet" -> Page(CarrierQuietRoute)
                             "/4" -> Page(PrivilegeServiceRoute)
                             else -> null
                         }

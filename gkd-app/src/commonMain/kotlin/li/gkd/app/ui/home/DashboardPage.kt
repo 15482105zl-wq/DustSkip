@@ -103,6 +103,7 @@ import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
+import li.gkd.app.ui.navigation.CarrierQuietRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
@@ -121,7 +122,9 @@ import li.gkd.app.ui.platform.toggleSpeakMaster
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
+import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
 import li.gkd.app.ui.settings.callDndStateFlow
+import li.gkd.app.ui.settings.carrierQuietStateFlow
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
@@ -316,6 +319,8 @@ fun dashboardPage(
         },
     ) { padding ->
         val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
+        val carrierQuietSnapshot by carrierQuietStateFlow()
+            .collectAsStateWithLifecycle()
         val animationsEnabled = remember(host) { host.animationsEnabled() }
         val playEntrance =
             remember { animationsEnabled && !HomeEntranceState.played }
@@ -374,7 +379,7 @@ fun dashboardPage(
                     gapTop +
                     mainCardHeight +
                     gapMiddle +
-                    (rowMinHeight * 3 + 2.dp) +
+                    (rowMinHeight * 4 + 3.dp) +
                     gapBottom +
                     76.dp +
                     12.dp +
@@ -509,7 +514,7 @@ fun dashboardPage(
                             )
                         }
                         if (warningTitle != null) Spacer(Modifier.height(10.dp))
-                        // 功能列表：三个功能一行一个。
+                        // 功能列表：四个功能一行一个。
                         HomeEntrance(index = 1, play = playEntrance) {
                             HomeFeatureList(
                                 rowMinHeight = rowMinHeight,
@@ -587,6 +592,12 @@ fun dashboardPage(
                                 callDndSnapshot = callDndSnapshot,
                                 onOpenCallDnd = {
                                     mainVm.navigator.navigate(CallDndRoute)
+                                },
+                                carrierQuietSnapshot = carrierQuietSnapshot,
+                                onOpenCarrierQuiet = {
+                                    mainVm.navigator.navigate(
+                                        CarrierQuietRoute,
+                                    )
                                 },
                             )
                         }
@@ -896,7 +907,7 @@ private fun HomeMainCard(
     }
 }
 
-/** 功能列表：一张玻璃卡里三行，跳广告、通知朗读、来电免打扰一行一个。 */
+/** 功能列表：一张玻璃卡里四行，跳广告、通知朗读、来电免打扰、运营商静默一行一个。 */
 @Composable
 private fun HomeFeatureList(
     rowMinHeight: Dp,
@@ -909,6 +920,8 @@ private fun HomeFeatureList(
     onVoiceChange: () -> Unit,
     callDndSnapshot: CallDndUiSnapshot,
     onOpenCallDnd: () -> Unit,
+    carrierQuietSnapshot: CarrierQuietUiSnapshot,
+    onOpenCarrierQuiet: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -980,6 +993,56 @@ private fun HomeFeatureList(
                 statusColor = callStatus.second,
                 statusMaxLines = 3,
                 onClick = onOpenCallDnd,
+            ) {
+                GkIcon(
+                    imageVector = GkIcons.KeyboardArrowRight,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = null,
+                )
+            }
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .height(1.dp)
+                    .background(glassDividerColor)
+            )
+            val carrierStatus: Pair<String, Color?> =
+                when {
+                    !carrierQuietSnapshot.supported ->
+                        stringResource(
+                            Res.string.home_carrier_quiet_status_unsupported,
+                        ) to null
+                    !carrierQuietSnapshot.anyInstalled ->
+                        stringResource(
+                            Res.string.carrier_quiet_no_component,
+                        ) to null
+                    carrierQuietSnapshot.enabled &&
+                        carrierQuietSnapshot.allSilenced ->
+                        stringResource(
+                            Res.string.home_carrier_quiet_status_silenced,
+                        ) to MaterialTheme.colorScheme.primary
+                    carrierQuietSnapshot.attention ->
+                        stringResource(
+                            Res.string.home_carrier_quiet_status_attention,
+                        ) to MaterialTheme.colorScheme.error
+                    carrierQuietSnapshot.enabled ->
+                        stringResource(
+                            Res.string.home_carrier_quiet_status_on,
+                        ) to null
+                    else ->
+                        stringResource(
+                            Res.string.home_carrier_quiet_status_off,
+                        ) to null
+                }
+            HomeFeatureRow(
+                rowMinHeight = rowMinHeight,
+                animationsEnabled = animationsEnabled,
+                imageVector = GkIcons.NetworkNode,
+                title = stringResource(Res.string.carrier_quiet_title),
+                status = carrierStatus.first,
+                statusColor = carrierStatus.second,
+                statusMaxLines = 3,
+                onClick = onOpenCarrierQuiet,
             ) {
                 GkIcon(
                     imageVector = GkIcons.KeyboardArrowRight,

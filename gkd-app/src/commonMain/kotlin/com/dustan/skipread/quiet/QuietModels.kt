@@ -1,0 +1,124 @@
+package com.dustan.skipread.quiet
+
+/**
+ * Carrier-quiet core models, ported from DQuiet. This feature is a
+ * self-contained block: its own package, its own storage, and errors
+ * here must never affect skip-ads, notification reading or call DND.
+ */
+
+/** One carrier component from the target config file. */
+data class QuietTarget(
+    val packageName: String,
+    /** Human note from the config, e.g. 移动/电信组件. */
+    val note: String,
+)
+
+/** An installed target, ready for the engine. */
+data class SelectedApp(
+    val packageName: String,
+    val label: String,
+    val requestedPermissions: Set<String>,
+)
+
+data class CommandResult(
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+) {
+    val combined: String
+        get() = listOf(stdout.trim(), stderr.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+
+    /** Exit code alone is not proof: some shell commands print an
+     *  exception yet still return 0, so treat those as failures too. */
+    val succeeded: Boolean
+        get() = exitCode == 0 &&
+            !combined.contains("Exception", ignoreCase = true) &&
+            !combined.contains("error:", ignoreCase = true) &&
+            !combined.contains("not allowed", ignoreCase = true) &&
+            !combined.contains("permission denial", ignoreCase = true)
+
+    fun describe(): String {
+        val out = combined
+        return when {
+            succeeded && out.isNotEmpty() -> out
+            succeeded -> "完成"
+            out.isNotEmpty() -> "失败（退出码 $exitCode）：$out"
+            else -> "失败（退出码 $exitCode），系统没有给出原因"
+        }
+    }
+}
+
+fun interface CommandExecutor {
+    fun exec(command: List<String>): CommandResult
+}
+
+data class StepResult(
+    val packageName: String?,
+    val label: String?,
+    val action: String,
+    val success: Boolean,
+    val detail: String,
+)
+
+data class PermissionState(
+    val permission: String,
+    val requested: Boolean,
+    /** null = could not be read */
+    val granted: Boolean?,
+)
+
+enum class NetworkingState { ALLOW, DENY, UNKNOWN }
+
+data class PackageState(
+    val packageName: String,
+    val label: String,
+    val networking: NetworkingState,
+    val networkingDetail: String,
+    val permissions: List<PermissionState>,
+    /** null = could not be read */
+    val runningPids: List<Int>?,
+    val processDetail: String,
+)
+
+data class OperationReport(
+    val title: String,
+    val chainEnabled: Boolean?,
+    val chainDetail: String,
+    val steps: List<StepResult>,
+    val states: List<PackageState>,
+) {
+    val failedSteps: Int get() = steps.count { !it.success }
+}
+
+object QuietPermissions {
+    // Order matters: this is the order revokes are issued in.
+    val TARGET: List<String> = listOf(
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.SEND_SMS",
+    )
+
+    fun displayName(permission: String): String = when (permission) {
+        "android.permission.ACCESS_BACKGROUND_LOCATION" -> "后台定位"
+        "android.permission.ACCESS_FINE_LOCATION" -> "精确位置"
+        "android.permission.ACCESS_COARSE_LOCATION" -> "大致位置"
+        "android.permission.SEND_SMS" -> "发送短信"
+        else -> permission.substringAfterLast('.')
+    }
+
+    /** Short key used to encode the permission into a command-service
+     *  operation name, so no second argument is needed. */
+    fun operationKey(permission: String): String? = when (permission) {
+        "android.permission.ACCESS_BACKGROUND_LOCATION" -> "bg-location"
+        "android.permission.ACCESS_FINE_LOCATION" -> "fine-location"
+        "android.permission.ACCESS_COARSE_LOCATION" -> "coarse-location"
+        "android.permission.SEND_SMS" -> "send-sms"
+        else -> null
+    }
+
+    fun fromOperationKey(key: String): String? =
+        TARGET.firstOrNull { operationKey(it) == key }
+}

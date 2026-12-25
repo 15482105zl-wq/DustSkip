@@ -347,6 +347,7 @@ class App : Application() {
         KeepAliveOverlayCoordinator.initialize()
         NotificationChannels.initialize()
         CallDndController.initialize()
+        com.dustan.skipread.quiet.CarrierQuietController.initialize()
         PackageAppCatalog.initialize()
         initMatchingRuleObservers()
         initScreenEvents()

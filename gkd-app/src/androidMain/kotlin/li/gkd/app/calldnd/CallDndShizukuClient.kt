@@ -16,6 +16,8 @@ import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -58,7 +60,7 @@ object CallDndShizukuClient {
     private const val USER_SERVICE_PROCESS_SUFFIX = "call-dnd"
     // Bumped when the command whitelist grows so a stale user-service
     // process from an older build is not reused.
-    private const val USER_SERVICE_VERSION = 4
+    private const val USER_SERVICE_VERSION = 5
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
         .getOrDefault(CallDndShizukuStatus.NotRunning)
@@ -132,10 +134,18 @@ object CallDndShizukuClient {
      * Every executed command is appended to [log] with exit code and
      * output, redacted, so the feature log shows exactly what ran.
      */
+    /**
+     * One binding at a time across features: call DND and carrier
+     * quiet share this service and tag, and unbinding with destroy
+     * would kill the other feature's in-flight commands.
+     */
+    private val commandServiceMutex = Mutex()
+
     suspend fun <T> withCommandService(
         log: (String) -> Unit,
         block: (CommandSession) -> T,
-    ): T = withContext(Dispatchers.IO) {
+    ): T = commandServiceMutex.withLock {
+        withContext(Dispatchers.IO) {
         val binding = CompletableDeferred<ICallDndCommandService>()
         val connection = serviceConnection(binding)
         val args = userServiceArgs()
@@ -148,6 +158,7 @@ object CallDndShizukuClient {
         } finally {
             runCatching { Shizuku.unbindUserService(args, connection, false) }
             runCatching { Shizuku.unbindUserService(args, connection, true) }
+        }
         }
     }
 

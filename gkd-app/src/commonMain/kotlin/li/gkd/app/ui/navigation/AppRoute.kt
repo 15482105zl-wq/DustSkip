@@ -91,6 +91,9 @@ data class ActionLogRoute(
 
 @Serializable data object CallDndRoute : AppRoute
 
+@Serializable data object CarrierQuietRoute : AppRoute
+
+
 @Serializable data object MatchDebugRoute : AppRoute
 
 @Serializable data object SnapshotPageRoute : AppRoute
