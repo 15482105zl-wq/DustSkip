@@ -52,27 +52,29 @@ object QuietConfig {
     fun parse(json: String): List<QuietTarget> {
         val result = mutableListOf<QuietTarget>()
         val seen = mutableSetOf<String>()
-        // package/note stay an adjacent pair; the optional
-        // "unverified" flag may only follow that pair.
-        val entry = Regex(
-            "\"package\"\\s*:\\s*\"([^\"]+)\"\\s*,\\s*\"note\"\\s*:\\s*\"([^\"]*)\"" +
-                "(?:\\s*,\\s*\"unverified\"\\s*:\\s*(true|false))?" +
-                "|\"note\"\\s*:\\s*\"([^\"]*)\"\\s*,\\s*\"package\"\\s*:\\s*\"([^\"]+)\"" +
-                "(?:\\s*,\\s*\"unverified\"\\s*:\\s*(true|false))?"
-        )
+        // One flat object per component; fields may appear in any
+        // order. Unknown group values fall back to carrier, and
+        // entries outside the validator allow-list are dropped.
+        val entry = Regex("\\{([^{}]*)\\}")
+        val stringField = { name: String, body: String ->
+            Regex("\"$name\"\\s*:\\s*\"([^\"]*)\"")
+                .find(body)?.groupValues?.get(1)
+        }
         for (match in entry.findAll(json)) {
-            val pkg = match.groupValues[1].ifEmpty { match.groupValues[5] }
-            val note = if (match.groupValues[1].isNotEmpty()) {
-                match.groupValues[2]
-            } else {
-                match.groupValues[4]
+            val body = match.groupValues[1]
+            val pkg = stringField("package", body) ?: continue
+            val note = stringField("note", body) ?: continue
+            val unverified = Regex(
+                "\"unverified\"\\s*:\\s*(true|false)",
+            ).find(body)?.groupValues?.get(1) == "true"
+            val group = when (stringField("group", body)) {
+                "vendor" -> QuietGroup.VENDOR
+                else -> QuietGroup.CARRIER
             }
-            val unverified = match.groupValues[3] == "true" ||
-                match.groupValues[6] == "true"
             if (pkg.isEmpty() || pkg in seen) continue
             if (pkg !in QuietValidator.TARGET_PACKAGES) continue
             seen += pkg
-            result += QuietTarget(pkg, note, unverified)
+            result += QuietTarget(pkg, note, unverified, group)
         }
         return result
     }

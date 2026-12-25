@@ -1,5 +1,6 @@
 package li.gkd.app.ui.settings
 
+import com.dustan.skipread.quiet.QuietGroup
 import com.dustan.skipread.quiet.quietRerunVisible
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,6 +30,8 @@ data class CarrierQuietTargetUi(
     val installed: Boolean,
     /** Not verified on a real device yet; labelled on the row. */
     val unverified: Boolean = false,
+    /** Carrier or vendor-data section on the page. */
+    val group: QuietGroup = QuietGroup.CARRIER,
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
     /** Real-state detail lines from the last check, empty before it. */
     val detail: String = "",
@@ -65,10 +68,17 @@ data class CarrierQuietUiSnapshot(
                 it.state != CarrierQuietTargetState.SystemSkipped
         }
 
+    /** Every executable installed component is silenced.
+     *  System-identity components are skipped and never counted,
+     *  so silenced + skipped still reads as all silenced, while
+     *  skipped-only never does. A newly added component that is
+     *  not silenced yet makes this false again after an update. */
     val allSilenced: Boolean
-        get() = anyInstalled &&
-            targets.filter { it.installed }
-                .all { it.state == CarrierQuietTargetState.Silenced }
+        get() = anyExecutableInstalled &&
+            targets.filter {
+                it.installed &&
+                    it.state != CarrierQuietTargetState.SystemSkipped
+            }.all { it.state == CarrierQuietTargetState.Silenced }
 
     /** Switch on but an executable component is not silenced yet:
      *  offer 重新执行 directly. Skipped-only devices get no button. */

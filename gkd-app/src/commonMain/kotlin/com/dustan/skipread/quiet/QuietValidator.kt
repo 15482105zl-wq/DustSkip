@@ -9,15 +9,20 @@ package com.dustan.skipread.quiet
 object QuietValidator {
 
     /** The only packages this feature may ever touch. The config file
-     *  lists the same five; the service re-checks against this list so a
+     *  lists the same seven; the service re-checks against this list so a
      *  tampered config cannot widen the scope. Packages that run under
-     *  a system or phone shared UID are deliberately not listed. */
+     *  a system or phone shared UID are deliberately not listed:
+     *  Xiaomi/Huawei/Honor/Motorola carrier components (phone UID),
+     *  the ColorOS log service and Xiaomi MiSight (system UID), and
+     *  the Nubia component whose identity could not be verified. */
     val TARGET_PACKAGES: Set<String> = setOf(
         "com.vivo.devicereg",
         "com.mobiletools.systemhelper",
         "com.oppo.ctautoregist",
         "com.coloros.regservice",
         "com.meizu.regservice",
+        "com.xiaomi.security.onetrack",
+        "com.miui.analytics",
     )
 
     private val PACKAGE_REGEX =

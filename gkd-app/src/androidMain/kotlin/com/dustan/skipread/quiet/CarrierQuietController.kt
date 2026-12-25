@@ -285,15 +285,21 @@ object CarrierQuietController {
             }
 
             applyReport(report, operation)
+            // System-identity components are skipped and never
+            // counted: success is judged on executable components
+            // only, including ones added by an app update.
+            val executableStates =
+                report.states.filter { !it.systemSkipped }
             val success = report.failedSteps == 0 &&
                 when (operation) {
                     Operation.Silence ->
                         report.chainEnabled == true &&
-                            report.states.all {
+                            executableStates.isNotEmpty() &&
+                            executableStates.all {
                                 quietStatus(it) == QuietStatus.SILENCED
                             }
                     Operation.Restore ->
-                        report.states.all {
+                        executableStates.all {
                             it.networking == NetworkingState.ALLOW
                         }
                     Operation.Check -> true
@@ -370,15 +376,17 @@ object CarrierQuietController {
                 append("有 ${report.failedSteps} 步没成功，点详情看原因。")
             }
         }
+        val executableCount =
+            report.states.size - counts.systemSkipped
         val attention = when (operation) {
             Operation.Silence ->
                 report.failedSteps > 0 ||
                     report.chainEnabled != true ||
-                    silenced != report.states.size
+                    silenced != executableCount
             Operation.Restore ->
                 report.failedSteps > 0 || counts.systemSkipped > 0
             Operation.Check ->
-                enabled() && silenced != report.states.size
+                enabled() && silenced != executableCount
         }
         setAttention(attention)
         snapshot.value = CarrierQuietUiSnapshot(
@@ -452,6 +460,7 @@ object CarrierQuietController {
                 note = target.note,
                 installed = true,
                 unverified = target.unverified,
+                group = target.group,
                 state = if (isSystemIdentity(
                         info.applicationInfo?.uid,
                         info.sharedUserId,
@@ -476,6 +485,7 @@ object CarrierQuietController {
                 uid = info.applicationInfo?.uid,
                 sharedUserId = info.sharedUserId,
                 unverified = target.unverified,
+                group = target.group,
             )
         }
 

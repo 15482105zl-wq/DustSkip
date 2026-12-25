@@ -54,7 +54,7 @@ class QuietEngine(
 
         val (chainEnabled, chainDetail, states) = readStates(apps)
         return OperationReport(
-            title = "运营商静默结果",
+            title = "静默结果",
             chainEnabled = chainEnabled,
             chainDetail = chainDetail,
             steps = steps,

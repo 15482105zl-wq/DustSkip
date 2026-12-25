@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dustan.skipread.quiet.QuietGroup
 import kotlinx.coroutines.delay
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
@@ -418,11 +419,37 @@ fun CarrierQuietPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    carrierQuietVisibleTargets(snapshot.targets)
-                        .forEachIndexed { index, target ->
+                    // Two sections: carrier components first, then
+                    // vendor data components. An empty section shows
+                    // no title; only installed components render.
+                    val visibleTargets =
+                        carrierQuietVisibleTargets(snapshot.targets)
+                    var firstRow = true
+                    for (group in QuietGroup.entries) {
+                        val groupTargets =
+                            visibleTargets.filter { it.group == group }
+                        if (groupTargets.isEmpty()) continue
+                        if (!firstRow) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                        }
+                        Text(
+                            text = stringResource(
+                                when (group) {
+                                    QuietGroup.CARRIER -> Res.string
+                                        .carrier_quiet_group_carrier
+                                    QuietGroup.VENDOR -> Res.string
+                                        .carrier_quiet_group_vendor
+                                },
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        groupTargets.forEachIndexed { index, target ->
                         if (index > 0) {
                             Spacer(modifier = Modifier.height(14.dp))
                         }
+                        firstRow = false
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -500,6 +527,7 @@ fun CarrierQuietPage() {
                                 color =
                                     MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
                         }
                     }
                     if (snapshot.chainDetail.isNotEmpty()) {

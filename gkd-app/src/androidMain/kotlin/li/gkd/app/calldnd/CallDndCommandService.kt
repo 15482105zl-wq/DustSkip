@@ -192,6 +192,8 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             "com.oppo.ctautoregist",
             "com.coloros.regservice",
             "com.meizu.regservice",
+            "com.xiaomi.security.onetrack",
+            "com.miui.analytics",
         )
 
         private val BINARY_MASK = Regex("[01]{16,32}")

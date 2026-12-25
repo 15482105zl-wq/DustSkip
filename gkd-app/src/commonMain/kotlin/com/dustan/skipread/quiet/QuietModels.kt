@@ -6,7 +6,17 @@ package com.dustan.skipread.quiet
  * here must never affect skip-ads, notification reading or call DND.
  */
 
-/** One carrier component from the target config file. */
+/** Which section a known component belongs to on the page. */
+enum class QuietGroup {
+    /** Carrier preinstalled components （运营商组件）. */
+    CARRIER,
+
+    /** Vendor data components （厂商数据组件）, e.g. Xiaomi
+     *  analytics; never presented as carrier components. */
+    VENDOR,
+}
+
+/** One known component from the target config file. */
 data class QuietTarget(
     val packageName: String,
     /** Display name from the config, e.g. vivo 移动/电信组件. */
@@ -14,6 +24,7 @@ data class QuietTarget(
     /** True when this component has not been verified on a real
      *  device yet; the page labels it 未实机验证. */
     val unverified: Boolean = false,
+    val group: QuietGroup = QuietGroup.CARRIER,
 )
 
 /** An installed target, ready for the engine. */
@@ -27,6 +38,7 @@ data class SelectedApp(
     /** PackageInfo.sharedUserId; null when the package has none. */
     val sharedUserId: String? = null,
     val unverified: Boolean = false,
+    val group: QuietGroup = QuietGroup.CARRIER,
 ) {
     /** System-identity packages are skipped entirely: no command is
      *  ever sent for them. See isSystemIdentity. */

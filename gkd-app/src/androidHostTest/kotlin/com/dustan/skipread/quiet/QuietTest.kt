@@ -15,7 +15,7 @@ import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
  * Carrier-quiet core tests, ported from DQuiet and adapted to the
  * known carrier packages. Covers the engine round trip, parsers,
  * command allow-list, config parsing, status derivation, the
- * five-package allow-list in all three places, installed-only
+ * seven-package allow-list in all three places, installed-only
  * rendering logic and the system-identity skip.
  */
 class QuietTest {
@@ -558,6 +558,8 @@ class QuietTest {
         "com.oppo.ctautoregist",
         "com.coloros.regservice",
         "com.meizu.regservice",
+        "com.xiaomi.security.onetrack",
+        "com.miui.analytics",
     )
 
     private fun repoFile(relative: String): File {
@@ -571,10 +573,10 @@ class QuietTest {
     }
 
     @Test
-    fun threePlacesAgreeOnTheFivePackages() {
+    fun threePlacesAgreeOnTheSevenPackages() {
         // The real config asset, the validator allow-list and the
         // privileged command service whitelist must name exactly the
-        // same five packages. The service set is private and its
+        // same seven packages. The service set is private and its
         // class cannot load on the host, so its source is read here;
         // this guards the whitelist contract against drift.
         val asset = repoFile(
@@ -607,6 +609,13 @@ class QuietTest {
             "com.hihonor.android.UEInfoCheck",
             "com.hihonor.android.AutoRegSms",
             "com.hihonor.regservice",
+            // Phone shared UID (Motorola), system shared UID
+            // (ColorOS log service, Xiaomi MiSight) and the Nubia
+            // component whose identity could not be verified.
+            "com.motorola.regservice",
+            "com.oplus.olc",
+            "com.miui.misightservice",
+            "cn.nubia.register",
         )
         for (pkg in excluded) {
             assertFalse(pkg in configPackages)
@@ -618,30 +627,47 @@ class QuietTest {
                 ),
             )
         }
-        // Display names carry brand + carrier; Meizu is unverified.
+        // Display names carry brand + carrier; Meizu and both
+        // Xiaomi data components are unverified, and the Xiaomi
+        // pair sits in the vendor-data group, not carrier.
         val targets = QuietConfig.parse(asset)
-        assertEquals(5, targets.size)
+        assertEquals(7, targets.size)
         assertEquals(
-            listOf(false, false, false, false, true),
+            listOf(false, false, false, false, true, true, true),
             targets.map { it.unverified },
+        )
+        assertEquals(
+            listOf(
+                QuietGroup.CARRIER, QuietGroup.CARRIER,
+                QuietGroup.CARRIER, QuietGroup.CARRIER,
+                QuietGroup.CARRIER, QuietGroup.VENDOR,
+                QuietGroup.VENDOR,
+            ),
+            targets.map { it.group },
         )
         assertTrue(targets[2].note.contains("OPPO"))
         assertTrue(targets[4].note.contains("魅族"))
+        assertTrue(targets[5].note.contains("小米"))
+        assertTrue(targets[6].note.contains("小米"))
     }
 
     @Test
     fun configParsesUnverifiedFlagAfterThePair() {
         val json = """{"targets": [
+            {"package": "com.miui.analytics", "note": "小米 Analytics 数据组件", "group": "vendor", "unverified": true},
             {"package": "com.meizu.regservice", "note": "魅族移动组件", "unverified": true},
             {"note": "OPPO/一加/realme 电信组件", "package": "com.oppo.ctautoregist", "unverified": false},
             {"package": "com.meizu.regservice", "note": "重复", "unverified": false},
             {"package": "com.example.other", "note": "不认识", "unverified": true}
         ]}"""
         val targets = QuietConfig.parse(json)
-        assertEquals(2, targets.size)
+        assertEquals(3, targets.size)
         assertTrue(targets[0].unverified)
-        assertFalse(targets[1].unverified)
-        assertEquals("魅族移动组件", targets[0].note)
+        assertEquals(QuietGroup.VENDOR, targets[0].group)
+        assertTrue(targets[1].unverified)
+        assertEquals(QuietGroup.CARRIER, targets[1].group)
+        assertFalse(targets[2].unverified)
+        assertEquals("魅族移动组件", targets[1].note)
     }
 
     @Test
@@ -835,13 +861,14 @@ class QuietTest {
         assertFalse(skippedOnly.anyExecutableInstalled)
         assertFalse(skippedOnly.allSilenced)
         assertFalse(skippedOnly.showRerun)
-        // Silenced + skipped: not all silenced, still no rerun.
+        // Silenced + skipped: every executable component is
+        // silenced, so all-silenced; still no rerun button.
         val silencedSkipped = snapshot(
             true, true,
             CarrierQuietTargetState.Silenced,
             CarrierQuietTargetState.SystemSkipped,
         )
-        assertFalse(silencedSkipped.allSilenced)
+        assertTrue(silencedSkipped.allSilenced)
         assertFalse(silencedSkipped.showRerun)
         // Unknown + skipped: rerun for the executable one.
         assertTrue(
@@ -864,5 +891,92 @@ class QuietTest {
         assertFalse(quietRerunVisible(true, true, 1, 0, 1))
         assertFalse(quietRerunVisible(true, true, 2, 1, 1))
         assertTrue(quietRerunVisible(true, true, 2, 0, 1))
+    }
+
+    @Test
+    fun upgradeWithNewComponentRerunsAndRecordsOriginalPermissions() {
+        // Before the update: one known component, switch on, all
+        // silenced, original permissions recorded.
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+        val beforeUpgrade = CarrierQuietUiSnapshot(
+            enabled = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = app.packageName,
+                    note = app.label,
+                    installed = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+            ),
+        )
+        assertTrue(beforeUpgrade.allSilenced)
+        assertFalse(beforeUpgrade.showRerun)
+
+        // After the update a newly known vendor component is
+        // installed and not silenced yet: the snapshot must no
+        // longer read all-silenced and must offer 重新执行, so the
+        // automatic re-run (which always silences the current
+        // installed list) is not skipped as already done.
+        val analytics = SelectedApp(
+            packageName = "com.miui.analytics",
+            label = "小米 Analytics 数据组件",
+            requestedPermissions =
+                setOf("android.permission.SEND_SMS"),
+            unverified = true,
+            group = QuietGroup.VENDOR,
+        )
+        device.granted[analytics.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        device.running += analytics.packageName
+        val afterUpgrade = CarrierQuietUiSnapshot(
+            enabled = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = app.packageName,
+                    note = app.label,
+                    installed = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+                CarrierQuietTargetUi(
+                    packageName = analytics.packageName,
+                    note = analytics.label,
+                    installed = true,
+                    unverified = true,
+                    group = QuietGroup.VENDOR,
+                    state = CarrierQuietTargetState.Unknown,
+                ),
+            ),
+        )
+        assertFalse(afterUpgrade.allSilenced)
+        assertTrue(afterUpgrade.showRerun)
+
+        // The re-run silences both: the new component's original
+        // permissions are recorded first (putIfAbsent), the old
+        // record is not overwritten, and both end silenced.
+        val report = engine.silence(listOf(app, analytics))
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            records.get(analytics.packageName),
+        )
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+        assertEquals(false, device.networking[analytics.packageName])
+        assertTrue(device.granted[analytics.packageName]!!.isEmpty())
+        assertTrue(
+            report.states.all {
+                quietStatus(it) == QuietStatus.SILENCED
+            },
+        )
     }
 }
