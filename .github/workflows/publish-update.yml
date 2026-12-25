@@ -66,6 +66,7 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_ENV"
           echo "file_size=${FILE_SIZE}" >> "$GITHUB_ENV"
+          echo "apk_sha256=$(sha256sum "$APK" | cut -d" " -f1)" >> "$GITHUB_ENV"
           echo "apk：$APK，versionCode=$VERSION_CODE，versionName=$VERSION_NAME，大小=$FILE_SIZE"
 
       - name: update index.json
@@ -90,6 +91,7 @@ jobs:
           # 国内备用下载：同一安装包同步一份到仓库 update/dustskip.apk 走 jsDelivr 分发
           data['mirrorDownloadUrl'] = f"https://cdn.jsdelivr.net/gh/{repo}@main/update/dustskip.apk"
           data['fileSize'] = fs
+          data['sha256'] = os.environ.get('apk_sha256', '')
           data['versionCode'] = vc
           data['versionName'] = vn
           logs = [e for e in data.get('versionLogs', []) if e.get('code') != vc]
