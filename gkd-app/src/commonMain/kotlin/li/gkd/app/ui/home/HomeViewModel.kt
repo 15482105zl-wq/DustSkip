@@ -14,7 +14,6 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
-import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.state.BaseViewModel
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.db.Db
@@ -28,13 +27,6 @@ class HomeViewModel : BaseViewModel() {
 
     fun setSettingsDialogVisible(value: Boolean) {
         settingsDialogVisible.value = value
-    }
-
-    val backupDialog: StateFlow<BackupDialog?>
-        field = MutableStateFlow(null)
-
-    fun setBackupDialog(value: BackupDialog?) {
-        backupDialog.value = value
     }
 
     val showRestrictionDetails: StateFlow<Boolean>

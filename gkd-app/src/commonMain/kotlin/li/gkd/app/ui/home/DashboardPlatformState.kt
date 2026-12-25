@@ -24,6 +24,8 @@ data class DashboardPlatformState(
     val topAppId: String,
     val privilegeCapabilities: PrivilegeCapabilities? = null,
     val appRestrictions: Set<AppPermissionRestriction> = emptySet(),
+    /** The privileged (touch-optimized) accessibility service is the bound one. */
+    val privilegedA11yRunning: Boolean = false,
 ) {
     val serviceEnabled: Boolean
         get() = a11yRunning || automationRunning

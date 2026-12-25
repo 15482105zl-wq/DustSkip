@@ -78,8 +78,27 @@ fun RowScope.GkSubscriptionActions(
 
 
 /** 订阅更新结果弹框：手动和下拉刷新成功、失败都弹，失败写明原因。 */
-suspend fun DialogRequests.showSubscriptionUpdateResult(result: SubscriptionResult) {
-    val state = SubscriptionRepository.updateState.value
+suspend fun DialogRequests.showSubscriptionUpdateResult(
+    result: SubscriptionResult,
+    subsId: Long? = null,
+) {
+    // A single-subscription refresh reports that subscription's own
+    // failure, never the page-top aggregate (which only counts enabled
+    // subscriptions and may hold another subscription's result).
+    val state =
+        if (subsId != null) {
+            SubscriptionRepository.updateStates.value[subsId]
+                ?: SubscriptionRepository.UpdateState()
+        } else {
+            val aggregate = SubscriptionRepository.updateState.value
+            if (aggregate.failure == SubscriptionRepository.UpdateFailure.None) {
+                SubscriptionRepository.updateStates.value.values.firstOrNull {
+                    it.failure != SubscriptionRepository.UpdateFailure.None
+                } ?: aggregate
+            } else {
+                aggregate
+            }
+        }
     val reason =
         when (state.failure) {
             SubscriptionRepository.UpdateFailure.Network ->

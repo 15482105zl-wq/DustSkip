@@ -136,12 +136,14 @@ fun subsManagePage(
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
     val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
+    val subsUpdateStates by SubscriptionRepository.updateStates.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
 
     val refreshSub: (Long) -> Unit = { id ->
         vm.scope.launchUi {
             mainVm.dialogRequests.showSubscriptionUpdateResult(
                 vm.refreshSubscription(id),
+                subsId = id,
             )
         }
     }
@@ -153,7 +155,13 @@ fun subsManagePage(
             val confirmed =
                 mainVm.dialogRequests.confirm(
                     Res.string.subscription_delete.getSync(),
-                    Res.string.subscriptions_delete_confirmation.getSync(1),
+                    // Deleting the subscription in use also stops its rules
+                    // from matching; say so instead of the generic wording.
+                    if (item.enable) {
+                        Res.string.subs_delete_enabled_confirmation.getSync()
+                    } else {
+                        Res.string.subscriptions_delete_confirmation.getSync(1)
+                    },
                     error = true,
                 )
             if (!confirmed) return@launchUi
@@ -179,6 +187,7 @@ fun subsManagePage(
                     // 链接改完再重新下载校验，结果弹框显示。
                     mainVm.dialogRequests.showSubscriptionUpdateResult(
                         vm.refreshSubscription(item.id),
+                        subsId = item.id,
                     )
                 } else {
                     result.message()?.let { ToastUtils.show(it) }
@@ -397,7 +406,11 @@ fun subsManagePage(
                                 .then(
                                     if (canRetry && statusText != null) {
                                         Modifier.clickable {
-                                            enabledItem?.let { refreshSub(it.id) }
+                                            // Retry the subscription that
+                                            // actually failed, not whichever
+                                            // one happens to be enabled.
+                                            (subsUpdateState.failedId ?: enabledItem?.id)
+                                                ?.let { refreshSub(it) }
                                         }
                                     } else {
                                         Modifier
@@ -494,8 +507,10 @@ fun subsManagePage(
                                     refreshError = refreshErrors[item.id],
                                     selected = item.id == enabledId,
                                     refreshing = refreshing,
-                                    updateState = subsUpdateState,
-                                    lastSuccessAt = store.lastSubsUpdateSuccessAt,
+                                    updateState =
+                                        subsUpdateStates[item.id]
+                                            ?: SubscriptionRepository.UpdateState(),
+                                    lastSuccessAt = 0L,
                                     onSelect = { mainVm.subsSheet.show(item.id) },
                                     onRefresh = { refreshSub(item.id) },
                                     onToggleUse = { enabled -> toggleUse(item, enabled) },
@@ -790,7 +805,13 @@ private fun SubsRow(
             }
             HorizontalDivider(color = glassDividerColor)
             // 底部行：状态文字完整显示不截省略号，立即更新/编辑/删除空间不够时换到下一行。
-            val subsFailed = raw != null && refreshError != null
+            val subsFailed =
+                raw != null &&
+                    (refreshError != null ||
+                        updateState.status ==
+                            SubscriptionRepository.UpdateStatus.Failure)
+            val subsUpdating =
+                updateState.status == SubscriptionRepository.UpdateStatus.Updating
             val statusLine: @Composable (Modifier) -> Unit = { textModifier ->
                 if (raw != null) {
                     Row(
@@ -807,7 +828,9 @@ private fun SubsRow(
                         Spacer(Modifier.width(7.dp))
                         Text(
                             text =
-                                if (subsFailed) {
+                                if (subsUpdating) {
+                                    stringResource(Res.string.subs_updating)
+                                } else if (subsFailed) {
                                     stringResource(Res.string.subs_update_failed_tap)
                                 } else {
                                     stringResource(
@@ -937,10 +960,14 @@ fun subsUpdatedShortText(
     lastSuccessAt: Long,
     mtime: Long,
 ): String {
+    // Per-subscription state only: another subscription's success time
+    // must not make this row look freshly updated. With no state yet
+    // (fresh start) mtime is when this version was obtained.
     val atMillis =
         when {
-            lastSuccessAt > 0L -> lastSuccessAt
             state.atMillis > 0L -> state.atMillis
+            lastSuccessAt > 0L && state.status ==
+                SubscriptionRepository.UpdateStatus.Success -> lastSuccessAt
             else -> mtime
         }
     if (
@@ -960,9 +987,12 @@ fun subsUpdatedShortText(
         } else {
             dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
         }
-    // 没同步到新版时这里是连接时间，不写“已更新”。
+    // 没同步到新版时这里是连接时间，不写“已更新”；还没有本条状态时
+    // 显示的是这版规则的获得时间，按“已更新”写才对得上。
     return stringResource(
-        if (state.status == SubscriptionRepository.UpdateStatus.Success && state.synced) {
+        if (
+            state.status != SubscriptionRepository.UpdateStatus.Success || state.synced
+        ) {
             Res.string.subs_updated_at_short
         } else {
             Res.string.subs_connected_at_short

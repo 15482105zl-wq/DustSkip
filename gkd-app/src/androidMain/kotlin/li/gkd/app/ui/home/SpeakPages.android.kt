@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -259,6 +260,10 @@ actual fun SpeakSettingsPage() {
     var skipGroup by remember { mutableStateOf(Prefs.skipGroupSummary(context)) }
     var duckMusic by remember { mutableStateOf(Prefs.duckMusic(context)) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var historyCount by remember {
+        Prefs.pruneOldRecords(context)
+        mutableStateOf(Prefs.history(context).size)
+    }
 
     SpeakScaffold(stringResource(Res.string.speak_settings_title)) { contentPadding ->
         Column(
@@ -394,6 +399,15 @@ actual fun SpeakSettingsPage() {
             SpeakSectionTitle(stringResource(Res.string.speak_section_other))
             SpeakSettingsCard {
                 SpeakNavRow(
+                    title = stringResource(Res.string.speak_history),
+                    subtitle = stringResource(Res.string.speak_history_summary),
+                    value = stringResource(
+                        Res.string.speak_history_count,
+                        historyCount.toString(),
+                    ),
+                    onClick = { dialog = "history" },
+                )
+                SpeakNavRow(
                     title = stringResource(Res.string.speak_tutorial),
                     subtitle = stringResource(Res.string.speak_tutorial_summary),
                     value = "",
@@ -443,6 +457,12 @@ actual fun SpeakSettingsPage() {
                 ignoreWords = it
                 Prefs.setIgnoreWords(context, it)
                 dialog = null
+            },
+        )
+        "history" -> SpeakHistoryDialog(
+            onDismiss = {
+                dialog = null
+                historyCount = Prefs.history(context).size
             },
         )
         "quietTime" -> SpeakQuietTimeDialog(
@@ -518,7 +538,9 @@ private fun SpeakSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(itemVerticalPadding),
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(itemVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -555,6 +577,91 @@ private fun openTtsSettings(context: Context) {
         }
     }
 }
+
+/** 朗读历史：最近 24 小时简单列表，可单删或清空，只存本机。 */
+@Composable
+private fun SpeakHistoryDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var entries by remember {
+        Prefs.pruneOldRecords(context)
+        mutableStateOf(Prefs.history(context))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.speak_history), fontFamily = FontFamily.Serif) },
+        text = {
+            if (entries.isEmpty()) {
+                Text(
+                    stringResource(Res.string.speak_history_empty),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(entries, key = { it.id.ifEmpty { it.atMillis.toString() } }) { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    listOf(entry.appLabel, entry.title)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                if (entry.body.isNotBlank()) {
+                                    Text(
+                                        entry.body,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    formatSpeakHistoryTime(entry.atMillis) +
+                                        " · " + entry.result,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    Prefs.deleteHistoryEntry(context, entry)
+                                    entries = Prefs.history(context)
+                                },
+                            ) {
+                                Text(stringResource(Res.string.speak_history_delete))
+                            }
+                        }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (entries.isNotEmpty()) {
+                TextButton(
+                    onClick = {
+                        Prefs.clearHistory(context)
+                        entries = emptyList()
+                    },
+                ) {
+                    Text(stringResource(Res.string.speak_history_clear))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.action_close))
+            }
+        },
+    )
+}
+
+private fun formatSpeakHistoryTime(atMillis: Long): String =
+    java.text.SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+        .format(java.util.Date(atMillis))
 
 @Composable
 private fun SpeakChoiceDialog(

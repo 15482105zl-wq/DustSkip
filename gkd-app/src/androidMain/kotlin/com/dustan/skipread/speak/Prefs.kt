@@ -411,6 +411,20 @@ object Prefs {
         }
     }
 
+    /** Delete one history record, matched by id (older records by time). */
+    fun deleteHistoryEntry(context: Context, entry: HistoryEntry) {
+        synchronized(lock) {
+            val kept = history(context).filterNot {
+                if (entry.id.isNotEmpty()) it.id == entry.id
+                else it.atMillis == entry.atMillis &&
+                    it.appLabel == entry.appLabel && it.title == entry.title
+            }
+            prefs(context).edit()
+                .putString(HISTORY_KEY, encodeHistory(kept))
+                .apply()
+        }
+    }
+
     /** Adds an entry and returns its id, so the real outcome can be
      *  written back once speaking finishes, stops or fails. Entries
      *  older than 24 hours are deleted at the same time. */

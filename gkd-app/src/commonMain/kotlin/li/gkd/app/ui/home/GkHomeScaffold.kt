@@ -20,6 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,13 +77,19 @@ fun GkHomeScaffold(
                                             androidx.compose.ui.graphics.Color.Transparent
                                         }
                                     )
+                                    // 整项合并成一个无障碍节点，标签只读一遍，
+                                    // 并带选中状态和标签页角色。
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Tab
+                                        this.selected = selected
+                                    }
                                     .clickable { onSelectTab(item) }
                                     .padding(vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             GkIcon(
                                 item.icon,
-                                contentDescription = item.label,
+                                contentDescription = null,
                                 tint =
                                     if (selected) MaterialTheme.colorScheme.onSurface
                                     else MaterialTheme.colorScheme.onSurfaceVariant,

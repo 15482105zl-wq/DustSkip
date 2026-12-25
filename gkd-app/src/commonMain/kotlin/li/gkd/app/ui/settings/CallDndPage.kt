@@ -110,13 +110,30 @@ fun CallDndPage() {
     fun showMessage(message: CallDndMessage) {
         val text =
             when (message) {
-                CallDndMessage.RestoreSuccess -> Res.string.call_dnd_restore_success
-                CallDndMessage.RestoreFailed -> Res.string.call_dnd_restore_failed
-                CallDndMessage.NoSim -> Res.string.call_dnd_error_no_sim
-                CallDndMessage.CommandFailed -> Res.string.call_dnd_error_command
-                CallDndMessage.PendingRestore -> Res.string.call_dnd_error_pending
+                CallDndMessage.RestoreSuccess ->
+                    Res.string.call_dnd_restore_success.getSync()
+                is CallDndMessage.RestoreSuccessSlots ->
+                    Res.string.calldnd_restore_success_slots.getSync(
+                        callDndSlotLabel(message.slots),
+                    )
+                is CallDndMessage.RestorePartial ->
+                    Res.string.calldnd_restore_partial.getSync(
+                        callDndSlotLabel(message.restoredSlots),
+                        callDndSlotLabel(message.failedSlots),
+                    )
+                CallDndMessage.RestoreFailed ->
+                    Res.string.call_dnd_restore_failed.getSync()
+                CallDndMessage.RestoreNoSim ->
+                    Res.string.calldnd_restore_no_sim.getSync()
+                CallDndMessage.NoSim -> Res.string.call_dnd_error_no_sim.getSync()
+                CallDndMessage.CommandFailed ->
+                    Res.string.call_dnd_error_command.getSync()
+                CallDndMessage.PendingRestore ->
+                    Res.string.call_dnd_error_pending.getSync()
+                CallDndMessage.ExactAlarmNotTurnedOn ->
+                    Res.string.calldnd_exact_alarm_not_turned_on.getSync()
             }
-        ToastUtils.show(text.getSync())
+        ToastUtils.show(text)
     }
 
     fun openShizukuOrToast() {
@@ -355,7 +372,7 @@ fun CallDndPage() {
                                         softWrap = false,
                                     )
                                 }
-                            CallDndShizukuStatus.NotAuthorized ->
+                            CallDndShizukuStatus.NotAuthorized -> {
                                 TextButton(onClick = ::requestAuthorization) {
                                     Text(
                                         text =
@@ -364,6 +381,19 @@ fun CallDndPage() {
                                         softWrap = false,
                                     )
                                 }
+                                // 被拒后手动出口：打开 Shizuku 在里面允许，
+                                // 不在去授权上循环。
+                                TextButton(onClick = ::openShizukuOrToast) {
+                                    Text(
+                                        text =
+                                            stringResource(
+                                                Res.string.call_dnd_open_shizuku
+                                            ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
                             // 已就绪只在状态文字里说一次，不再重复一个。
                             CallDndShizukuStatus.Ready -> Unit
                             CallDndShizukuStatus.Unsupported -> Unit
@@ -373,6 +403,15 @@ fun CallDndPage() {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = stringResource(Res.string.call_dnd_shizuku_download_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (status == CallDndShizukuStatus.NotAuthorized) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(Res.string.calldnd_shizuku_manual_hint),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -471,6 +510,12 @@ fun CallDndPage() {
                     )
                 }
             }
+            Text(
+                text = stringResource(Res.string.calldnd_auto_off_recalc_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.itemPadding(),
+            )
             if (
                 snapshot.autoOff != CallDndAutoOff.Never && !snapshot.exactAlarmGranted
             ) {
@@ -701,7 +746,26 @@ fun CallDndPage() {
             containerColor = dialogFillColor,
             onDismissRequest = vm::dismissNotReadyDialog,
             title = { Text(stringResource(Res.string.call_dnd_title)) },
-            text = { Text(notReadyText(dialogStatus)) },
+            text = {
+                Column {
+                    Text(notReadyText(dialogStatus))
+                    if (dialogStatus == CallDndShizukuStatus.NotAuthorized) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(Res.string.calldnd_shizuku_manual_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                vm.dismissNotReadyDialog()
+                                openShizukuOrToast()
+                            },
+                        ) {
+                            Text(stringResource(Res.string.call_dnd_open_shizuku))
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 when (dialogStatus) {
                     CallDndShizukuStatus.NotInstalled,
@@ -847,6 +911,18 @@ private fun formatClock(millis: Long, nowMillis: Long): String {
     val pattern = if (sameDay) "HH:mm" else "MM-dd HH:mm"
     return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
 }
+
+/** 卡 1 / 卡 2 / 两张卡 label for toast messages. */
+private fun callDndSlotLabel(slots: List<Int>): String =
+    when (slots.distinct().sorted()) {
+        listOf(0) -> Res.string.call_dnd_sim_1.getSync()
+        listOf(1) -> Res.string.call_dnd_sim_2.getSync()
+        listOf(0, 1) -> Res.string.call_dnd_sim_both.getSync()
+        else ->
+            slots.distinct().sorted().joinToString("、") { slot ->
+                Res.string.call_dnd_sim_number.getSync((slot + 1).toString())
+            }
+    }
 
 @Composable
 private fun shizukuStatusText(status: CallDndShizukuStatus): String =

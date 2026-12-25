@@ -45,7 +45,8 @@ private val LightColorScheme =
         surface = Color(0xFFE9EDF4),
         onSurface = Color(0xFF1D232E),
         surfaceVariant = Color(0xFFD8DEE9),
-        onSurfaceVariant = Color(0xFF626B7A),
+        // 次级文字加深：原 626B7A 在浅色背景上对比度约 4.38:1 不到 4.5，525B6A 约 5.58:1。
+        onSurfaceVariant = Color(0xFF525B6A),
         surfaceContainer = Color(0xFFE7EBF2),
         surfaceContainerLow = Color(0xFFEDF0F6),
         surfaceContainerHigh = Color(0xFFDFE5EF),
@@ -113,6 +114,8 @@ fun AppTheme(
             // https://github.com/gkd-kit/gkd/pull/421
             WindowInsetsControllerCompat(activity.window, activity.window.decorView).apply {
                 isAppearanceLightStatusBars = !darkTheme
+                // 导航栏图标同样跟应用内主题走，不跟系统深浅走。
+                isAppearanceLightNavigationBars = !darkTheme
             }
         }
         val bg = colorScheme.background.toArgb()

@@ -50,6 +50,10 @@ enum class CallDndActionError {
 data class CallDndActionResult(
     val success: Boolean,
     val error: CallDndActionError = CallDndActionError.None,
+    /** Slots actually restored, so the page can name them honestly. */
+    val restoredSlots: List<Int> = emptyList(),
+    /** Slots whose restore commands failed. */
+    val failedSlots: List<Int> = emptyList(),
 )
 
 data class CallDndUiSnapshot(

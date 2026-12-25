@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import li.gkd.app.resources.*
+import li.gkd.app.ui.share.LocalDarkTheme
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -186,7 +187,11 @@ fun GkGroupedRow(
             bottomEnd = if (last) 24.dp else 0.dp,
         )
     val fill = glassFillColor
-    val line = glassDividerColor
+    // 分组大卡描边与其它玻璃卡对齐：1.5dp、比行间分隔线深一档。
+    // 逐行懒加载拼卡没法给整卡加投影（每行投影会成条纹），只加强描边。
+    val line =
+        if (LocalDarkTheme.current) Color.White.copy(alpha = 0.32f)
+        else Color(0xFF2E3440).copy(alpha = 0.22f)
     Column(
         modifier =
             modifier.fillMaxWidth()
@@ -194,7 +199,7 @@ fun GkGroupedRow(
                 .clip(shape)
                 .background(fill)
                 .drawBehind {
-                    val stroke = 1.dp.toPx()
+                    val stroke = 1.5.dp.toPx()
                     val inset = stroke / 2
                     drawLine(line, Offset(inset, 0f), Offset(inset, size.height), stroke)
                     drawLine(

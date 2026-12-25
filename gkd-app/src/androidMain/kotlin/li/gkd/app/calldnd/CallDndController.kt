@@ -294,7 +294,7 @@ object CallDndController {
 
         if (failure != null) {
             appendLog("turn on failed: $failure, rolling back")
-            val rolledBack = restoreSlots(session, changed)
+            val rolledBack = restoreSlots(session, changed).second.isEmpty()
             return if (rolledBack) {
                 update {
                     it.copy(
@@ -383,16 +383,10 @@ object CallDndController {
         val slots =
             if (wasOff) {
                 // Emergency restore stays available while off: force IMS
-                // back on for the currently selected SIMs even when no
-                // restriction is recorded.
-                val allActiveSlots = refreshAvailableSlots()
-                val selectedSlots =
-                    if (allActiveSlots.size == 1) {
-                        allActiveSlots
-                    } else {
-                        allActiveSlots.filter { it.first in persisted.simSelection.slots }
-                    }
-                selectedSlots.map { (slot, subscriptionId) ->
+                // back on for every active SIM, not only the selected
+                // ones, even when no restriction is recorded. The
+                // stuck card may be the one that is not selected now.
+                refreshAvailableSlots().map { (slot, subscriptionId) ->
                     CallDndSlotSnapshot(
                         slot = slot,
                         subscriptionId = subscriptionId,
@@ -416,12 +410,12 @@ object CallDndController {
             }
         if (slots.isEmpty()) {
             if (wasOff) {
-                appendLog("emergency restore blocked: no selected active SIM slot")
-            } else {
-                update { it.copy(state = CallDndFeatureState.PendingRestore) }
-                appendLog("restore blocked: no recorded slot snapshot, pending restore")
-                CallDndNotifications.showRestorePrompt(simLabel())
+                appendLog("emergency restore blocked: no active SIM slot")
+                return CallDndActionResult(false, CallDndActionError.NoSim)
             }
+            update { it.copy(state = CallDndFeatureState.PendingRestore) }
+            appendLog("restore blocked: no recorded slot snapshot, pending restore")
+            CallDndNotifications.showRestorePrompt(simLabel())
             return CallDndActionResult(false, CallDndActionError.RestoreFailed)
         }
         if (wasOff) {
@@ -437,7 +431,7 @@ object CallDndController {
             }
         }
         appendLog("restore requested, slots=${slots.map { it.slot }}")
-        val success =
+        val (restoredSlots, failedSlots) =
             try {
                 CallDndShizukuClient.withCommandService(::appendLog) { session ->
                     restoreSlots(session, slots)
@@ -446,9 +440,9 @@ object CallDndController {
                 appendLog(
                     "restore failed: ${throwable.message ?: throwable.javaClass.simpleName}",
                 )
-                false
+                emptyList<Int>() to slots.map { it.slot }
             }
-        return if (success) {
+        return if (failedSlots.isEmpty()) {
             cancelAlarm()
             update {
                 it.copy(
@@ -462,8 +456,8 @@ object CallDndController {
                 )
             }
             CallDndNotifications.cancelOngoing()
-            appendLog("restored, state off")
-            CallDndActionResult(true)
+            appendLog("restored slots=$restoredSlots, state off")
+            CallDndActionResult(true, restoredSlots = restoredSlots)
         } else {
             update {
                 it.copy(
@@ -472,51 +466,67 @@ object CallDndController {
                 )
             }
             CallDndNotifications.showRestorePrompt(simLabel())
-            CallDndActionResult(false, CallDndActionError.RestoreFailed)
+            appendLog(
+                "restore incomplete, restored=$restoredSlots failed=$failedSlots",
+            )
+            CallDndActionResult(
+                false,
+                CallDndActionError.RestoreFailed,
+                restoredSlots = restoredSlots,
+                failedSlots = failedSlots,
+            )
         }
     }
 
     /**
      * Restores every slot, continuing past individual failures.
-     * Returns true only when every required command succeeded and any
-     * required mask read-back matches the snapshot original.
+     * Returns the restored slots to the failed slots; a slot counts
+     * as restored only when every required command for it succeeded
+     * and any required mask read-back matches the snapshot original.
      */
     private fun restoreSlots(
         session: CallDndShizukuClient.CommandSession,
         slots: List<CallDndSlotSnapshot>,
-    ): Boolean {
+    ): Pair<List<Int>, List<Int>> {
         // Only a beta-recorded restriction changed the network types;
         // a new turn-on never does, so its restore skips the mask.
         val restoreMask = persisted.maskRestoreRequired
-        var allOk = true
+        val failed = mutableSetOf<Int>()
         for (slot in slots) {
+            var slotOk = true
             // Old snapshots only: this build never disables packages.
             for (pkg in slot.disabledPackages) {
-                if (!session.execute("pm-enable", slot.slot, pkg).success) allOk = false
+                if (!session.execute("pm-enable", slot.slot, pkg).success) slotOk = false
             }
             if (restoreMask || slot.maskChanged) {
                 val original = slot.originalMaskBinary
                 if (original == null) {
                     appendLog("slot ${slot.slot} original mask unknown, cannot restore mask")
-                    allOk = false
+                    slotOk = false
                 } else if (!session.execute("set-mask", slot.slot, original).success) {
-                    allOk = false
+                    slotOk = false
                 }
             }
-            if (!session.execute("ims-enable", slot.slot).success) allOk = false
+            if (!session.execute("ims-enable", slot.slot).success) slotOk = false
+            if (!slotOk) failed += slot.slot
         }
         if (restoreMask || slots.any { it.maskChanged }) {
             for (slot in slots.filter { restoreMask || it.maskChanged }) {
-                val original = slot.originalMaskBinary ?: continue
+                val original = slot.originalMaskBinary
+                if (original == null) {
+                    failed += slot.slot
+                    continue
+                }
                 val readBack = session.execute("get-mask", slot.slot)
                 val parsed = NetworkMask.parse(readBack.stdout.trim())
                 if (parsed == null || !NetworkMask.sameTypes(parsed, original)) {
                     appendLog("mask restore verify mismatch on slot ${slot.slot}")
-                    allOk = false
+                    failed += slot.slot
                 }
             }
         }
-        return allOk
+        val allSlots = slots.map { it.slot }.distinct().sorted()
+        return allSlots.filter { it !in failed } to allSlots.filter { it in failed }
     }
 
     // ---- Exact alarm auto turn-off ----

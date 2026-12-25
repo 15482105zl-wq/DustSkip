@@ -274,8 +274,6 @@ fun GkWorkModeCards(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    TouchOptimizationSection(platform = platform, onPrivilege = onPrivilege)
                     FlowRow(
                         modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -298,7 +296,7 @@ fun GkWorkModeCards(
     }
 }
 
-/** 两张卡共用的触摸优化一段：特权服务做点击滑动，减少无障碍引起的卡顿。 */
+/** 无障碍卡里的触摸优化一段：特权服务做点击滑动，减少无障碍引起的卡顿。自动化卡不再重复这一段。 */
 @Composable
 private fun TouchOptimizationSection(
     platform: DashboardPlatformState,

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -99,7 +100,6 @@ import li.gkd.app.ui.component.showSubscriptionUpdateResult
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.dialogFillColor
-import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
@@ -258,7 +258,10 @@ fun dashboardPage(
     val heroSubItem =
         enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
     val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
-    val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
+    val subsUpdateStates by SubscriptionRepository.updateStates.collectAsStateWithLifecycle()
+    // 首页订阅行只看 hero 订阅自己的更新状态，不串别条的成败和时间。
+    val subsUpdateState = heroSubItem?.let { subsUpdateStates[it.id] }
+        ?: SubscriptionRepository.UpdateState()
     return ScaffoldExt(
         BottomNavItem.Dashboard,
         topBar = {
@@ -282,21 +285,31 @@ fun dashboardPage(
                     )
                 },
                 actions = {
+                    // 触控区高 48dp，胶囊本身样子不变。
                     Box(
                         modifier =
                             Modifier.padding(end = 16.dp)
-                                .glassSurface(RoundedCornerShape(999.dp))
-                                .clickable {
+                                .height(48.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
                                     SystemActionFeedback.openExternal(AppLinks.OfficialSite)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = stringResource(Res.string.official_website),
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                        Box(
+                            modifier =
+                                Modifier.glassSurface(RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.official_website),
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 },
             )
@@ -309,12 +322,13 @@ fun dashboardPage(
         LaunchedEffect(Unit) { HomeEntranceState.played = true }
         var refreshing by remember { mutableStateOf(false) }
         val refreshScope = rememberCoroutineScope()
-        val onRefresh = {
+        val onRefresh = { retryId: Long? ->
             if (!refreshing) {
                 refreshing = true
                 refreshScope.launch {
                     try {
-                        val result = vm.refreshSubscriptions()
+                        val result = retryId?.let { vm.refreshSubscription(it) }
+                            ?: vm.refreshSubscriptions()
                         refreshing = false
                         mainVm.dialogRequests.showSubscriptionUpdateResult(result)
                     } finally {
@@ -326,14 +340,17 @@ fun dashboardPage(
         BoxWithConstraints(
             Modifier.fillMaxSize().then(Modifier.glassBackdrop()).padding(padding),
         ) {
-            // 首页紧凑列表：主卡、功能列表、胶囊三块固定尺寸从上往下排，
-            // 多出来的高度平均分成三份空隙（主卡上面、主卡和列表之间、
-            // 列表和胶囊之间），每份最少 14dp；功能行最小高度 84dp，
-            // 放不下先把空隙缩到 10，再隐藏工作模式小字，
-            // 都不够才允许滚动。整个内容区字体缩放最大按 1.1 倍。
+            // 首页紧凑列表：主卡、功能列表、胶囊三块从上往下排，
+            // 三份空隙初始 10/12/12dp，功能行最小高度 62dp；
+            // 放不下先把空隙缩到 10，再隐藏工作模式小字。
+            // 内容区无条件可滚动（见下面 Column），高度估算只决定
+            // 空隙和小字显隐，估算不准也只会滚动，不会裁掉底部胶囊。
+            // 整个内容区字体缩放最大按 1.3 倍：首页是固定版式，
+            // 不封顶大字号会把圆圈和功能行撑变形；其它页不封顶，
+            // 1.3 是版式和大字号可读之间的取舍（原 1.1 太小）。
             val availHeight = maxHeight
             val systemDensity = LocalDensity.current
-            val fontScale = minOf(systemDensity.fontScale, 1.1f)
+            val fontScale = minOf(systemDensity.fontScale, 1.3f)
             val showBanner =
                 callDndSnapshot.state == CallDndFeatureState.On ||
                     callDndSnapshot.state == CallDndFeatureState.PendingRestore
@@ -344,10 +361,8 @@ fun dashboardPage(
                 (if (showBanner) 56.dp + 10.dp else 0.dp) +
                     (if (remainingPermissions > 0) 76.dp + 10.dp else 0.dp) +
                     (if (warningTitle != null) 92.dp + 10.dp else 0.dp)
-            // 主卡高估算：内边距 32 + 图标 72 + 间距 8
-            // + 状态/订阅两行（20 + 2 + 16，随字体缩放）+ 间距 10
-            // + 分隔线 1 + 间距 10 + 最后一行（标签 16 + 数字 26，随字体缩放）。
-            // 订阅行没有时实际更矮，估算宁可多算，放不下就滚动。
+            // 主卡高估算（圆圈 + 省时行 + 状态行）：宁可多算，
+            // 估算只影响空隙分配，实际放不下会滚动，不裁内容。
             val mainCardHeight = 252.dp + 30.dp * fontScale
             val rowMinHeight = 62.dp
             var gapTop = 10.dp
@@ -363,7 +378,7 @@ fun dashboardPage(
                     gapBottom +
                     76.dp +
                     12.dp +
-                    40.dp +
+                    48.dp +
                     (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
             fun fits() = totalHeight() <= availHeight - 16.dp
@@ -376,15 +391,18 @@ fun dashboardPage(
             // b. 隐藏工作模式小字。
             if (!fits()) showWorkHint = false
             val scrollable = !fits()
-            // 多出来的高度平均分成三份空隙，不拉高块、不在下面留整块空白。
             if (!scrollable) {
-                // 卡片拉近：多余高度只给顶部一点，不再把卡片撑远。
+                // 卡片拉近：多余高度先给顶部最多 18dp；高屏还剩很多时
+                // 再把剩余的一半也给顶部，整块大致居中，
+                // 不把卡片彼此撑远，也不让底部留一整块空白。
                 val extra = availHeight - totalHeight()
-                if (extra > 0.dp) gapTop += minOf(extra, 18.dp)
+                if (extra > 0.dp) {
+                    gapTop += minOf(extra, 18.dp) + maxOf(0.dp, extra - 18.dp) / 2
+                }
             }
 
             val content: @Composable () -> Unit = {
-              // 整个首页内容区字体缩放最大按 1.1 倍。
+              // 整个首页内容区字体缩放最大按 1.3 倍。
               CompositionLocalProvider(
                   LocalDensity provides Density(systemDensity.density, fontScale)
               ) {
@@ -395,13 +413,10 @@ fun dashboardPage(
                     Column(
                         Modifier.widthIn(max = 480.dp)
                             .fillMaxWidth()
-                            .then(
-                                if (scrollable) {
-                                    Modifier.verticalScroll(rememberScrollState())
-                                } else {
-                                    Modifier.fillMaxSize()
-                                },
-                            ),
+                            // 无条件可滚动 + 至少一屏高：实际高度超过估算时
+                            // 滚动看全，底部胶囊永不被裁；放得下时样子不变。
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = availHeight),
                     ) {
                         Spacer(Modifier.height(gapTop))
                         // 主卡：状态、订阅、今日跳过和省下的时间。
@@ -416,13 +431,19 @@ fun dashboardPage(
                                         heroSubItem,
                                         heroSubRaw,
                                         subsUpdateState,
-                                        store.lastSubsUpdateSuccessAt,
+                                        if (subsUpdateState.status ==
+                                            SubscriptionRepository.UpdateStatus.Success
+                                        ) {
+                                            subsUpdateState.atMillis
+                                        } else {
+                                            0L
+                                        },
                                     ),
                                 subscriptionFailed =
                                     subsUpdateCanRetry(subsUpdateState),
                                 onSubscriptionClick =
                                     if (subsUpdateCanRetry(subsUpdateState)) {
-                                        { onRefresh() }
+                                        { onRefresh(heroSubItem?.id) }
                                     } else {
                                         null
                                     },
@@ -495,6 +516,11 @@ fun dashboardPage(
                                 animationsEnabled = animationsEnabled,
                                 skipStatus =
                                     when {
+                                        // 规则匹配关着时跳广告实际不工作，状态行必须说清，
+                                        // 不能只显示已开启。
+                                        platform.serviceEnabled && !store.enableMatch ->
+                                            stringResource(Res.string.rule_matching_paused) to
+                                                MaterialTheme.colorScheme.error
                                         platform.serviceEnabled ->
                                             stringResource(
                                                 if (automatorMode == AutomatorMode.Automation)
@@ -736,6 +762,15 @@ private fun HomeMainCard(
             alignment = LineHeightStyle.Alignment.Center,
             trim = LineHeightStyle.Trim.Both,
         )
+    // 圆圈整块合并成一个无障碍节点：读一遍今日跳过次数和点按去向，
+    // 里面的三行文字不再逐行读。
+    val circleDescription =
+        if (countValue == null) {
+            stringResource(Res.string.home_circle_description_no_count)
+        } else {
+            stringResource(Res.string.home_circle_description, countValue.toString())
+        }
+    val circleClickLabel = stringResource(Res.string.home_circle_open_log)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -756,7 +791,10 @@ private fun HomeMainCard(
                             )
                         )
                         .border(1.dp, glassDividerColor, CircleShape)
-                        .clickable(onClick = onOpenActionLog),
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = circleDescription
+                        }
+                        .clickable(onClickLabel = circleClickLabel, onClick = onOpenActionLog),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -787,7 +825,15 @@ private fun HomeMainCard(
                             fontSize = 54.sp,
                             lineHeight = 58.sp,
                             maxLines = 1,
+                            softWrap = false,
+                            // 5 位数时自动缩小塞进内圆，不顶满不裁切。
+                            autoSize =
+                                TextAutoSize.StepBased(
+                                    minFontSize = 30.sp,
+                                    maxFontSize = 54.sp,
+                                ),
                             color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp),
                         )
                         Text(
                             text = stringResource(Res.string.home_today_skipped_unit),
@@ -831,10 +877,10 @@ private fun HomeMainCard(
                         .joinToString(" · "),
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
-                maxLines = 1,
-                softWrap = false,
+                // 窄屏宁可折两行，也不缩到 11sp 看不清。
+                maxLines = 2,
                 autoSize =
-                    TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
+                    TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 14.sp),
                 color =
                     if (warning || subscriptionFailed) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1041,25 +1087,36 @@ private fun HomeRowSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) 
 /** 首页小胶囊：权限状态、工作模式，玻璃底 1dp 描边。 */
 @Composable
 private fun HomePill(text: String, warning: Boolean, onClick: () -> Unit) {
+    // 触控区高 48dp，胶囊视觉仍是 40dp。
     Box(
         modifier =
-            Modifier.height(40.dp)
-                .glassSurface(RoundedCornerShape(999.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp),
+            Modifier.height(48.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            fontSize = 14.sp,
-            lineHeight = 17.sp,
-            maxLines = 1,
-            softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 14.sp),
-            color =
-                if (warning) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface,
-        )
+        Box(
+            modifier =
+                Modifier.height(40.dp)
+                    .glassSurface(RoundedCornerShape(999.dp))
+                    .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                lineHeight = 17.sp,
+                maxLines = 1,
+                softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 14.sp),
+                color =
+                    if (warning) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 

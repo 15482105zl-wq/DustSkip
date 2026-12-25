@@ -93,7 +93,15 @@ object CallDndNotifications {
         post(
             key = PostedNotificationKey.CallDndOngoing,
             title = Res.string.call_dnd_notif_title.getSync(),
-            text = Res.string.call_dnd_notif_text.getSync(),
+            text =
+                if (autoOffAtMillis != null) {
+                    Res.string.calldnd_notif_text_auto.getSync(
+                        simLabel,
+                        formatTime(autoOffAtMillis),
+                    )
+                } else {
+                    Res.string.calldnd_notif_text_no_auto.getSync(simLabel)
+                },
             ongoing = true,
             actionLabel = Res.string.call_dnd_notif_turn_off.getSync(),
             action = CallDndAutoOffReceiver.ACTION_TURN_OFF,

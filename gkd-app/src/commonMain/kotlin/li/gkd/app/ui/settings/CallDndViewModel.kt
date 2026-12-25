@@ -7,12 +7,26 @@ import kotlinx.coroutines.launch
 import li.gkd.app.ui.state.BaseViewModel
 
 /** One-shot messages the page turns into toasts. */
-enum class CallDndMessage {
-    RestoreSuccess,
-    RestoreFailed,
-    NoSim,
-    CommandFailed,
-    PendingRestore,
+sealed interface CallDndMessage {
+    data object RestoreSuccess : CallDndMessage
+
+    /** Restore finished; names the slots that were actually restored. */
+    data class RestoreSuccessSlots(val slots: List<Int>) : CallDndMessage
+
+    /** Some slots restored, some did not; both are named. */
+    data class RestorePartial(
+        val restoredSlots: List<Int>,
+        val failedSlots: List<Int>,
+    ) : CallDndMessage
+
+    data object RestoreFailed : CallDndMessage
+    data object RestoreNoSim : CallDndMessage
+    data object NoSim : CallDndMessage
+    data object CommandFailed : CallDndMessage
+    data object PendingRestore : CallDndMessage
+
+    /** Exact-alarm guide left without granting; nothing was turned on. */
+    data object ExactAlarmNotTurnedOn : CallDndMessage
 }
 
 class CallDndViewModel : BaseViewModel() {
@@ -100,13 +114,19 @@ class CallDndViewModel : BaseViewModel() {
         }
     }
 
-    /** Guide dismissed either way: turn on proceeds, fallback if ungranted. */
+    /**
+     * Guide first, turn on after: going to settings or cancelling
+     * never turns the feature on. After granting, the user taps
+     * turn on again and the guide no longer shows.
+     */
     fun dismissExactAlarmGuide(openSettings: Boolean) {
         showExactAlarmGuide.value = false
         if (openSettings) callDndOpenExactAlarmSettings()
         val next = pendingTurnOn
         pendingTurnOn = null
-        if (next != null) turnOn(next)
+        // Going to settings: the guide text already said to come
+        // back and tap again. Cancelling gets the toast instead.
+        if (!openSettings) next?.invoke(CallDndMessage.ExactAlarmNotTurnedOn)
     }
 
     private fun turnOn(onMessage: (CallDndMessage) -> Unit) {
@@ -151,8 +171,20 @@ class CallDndViewModel : BaseViewModel() {
             try {
                 val result = callDndRestore()
                 onMessage(
-                    if (result.success) CallDndMessage.RestoreSuccess
-                    else CallDndMessage.RestoreFailed,
+                    when {
+                        result.success && result.restoredSlots.isNotEmpty() ->
+                            CallDndMessage.RestoreSuccessSlots(result.restoredSlots)
+                        result.success -> CallDndMessage.RestoreSuccess
+                        result.error == CallDndActionError.NoSim ->
+                            CallDndMessage.RestoreNoSim
+                        result.restoredSlots.isNotEmpty() &&
+                            result.failedSlots.isNotEmpty() ->
+                            CallDndMessage.RestorePartial(
+                                result.restoredSlots,
+                                result.failedSlots,
+                            )
+                        else -> CallDndMessage.RestoreFailed
+                    },
                 )
             } catch (error: CancellationException) {
                 throw error

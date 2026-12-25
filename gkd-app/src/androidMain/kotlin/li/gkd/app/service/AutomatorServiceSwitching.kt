@@ -191,6 +191,19 @@ private fun readEnabledA11yLastWriter(): String? {
 private fun onA11yKilledBySystem(sourcePackage: String?) {
     LogUtils.i("onA11yKilledBySystem source=$sourcePackage")
     val automationAvailable = privilegeContextFlow.value != null
+    // The dialog still shows only once, but a later kill switches the
+    // work mode again: that must never happen silently, so repeat
+    // kills get a toast with the same wording.
+    if (settings.value.a11yKilledNoticeShown) {
+        ToastUtils.show(
+            if (automationAvailable) {
+                Res.string.a11y_killed_switched.getSync()
+            } else {
+                Res.string.a11y_killed_not_switched.getSync()
+            },
+            forced = true,
+        )
+    }
     SettingsRepository.updateSettings {
         it.copy(
             a11yExternalCloseCount = it.a11yExternalCloseCount + 1,

@@ -27,12 +27,37 @@ object SpeakState {
     val selectedCount: StateFlow<Int> = _selectedCount
 
 
+    // Installed-only count cache: refresh runs from composition, so
+    // package-manager lookups for the same ticked set are reused
+    // briefly instead of on every recomposition.
+    private var cachedSelected: Set<String>? = null
+    private var cachedInstalledCount = 0
+    private var cachedAtMillis = 0L
+
+    /** Ticked apps that are still installed; uninstalled ghosts do not count. */
+    @Synchronized
+    private fun installedSelectedCount(context: Context): Int {
+        val selected = Prefs.selectedApps(context)
+        val now = System.currentTimeMillis()
+        if (selected == cachedSelected && now - cachedAtMillis < 60_000L) {
+            return cachedInstalledCount
+        }
+        val pm = context.packageManager
+        val count = selected.count { pkg ->
+            runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
+        }
+        cachedSelected = selected
+        cachedInstalledCount = count
+        cachedAtMillis = now
+        return count
+    }
+
     fun refresh(context: Context) {
         runCatching { _masterEnabled.value = Prefs.masterEnabled(context) }
         runCatching { _volumeStop.value = Prefs.volumeStop(context) }
         runCatching { _shakeStop.value = Prefs.shakeStop(context) }
         runCatching { _shakeSensitivity.value = Prefs.shakeSensitivity(context) }
-        runCatching { _selectedCount.value = Prefs.selectedApps(context).size }
+        runCatching { _selectedCount.value = installedSelectedCount(context) }
     }
 
     fun onMasterChanged(value: Boolean) {
@@ -52,7 +77,7 @@ object SpeakState {
     }
 
     fun onSelectedAppsChanged(context: Context) {
-        runCatching { _selectedCount.value = Prefs.selectedApps(context).size }
+        runCatching { _selectedCount.value = installedSelectedCount(context) }
     }
 
 }

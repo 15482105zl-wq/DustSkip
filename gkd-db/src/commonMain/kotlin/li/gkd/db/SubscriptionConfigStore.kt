@@ -80,23 +80,30 @@ object SubscriptionConfigStore {
         )
     }
 
-    // Returns the number of orphaned overrides skipped from older backups.
+    /**
+     * Backup import merge: rows present in the backup overwrite the
+     * current rows with the same key, so restoring an older backup on
+     * the same device actually brings its switches and links back
+     * (insert-or-ignore silently kept the newer values). Rows only on
+     * this device are kept. Returns the number of orphaned overrides
+     * skipped from older backups.
+     */
     suspend fun merge(snapshot: SubscriptionConfigSnapshot): Int = database.withWriteTransaction {
-        database.subsItemDao().insertOrIgnore(*snapshot.subsItems.toTypedArray())
+        database.subsItemDao().upsert(*snapshot.subsItems.toTypedArray())
         val subsIds = database.subsItemDao().queryAll().mapTo(mutableSetOf()) { it.id }
         var skipped = 0
         val appConfigs = snapshot.appConfigs.filter { it.subsId in subsIds }
         skipped += snapshot.appConfigs.size - appConfigs.size
-        database.subsAppConfigDao().insertOrIgnore(*appConfigs.toTypedArray())
+        database.subsAppConfigDao().upsert(*appConfigs.toTypedArray())
         val categoryConfigs = snapshot.categoryConfigs.filter { it.subsId in subsIds }
         skipped += snapshot.categoryConfigs.size - categoryConfigs.size
-        database.subsCategoryConfigDao().insertOrIgnore(*categoryConfigs.toTypedArray())
+        database.subsCategoryConfigDao().upsert(*categoryConfigs.toTypedArray())
         val appGroupConfigs = snapshot.appGroupConfigs.filter { it.subsId in subsIds }
         skipped += snapshot.appGroupConfigs.size - appGroupConfigs.size
-        database.subsAppGroupConfigDao().insertOrIgnore(*appGroupConfigs.toTypedArray())
+        database.subsAppGroupConfigDao().upsert(*appGroupConfigs.toTypedArray())
         val globalGroupConfigs = snapshot.globalGroupConfigs.filter { it.subsId in subsIds }
         skipped += snapshot.globalGroupConfigs.size - globalGroupConfigs.size
-        database.subsGlobalGroupConfigDao().insertOrIgnore(*globalGroupConfigs.toTypedArray())
+        database.subsGlobalGroupConfigDao().upsert(*globalGroupConfigs.toTypedArray())
         skipped
     }
 

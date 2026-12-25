@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 fun GkTextListDialog(
     onDismiss: () -> Unit,
     textList: List<Pair<String, () -> Unit>>,
+    header: String? = null,
 ) {
     val textModifier = Modifier.fillMaxWidth().padding(16.dp)
     GkDialog(onDismissRequest = onDismiss) {
@@ -27,6 +28,14 @@ fun GkTextListDialog(
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
         ) {
+            if (header != null) {
+                Text(
+                    text = header,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = textModifier,
+                )
+            }
             textList.forEach { (text, onClickItem) ->
                 Text(
                     text = text,

@@ -26,6 +26,17 @@ object AppLinks {
     const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
     const val SnapshotHelp = "https://gkd.li?r=15"
 
+    /**
+     * jsDelivr 同一路径的三个镜像域名依次排好：清单给的地址排第一，
+     * 其余两个同路径补上，下载失败逐个换。非 jsDelivr 地址原样返回。
+     */
+    fun jsDelivrVariants(url: String): List<String> {
+        val hosts = listOf("cdn.jsdelivr.net", "fastly.jsdelivr.net", "gcore.jsdelivr.net")
+        val host = hosts.firstOrNull { url.startsWith("https://$it/") } ?: return listOf(url)
+        val path = url.removePrefix("https://$host")
+        return (listOf(host) + hosts.filter { it != host }).map { "https://$it$path" }
+    }
+
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"
 

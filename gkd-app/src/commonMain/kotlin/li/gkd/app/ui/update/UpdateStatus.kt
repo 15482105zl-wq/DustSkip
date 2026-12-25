@@ -61,10 +61,7 @@ import li.gkd.app.ui.component.GkUpgradeDialogs
 import li.gkd.app.ui.component.UpdateDownloadState
 import li.gkd.app.ui.component.UpdateInstallState
 import li.gkd.app.ui.home.importAppBackup
-import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.shareAppBackup
-import li.gkd.app.ui.page.BackupDialog
-import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.UiHost
 import li.gkd.app.util.ToastUtils
@@ -185,11 +182,10 @@ class UpdateStatus(
                     else UpdateCheckState.Available(result.versionName)
                 if (result.versionCode <= META.versionCode) {
                     if (manual) {
-                        // 显示当前这版的更新内容：优先清单里当前版条目，
-                        // 没有就退回清单最新一条，再没有只显示版本号
+                        // 只显示清单里与当前版本号对齐的那条说明；
+                        // 没有对齐条目就只显示版本号，不拿别的版本说明串版
                         currentVersionDesc.value =
                             result.versionLogs.firstOrNull { it.code == META.versionCode }?.desc
-                                ?: result.versionLogs.maxByOrNull { it.code }?.desc
                                 ?: ""
                     }
                 } else if (manual || result.versionCode !in ignored) {
@@ -231,13 +227,14 @@ class UpdateStatus(
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
                     val transfer = currentCoroutineContext()
-                    // 国内备用地址优先，GitHub 直连兜底；任一失败自动换下一个
+                    // 国内备用地址优先（jsDelivr 三个镜像域名同路径依次换），
+                    // GitHub 直连兜底；任一失败自动换下一个
                     val urls =
-                        listOfNotNull(
-                            version.mirrorDownloadUrl,
-                            URI(versionUrl).resolve(version.downloadUrl).toString(),
-                        )
-                    UpdateClient.downloadAny(urls, file, version.fileSize) {
+                        version.mirrorDownloadUrl
+                            ?.let { AppLinks.jsDelivrVariants(it) }
+                            .orEmpty() +
+                            URI(versionUrl).resolve(version.downloadUrl).toString()
+                    UpdateClient.downloadAny(urls, file, version.fileSize, version.sha256) {
                         if (transfer.isActive)
                             downloadStatus.value = UpdateDownloadState.Loading(it.coerceIn(0f, 1f))
                     }
@@ -335,7 +332,11 @@ class UpdateStatus(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // Backup failure must not prevent installing the update.
+                        // Backup failure must not prevent installing the update,
+                        // but tell the user it did not happen.
+                        ToastUtils.show(
+                            getString(Res.string.update_backup_failed),
+                        )
                     }
                 }
                 val result =
@@ -365,13 +366,15 @@ class UpdateStatus(
     fun UpgradeDialog() {
         val host = LocalUiHost.current
         val version by newVersion.collectAsStateWithLifecycle()
-        var backupDialog by remember(version) { mutableStateOf<BackupDialog?>(null) }
         val status by downloadStatus.collectAsStateWithLifecycle()
         val installation by installState.collectAsStateWithLifecycle()
         val capability by
             installCapability.collectAsStateWithLifecycle(PackageInstallCapability.Checking)
         val versionDesc = version?.let { value ->
-            val logs = value.versionLogs.takeWhile { it.code > META.versionCode }
+            val logs =
+                value.versionLogs
+                    .filter { it.code > META.versionCode }
+                    .sortedByDescending { it.code }
             when {
                 logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }
                 logs.isNotEmpty() -> logs.first().desc
@@ -432,18 +435,6 @@ class UpdateStatus(
             downloadedVersion = downloadedVersion?.versionName,
             onInternalInstall = { install(host, privileged = true) },
             onInstall = { install(host, privileged = false) },
-        )
-        GkBackupDialogs(
-            dialog = backupDialog,
-            onDismiss = { backupDialog = null },
-            onExport = { backupDialog = BackupDialog.Export },
-            onImport = host::importAppBackup,
-            onShare = host::shareAppBackup,
-            onSaveDownloads = {
-                host.saveAppBackup {
-                    manualBackupSaved = true
-                }
-            },
         )
     }
 }

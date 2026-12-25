@@ -120,6 +120,9 @@ fun KeepAliveGuideDialog(onDismiss: () -> Unit) {
                     checked = store.enableStatusService,
                     onCheckedChange = host::setStatusServiceEnabled,
                 )
+                // 朗读通知栏开关：以前开过的人在这里能关，状态读写和
+                // 常驻通知联动在 SpeakNotificationSwitchRow 里。
+                SpeakNotificationSwitchRow()
             }
         },
         confirmButton = {

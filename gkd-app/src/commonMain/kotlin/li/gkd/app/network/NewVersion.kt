@@ -10,6 +10,9 @@ data class NewVersion(
     // 国内备用下载地址（jsDelivr 分发仓库里的同一安装包），旧清单没有时为空
     val mirrorDownloadUrl: String? = null,
     val fileSize: Long,
+    // 安装包 SHA-256（十六进制）；现行清单还没带这个字段，为空时不验哈希，
+    // 只验大小和安装包结构。publish-update 写上后自动生效。
+    val sha256: String? = null,
     val versionLogs: List<VersionLog> = emptyList(),
 )
 

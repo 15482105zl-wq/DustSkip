@@ -146,7 +146,7 @@ fun AboutPage() {
                                     ToastUtils.show(Res.string.about_easter_egg.getSync())
                                 },
                             )
-                            .fillMaxWidth(0.33f)
+                            .fillMaxWidth(0.40f)
                             .aspectRatio(1f),
                 )
                 Column(

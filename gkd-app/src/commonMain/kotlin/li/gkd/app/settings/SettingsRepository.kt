@@ -356,6 +356,7 @@ object SettingsRepository {
             blockMatchAppListValue.filename,
             blockA11yAppListValue.filename,
             companionScopeAppListValue.filename,
+            overlayPositionsValue.filename,
         )
     }
 
@@ -448,6 +449,7 @@ object SettingsRepository {
             blockMatchAppListValue.filename to blockMatchAppListValue.encodeCurrent(),
             blockA11yAppListValue.filename to blockA11yAppListValue.encodeCurrent(),
             companionScopeAppListValue.filename to companionScopeAppListValue.encodeCurrent(),
+            overlayPositionsValue.filename to overlayPositionsValue.encodeCurrent(),
         )
 
     /**
@@ -464,6 +466,7 @@ object SettingsRepository {
                         blockMatchAppListValue,
                         blockA11yAppListValue,
                         companionScopeAppListValue,
+                        overlayPositionsValue,
                     )
                     .mapNotNull { value ->
                         entries[value.filename]?.let(value::prepareRestore)

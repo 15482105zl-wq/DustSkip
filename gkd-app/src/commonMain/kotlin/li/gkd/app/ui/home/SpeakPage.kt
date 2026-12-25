@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,17 +51,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
+import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.navigation.SpeakAppsRoute
+import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.navigation.SpeakSettingsRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeShakeSensitivity
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
+import li.gkd.app.ui.platform.observeSpeakRunning
+import li.gkd.app.ui.platform.requestSpeakRebindManual
 import li.gkd.app.ui.platform.observeSpeakSelectedCount
 import li.gkd.app.ui.platform.observeSpeakShakeStop
 import li.gkd.app.ui.platform.observeSpeakSpeaking
@@ -113,6 +119,10 @@ fun speakPage(): ScaffoldExt {
         },
     ) { padding ->
         val permissionGranted = notificationListenerEnabled()
+        // 与首页同一状态源：已授权但服务没绑上算未连接，不算朗读中。
+        val isRunning by observeSpeakRunning().collectAsStateWithLifecycle()
+        val notConnected = permissionGranted && !isRunning
+        val store by SettingsRepository.settings.collectAsStateWithLifecycle()
         val masterEnabled by observeSpeakMasterEnabled().collectAsStateWithLifecycle()
         val speaking by observeSpeakSpeaking().collectAsStateWithLifecycle()
         val selectedCount by observeSpeakSelectedCount().collectAsStateWithLifecycle()
@@ -120,8 +130,9 @@ fun speakPage(): ScaffoldExt {
         val shakeStop by observeSpeakShakeStop().collectAsStateWithLifecycle()
         val shakeSensitivity by observeShakeSensitivity().collectAsStateWithLifecycle()
         val haptic = LocalHapticFeedback.current
-        // 一屏全显示、不上下滑：圆圈大小按可用高度自适应，
-        // 矮屏自动缩小圆圈和间距，内容始终完整落在底部导航上方。
+        // 正常一屏全显示：圆圈大小按可用高度自适应，矮屏自动缩小
+        // 圆圈和间距。字体放大或横屏放不下时整页可上下滑，
+        // 底部按钮不被裁掉；放得下时样子不变。
         BoxWithConstraints(
             Modifier.fillMaxSize()
                 .then(Modifier.glassBackdrop())
@@ -131,7 +142,7 @@ fun speakPage(): ScaffoldExt {
             val circleSize = minOf(maxWidth * 0.46f, maxHeight * 0.24f).coerceIn(104.dp, 176.dp)
             val compact = maxHeight < 680.dp
             Column(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -143,6 +154,20 @@ fun speakPage(): ScaffoldExt {
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
                     .combinedClickable(
+                        onClickLabel = stringResource(
+                            when {
+                                speaking -> Res.string.speak_circle_hint_speaking
+                                !permissionGranted -> Res.string.speak_circle_hint_no_permission
+                                notConnected -> Res.string.speak_circle_hint_not_connected
+                                masterEnabled -> Res.string.speak_circle_hint_on
+                                else -> Res.string.speak_circle_hint_off
+                            },
+                        ),
+                        onLongClickLabel = if (speaking) {
+                            stringResource(Res.string.speak_circle_hint_speaking)
+                        } else {
+                            null
+                        },
                         onClick = {
                             when {
                                 speaking -> stopSpeakCurrent()
@@ -154,6 +179,13 @@ fun speakPage(): ScaffoldExt {
                                             Res.string.platform_action_unsupported.getSync(),
                                         )
                                     }
+                                }
+                                notConnected -> {
+                                    // 与首页一致：主动请系统重绑，不翻总开关。
+                                    requestSpeakRebindManual()
+                                    ToastUtils.show(
+                                        Res.string.speak_status_starting.getSync(),
+                                    )
                                 }
                                 else -> toggleSpeakMaster()
                             }
@@ -190,11 +222,12 @@ fun speakPage(): ScaffoldExt {
                             when {
                                 speaking -> Res.string.speak_circle_stop
                                 !permissionGranted -> Res.string.speak_circle_not_enabled
+                                notConnected -> Res.string.speak_circle_not_connected
                                 masterEnabled -> Res.string.speak_circle_reading
                                 else -> Res.string.speak_circle_paused
                             },
                         ),
-                        color = if (speaking || (permissionGranted && masterEnabled)) {
+                        color = if (speaking || (isRunning && masterEnabled)) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -211,6 +244,7 @@ fun speakPage(): ScaffoldExt {
                     when {
                         speaking -> Res.string.speak_circle_hint_speaking
                         !permissionGranted -> Res.string.speak_circle_hint_no_permission
+                        notConnected -> Res.string.speak_circle_hint_not_connected
                         masterEnabled -> Res.string.speak_circle_hint_on
                         else -> Res.string.speak_circle_hint_off
                     },
@@ -218,7 +252,7 @@ fun speakPage(): ScaffoldExt {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (speakLegacyImportFailed()) {
@@ -253,8 +287,26 @@ fun speakPage(): ScaffoldExt {
                         title = stringResource(Res.string.speak_volume_stop),
                         subtitle = stringResource(Res.string.speak_volume_stop_summary),
                         checked = volumeStop,
-                        onCheckedChange = { setSpeakVolumeStop(it) },
+                        onCheckedChange = {
+                            setSpeakVolumeStop(it)
+                            if (it && store.captureVolumeChange) {
+                                ToastUtils.show(
+                                    Res.string.speak_volume_snapshot_conflict.getSync(),
+                                )
+                            }
+                        },
                     )
+                    if (volumeStop && store.captureVolumeChange) {
+                        Text(
+                            text = stringResource(
+                                Res.string.speak_volume_snapshot_conflict,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 8.dp),
+                        )
+                    }
                     SpeakDivider()
                     SpeakSwitchRow(
                         title = stringResource(Res.string.speak_shake_stop),
@@ -285,7 +337,7 @@ fun speakPage(): ScaffoldExt {
                             )
                         }
                         // 设计图滑块：细轨道 6dp 圆角，已选银色，圆形滑块 24dp。
-                        val silver = Color(0xFFB9C2CF)
+                        val silver = if (LocalDarkTheme.current) Color(0xFFB9C2CF) else Color(0xFF525C6B)
                         Slider(
                             value = sliderPosition,
                             onValueChange = { sliderPosition = it },
@@ -374,6 +426,8 @@ fun speakPage(): ScaffoldExt {
                     )
                 }
             }
+            // 滑到底时试听按钮下面留一口气，不贴着底部导航。
+            Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -430,7 +484,9 @@ private fun SpeakSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {

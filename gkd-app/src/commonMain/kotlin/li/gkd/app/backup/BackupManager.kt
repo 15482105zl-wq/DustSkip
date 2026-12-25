@@ -8,7 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.settings.SettingsStore
 import li.gkd.app.storage.BackupIssue
 import li.gkd.app.storage.ExportFileNames
 import li.gkd.app.storage.FileSource
@@ -24,6 +28,23 @@ import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.db.Db
 import li.gkd.db.SubscriptionConfigSnapshot
 import li.gkd.db.SubscriptionConfigStore
+
+/**
+ * Outcome of one backup import. The skip-ads part either applies or the
+ * import throws; the extra sections report their own result so a failed
+ * or partial section never hides behind a plain success message.
+ * Null section results mean the backup had no such section (old backups).
+ */
+data class BackupImportResult(
+    val skippedConfigs: Int,
+    val speakResult: BackupSectionResult? = null,
+    val callDndResult: BackupSectionResult? = null,
+) {
+    val hasPartialFailure: Boolean
+        get() =
+            speakResult != null && speakResult != BackupSectionResult.Restored ||
+                callDndResult != null && callDndResult != BackupSectionResult.Restored
+}
 
 private data class PreparedBackup(
     val dbData: SubscriptionConfigSnapshot?,
@@ -51,9 +72,10 @@ object BackupManager {
                 val subscriptionBackup = SubscriptionRepository.captureBackup()
                 tempDir.resolve("store").run {
                     mkdir()
-                    SettingsRepository.exportBackupEntries().forEach { (filename, text) ->
-                        resolve(filename).writeText(text)
-                    }
+                    stripTransientSettings(SettingsRepository.exportBackupEntries())
+                        .forEach { (filename, text) ->
+                            resolve(filename).writeText(text)
+                        }
                 }
                 tempDir
                     .resolve("db.json")
@@ -97,7 +119,8 @@ object BackupManager {
         }
     }
 
-    suspend fun importData(source: FileSource): Int = importData { openFileSource(source) }
+    suspend fun importData(source: FileSource): BackupImportResult =
+        importData { openFileSource(source) }
 
     suspend fun importData(open: () -> InputStream) = mutationMutex.withLock {
         withContext(Dispatchers.IO) {
@@ -116,13 +139,18 @@ object BackupManager {
         }
     }
 
-    private suspend fun applyPreparedBackup(prepared: PreparedBackup): Int {
+    private suspend fun applyPreparedBackup(
+        prepared: PreparedBackup,
+    ): BackupImportResult {
         val skipped = applySkipAdsBackup(prepared)
         // Extra sections restore after the skip-ads part succeeds;
-        // each guards itself, so a bad section cannot fail the import.
-        prepared.speakBackup?.let { importSpeakBackup(it) }
-        prepared.callDndBackup?.let { importCallDndBackup(it) }
-        return skipped
+        // each guards itself, so a bad section cannot fail the import,
+        // but its result is carried back and reported to the user.
+        return BackupImportResult(
+            skippedConfigs = skipped,
+            speakResult = prepared.speakBackup?.let { importSpeakBackup(it) },
+            callDndResult = prepared.callDndBackup?.let { importCallDndBackup(it) },
+        )
     }
 
     private suspend fun applySkipAdsBackup(prepared: PreparedBackup): Int =
@@ -209,10 +237,68 @@ object BackupManager {
             }
             PreparedBackup(
                 dbData = dbData,
-                storeEntries = storeEntries.toMap(),
+                storeEntries = preserveTransientSettings(storeEntries.toMap()),
                 subscriptions = subscriptions,
                 speakBackup = extraSection("speak.json"),
                 callDndBackup = extraSection("calldnd.json"),
             )
         }
+}
+
+/**
+ * Device-local runtime state that lives in the settings file but is not
+ * a user setting: accessibility-killed counters/notices, the last
+ * subscription-check time, and the one-time setup-guide flag. Backups
+ * neither carry it nor overwrite the current device's values with it,
+ * so restoring an old backup cannot resurrect a stale killed state or
+ * re-arm a notice that already showed.
+ */
+private val transientSettingsKeys =
+    setOf(
+        "a11yExternalCloseCount",
+        "a11yExternalCloseLastAt",
+        "a11yKilledBySystem",
+        "a11yKilledNoticeShown",
+        "a11yKilledNoticePending",
+        "a11yKilledNoticeSwitched",
+        "a11yKilledBySource",
+        "lastSubsUpdateSuccessAt",
+        "setupGuideAutoShown",
+    )
+
+// SettingsRepository's settings file name inside the backup store folder.
+private const val SETTINGS_BACKUP_FILENAME = "store.json"
+
+private val transientJson = Json { ignoreUnknownKeys = true }
+
+private fun stripTransientSettings(entries: Map<String, String>): Map<String, String> {
+    val text = entries[SETTINGS_BACKUP_FILENAME] ?: return entries
+    val cleaned =
+        runCatching {
+            val root = transientJson.parseToJsonElement(text).jsonObject
+            JsonObject(root.filterKeys { it !in transientSettingsKeys }).toString()
+        }.getOrNull() ?: return entries
+    return entries + (SETTINGS_BACKUP_FILENAME to cleaned)
+}
+
+private fun preserveTransientSettings(
+    entries: Map<String, String>,
+): Map<String, String> {
+    val text = entries[SETTINGS_BACKUP_FILENAME] ?: return entries
+    val merged =
+        runCatching {
+            val root = transientJson.parseToJsonElement(text).jsonObject
+            val current =
+                transientJson
+                    .encodeToJsonElement(
+                        SettingsStore.serializer(),
+                        SettingsRepository.settings.value,
+                    )
+                    .jsonObject
+                    .filterKeys { it in transientSettingsKeys }
+            JsonObject(
+                root.filterKeys { it !in transientSettingsKeys } + current,
+            ).toString()
+        }.getOrNull() ?: return entries
+    return entries + (SETTINGS_BACKUP_FILENAME to merged)
 }
