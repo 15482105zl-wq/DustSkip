@@ -9,8 +9,11 @@ package com.dustan.skipread.quiet
 /** One carrier component from the target config file. */
 data class QuietTarget(
     val packageName: String,
-    /** Human note from the config, e.g. 移动/电信组件. */
+    /** Display name from the config, e.g. vivo 移动/电信组件. */
     val note: String,
+    /** True when this component has not been verified on a real
+     *  device yet; the page labels it 未实机验证. */
+    val unverified: Boolean = false,
 )
 
 /** An installed target, ready for the engine. */
@@ -18,7 +21,18 @@ data class SelectedApp(
     val packageName: String,
     val label: String,
     val requestedPermissions: Set<String>,
-)
+    /** applicationInfo.uid as read from the package manager;
+     *  null when unreadable. */
+    val uid: Int? = null,
+    /** PackageInfo.sharedUserId; null when the package has none. */
+    val sharedUserId: String? = null,
+    val unverified: Boolean = false,
+) {
+    /** System-identity packages are skipped entirely: no command is
+     *  ever sent for them. See isSystemIdentity. */
+    val systemIdentity: Boolean
+        get() = isSystemIdentity(uid, sharedUserId)
+}
 
 data class CommandResult(
     val exitCode: Int,
@@ -80,6 +94,9 @@ data class PackageState(
     /** null = could not be read */
     val runningPids: List<Int>?,
     val processDetail: String,
+    /** True when the package runs under a system identity and was
+     *  skipped without any command being sent for it. */
+    val systemSkipped: Boolean = false,
 )
 
 data class OperationReport(

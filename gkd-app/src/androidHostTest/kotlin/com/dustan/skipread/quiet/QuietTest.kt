@@ -5,14 +5,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import li.gkd.app.ui.settings.CarrierQuietTargetState
+import li.gkd.app.ui.settings.carrierQuietVisibleTargets
 import li.gkd.app.ui.settings.CarrierQuietTargetUi
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
 
 /**
- * Carrier-quiet core tests, ported from DQuiet and adapted to the two
+ * Carrier-quiet core tests, ported from DQuiet and adapted to the
  * known carrier packages. Covers the engine round trip, parsers,
- * command allow-list, config parsing and status derivation.
+ * command allow-list, config parsing, status derivation, the
+ * five-package allow-list in all three places, installed-only
+ * rendering logic and the system-identity skip.
  */
 class QuietTest {
 
@@ -388,6 +392,8 @@ class QuietTest {
         assertEquals(
             "com.mobiletools.systemhelper", targets[1].packageName,
         )
+        assertFalse(targets[0].unverified)
+        assertFalse(targets[1].unverified)
         assertTrue(QuietConfig.parse("not json").isEmpty())
         assertTrue(QuietConfig.parse("").isEmpty())
     }
@@ -544,5 +550,319 @@ class QuietTest {
             setOf("android.permission.ACCESS_FINE_LOCATION"),
             device.granted[app.packageName],
         )
+    }
+
+    private val expectedPackages = setOf(
+        "com.vivo.devicereg",
+        "com.mobiletools.systemhelper",
+        "com.oppo.ctautoregist",
+        "com.coloros.regservice",
+        "com.meizu.regservice",
+    )
+
+    private fun repoFile(relative: String): File {
+        var dir: File? = File(".").absoluteFile
+        repeat(8) {
+            val candidate = File(dir, relative)
+            if (candidate.isFile) return candidate
+            dir = dir?.parentFile
+        }
+        throw AssertionError("cannot locate $relative from ${File(".").absolutePath}")
+    }
+
+    @Test
+    fun threePlacesAgreeOnTheFivePackages() {
+        // The real config asset, the validator allow-list and the
+        // privileged command service whitelist must name exactly the
+        // same five packages. The service set is private and its
+        // class cannot load on the host, so its source is read here;
+        // this guards the whitelist contract against drift.
+        val asset = repoFile(
+            "gkd-android/src/main/assets/carrier_quiet_targets.json",
+        ).readText()
+        val configPackages = QuietConfig.parse(asset)
+            .map { it.packageName }.toSet()
+        val serviceSource = repoFile(
+            "gkd-app/src/androidMain/kotlin/li/gkd/app/calldnd/" +
+                "CallDndCommandService.kt",
+        ).readText()
+        val serviceBlock = Regex(
+            "QUIET_TARGET_PACKAGES = setOf\\(([^)]*)\\)",
+        ).find(serviceSource)?.groupValues?.get(1)
+            ?: throw AssertionError("service whitelist not found")
+        val servicePackages = Regex("\"([^\"]+)\"")
+            .findAll(serviceBlock).map { it.groupValues[1] }.toSet()
+
+        assertEquals(expectedPackages, configPackages)
+        assertEquals(expectedPackages, QuietValidator.TARGET_PACKAGES)
+        assertEquals(expectedPackages, servicePackages)
+
+        // System/phone shared-UID packages stay out of all three.
+        val excluded = listOf(
+            "com.xiaomi.registration",
+            "com.miui.dmregservice",
+            "com.huawei.android.UEInfoCheck",
+            "com.huawei.android.AutoRegSms",
+            "com.huawei.regservice",
+            "com.hihonor.android.UEInfoCheck",
+            "com.hihonor.android.AutoRegSms",
+            "com.hihonor.regservice",
+        )
+        for (pkg in excluded) {
+            assertFalse(pkg in configPackages)
+            assertFalse(pkg in QuietValidator.TARGET_PACKAGES)
+            assertFalse(pkg in servicePackages)
+            assertFalse(
+                QuietValidator.isAllowed(
+                    listOf("am", "force-stop", "--user", "0", pkg),
+                ),
+            )
+        }
+        // Display names carry brand + carrier; Meizu is unverified.
+        val targets = QuietConfig.parse(asset)
+        assertEquals(5, targets.size)
+        assertEquals(
+            listOf(false, false, false, false, true),
+            targets.map { it.unverified },
+        )
+        assertTrue(targets[2].note.contains("OPPO"))
+        assertTrue(targets[4].note.contains("魅族"))
+    }
+
+    @Test
+    fun configParsesUnverifiedFlagAfterThePair() {
+        val json = """{"targets": [
+            {"package": "com.meizu.regservice", "note": "魅族移动组件", "unverified": true},
+            {"note": "OPPO/一加/realme 电信组件", "package": "com.oppo.ctautoregist", "unverified": false},
+            {"package": "com.meizu.regservice", "note": "重复", "unverified": false},
+            {"package": "com.example.other", "note": "不认识", "unverified": true}
+        ]}"""
+        val targets = QuietConfig.parse(json)
+        assertEquals(2, targets.size)
+        assertTrue(targets[0].unverified)
+        assertFalse(targets[1].unverified)
+        assertEquals("魅族移动组件", targets[0].note)
+    }
+
+    @Test
+    fun validatorAllowsEachKnownPackage() {
+        for (pkg in expectedPackages) {
+            assertTrue(
+                QuietValidator.isAllowed(
+                    listOf("am", "force-stop", "--user", "0", pkg),
+                ),
+            )
+            assertEquals(
+                "quiet-force-stop" to pkg,
+                QuietValidator.operationFor(
+                    listOf("am", "force-stop", "--user", "0", pkg),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun systemIdentityDetection() {
+        // System-range appIds are skipped.
+        assertTrue(isSystemIdentity(0, null))
+        assertTrue(isSystemIdentity(1000, null))
+        assertTrue(isSystemIdentity(1001, null))
+        assertTrue(isSystemIdentity(2000, null))
+        assertTrue(isSystemIdentity(9999, null))
+        // Critical shared identities are skipped even with a
+        // normal-looking uid.
+        assertTrue(isSystemIdentity(10092, "android.uid.phone"))
+        assertTrue(isSystemIdentity(10186, "android.uid.system"))
+        assertTrue(isSystemIdentity(null, "android.uid.phone"))
+        // Normal appIds (OPPO samples) are not skipped.
+        assertFalse(isSystemIdentity(10092, null))
+        assertFalse(isSystemIdentity(10186, null))
+        assertFalse(isSystemIdentity(10000, null))
+        // Another user's copy of a normal app is not system either.
+        assertFalse(isSystemIdentity(110092, null))
+        // Its own sharedUserId with a normal appId (Unicom) is fine.
+        assertFalse(
+            isSystemIdentity(10123, "com.mobiletools.shared"),
+        )
+        assertFalse(isSystemIdentity(null, null))
+    }
+
+    @Test
+    fun systemIdentityPackageGetsNoCommands() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val meizu = SelectedApp(
+            packageName = "com.meizu.regservice",
+            label = "魅族移动组件",
+            requestedPermissions =
+                setOf("android.permission.SEND_SMS"),
+            uid = 1001,
+            sharedUserId = "android.uid.phone",
+            unverified = true,
+        )
+        val records = FakeRecords()
+        records.putIfAbsent(
+            meizu.packageName,
+            setOf("android.permission.SEND_SMS"),
+        )
+        val engine = QuietEngine(device.executor(), records)
+
+        val report = engine.silence(listOf(app, meizu))
+        // No command of any kind names the skipped package.
+        assertFalse(
+            device.commands.any { meizu.packageName in it },
+        )
+        val skippedState = report.states.first {
+            it.packageName == meizu.packageName
+        }
+        assertTrue(skippedState.systemSkipped)
+        assertFalse(
+            quietStatus(skippedState) == QuietStatus.SILENCED,
+        )
+        val counts = quietCounts(report.states)
+        assertEquals(1, counts.silenced)
+        assertEquals(1, counts.systemSkipped)
+        assertEquals(0, counts.notSilenced)
+
+        // Restore also skips it and keeps its original record.
+        device.commands.clear()
+        engine.restore(listOf(app, meizu))
+        assertFalse(
+            device.commands.any { meizu.packageName in it },
+        )
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            records.get(meizu.packageName),
+        )
+
+        // Check sends nothing for it either (chain read only).
+        device.commands.clear()
+        val checked = engine.check(listOf(meizu))
+        assertTrue(
+            device.commands.none { meizu.packageName in it },
+        )
+        assertTrue(checked.states[0].systemSkipped)
+        assertEquals(1, quietCounts(checked.states).systemSkipped)
+    }
+
+    @Test
+    fun onlyInstalledComponentsAreShown() {
+        fun ui(
+            pkg: String,
+            installed: Boolean,
+            state: CarrierQuietTargetState,
+            unverified: Boolean = false,
+        ) = CarrierQuietTargetUi(
+            packageName = pkg,
+            note = pkg,
+            installed = installed,
+            unverified = unverified,
+            state = state,
+        )
+        val all = listOf(
+            ui(
+                "com.vivo.devicereg", true,
+                CarrierQuietTargetState.Silenced,
+            ),
+            ui(
+                "com.oppo.ctautoregist", false,
+                CarrierQuietTargetState.NotInstalled,
+            ),
+            ui(
+                "com.meizu.regservice", true,
+                CarrierQuietTargetState.Unknown,
+                unverified = true,
+            ),
+        )
+        val visible = carrierQuietVisibleTargets(all)
+        assertEquals(
+            listOf("com.vivo.devicereg", "com.meizu.regservice"),
+            visible.map { it.packageName },
+        )
+        // The unverified label follows the component row.
+        assertFalse(visible[0].unverified)
+        assertTrue(visible[1].unverified)
+        assertTrue(carrierQuietVisibleTargets(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun snapshotCountsOnlyInstalledAndSkipped() {
+        fun snapshot(
+            enabled: Boolean,
+            supported: Boolean = true,
+            vararg states: CarrierQuietTargetState,
+        ) = CarrierQuietUiSnapshot(
+            supported = supported,
+            enabled = enabled,
+            targets = states.mapIndexed { index, state ->
+                CarrierQuietTargetUi(
+                    packageName = "pkg$index",
+                    note = "组件$index",
+                    installed =
+                        state != CarrierQuietTargetState.NotInstalled,
+                    state = state,
+                )
+            },
+        )
+        // None installed.
+        val none = snapshot(true)
+        assertFalse(none.anyInstalled)
+        assertFalse(none.allSilenced)
+        assertFalse(none.showRerun)
+        // Single silenced / multiple all silenced.
+        assertTrue(
+            snapshot(true, true, CarrierQuietTargetState.Silenced)
+                .allSilenced,
+        )
+        assertFalse(
+            snapshot(true, true, CarrierQuietTargetState.Silenced)
+                .showRerun,
+        )
+        // Partial: rerun offered.
+        assertTrue(
+            snapshot(
+                true, true,
+                CarrierQuietTargetState.Silenced,
+                CarrierQuietTargetState.Partial,
+            ).showRerun,
+        )
+        // Skipped only: never all-silenced, no rerun button.
+        val skippedOnly = snapshot(
+            true, true, CarrierQuietTargetState.SystemSkipped,
+        )
+        assertTrue(skippedOnly.anyInstalled)
+        assertFalse(skippedOnly.anyExecutableInstalled)
+        assertFalse(skippedOnly.allSilenced)
+        assertFalse(skippedOnly.showRerun)
+        // Silenced + skipped: not all silenced, still no rerun.
+        val silencedSkipped = snapshot(
+            true, true,
+            CarrierQuietTargetState.Silenced,
+            CarrierQuietTargetState.SystemSkipped,
+        )
+        assertFalse(silencedSkipped.allSilenced)
+        assertFalse(silencedSkipped.showRerun)
+        // Unknown + skipped: rerun for the executable one.
+        assertTrue(
+            snapshot(
+                true, true,
+                CarrierQuietTargetState.Unknown,
+                CarrierQuietTargetState.SystemSkipped,
+            ).showRerun,
+        )
+        // Switch off / unsupported: no rerun.
+        assertFalse(
+            snapshot(false, true, CarrierQuietTargetState.Unknown)
+                .showRerun,
+        )
+        assertFalse(
+            snapshot(true, false, CarrierQuietTargetState.Unknown)
+                .showRerun,
+        )
+        // Pure derivation agrees.
+        assertFalse(quietRerunVisible(true, true, 1, 0, 1))
+        assertFalse(quietRerunVisible(true, true, 2, 1, 1))
+        assertTrue(quietRerunVisible(true, true, 2, 0, 1))
     }
 }

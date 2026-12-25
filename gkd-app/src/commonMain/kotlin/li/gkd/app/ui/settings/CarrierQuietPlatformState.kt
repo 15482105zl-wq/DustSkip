@@ -5,19 +5,30 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Real state of one known carrier component, as last read back. */
 enum class CarrierQuietTargetState {
-    /** Not installed, or uninstalled. */
+    /** Not installed, or uninstalled. Installed-only rendering means
+     *  this is no longer produced for the page. */
     NotInstalled,
     Silenced,
     Partial,
     NotSilenced,
     Unknown,
+    /** Runs under a system identity; skipped, never silenced. */
+    SystemSkipped,
 }
+
+/** Only installed components are shown; a device with none of them
+ *  shows 本机未发现已知组件 instead of uninstalled rows. */
+fun carrierQuietVisibleTargets(
+    targets: List<CarrierQuietTargetUi>,
+): List<CarrierQuietTargetUi> = targets.filter { it.installed }
 
 data class CarrierQuietTargetUi(
     val packageName: String,
     /** Config note, e.g. 移动/电信组件. */
     val note: String,
     val installed: Boolean,
+    /** Not verified on a real device yet; labelled on the row. */
+    val unverified: Boolean = false,
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
     /** Real-state detail lines from the last check, empty before it. */
     val detail: String = "",
@@ -46,12 +57,21 @@ data class CarrierQuietUiSnapshot(
 ) {
     val anyInstalled: Boolean get() = targets.any { it.installed }
 
+    /** At least one installed component can actually be silenced
+     *  (system-identity components are always skipped). */
+    val anyExecutableInstalled: Boolean
+        get() = targets.any {
+            it.installed &&
+                it.state != CarrierQuietTargetState.SystemSkipped
+        }
+
     val allSilenced: Boolean
         get() = anyInstalled &&
             targets.filter { it.installed }
                 .all { it.state == CarrierQuietTargetState.Silenced }
 
-    /** Switch on but not fully silenced: offer 重新执行 directly. */
+    /** Switch on but an executable component is not silenced yet:
+     *  offer 重新执行 directly. Skipped-only devices get no button. */
     val showRerun: Boolean
         get() = quietRerunVisible(
             supported = supported,
@@ -60,6 +80,10 @@ data class CarrierQuietUiSnapshot(
             silencedCount = targets.count {
                 it.installed &&
                     it.state == CarrierQuietTargetState.Silenced
+            },
+            systemSkippedCount = targets.count {
+                it.installed &&
+                    it.state == CarrierQuietTargetState.SystemSkipped
             },
         )
 }

@@ -1,1 +1,7 @@
-{"targets":[{"note":"移动/电信组件","package":"com.vivo.devicereg"},{"note":"联通组件","package":"com.mobiletools.systemhelper"}]}
+{"targets":[
+{"package":"com.vivo.devicereg","note":"vivo 移动/电信组件","unverified":false},
+{"package":"com.mobiletools.systemhelper","note":"联通组件","unverified":false},
+{"package":"com.oppo.ctautoregist","note":"OPPO/一加/realme 电信组件","unverified":false},
+{"package":"com.coloros.regservice","note":"OPPO/一加/realme 移动组件","unverified":false},
+{"package":"com.meizu.regservice","note":"魅族移动组件","unverified":true}
+]}

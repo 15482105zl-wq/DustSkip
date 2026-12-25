@@ -3,17 +3,21 @@ package com.dustan.skipread.quiet
 /**
  * Allow-list for carrier-quiet commands, ported from DQuiet. The
  * privileged command service can only ever run the exact commands this
- * feature needs, only for user 0, only for the two known carrier
+ * feature needs, only for user 0, only for the known carrier
  * packages, and can never turn the chain3 master switch off.
  */
 object QuietValidator {
 
     /** The only packages this feature may ever touch. The config file
-     *  lists the same two; the service re-checks against this list so a
-     *  tampered config cannot widen the scope. */
+     *  lists the same five; the service re-checks against this list so a
+     *  tampered config cannot widen the scope. Packages that run under
+     *  a system or phone shared UID are deliberately not listed. */
     val TARGET_PACKAGES: Set<String> = setOf(
         "com.vivo.devicereg",
         "com.mobiletools.systemhelper",
+        "com.oppo.ctautoregist",
+        "com.coloros.regservice",
+        "com.meizu.regservice",
     )
 
     private val PACKAGE_REGEX =

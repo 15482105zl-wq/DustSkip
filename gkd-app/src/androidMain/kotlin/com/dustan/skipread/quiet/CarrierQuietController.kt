@@ -1,6 +1,7 @@
 package com.dustan.skipread.quiet
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,8 +30,11 @@ import rikka.shizuku.Shizuku
  * Carrier-quiet controller: the fourth, independent feature.
  *
  * Rules that must not be weakened:
- * - Only the two config-listed carrier packages are ever touched, and
+ * - Only the config-listed carrier packages are ever touched, and
  *   the command service re-checks that list in the privileged process.
+ * - A listed package running under a system identity (system/phone
+ *   shared UID or a system-range appId) is skipped entirely: no
+ *   command is sent for it and it never counts as silenced.
  * - Status shown to the user comes from reading the real state back;
  *   when a re-run cannot finish, attention is set and nothing claims
  *   已静默.
@@ -93,7 +97,7 @@ object CarrierQuietController {
             refreshInstalled()
             registerBinderListener()
             if (!supported() || !enabled()) return
-            if (!snapshot.value.anyInstalled) return
+            if (!snapshot.value.anyExecutableInstalled) return
             scope.launch {
                 runCatching { rerunWhenReady() }
             }
@@ -134,7 +138,9 @@ object CarrierQuietController {
                 runCatching {
                     if (!supported() || !enabled()) return@runCatching
                     refreshInstalled(keepReport = true)
-                    if (!snapshot.value.anyInstalled) return@runCatching
+                    if (!snapshot.value.anyExecutableInstalled) {
+                        return@runCatching
+                    }
                     if (CallDndShizukuClient.status() !=
                         CallDndShizukuStatus.Ready
                     ) {
@@ -311,6 +317,11 @@ object CarrierQuietController {
             val state = statesByPackage[ui.packageName]
             if (!ui.installed || state == null) {
                 ui
+            } else if (state.systemSkipped) {
+                ui.copy(
+                    state = CarrierQuietTargetState.SystemSkipped,
+                    detail = "系统身份，已跳过，不做任何处理",
+                )
             } else {
                 ui.copy(
                     state = when (quietStatus(state)) {
@@ -341,18 +352,20 @@ object CarrierQuietController {
                 )
             }
         }
-        val silenced = report.states.count {
-            quietStatus(it) == QuietStatus.SILENCED
-        }
-        val partial = report.states.count {
-            quietStatus(it) == QuietStatus.PARTIAL
-        }
-        val notSilenced = report.states.size - silenced - partial
+        val counts = quietCounts(report.states)
+        val silenced = counts.silenced
         val summary = buildString {
             append(
-                "${report.title}：已静默 $silenced 个，" +
-                    "部分成功 $partial 个，未静默 $notSilenced 个。",
+                "${report.title}：已静默 ${counts.silenced} 个，" +
+                    "部分成功 ${counts.partial} 个，" +
+                    "未静默 ${counts.notSilenced} 个",
             )
+            if (counts.systemSkipped > 0) {
+                append(
+                    "，系统身份已跳过 ${counts.systemSkipped} 个",
+                )
+            }
+            append("。")
             if (report.failedSteps > 0) {
                 append("有 ${report.failedSteps} 步没成功，点详情看原因。")
             }
@@ -362,7 +375,8 @@ object CarrierQuietController {
                 report.failedSteps > 0 ||
                     report.chainEnabled != true ||
                     silenced != report.states.size
-            Operation.Restore -> report.failedSteps > 0
+            Operation.Restore ->
+                report.failedSteps > 0 || counts.systemSkipped > 0
             Operation.Check ->
                 enabled() && silenced != report.states.size
         }
@@ -398,7 +412,10 @@ object CarrierQuietController {
                     previous.targets.associateBy { it.packageName }
                 fresh.map { ui ->
                     val old = oldByPackage[ui.packageName]
-                    if (old != null && ui.installed == old.installed) {
+                    if (old != null && ui.installed == old.installed &&
+                        ui.state !=
+                        CarrierQuietTargetState.SystemSkipped
+                    ) {
                         ui.copy(state = old.state, detail = old.detail)
                     } else {
                         ui
@@ -424,43 +441,51 @@ object CarrierQuietController {
         }
     }
 
+    /** Only installed components are listed; uninstalled ones never
+     *  render as rows. System-identity rows are marked up front. */
     private fun targetUis(): List<CarrierQuietTargetUi> =
-        loadTargets().map { target ->
-            val installed = isInstalled(target.packageName)
+        loadTargets().mapNotNull { target ->
+            val info = packageInfo(target.packageName)
+                ?: return@mapNotNull null
             CarrierQuietTargetUi(
                 packageName = target.packageName,
                 note = target.note,
-                installed = installed,
-                state = if (installed) {
-                    CarrierQuietTargetState.Unknown
+                installed = true,
+                unverified = target.unverified,
+                state = if (isSystemIdentity(
+                        info.applicationInfo?.uid,
+                        info.sharedUserId,
+                    )
+                ) {
+                    CarrierQuietTargetState.SystemSkipped
                 } else {
-                    CarrierQuietTargetState.NotInstalled
+                    CarrierQuietTargetState.Unknown
                 },
             )
         }
 
     private fun installedApps(): List<SelectedApp> =
         loadTargets().mapNotNull { target ->
-            val info = runCatching {
-                @Suppress("DEPRECATION")
-                app.packageManager.getPackageInfo(
-                    target.packageName, PackageManager.GET_PERMISSIONS,
-                )
-            }.getOrNull() ?: return@mapNotNull null
+            val info = packageInfo(target.packageName)
+                ?: return@mapNotNull null
             SelectedApp(
                 packageName = target.packageName,
                 label = target.note,
                 requestedPermissions =
                     info.requestedPermissions?.toSet() ?: emptySet(),
+                uid = info.applicationInfo?.uid,
+                sharedUserId = info.sharedUserId,
+                unverified = target.unverified,
             )
         }
 
-    private fun isInstalled(packageName: String): Boolean =
+    private fun packageInfo(packageName: String): PackageInfo? =
         runCatching {
             @Suppress("DEPRECATION")
-            app.packageManager.getPackageInfo(packageName, 0)
-            true
-        }.getOrDefault(false)
+            app.packageManager.getPackageInfo(
+                packageName, PackageManager.GET_PERMISSIONS,
+            )
+        }.getOrNull()
 
     private fun loadTargets(): List<QuietTarget> =
         runCatching {

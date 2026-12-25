@@ -74,8 +74,8 @@ private const val CARRIER_QUIET_SHIZUKU_DOWNLOAD_URL =
     "https://pan.quark.cn/s/e14531e7f49b"
 
 /**
- * 运营商静默功能页：总开关、每个已知组件的真实状态、检查状态、说明。
- * 只限制配置文件里的两个运营商组件，不能手动添加；状态只认回读结果，
+ * 运营商静默功能页：总开关、每个已安装已知组件的真实状态、检查状态、说明。
+ * 只限制配置文件里的运营商组件，装了才显示，不能手动添加；状态只认回读结果，
  * 做不到时如实显示，不冒充已静默。
  */
 @Composable
@@ -418,7 +418,8 @@ fun CarrierQuietPage() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    snapshot.targets.forEachIndexed { index, target ->
+                    carrierQuietVisibleTargets(snapshot.targets)
+                        .forEachIndexed { index, target ->
                         if (index > 0) {
                             Spacer(modifier = Modifier.height(14.dp))
                         }
@@ -441,6 +442,18 @@ fun CarrierQuietPage() {
                                         MaterialTheme.colorScheme
                                             .onSurfaceVariant,
                                 )
+                                if (target.unverified) {
+                                    Text(
+                                        text = stringResource(
+                                            Res.string
+                                                .carrier_quiet_unverified,
+                                        ),
+                                        style = MaterialTheme.typography
+                                            .bodyMedium,
+                                        color = MaterialTheme.colorScheme
+                                            .error,
+                                    )
+                                }
                             }
                             Text(
                                 text = stringResource(
@@ -460,6 +473,10 @@ fun CarrierQuietPage() {
                                         CarrierQuietTargetState.Unknown ->
                                             Res.string
                                                 .carrier_quiet_target_unknown
+                                        CarrierQuietTargetState
+                                            .SystemSkipped ->
+                                            Res.string
+                                                .carrier_quiet_target_system_skipped
                                     },
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,

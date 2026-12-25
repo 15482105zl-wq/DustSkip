@@ -76,7 +76,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 argument
                     ?.takeIf { PACKAGE_NAME.matches(it) }
                     ?.let { pkg -> listOf("pm", "enable", "--user", "0", pkg) }
-            // Carrier quiet: only the two known carrier packages, only
+            // Carrier quiet: only the known carrier packages, only
             // user 0, and chain3 can be turned on but never off here.
             "quiet-chain3-on" ->
                 listOf("cmd", "connectivity", "set-chain3-enabled", "true")
@@ -113,7 +113,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         }
     }
 
-    /** Carrier-quiet package argument: only the two known packages. */
+    /** Carrier-quiet package argument: only the known packages. */
     private fun quietPackage(argument: String?): String? =
         argument?.takeIf { it in QUIET_TARGET_PACKAGES }
 
@@ -189,6 +189,9 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private val QUIET_TARGET_PACKAGES = setOf(
             "com.vivo.devicereg",
             "com.mobiletools.systemhelper",
+            "com.oppo.ctautoregist",
+            "com.coloros.regservice",
+            "com.meizu.regservice",
         )
 
         private val BINARY_MASK = Regex("[01]{16,32}")

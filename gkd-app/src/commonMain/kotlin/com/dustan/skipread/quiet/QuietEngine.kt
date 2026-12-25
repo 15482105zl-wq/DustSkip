@@ -69,6 +69,14 @@ class QuietEngine(
     ): Boolean {
         val pkg = app.packageName
 
+        if (app.systemIdentity) {
+            steps += StepResult(
+                pkg, app.label, "系统身份检查", true,
+                "系统身份，已跳过，不做任何处理",
+            )
+            return false
+        }
+
         // Record the original grant state before touching anything.
         // Without a trustworthy record, restore could not know what to
         // grant back, so skip this package rather than guess.
@@ -138,6 +146,16 @@ class QuietEngine(
 
         for (app in apps) {
             val pkg = app.packageName
+            if (app.systemIdentity) {
+                // Skipped on restore too: never send commands for a
+                // system-identity package, and say so honestly. Its
+                // original record (if any) is kept untouched.
+                steps += StepResult(
+                    pkg, app.label, "系统身份检查", true,
+                    "系统身份，已跳过，不做任何处理",
+                )
+                continue
+            }
             var allOk = true
 
             val network = safeExec(
@@ -252,6 +270,27 @@ class QuietEngine(
 
         val states = apps.map { app ->
             val pkg = app.packageName
+
+            if (app.systemIdentity) {
+                // No read-back commands either: a skipped package is
+                // reported as skipped, never as silenced.
+                return@map PackageState(
+                    packageName = pkg,
+                    label = app.label,
+                    networking = NetworkingState.UNKNOWN,
+                    networkingDetail = "系统身份，已跳过",
+                    permissions = QuietPermissions.TARGET.map {
+                        PermissionState(
+                            permission = it,
+                            requested = it in app.requestedPermissions,
+                            granted = null,
+                        )
+                    },
+                    runningPids = null,
+                    processDetail = "系统身份，已跳过",
+                    systemSkipped = true,
+                )
+            }
 
             val netResult = safeExec(
                 listOf(
