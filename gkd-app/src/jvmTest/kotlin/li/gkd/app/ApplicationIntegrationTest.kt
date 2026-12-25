@@ -38,7 +38,6 @@ import li.gkd.app.network.inspection.assertInspectionProtocol
 import li.gkd.app.network.isNetworkRequestAllowed
 import li.gkd.app.record.assertRuntimeRecords
 import li.gkd.app.resources.*
-import li.gkd.app.rule.RuleSwitchPolicyTest
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.settings.SettingsRepositoryChecks
@@ -172,7 +171,7 @@ class ApplicationIntegrationTest {
                     assertUpdateClient(session.resolve("update-client"))
                     assertManualUpdateIgnoresStoredVersions(runtime.toast)
                     assertCrashReports()
-                    RuleSwitchPolicyTest()
+                    DesktopAppCatalogTest()
                         .profileReloadUsesSharedSelectionAndRecoversFromCorruptFile(
                             profileDir,
                         )
