@@ -1,5 +1,6 @@
 package li.gkd.app.ui.settings
 
+import com.dustan.skipread.quiet.quietRerunVisible
 import kotlinx.coroutines.flow.StateFlow
 
 /** Real state of one known carrier component, as last read back. */
@@ -49,6 +50,18 @@ data class CarrierQuietUiSnapshot(
         get() = anyInstalled &&
             targets.filter { it.installed }
                 .all { it.state == CarrierQuietTargetState.Silenced }
+
+    /** Switch on but not fully silenced: offer 重新执行 directly. */
+    val showRerun: Boolean
+        get() = quietRerunVisible(
+            supported = supported,
+            enabled = enabled,
+            installedCount = targets.count { it.installed },
+            silencedCount = targets.count {
+                it.installed &&
+                    it.state == CarrierQuietTargetState.Silenced
+            },
+        )
 }
 
 enum class CarrierQuietActionError {
@@ -72,6 +85,13 @@ expect fun carrierQuietRefreshInstalled()
 
 /** Turns the master switch on and silences installed components. */
 expect suspend fun carrierQuietTurnOn(): CarrierQuietActionResult
+
+/**
+ * Silences again while the switch is already on (重新执行), without
+ * toggling off first and without overwriting the original
+ * permission record.
+ */
+expect suspend fun carrierQuietRerun(): CarrierQuietActionResult
 
 /** Turns the master switch off and restores. */
 expect suspend fun carrierQuietTurnOff(): CarrierQuietActionResult

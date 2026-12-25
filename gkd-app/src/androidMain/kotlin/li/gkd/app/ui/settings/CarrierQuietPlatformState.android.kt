@@ -12,6 +12,9 @@ actual fun carrierQuietRefreshInstalled() =
 actual suspend fun carrierQuietTurnOn(): CarrierQuietActionResult =
     CarrierQuietController.turnOn()
 
+actual suspend fun carrierQuietRerun(): CarrierQuietActionResult =
+    CarrierQuietController.rerun()
+
 actual suspend fun carrierQuietTurnOff(): CarrierQuietActionResult =
     CarrierQuietController.turnOff()
 

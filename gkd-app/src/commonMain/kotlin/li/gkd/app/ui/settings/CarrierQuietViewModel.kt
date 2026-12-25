@@ -108,6 +108,32 @@ class CarrierQuietViewModel : BaseViewModel() {
         )
     }
 
+    /**
+     * 重新执行: switch already on but not fully silenced. Silences
+     * again directly; the original permission record is kept.
+     */
+    fun rerun(onMessage: (CarrierQuietMessage) -> Unit) {
+        if (busy.value) return
+        refreshStatus()
+        val current = snapshot.value
+        when {
+            !current.supported ->
+                onMessage(CarrierQuietMessage.Unsupported)
+            !current.anyInstalled ->
+                onMessage(CarrierQuietMessage.NoComponent)
+            !current.enabled -> Unit
+            shizukuStatus.value == CallDndShizukuStatus.Ready ->
+                runAction(
+                    action = { carrierQuietRerun() },
+                    success = CarrierQuietMessage.TurnedOn,
+                    onMessage = onMessage,
+                )
+            shizukuStatus.value == CallDndShizukuStatus.Unsupported ->
+                onMessage(CarrierQuietMessage.Unsupported)
+            else -> notReadyDialog.value = shizukuStatus.value
+        }
+    }
+
     fun check(onMessage: (CarrierQuietMessage) -> Unit) {
         if (busy.value) return
         refreshStatus()

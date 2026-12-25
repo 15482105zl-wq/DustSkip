@@ -3,6 +3,7 @@ package com.dustan.skipread.quiet
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ import li.gkd.app.ui.settings.CarrierQuietTargetState
 import li.gkd.app.ui.settings.CarrierQuietTargetUi
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
 import li.gkd.app.util.ToastUtils
+import rikka.shizuku.Shizuku
 
 /**
  * Carrier-quiet controller: the fourth, independent feature.
@@ -50,6 +52,10 @@ object CarrierQuietController {
     private const val RERUN_MAX_POLLS = 60
 
     private val mutex = Mutex()
+
+    /** Merges binder-received and polling auto re-runs. */
+    private val autoRerunGate = QuietRerunGate()
+    private val binderListenerRegistered = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val snapshot: StateFlow<CarrierQuietUiSnapshot>
@@ -85,6 +91,7 @@ object CarrierQuietController {
     fun initialize() {
         runCatching {
             refreshInstalled()
+            registerBinderListener()
             if (!supported() || !enabled()) return
             if (!snapshot.value.anyInstalled) return
             scope.launch {
@@ -93,12 +100,65 @@ object CarrierQuietController {
         }
     }
 
+    /**
+     * Shizuku starting is the moment a left-on switch can be made
+     * real again, whenever that happens — not only inside the
+     * 30-minute polling window after reboot. Registered once per
+     * process; the callback itself checks the switch, so turning
+     * the switch on later is covered too. A failure to register
+     * must never affect startup or the other features.
+     */
+    private fun registerBinderListener() {
+        if (!binderListenerRegistered.compareAndSet(false, true)) return
+        runCatching {
+            Shizuku.addBinderReceivedListener {
+                requestAutoRerun()
+            }
+        }.onFailure {
+            binderListenerRegistered.set(false)
+        }
+    }
+
+    /**
+     * Automatic re-silence after Shizuku comes up. Binder events and
+     * the reboot polling funnel through here and the gate merges
+     * duplicates, so the silence never runs twice at once. When
+     * Shizuku is up but not authorized yet, stay quiet: the page
+     * shows the real status and the 重新执行 button, and nothing
+     * here claims 已静默.
+     */
+    private fun requestAutoRerun() {
+        if (!autoRerunGate.tryAcquire()) return
+        scope.launch {
+            try {
+                runCatching {
+                    if (!supported() || !enabled()) return@runCatching
+                    refreshInstalled(keepReport = true)
+                    if (!snapshot.value.anyInstalled) return@runCatching
+                    if (CallDndShizukuClient.status() !=
+                        CallDndShizukuStatus.Ready
+                    ) {
+                        return@runCatching
+                    }
+                    val result = runOperation(
+                        Operation.Silence, fromRerun = true,
+                    )
+                    if (!result.success) promptRerunFailed()
+                }
+            } finally {
+                autoRerunGate.release()
+            }
+        }
+    }
+
     private suspend fun rerunWhenReady() {
         repeat(RERUN_MAX_POLLS) { attempt ->
             when (CallDndShizukuClient.status()) {
                 CallDndShizukuStatus.Ready -> {
-                    val result = runOperation(Operation.Silence, fromRerun = true)
-                    if (!result.success) promptRerunFailed()
+                    // Same merged path as the binder listener; if a
+                    // binder-triggered run is already going, this
+                    // polling trigger is dropped, not queued.
+                    requestAutoRerun()
                     return
                 }
                 CallDndShizukuStatus.NotInstalled,
@@ -129,6 +189,15 @@ object CarrierQuietController {
     private enum class Operation { Silence, Restore, Check }
 
     suspend fun turnOn(): CarrierQuietActionResult =
+        runOperation(Operation.Silence)
+
+    /**
+     * Manual 重新执行 while the switch is already on: silence again
+     * directly, no off/on toggle. The engine records original
+     * permissions with putIfAbsent, so this never overwrites the
+     * record taken before the first silence.
+     */
+    suspend fun rerun(): CarrierQuietActionResult =
         runOperation(Operation.Silence)
 
     suspend fun turnOff(): CarrierQuietActionResult =

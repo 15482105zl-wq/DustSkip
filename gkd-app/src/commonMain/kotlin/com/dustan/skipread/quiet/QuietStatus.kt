@@ -1,5 +1,7 @@
 package com.dustan.skipread.quiet
 
+import java.util.concurrent.atomic.AtomicBoolean
+
 enum class QuietStatus {
     SILENCED,
     PARTIAL,
@@ -63,5 +65,39 @@ object QuietConfig {
             result += QuietTarget(pkg, note)
         }
         return result
+    }
+}
+
+/**
+ * Whether the feature page shows the “重新执行” button: the switch is
+ * on, at least one known component is installed, and not every
+ * installed component is silenced yet. Unknown (not checked yet)
+ * counts as not silenced, so the button is there after a reboot
+ * instead of forcing the user to toggle the switch off and on.
+ */
+fun quietRerunVisible(
+    supported: Boolean,
+    enabled: Boolean,
+    installedCount: Int,
+    silencedCount: Int,
+): Boolean =
+    supported && enabled && installedCount > 0 &&
+        silencedCount < installedCount
+
+/**
+ * Merges automatic re-run triggers (Shizuku binder received, reboot
+ * polling) so they never run the silence twice at the same time:
+ * the first trigger wins, later ones while it runs are dropped.
+ * Manual operations stay serialized by the controller mutex.
+ */
+class QuietRerunGate {
+    private val running = AtomicBoolean(false)
+
+    val isRunning: Boolean get() = running.get()
+
+    fun tryAcquire(): Boolean = running.compareAndSet(false, true)
+
+    fun release() {
+        running.set(false)
     }
 }

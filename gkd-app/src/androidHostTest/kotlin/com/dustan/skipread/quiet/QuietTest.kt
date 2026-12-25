@@ -5,6 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import li.gkd.app.ui.settings.CarrierQuietTargetState
+import li.gkd.app.ui.settings.CarrierQuietTargetUi
+import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
 
 /**
  * Carrier-quiet core tests, ported from DQuiet and adapted to the two
@@ -425,5 +428,121 @@ class QuietTest {
             quietStatus(state(NetworkingState.UNKNOWN, null, null)),
         )
         assertEquals(QuietStatus.UNKNOWN, quietStatus(null))
+    }
+
+    @Test
+    fun rerunButtonVisibility() {
+        // Switch on, installed, none silenced yet (e.g. after reboot).
+        assertTrue(quietRerunVisible(true, true, 1, 0))
+        // Partial: one of two silenced.
+        assertTrue(quietRerunVisible(true, true, 2, 1))
+        // All silenced: no button.
+        assertFalse(quietRerunVisible(true, true, 2, 2))
+        assertFalse(quietRerunVisible(true, true, 1, 1))
+        // Switch off, no component, unsupported: no button.
+        assertFalse(quietRerunVisible(true, false, 1, 0))
+        assertFalse(quietRerunVisible(true, true, 0, 0))
+        assertFalse(quietRerunVisible(false, true, 1, 0))
+
+        fun snapshot(
+            enabled: Boolean,
+            vararg states: CarrierQuietTargetState,
+        ) = CarrierQuietUiSnapshot(
+            enabled = enabled,
+            targets = states.mapIndexed { index, state ->
+                CarrierQuietTargetUi(
+                    packageName = "pkg$index",
+                    note = "组件$index",
+                    installed =
+                        state != CarrierQuietTargetState.NotInstalled,
+                    state = state,
+                )
+            },
+        )
+        // Unknown after reboot still offers 重新执行.
+        assertTrue(
+            snapshot(true, CarrierQuietTargetState.Unknown).showRerun,
+        )
+        assertTrue(
+            snapshot(
+                true,
+                CarrierQuietTargetState.Silenced,
+                CarrierQuietTargetState.Partial,
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                true,
+                CarrierQuietTargetState.Silenced,
+                CarrierQuietTargetState.NotInstalled,
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(false, CarrierQuietTargetState.Unknown).showRerun,
+        )
+        assertFalse(
+            snapshot(true, CarrierQuietTargetState.NotInstalled)
+                .showRerun,
+        )
+    }
+
+    @Test
+    fun rerunGateMergesDuplicateTriggers() {
+        val gate = QuietRerunGate()
+        assertFalse(gate.isRunning)
+        // First trigger (binder) wins; polling/manual duplicates
+        // while it runs are dropped, not queued.
+        assertTrue(gate.tryAcquire())
+        assertTrue(gate.isRunning)
+        assertFalse(gate.tryAcquire())
+        assertFalse(gate.tryAcquire())
+        gate.release()
+        assertFalse(gate.isRunning)
+        // After it finishes, a later Shizuku start can run again.
+        assertTrue(gate.tryAcquire())
+        gate.release()
+    }
+
+    @Test
+    fun rerunAfterRebootKeepsOriginalPermissionRecord() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+
+        engine.silence(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+
+        // Reboot undoes the restriction: networking back on, the
+        // component runs again and even regains a permission that
+        // was never originally granted.
+        device.networking[app.packageName] = true
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        device.running += app.packageName
+
+        // 重新执行 silences again but must not overwrite the
+        // original record with the post-reboot state.
+        val report = engine.silence(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+        assertEquals(false, device.networking[app.packageName])
+        assertTrue(device.granted[app.packageName]!!.isEmpty())
+        assertEquals(
+            QuietStatus.SILENCED, quietStatus(report.states[0]),
+        )
+
+        // Restore still gives back only the original permission.
+        engine.restore(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            device.granted[app.packageName],
+        )
     }
 }

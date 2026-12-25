@@ -1495,7 +1495,7 @@
     <string name="carrier_quiet_status_unsupported">Not supported here</string>
     <string name="carrier_quiet_status_on_subtitle">Carrier preinstalled components are restricted; check status to re-verify</string>
     <string name="carrier_quiet_status_off_subtitle">Turn on to block carrier components from the network and revoke location and SMS permissions</string>
-    <string name="carrier_quiet_attention_subtitle">The switch is on, but the real state is not fully silenced yet; check status for why</string>
+    <string name="carrier_quiet_attention_subtitle">The switch is on, but the real state is not fully silenced yet; tap Run again to re-silence</string>
     <string name="carrier_quiet_unsupported_subtitle">This feature needs Android 13 or newer; other features are unaffected</string>
     <string name="carrier_quiet_no_component">No known component found on this device</string>
     <string name="carrier_quiet_no_component_subtitle">The known carrier components are not installed or were uninstalled. Finding none does not mean the phone has no problem</string>
@@ -1531,6 +1531,7 @@
     <string name="carrier_quiet_rerun_failed">Carrier Quiet is on but could not re-silence yet. Open DustSkip and check Shizuku is running</string>
     <string name="carrier_quiet_log_expand">Show details</string>
     <string name="carrier_quiet_log_collapse">Hide details</string>
+    <string name="carrier_quiet_rerun">Run again</string>
     <string name="privilege_status_connected">Privileged service: connected (via Shizuku or wireless debugging)</string>
     <string name="privilege_status_not_connected">Privileged service: not connected</string>
     <string name="privilege_status_connecting">Privileged service: connecting</string>

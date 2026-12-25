@@ -503,6 +503,27 @@ fun CarrierQuietPage() {
                 }
             }
 
+            // 开关开着但没全部静默：直接重新执行，不用先关再开。
+            if (snapshot.showRerun) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = { vm.rerun(::showMessage) },
+                    enabled = !busy,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = itemHorizontalPadding)
+                            .height(52.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_rerun,
+                        ),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier =

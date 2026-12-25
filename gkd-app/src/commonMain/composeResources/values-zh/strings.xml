@@ -1489,7 +1489,7 @@
     <string name="carrier_quiet_status_unsupported">本机不支持</string>
     <string name="carrier_quiet_status_on_subtitle">运营商预装组件已被限制，检查状态可复查真实情况</string>
     <string name="carrier_quiet_status_off_subtitle">开启后限制运营商预装组件联网，收回定位和发送短信权限</string>
-    <string name="carrier_quiet_attention_subtitle">开关开着，但真实状态还没完全静默，点检查状态看原因</string>
+    <string name="carrier_quiet_attention_subtitle">开关开着，但真实状态还没完全静默，点重新执行直接重新静默</string>
     <string name="carrier_quiet_unsupported_subtitle">这个功能需要 Android 13 或更高版本，其他功能不受影响</string>
     <string name="carrier_quiet_no_component">本机未发现已知组件</string>
     <string name="carrier_quiet_no_component_subtitle">已知的运营商组件都没装或已卸载。没发现不代表手机没有问题</string>
@@ -1525,6 +1525,7 @@
     <string name="carrier_quiet_rerun_failed">运营商静默开关开着，但还没能重新静默。打开 DustSkip 检查 Shizuku 是否正在运行</string>
     <string name="carrier_quiet_log_expand">展开详情</string>
     <string name="carrier_quiet_log_collapse">收起详情</string>
+    <string name="carrier_quiet_rerun">重新执行</string>
     <string name="privilege_status_connected">特权服务：已连接（通过 Shizuku 或无线调试）</string>
     <string name="privilege_status_not_connected">特权服务：未连接</string>
     <string name="privilege_status_connecting">特权服务：连接中</string>

@@ -14,6 +14,9 @@ actual fun carrierQuietRefreshInstalled() = Unit
 actual suspend fun carrierQuietTurnOn(): CarrierQuietActionResult =
     CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
 
+actual suspend fun carrierQuietRerun(): CarrierQuietActionResult =
+    CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
+
 actual suspend fun carrierQuietTurnOff(): CarrierQuietActionResult =
     CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
 
