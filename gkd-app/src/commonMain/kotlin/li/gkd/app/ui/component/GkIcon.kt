@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhoneDisabled
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
@@ -185,6 +186,9 @@ object GkIcons {
 
     val SkipNext
         get() = Icons.Filled.SkipNext
+
+    val PhoneDisabled
+        get() = Icons.Filled.PhoneDisabled
 
     val Link
         get() = Icons.Outlined.Link

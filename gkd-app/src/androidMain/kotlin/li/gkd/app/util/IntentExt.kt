@@ -1,6 +1,7 @@
 package li.gkd.app.util
 
 import android.content.ComponentName
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import li.gkd.app.logging.LogUtils
@@ -12,6 +13,7 @@ fun Context.tryStartActivity(
     @CallSite loc: String = "",
 ) {
     try {
+        if (this !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
     } catch (e: Exception) {
         LogUtils.e("tryStartActivity", e, loc = loc)

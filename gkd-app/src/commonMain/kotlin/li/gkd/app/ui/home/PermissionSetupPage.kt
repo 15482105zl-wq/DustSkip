@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +43,14 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.navigation.RestrictedSettingsRoute
 import li.gkd.app.ui.component.GkExpandableSection
+import li.gkd.app.ui.component.dialogFillColor
+import li.gkd.app.ui.component.GlassPrimaryButton
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.GkTextSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
@@ -55,10 +59,12 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.openA11ySettings
 import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
+import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.share.launchUiAction
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.util.ToastUtils
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -117,6 +123,7 @@ fun PermissionSetupPage() {
         },
         bottomBar = {
             BottomAppBar(
+                containerColor = dialogFillColor,
                 windowInsets =
                     LocalHomeNavigationInsets.current ?: BottomAppBarDefaults.windowInsets,
             ) {
@@ -171,6 +178,7 @@ fun PermissionSetupPage() {
             LinearProgressIndicator(
                 progress = { (total - remaining) / total.toFloat() },
                 modifier = Modifier.fillMaxWidth(),
+                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
             )
             if (a11yRequired) {
                 SetupStepCard(
@@ -323,7 +331,7 @@ private fun SetupStepCard(
                                 .padding(top = 4.dp),
                     )
                 }
-                Button(
+                GlassPrimaryButton(
                     onClick = onEnable,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -448,7 +456,7 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
                     )
                 }
             }
-            Button(
+            GlassPrimaryButton(
                 onClick = onOpenAppDetails,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -462,3 +470,5 @@ private fun SetupAutostartCard(onOpenAppDetails: () -> Unit) {
         }
     }
 }
+
+

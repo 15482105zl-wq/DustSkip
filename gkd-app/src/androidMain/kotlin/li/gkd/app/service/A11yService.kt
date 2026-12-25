@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.view.Display
-import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -97,8 +96,6 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
 
     override fun onInterrupt() {}
 
-    override fun onKeyEvent(event: KeyEvent): Boolean = handleVolumeKeySilence(event)
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!connected) return
         matchHost.onA11yEvent(event)
@@ -167,6 +164,9 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             if (!replacementRequested) {
                 if (tempShutdownFlag) {
                     ToastUtils.show(Res.string.a11y_partially_disabled.getSync())
+                } else if (ownsState) {
+                    // 先判断是否被外部清空，再决定是否 updateEnableAutomator(false)。
+                    onA11yDestroyedCheckExternal()
                 } else {
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
                     if (ownsState) updateEnableAutomator(false)
@@ -219,9 +219,20 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         super.onServiceConnected()
         LogUtils.i("onA11yConnected -> ${this::class.simpleName}")
         val useA11y = SettingsRepository.settings.value.useA11y
-        if (!useA11y || this::class.componentName != preferredComponent) {
+        // 没手动选过触摸优化时，普通版和特权版谁绑上认谁（老用户已在特权版的不动），
+        // 不因首选计算把正在跑的服务自关；手动选过才按选择校验。
+        val manualChoice = SettingsRepository.settings.value.enablePrivilegedA11y
+        if (!useA11y ||
+            (manualChoice != null && this::class.componentName != preferredComponent)
+        ) {
+            LogUtils.i(
+                "onA11yConnected self-close -> ${this::class.simpleName}" +
+                    " useA11y=$useA11y preferred=${preferredComponent.flattenToShortString()}"
+            )
             if (!useA11y) {
                 ToastUtils.show(Res.string.a11y_automation_mode_notice.getSync(), forced = true)
+            } else {
+                ToastUtils.show(Res.string.a11y_replaced_notice.getSync(), forced = true)
             }
             shutdownForReplacement()
             scope.cancel()
@@ -232,6 +243,11 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         instanceFlow.value = this
         isRunning.value = true
         updateEnableAutomator(true)
+        // 成功连上并稳定存活 60 秒，清掉被系统关闭状态。
+        scope.launch {
+            delay(60_000)
+            if (connected && instance === this@A11yService) onA11yStable()
+        }
         StatusService.autoStart()
         attachKeepAliveOverlay()
         ToastUtils.show(Res.string.a11y_started.getSync())
@@ -257,9 +273,21 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         val privilegedComponent by lazy { SelectToSpeakServicePrivileged::class.componentName }
         val preferredComponent
             get() =
-                if (privilegeContextFlow.value != null && hasInputInjectionPermission())
-                    privilegedComponent
-                else standardComponent
+                when (SettingsRepository.settings.value.enablePrivilegedA11y) {
+                    // 手动关触摸优化：固定普通版，特权通断都不翻。
+                    false -> standardComponent
+                    // 手动开触摸优化：特权连上才用特权版；没连上先用正在跑的
+                    // 或普通版保跳广告可用，特权恢复后再交接。
+                    true ->
+                        if (privilegeContextFlow.value != null &&
+                            hasInputInjectionPermission()
+                        )
+                            privilegedComponent
+                        else instance?.let { it::class.componentName } ?: standardComponent
+                    // 没手动选过：谁在跑就认谁，不因特权连接恢复自动翻转，
+                    // 避免交接重启打断底部手势、首选不匹配静默自关。
+                    null -> instance?.let { it::class.componentName } ?: standardComponent
+                }
 
         val isRunning: StateFlow<Boolean>
             field = MutableStateFlow(false)

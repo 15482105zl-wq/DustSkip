@@ -20,6 +20,7 @@ import li.gkd.app.ui.home.dashboardPlatformState
 import li.gkd.app.ui.navigation.HomeRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
+import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
@@ -36,6 +37,7 @@ fun AppOverlayHost() {
     mainVm.subsSheet.Render()
 
     // Dialog
+    A11yKilledNotice(mainVm)
     PlatformWarnings()
     mainVm.dialogRequests.Render()
     mainVm.updateStatus?.UpgradeDialog()
@@ -79,6 +81,45 @@ private fun SetupGuideAutoOpen(mainVm: MainViewModel) {
         if (remaining > 0 && mainVm.navigator.topRoute is HomeRoute) {
             mainVm.navigator.navigate(PermissionSetupRoute)
         }
+    }
+}
+
+/** 无障碍被系统反复关闭的提示：每次安装只弹一次，高级页可重置。 */
+@Composable
+private fun A11yKilledNotice(mainVm: MainViewModel) {
+    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(store.a11yKilledNoticePending) {
+        if (!store.a11yKilledNoticePending) return@LaunchedEffect
+        val switched = store.a11yKilledNoticeSwitched
+        val source = store.a11yKilledBySource
+        // 先落盘标记再弹，保证只弹一次。
+        SettingsRepository.updateSettings {
+            it.copy(a11yKilledNoticePending = false, a11yKilledNoticeShown = true)
+        }
+        // 真正的改动者是安全中心才说安全中心，其他包名如实写包名，读不到写未知。
+        val body =
+            when {
+                source == "com.vivo.safecenter" || source == "com.iqoo.secure" ->
+                    if (switched) Res.string.a11y_killed_switched.getSync()
+                    else Res.string.a11y_killed_not_switched.getSync()
+                source != null ->
+                    if (switched) Res.string.a11y_killed_other_switched.getSync(source)
+                    else Res.string.a11y_killed_other_not_switched.getSync(source)
+                else ->
+                    if (switched) Res.string.a11y_killed_unknown_switched.getSync()
+                    else Res.string.a11y_killed_unknown_not_switched.getSync()
+            }
+        val lastChanger =
+            if (source != null) Res.string.a11y_killed_last_changer.getSync(source)
+            else Res.string.a11y_killed_last_changer_unknown.getSync()
+        val goWorkMode =
+            mainVm.dialogRequests.confirm(
+                title = Res.string.a11y_killed_by_system.getSync(),
+                text = body + "\n" + lastChanger,
+                confirmText = Res.string.a11y_killed_go_work_mode.getSync(),
+                dismissText = Res.string.action_understood.getSync(),
+            )
+        if (goWorkMode) mainVm.navigator.navigate(WorkModeRoute)
     }
 }
 

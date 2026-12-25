@@ -9,11 +9,33 @@ object AppLinks {
     const val PrivilegeRepository = "$Github/priv-kit/priv-kit"
     const val WebView2Download = "https://developer.microsoft.com/microsoft-edge/webview2/"
     const val StableUpdate = "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json"
+
+    // 更新清单多地址：各 CDN 边缘缓存刷新有先后，全部查一遍取版本号最高的，
+    // 免得某一台边缘还是旧清单就查不出新版
+    val StableUpdateUrls =
+        listOf(
+            StableUpdate,
+            "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json",
+            "https://gcore.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json",
+            "https://cdn.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json",
+        )
     const val DocConfig = "https://registry.npmmirror.com/@gkd-kit/docs/latest/files/_config.json"
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =
         "https://registry.npmmirror.com/@gkd-kit/config/latest/files/dist/server.js"
     const val PlayStore = "https://play.google.com/store/apps/details?id=li.songe.gkd"
+    const val SnapshotHelp = "https://gkd.li?r=15"
+
+    /**
+     * jsDelivr 同一路径的三个镜像域名依次排好：清单给的地址排第一，
+     * 其余两个同路径补上，下载失败逐个换。非 jsDelivr 地址原样返回。
+     */
+    fun jsDelivrVariants(url: String): List<String> {
+        val hosts = listOf("cdn.jsdelivr.net", "fastly.jsdelivr.net", "gcore.jsdelivr.net")
+        val host = hosts.firstOrNull { url.startsWith("https://$it/") } ?: return listOf(url)
+        val path = url.removePrefix("https://$host")
+        return (listOf(host) + hosts.filter { it != host }).map { "https://$it$path" }
+    }
 
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"

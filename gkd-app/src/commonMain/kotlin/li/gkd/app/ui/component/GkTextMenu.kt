@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -25,6 +28,7 @@ import org.jetbrains.compose.resources.stringResource
 fun <T> GkTextMenu(
     modifier: Modifier = Modifier,
     title: String,
+    subtitle: String? = null,
     option: Option<T>,
     onOptionChange: ((Option<T>) -> Unit),
 ) {
@@ -37,7 +41,7 @@ fun <T> GkTextMenu(
                 .fillMaxWidth()
                 .let {
                     if (modifier == Modifier) {
-                        it.itemPadding()
+                        it.padding(horizontal = 18.dp, vertical = 12.dp)
                     } else {
                         it.then(modifier)
                     }
@@ -45,10 +49,16 @@ fun <T> GkTextMenu(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -67,7 +77,7 @@ fun <T> GkTextMenu(
                     val selected = otherOption.value == option.value
                     DropdownMenuItem(
                         modifier =
-                            if (selected) Modifier.background(MaterialTheme.colorScheme.onSecondary)
+                            if (selected) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                             else Modifier,
                         leadingIcon =
                             if (otherOption is OptionIcon)

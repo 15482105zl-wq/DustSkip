@@ -16,12 +16,36 @@ sealed interface SubscriptionResult {
     data class Success(
         val kind: SuccessKind = SuccessKind.None,
         val count: Int = 0,
+        val failedCount: Int = 0,
+        val version: Int = 0,
+        val addedApps: Int? = null,
+        val addedRules: Int? = null,
     ) : SubscriptionResult {
         override suspend fun message(): String? {
             val resource = kind.messageResource ?: return null
             return if (kind == SuccessKind.Refreshed) {
-                if (count > 0) getString(resource, count.toString())
-                else getString(Res.string.updates_none)
+                when {
+                    // 一条没同步成又有失败：正文只留失败原因，不冒充已是最新。
+                    failedCount > 0 && count == 0 -> null
+                    failedCount > 0 && count > 0 ->
+                        getString(
+                            Res.string.subscriptions_updated_partial,
+                            count.toString(),
+                            failedCount.toString(),
+                        )
+                    count > 0 ->
+                        if (addedApps != null && addedRules != null) {
+                            getString(
+                                Res.string.subs_synced_added,
+                                version.toString(),
+                                addedApps.toString(),
+                                addedRules.toString(),
+                            )
+                        } else {
+                            getString(Res.string.subs_synced_version, version.toString())
+                        }
+                    else -> getString(Res.string.subs_latest_version, version.toString())
+                }
             } else getString(resource)
         }
     }
@@ -68,5 +92,6 @@ sealed interface SubscriptionResult {
         Save(Res.string.subscription_file_save_failed),
         NetworkUnavailable(Res.string.network_unavailable),
         NotFound(Res.string.subscription_not_found),
+        UpdateFailed(Res.string.subscription_update_failed),
     }
 }

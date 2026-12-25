@@ -22,6 +22,14 @@ fun GkBackupDialogs(
     if (dialog == null) return
     GkTextListDialog(
         onDismiss = onDismiss,
+        // Sharing or saving a backup hands over every setting in it;
+        // say so before the user picks where it goes.
+        header =
+            if (dialog == BackupDialog.Export) {
+                stringResource(Res.string.backup_export_privacy_notice)
+            } else {
+                null
+            },
         textList =
             when (dialog) {
                 BackupDialog.Main ->

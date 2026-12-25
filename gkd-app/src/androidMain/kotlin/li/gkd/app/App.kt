@@ -36,7 +36,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import li.gkd.app.app.AppInfoRepository
+import li.gkd.app.calldnd.CallDndController
+import li.gkd.app.crash.CrashDisplayActivity
 import li.gkd.app.crash.CrashMetadata
+import li.gkd.app.crash.CrashPending
 import li.gkd.app.crash.CrashRecorder
 import li.gkd.app.crash.CrashRestartGuard
 import li.gkd.app.crash.FileCrashStorage
@@ -67,18 +70,7 @@ import li.gkd.db.Db
 import li.gkd.db.initialize
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import priv.kit.ui.PrivilegeUi
-import com.pilot51.voicenotify.VNApplication
-import com.pilot51.voicenotify.prefs.db.SelfMute
-import java.io.BufferedReader
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.InputStreamReader
-import java.io.RandomAccessFile
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.seconds
 
 val appScope by lazy { MainScope() }
 
@@ -127,6 +119,8 @@ class App : Application() {
 
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)
+        // 崩溃显示页进程不装崩溃处理、不做任何初始化。
+        if (base != null && isCrashProcess(base)) return
         installCrashHandler()
         if (AndroidTarget.P) {
             HiddenApiBypass.addHiddenApiExemptions("L")
@@ -243,6 +237,8 @@ class App : Application() {
             }
 
     override fun onCreate() {
+        // :crash 进程只显示崩溃页，什么都不初始化。
+        if (isCrashProcess(this)) return
         super.onCreate()
         AndroidStorage.initialize()
         syncSystemLanguage()
@@ -251,7 +247,25 @@ class App : Application() {
         AppInfoRepository.initialize()
         LogUtils.i()
         initializeRuntimeComponents()
-        initVoiceNotify()
+        runCatching { li.gkd.app.snapshot.initVolumeSnapshotTrigger() }
+    }
+
+    private fun isCrashProcess(context: Context): Boolean {
+        val processName =
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Application.getProcessName()
+                } else {
+                    val manager =
+                        context.getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                    manager.runningAppProcesses
+                        ?.firstOrNull { it.pid == myPid() }
+                        ?.processName
+                }
+            } catch (_: Exception) {
+                null
+            }
+        return processName?.endsWith(":crash") == true
     }
 
     private fun installCrashHandler() {
@@ -282,6 +296,18 @@ class App : Application() {
         val restartGuard = CrashRestartGuard(filesDir.resolve("crash-restart-history"))
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             recorder.record(t, e)
+            CrashPending.mark(this)
+            val crashPageShown =
+                try {
+                    startActivity(
+                        Intent(this, CrashDisplayActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    true
+                } catch (failure: Exception) {
+                    Log.e("GKD", "Cannot show crash page", failure)
+                    false
+                }
             val allowRestart =
                 try {
                     restartGuard.recordCrash(System.currentTimeMillis())
@@ -302,7 +328,7 @@ class App : Application() {
             appScope.launchLogged(Dispatchers.IO) {
                 try {
                     delay(1500.milliseconds)
-                    if (allowRestart && MainActivityVisibility.isVisible) {
+                    if (allowRestart && !crashPageShown && MainActivityVisibility.isVisible) {
                         startLaunchActivity()
                         PrivilegeOwnerLifecycle.prepareAppRestart()
                     }
@@ -317,72 +343,10 @@ class App : Application() {
         }
     }
 
-    // VoiceNotify (gkd-voicenotify) runs inside this app, so its Application
-    // subclass is never instantiated: hand it our context.
-    private fun initVoiceNotify() {
-        VNApplication.appContext = applicationContext
-        // 只在库里还没有自己这条记录时才写入，用户之后手动改过的开关不会被覆盖。
-        SelfMute.muteAppIfAbsent(
-            packageName,
-            applicationInfo.loadLabel(packageManager).toString(),
-        )
-    }
-
-    private val vnLogStarted = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    fun startVoiceNotifyLogging() {
-        if (!vnLogStarted.compareAndSet(false, true)) return
-        CoroutineScope(Dispatchers.IO).launch {
-            val dir = withTimeoutOrNull(2.seconds) { getExternalFilesDir(null) } ?: return@launch
-            try {
-                dir.mkdirs()
-                val logFile = File(dir, "debug.log")
-                val process =
-                    Runtime.getRuntime().run {
-                        exec("logcat -c")
-                        exec("logcat")
-                    }
-                val reader = BufferedReader(InputStreamReader(process.inputStream))
-                FileOutputStream(logFile, true).use { outStream ->
-                    var n = 0
-                    try {
-                        reader.forEachLine {
-                            outStream.write("$it\n".toByteArray())
-                            if (++n % 200 == 0) limitVoiceNotifyLogFile(logFile)
-                        }
-                    } catch (e: IOException) {
-                        e.printStackTrace()
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    private fun limitVoiceNotifyLogFile(logFile: File) {
-        try {
-            if (!logFile.exists() || logFile.length() < 1_000_000L) return
-            RandomAccessFile(logFile, "rw").use { raf ->
-                raf.seek(raf.length() - 1_000_000L)
-                while (raf.readByte().toInt().toChar() != '\n') {
-                    if (raf.filePointer >= raf.length()) break
-                }
-                val remainingSize = raf.length() - raf.filePointer
-                val buffer = ByteArray(remainingSize.toInt())
-                raf.readFully(buffer)
-                raf.seek(0)
-                raf.write(buffer)
-                raf.setLength(buffer.size.toLong())
-            }
-        } catch (e: Exception) {
-            // Ignore since printing to log may cause an infinite loop
-        }
-    }
-
     private fun initializeRuntimeComponents() {
         KeepAliveOverlayCoordinator.initialize()
         NotificationChannels.initialize()
+        CallDndController.initialize()
         PackageAppCatalog.initialize()
         initMatchingRuleObservers()
         initScreenEvents()

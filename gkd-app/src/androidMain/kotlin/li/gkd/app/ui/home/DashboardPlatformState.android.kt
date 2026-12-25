@@ -17,6 +17,7 @@ import li.gkd.app.service.A11yService
 import li.gkd.app.service.StatusService
 import li.gkd.app.settings.AppScopePolicy
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.util.componentName
 
 @Composable
 actual fun dashboardPlatformState(): DashboardPlatformState {
@@ -24,6 +25,7 @@ actual fun dashboardPlatformState(): DashboardPlatformState {
     val privilegeStatus by privilegeServiceStatusFlow.collectAsStateWithLifecycle()
     val capabilities by PermissionStates.privilegeCapabilities.collectAsStateWithLifecycle()
     val a11y by A11yService.isRunning.collectAsStateWithLifecycle()
+    val a11yInstance by A11yService.instanceFlow.collectAsStateWithLifecycle()
     val automation by uiAutomationFlow.collectAsStateWithLifecycle()
     val status by StatusService.isRunning.collectAsStateWithLifecycle()
     val secure by
@@ -58,5 +60,7 @@ actual fun dashboardPlatformState(): DashboardPlatformState {
         topApp,
         capabilities,
         restrictions,
+        a11yInstance?.let { it::class.componentName } ==
+            A11yService.privilegedComponent,
     )
 }

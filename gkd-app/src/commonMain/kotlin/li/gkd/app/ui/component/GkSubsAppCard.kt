@@ -31,6 +31,7 @@ fun GkSubsAppCard(
     selectionEnabled: Boolean = true,
     onLongClick: () -> Unit = {},
     onSelect: () -> Unit = {},
+    grouped: Boolean = false,
     appIcon: @Composable () -> Unit,
     appName: @Composable () -> Unit,
 ) {
@@ -42,6 +43,7 @@ fun GkSubsAppCard(
         selectionEnabled = selectionEnabled,
         onLongClick = onLongClick,
         onSelect = onSelect,
+        grouped = grouped,
         leading = appIcon,
         trailingInfo = {
             triggerSummary
@@ -69,13 +71,12 @@ fun GkSubsAppCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            GkRuleStats(
-                GkRuleStatsData(
-                    appGroups = rawApp.groups.size,
-                    enabledAppGroups = enabledGroupCount,
-                ),
-                Modifier.weight(1f),
-                emptyText = rawApp.id,
+            androidx.compose.material3.Text(
+                text = "规则 " + enabledGroupCount + "/" + rawApp.groups.size,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
             )
             GkRulePropertyIndicators(control)
         }

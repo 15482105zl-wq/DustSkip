@@ -21,6 +21,14 @@
     <uses-permission android:name="android.permission.DUMP" />
     <uses-permission android:name="android.permission.GET_APP_OPS_STATS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Call do-not-disturb auto turn-off uses an exact alarm; the user
+         grants this in system settings, with an inexact fallback. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Notification reading (SpeakService): vibrate/audio settings
+         for TTS focus handling. POST_NOTIFICATIONS, FOREGROUND_SERVICE
+         and FOREGROUND_SERVICE_SPECIAL_USE are declared above. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:name="li.gkd.app.App"
@@ -74,6 +82,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name="li.gkd.app.crash.CrashDisplayActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
             android:name="li.gkd.app.entry.OpenSchemeActivity"
             android:exported="true"
             android:theme="@style/TransparentTheme">
@@ -111,10 +124,29 @@
         </activity>
 
         <receiver
+            android:name="li.gkd.app.calldnd.CallDndAutoOffReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name="li.gkd.app.receiver.BootReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 通知栏开关的暂停/继续按钮，只收自己发的广播。 -->
+        <receiver
+            android:name="com.dustan.skipread.speak.ToggleMasterReceiver"
+            android:exported="false" />
+
+        <!-- 朗读自己的开机/更新恢复，不缠跳广告与防骚扰的开机逻辑。 -->
+        <receiver
+            android:name="com.dustan.skipread.speak.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -179,6 +211,20 @@
         </service>
 
         <service
+            android:name="com.dustan.skipread.speak.SpeakService"
+            android:exported="true"
+            android:foregroundServiceType="specialUse"
+            android:label="DustSkip"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Notification reading switch in the notification shade: shows whether reading is on and lets the user pause or resume it" />
+        </service>
+
+        <service
             android:name="li.gkd.app.service.StatusService"
             android:exported="true"
             android:foregroundServiceType="specialUse">
@@ -218,6 +264,34 @@
                 android:name="QS_TILE_URI"
                 android:value="gkd://page?tab=1" />
 
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="li.gkd.app.service.ScreenshotService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
+            android:name="li.gkd.app.service.ButtonService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Display a screenshot button for users to actively save screen information." />
+        </service>
+
+        <service
+            android:name="li.gkd.app.service.SnapshotTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_capture"
+            android:label="@string/capture_snapshot"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <meta-data
+                android:name="QS_TILE_URI"
+                android:value="gkd://page/2" />
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>

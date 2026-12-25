@@ -68,16 +68,16 @@ fun GkToastHost(
                 Box(
                     modifier =
                         Modifier.padding(horizontal = 24.dp, vertical = 48.dp)
-                            .background(
-                                MaterialTheme.colorScheme.inverseSurface,
-                                MaterialTheme.shapes.extraLarge,
+                            .glassSurface(
+                                shape = MaterialTheme.shapes.extraLarge,
+                                fill = MaterialTheme.colorScheme.surfaceContainerHighest,
                             )
                             .semantics { liveRegion = LiveRegionMode.Polite },
                 ) {
                     Text(
                         displayedMessage,
                         Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }

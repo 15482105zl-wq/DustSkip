@@ -97,9 +97,10 @@ private fun PromptCard(prompt: PermissionPromptContent) {
             Modifier.widthIn(max = 560.dp).fillMaxWidth().semantics(mergeDescendants = true) {
                 liveRegion = LiveRegionMode.Polite
             },
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shape = GlassShapeLarge,
+        color = glassFillColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = glassBorderStroke,
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,
     ) {

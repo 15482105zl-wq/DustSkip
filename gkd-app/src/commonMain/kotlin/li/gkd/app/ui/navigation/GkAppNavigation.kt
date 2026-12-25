@@ -13,14 +13,21 @@ import li.gkd.app.ui.home.HomePage
 import li.gkd.app.ui.home.NotificationTextPage
 import li.gkd.app.ui.home.PermissionSetupPage
 import li.gkd.app.ui.home.RestrictedSettingsPage
+import li.gkd.app.ui.home.SpeakAppsPage
+import li.gkd.app.ui.home.SpeakSettingsPage
+import li.gkd.app.ui.home.SpeakTutorialPage
 import li.gkd.app.ui.log.MatchDebugPage
 import li.gkd.app.ui.settings.AboutPage
 import li.gkd.app.ui.settings.AdvancedPage
+import li.gkd.app.ui.settings.CallDndPage
 import li.gkd.app.ui.settings.PrivacyInfoPage
 import li.gkd.app.ui.settings.AppWhitelistPage
 import li.gkd.app.ui.settings.ServiceScopeAppListPage
 import li.gkd.app.ui.settings.ServiceScopeKind
 import li.gkd.app.ui.settings.WorkModePage
+import li.gkd.app.ui.snapshot.SnapshotPage
+import li.gkd.app.ui.snapshot.SnapshotPreviewPage
+import li.gkd.app.ui.snapshot.SnapshotSettingsPage
 import li.gkd.app.ui.subscription.ActionLogPage
 import li.gkd.app.ui.subscription.AppConfigPage
 import li.gkd.app.ui.subscription.CategoryEditorPage
@@ -66,13 +73,20 @@ fun GkAppNavigation() {
                 ActionToastRoute -> ActionToastPage()
                 NotificationTextRoute -> NotificationTextPage()
                 WorkModeRoute -> WorkModePage()
+                SpeakAppsRoute -> SpeakAppsPage()
+                SpeakSettingsRoute -> SpeakSettingsPage()
+                SpeakTutorialRoute -> SpeakTutorialPage()
                 AboutRoute -> AboutPage()
                 PrivacyInfoRoute -> PrivacyInfoPage()
                 BlockA11ySetupRoute -> BlockA11ySetupPage()
                 PermissionSetupRoute -> PermissionSetupPage()
                 RestrictedSettingsRoute -> RestrictedSettingsPage()
                 AdvancedPageRoute -> AdvancedPage()
+                CallDndRoute -> CallDndPage()
                 MatchDebugRoute -> MatchDebugPage()
+                SnapshotPageRoute -> SnapshotPage()
+                is SnapshotPreviewRoute -> SnapshotPreviewPage(route)
+                SnapshotSettingsRoute -> SnapshotSettingsPage()
                 PrivilegeServiceRoute -> PrivilegeServicePage()
                 CrashReportRoute -> CrashReportPage()
             }

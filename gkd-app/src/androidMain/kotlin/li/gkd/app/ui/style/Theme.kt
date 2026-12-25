@@ -23,65 +23,80 @@ import li.gkd.app.ui.theme.GkTheme
 import li.gkd.app.ui.theme.rememberAppearance
 
 /**
- * DustSkip 绿色主题：深浅两端都按绿色做，不跟随壁纸取色。
+ * DustSkip 设计图主题：蓝灰银色，深浅两端同气质，不跟随壁纸取色。
  * 动态取色已彻底关闭：这里不再读取 enableDynamicColor 设置值，已存了 true 的用户也不生效。
  */
 private val LightColorScheme =
     lightColorScheme(
-        primary = Color(0xFF15803D),
+        primary = Color(0xFF2E3440),
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFBBF7D0),
-        onPrimaryContainer = Color(0xFF052E16),
-        secondary = Color(0xFF16A34A),
+        primaryContainer = Color(0xFFDDE3EC),
+        onPrimaryContainer = Color(0xFF1C222C),
+        secondary = Color(0xFF5B6675),
         onSecondary = Color.White,
-        secondaryContainer = Color(0xFFDCFCE7),
-        onSecondaryContainer = Color(0xFF052E16),
-        tertiary = Color(0xFF0D9488),
+        secondaryContainer = Color(0xFFE4E8F0),
+        onSecondaryContainer = Color(0xFF232A35),
+        tertiary = Color(0xFF7A7F98),
         onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFCCFBF1),
-        onTertiaryContainer = Color(0xFF042F2E),
-        background = Color(0xFFEEF6F1),
-        onBackground = Color(0xFF0F2A1D),
-        surface = Color(0xFFEEF6F1),
-        onSurface = Color(0xFF0F2A1D),
-        surfaceVariant = Color(0xFFDCEDE1),
-        onSurfaceVariant = Color(0xFF4B6657),
-        surfaceContainer = Color(0xFFE8F3EB),
-        surfaceContainerLow = Color(0xFFF2F8F3),
-        surfaceContainerHigh = Color(0xFFDFF0E3),
-        surfaceContainerHighest = Color(0xFFD5EADD),
-        surfaceContainerLowest = Color.White,
-        outline = Color(0xFF8AA892),
-        outlineVariant = Color(0xFFC4D8C9),
+        tertiaryContainer = Color(0xFFE7E4F2),
+        onTertiaryContainer = Color(0xFF2A2C3D),
+        background = Color(0xFFE3E8F1),
+        onBackground = Color(0xFF1D232E),
+        surface = Color(0xFFE9EDF4),
+        onSurface = Color(0xFF1D232E),
+        surfaceVariant = Color(0xFFD8DEE9),
+        // 次级文字加深：原 626B7A 在浅色背景上对比度约 4.38:1 不到 4.5，525B6A 约 5.58:1。
+        onSurfaceVariant = Color(0xFF525B6A),
+        surfaceContainer = Color(0xFFE7EBF2),
+        surfaceContainerLow = Color(0xFFEDF0F6),
+        surfaceContainerHigh = Color(0xFFDFE5EF),
+        surfaceContainerHighest = Color(0xFFD3DBE8),
+        surfaceContainerLowest = Color(0xFFF6F8FB),
+        outline = Color(0xFF9AA5B5),
+        outlineVariant = Color(0xFFC3CBD8),
+        error = Color(0xFFB3261E),
+        onError = Color.White,
+        errorContainer = Color(0xFFF9DEDC),
+        onErrorContainer = Color(0xFF410E0B),
+        inverseSurface = Color(0xFF232A35),
+        inverseOnSurface = Color(0xFFEDF0F6),
+        inversePrimary = Color(0xFFD7DEE9),
     )
 
 private val DarkColorScheme =
     darkColorScheme(
-        primary = Color(0xFF4ADE80),
-        onPrimary = Color(0xFF04170D),
-        primaryContainer = Color(0xFF166534),
-        onPrimaryContainer = Color(0xFFDCFCE7),
-        secondary = Color(0xFF22C55E),
-        onSecondary = Color(0xFF04170D),
-        secondaryContainer = Color(0xFF14532D),
-        onSecondaryContainer = Color(0xFFBBF7D0),
-        tertiary = Color(0xFF14B8A6),
-        onTertiary = Color(0xFF04170D),
-        tertiaryContainer = Color(0xFF134E4A),
-        onTertiaryContainer = Color(0xFFCCFBF1),
-        background = Color(0xFF07140E),
-        onBackground = Color(0xFFE8F5EC),
-        surface = Color(0xFF0B1F15),
-        onSurface = Color(0xFFE8F5EC),
-        surfaceVariant = Color(0xFF122B1E),
-        onSurfaceVariant = Color(0xFF9DB8A8),
-        surfaceContainer = Color(0xFF0E2418),
-        surfaceContainerLow = Color(0xFF0A1C12),
-        surfaceContainerHigh = Color(0xFF142E21),
-        surfaceContainerHighest = Color(0xFF1A3828),
-        surfaceContainerLowest = Color(0xFF050F0A),
-        outline = Color(0xFF2E4B3C),
-        outlineVariant = Color(0xFF1D3327),
+        primary = Color(0xFFD7DEE9),
+        onPrimary = Color(0xFF171C24),
+        primaryContainer = Color(0xFF39424F),
+        onPrimaryContainer = Color(0xFFE6EBF3),
+        secondary = Color(0xFFAEB9C9),
+        onSecondary = Color(0xFF171C24),
+        secondaryContainer = Color(0xFF2C3441),
+        onSecondaryContainer = Color(0xFFDDE4EF),
+        tertiary = Color(0xFFB9B4CC),
+        onTertiary = Color(0xFF1E1F2B),
+        tertiaryContainer = Color(0xFF38384A),
+        onTertiaryContainer = Color(0xFFE7E4F2),
+        background = Color(0xFF0B0E14),
+        onBackground = Color(0xFFE9EDF4),
+        surface = Color(0xFF11161F),
+        onSurface = Color(0xFFE9EDF4),
+        surfaceVariant = Color(0xFF232B38),
+        onSurfaceVariant = Color(0xFFA9B3C2),
+        surfaceContainer = Color(0xFF1A212D),
+        surfaceContainerLow = Color(0xFF151B25),
+        surfaceContainerHigh = Color(0xFF222B39),
+        surfaceContainerHighest = Color(0xFF2B3546),
+        surfaceContainerLowest = Color(0xFF0E131B),
+        outline = Color(0xFF465365),
+        outlineVariant = Color(0xFF333E4F),
+        error = Color(0xFFF2B8B5),
+        onError = Color(0xFF601410),
+        errorContainer = Color(0xFF8C1D18),
+        onErrorContainer = Color(0xFFF9DEDC),
+        inverseSurface = Color(0xFFE9EDF4),
+        inverseOnSurface = Color(0xFF1D232E),
+        inversePrimary = Color(0xFF2E3440),
     )
 
 @Composable
@@ -99,6 +114,8 @@ fun AppTheme(
             // https://github.com/gkd-kit/gkd/pull/421
             WindowInsetsControllerCompat(activity.window, activity.window.decorView).apply {
                 isAppearanceLightStatusBars = !darkTheme
+                // 导航栏图标同样跟应用内主题走，不跟系统深浅走。
+                isAppearanceLightNavigationBars = !darkTheme
             }
         }
         val bg = colorScheme.background.toArgb()

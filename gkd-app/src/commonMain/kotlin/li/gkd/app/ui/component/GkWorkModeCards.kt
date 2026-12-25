@@ -103,6 +103,8 @@ fun GkWorkModeCards(
             modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
             onClick = { a11yExpanded = !a11yExpanded },
             colors = surfaceCardColors,
+            shape = GlassShapeLarge,
+            border = glassBorderStroke,
         ) {
             Row(
                 modifier =
@@ -132,7 +134,7 @@ fun GkWorkModeCards(
                 )
             }
             Text(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
                 text = stringResource(Res.string.work_mode_a11y_enough),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -201,6 +203,8 @@ fun GkWorkModeCards(
             modifier = Modifier.padding(horizontal = itemHorizontalPadding).fillMaxWidth(),
             onClick = { automationExpanded = !automationExpanded },
             colors = surfaceCardColors,
+            shape = GlassShapeLarge,
+            border = glassBorderStroke,
         ) {
             Row(
                 modifier =
@@ -235,11 +239,11 @@ fun GkWorkModeCards(
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.work_mode_advanced_optional),
+                    text = stringResource(Res.string.work_mode_default),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -270,8 +274,6 @@ fun GkWorkModeCards(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    TouchOptimizationSection(platform = platform, onPrivilege = onPrivilege)
                     FlowRow(
                         modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -294,7 +296,7 @@ fun GkWorkModeCards(
     }
 }
 
-/** 两张卡共用的触摸优化一段：特权服务做点击滑动，减少无障碍引起的卡顿。 */
+/** 无障碍卡里的触摸优化一段：特权服务做点击滑动，减少无障碍引起的卡顿。自动化卡不再重复这一段。 */
 @Composable
 private fun TouchOptimizationSection(
     platform: DashboardPlatformState,

@@ -1,26 +1,39 @@
 package li.gkd.app.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.unit.sp
+import li.gkd.app.ui.component.glassDividerColor
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -59,18 +72,18 @@ import li.gkd.app.subscription.matchesSearch
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAppBarTextField
+import li.gkd.app.ui.component.showSubscriptionUpdateResult
 import li.gkd.app.ui.component.GkAppFilterContent
 import li.gkd.app.ui.component.GkAppNameText
 import li.gkd.app.ui.component.GkEmptyState
 import li.gkd.app.ui.component.GkFilterIconButton
+import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkLoadingState
 import li.gkd.app.ui.component.GkMatchingBanner
-import li.gkd.app.ui.component.GkSettingItem
-import li.gkd.app.ui.component.GkSettingsDialog
-import li.gkd.app.ui.component.GkSubscriptionActions
+import li.gkd.app.ui.component.GkGroupedRow
 import li.gkd.app.ui.component.GkSubsAppCard
 import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTextMenu
@@ -80,6 +93,7 @@ import li.gkd.app.ui.component.rememberPinnedListScrollState
 import li.gkd.app.ui.component.rememberReorderSession
 import li.gkd.app.ui.component.rememberRuleControlEnvironment
 import li.gkd.app.ui.image.GkAppIcon
+import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.navigation.SubsAppListRoute
 import li.gkd.app.ui.navigation.SubsCategoryRoute
@@ -101,7 +115,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * 跳广告页：订阅行（每个订阅一行：名字、版本和更新时间、小的立即更新、使用开关、编辑、删除，长按可拖拽排序），更新频率行，高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅），搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
+ * 跳广告页：标题右上高级（添加订阅 / 规则类别 / 全局规则 / 本地订阅），订阅行（每个订阅一行：名字、版本和更新时间、使用开关，底部状态和立即更新/编辑/删除，长按可拖拽排序），自动更新行，搜索框，开着那个订阅的应用列表。多选删除没恢复，订阅只能逐个删；
  * 下面列表显示开着的那个远程订阅，没有开着的就显示空态；点订阅行打开它的详情。
  */
 @Composable
@@ -121,24 +135,17 @@ fun subsManagePage(
     val enabledId = enabledItem?.id
 
     val refreshing by SubscriptionRepository.updating.collectAsStateWithLifecycle()
+    val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
+    val subsUpdateStates by SubscriptionRepository.updateStates.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
-    val settingsDialogVisible by vm.settingsDialogVisible.collectAsStateWithLifecycle()
-
-    if (settingsDialogVisible) {
-        GkSettingsDialog(
-            onDismissRequest = { vm.setSettingsDialogVisible(false) },
-            title = stringResource(Res.string.subscription_settings),
-        ) {
-            GkTextMenu(
-                title = stringResource(Res.string.subscriptions_update),
-                option = UpdateTimeOption.objects.findOption(store.updateSubsInterval),
-                onOptionChange = { vm.setUpdateInterval(it.value) },
-            )
-        }
-    }
 
     val refreshSub: (Long) -> Unit = { id ->
-        vm.scope.launchUi { vm.refreshSubscription(id).message()?.let { ToastUtils.show(it) } }
+        vm.scope.launchUi {
+            mainVm.dialogRequests.showSubscriptionUpdateResult(
+                vm.refreshSubscription(id),
+                subsId = id,
+            )
+        }
     }
     val toggleUse: (SubsItem, Boolean) -> Unit = { item, enabled ->
         vm.scope.launchUi { vm.requestSubscriptionEnabled(item, enabled) }
@@ -148,7 +155,13 @@ fun subsManagePage(
             val confirmed =
                 mainVm.dialogRequests.confirm(
                     Res.string.subscription_delete.getSync(),
-                    Res.string.subscriptions_delete_confirmation.getSync(1),
+                    // Deleting the subscription in use also stops its rules
+                    // from matching; say so instead of the generic wording.
+                    if (item.enable) {
+                        Res.string.subs_delete_enabled_confirmation.getSync()
+                    } else {
+                        Res.string.subscriptions_delete_confirmation.getSync(1)
+                    },
                     error = true,
                 )
             if (!confirmed) return@launchUi
@@ -171,8 +184,11 @@ fun subsManagePage(
                 val newUrl = mainVm.subsLinkDialog.request(currentUrl) ?: return@launchUi
                 val result = SubscriptionRepository.addOrModifyRemote(newUrl, item.id)
                 if (result is SubscriptionResult.Success) {
-                    // 链接改完再重新下载校验；失败时行里本来就有红色内联报错，这里再弹 Toast。
-                    vm.refreshSubscription(item.id).message()?.let { ToastUtils.show(it) }
+                    // 链接改完再重新下载校验，结果弹框显示。
+                    mainVm.dialogRequests.showSubscriptionUpdateResult(
+                        vm.refreshSubscription(item.id),
+                        subsId = item.id,
+                    )
                 } else {
                     result.message()?.let { ToastUtils.show(it) }
                 }
@@ -247,6 +263,9 @@ fun subsManagePage(
         BottomNavItem.SkipAds,
         pageScrollState::resetScrollAndAwait,
     )
+    val effectiveInterval =
+        SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
+    val currentInterval = UpdateTimeOption.objects.findOption(effectiveInterval)
     return ScaffoldExt(
         navItem = BottomNavItem.SkipAds,
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -256,40 +275,104 @@ fun subsManagePage(
                 colors =
                     TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
+                        scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
-                title = { Text(text = BottomNavItem.SkipAds.label) },
+                title = {
+                        Text(
+                            text = BottomNavItem.SkipAds.label,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontSize = 28.sp,
+                            lineHeight = 34.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    },
                 actions = {
-                    GkSubscriptionActions(
-                        matching = store.enableMatch,
-                        onToggleMatching = vm::toggleMatching,
-                        onSettings = { vm.setSettingsDialogVisible(true) },
-                        onMenuOpen = {
-                            if (refreshing)
-                                ToastUtils.show(Res.string.subscription_refresh_wait.getSync())
-                            !refreshing
-                        },
-                        onAddAppRule = {
-                            mainVm.navigator.navigate(
-                                UpsertRuleGroupRoute(
-                                    subsId = SubscriptionIds.LOCAL,
-                                    groupKey = null,
-                                    appId = "",
-                                    forward = true,
-                                ),
+                    Box {
+                        TextButton(onClick = { advancedExpanded = true }) {
+                            Text(
+                                text = stringResource(Res.string.advanced_settings) + " ›",
+                                style = MaterialTheme.typography.bodyLarge,
                             )
-                        },
-                        onAddGlobalRule = {
-                            mainVm.navigator.navigate(
-                                UpsertRuleGroupRoute(
-                                    subsId = SubscriptionIds.LOCAL,
-                                    groupKey = null,
-                                    appId = null,
-                                    forward = true,
-                                ),
+                        }
+                        DropdownMenu(
+                            expanded = advancedExpanded,
+                            onDismissRequest = { advancedExpanded = false },
+                            containerColor = dialogFillColor,
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.skip_advanced_title)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(AdvancedPageRoute)
+                                },
                             )
-                        },
-                    )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.subscription_add)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    vm.scope.launchUi {
+                                        // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
+                                        mainVm.subsLinkDialog.request()
+                                    }
+                                },
+                            )
+                            if (enabledId != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.rule_categories)) },
+                                    onClick = {
+                                        advancedExpanded = false
+                                        mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Res.string.global_rules)) },
+                                    onClick = {
+                                        advancedExpanded = false
+                                        mainVm.navigator.navigate(
+                                            SubsGlobalGroupListRoute(enabledId),
+                                        )
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.subs_local)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(
+                                        SubsAppListRoute(SubscriptionIds.LOCAL),
+                                    )
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.app_rule_add)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(
+                                        UpsertRuleGroupRoute(
+                                            subsId = SubscriptionIds.LOCAL,
+                                            groupKey = null,
+                                            appId = "",
+                                            forward = true,
+                                        ),
+                                    )
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.global_rule_add)) },
+                                onClick = {
+                                    advancedExpanded = false
+                                    mainVm.navigator.navigate(
+                                        UpsertRuleGroupRoute(
+                                            subsId = SubscriptionIds.LOCAL,
+                                            groupKey = null,
+                                            appId = null,
+                                            forward = true,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
                 },
             )
         },
@@ -302,6 +385,82 @@ fun subsManagePage(
                     .then(Modifier.glassBackdrop()),
         ) {
             item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
+            item("subs-update-status") {
+                val statusText =
+                    subsUpdateStatusText(subsUpdateState, store.lastSubsUpdateSuccessAt)
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val canRetry = subsUpdateCanRetry(subsUpdateState)
+                    Text(
+                        text = statusText.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color =
+                            if (canRetry) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier =
+                            Modifier.weight(1f)
+                                .then(
+                                    if (canRetry && statusText != null) {
+                                        Modifier.clickable {
+                                            // Retry the subscription that
+                                            // actually failed, not whichever
+                                            // one happens to be enabled.
+                                            (subsUpdateState.failedId ?: enabledItem?.id)
+                                                ?.let { refreshSub(it) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(vertical = 6.dp),
+                    )
+                    Box {
+                        TextButton(
+                            onClick = { frequencyExpanded = true },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text =
+                                    stringResource(Res.string.update_frequency) +
+                                        " · " +
+                                        if (currentInterval == UpdateTimeOption.Pause) {
+                                            stringResource(Res.string.update_auto_paused)
+                                        } else {
+                                            stringResource(currentInterval.labelResource)
+                                        } +
+                                        " ⌄",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = frequencyExpanded,
+                            onDismissRequest = { frequencyExpanded = false },
+                            containerColor = dialogFillColor,
+                        ) {
+                            UpdateTimeOption.objects.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text =
+                                                (if (option.value == effectiveInterval) "✓ " else "") +
+                                                    stringResource(option.labelResource),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    },
+                                    onClick = {
+                                        vm.setUpdateInterval(option.value)
+                                        frequencyExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (loadableState is Loadable.Failure) {
                 item("load-error") {
                     Text(
@@ -348,6 +507,10 @@ fun subsManagePage(
                                     refreshError = refreshErrors[item.id],
                                     selected = item.id == enabledId,
                                     refreshing = refreshing,
+                                    updateState =
+                                        subsUpdateStates[item.id]
+                                            ?: SubscriptionRepository.UpdateState(),
+                                    lastSuccessAt = 0L,
                                     onSelect = { mainVm.subsSheet.show(item.id) },
                                     onRefresh = { refreshSub(item.id) },
                                     onToggleUse = { enabled -> toggleUse(item, enabled) },
@@ -398,7 +561,7 @@ fun subsManagePage(
                         }
                     }
                 }
-                // 没有开着的订阅：空状态跟在订阅行后面、更新频率卡前面，
+                // 没有开着的订阅：空状态跟在订阅行后面，
                 // 不再沉在页面最底下；订阅存在但全关时文案与“没有任何订阅”区分开，
                 // 并在这里直接给本地订阅入口。
                 if (remoteItems.isNotEmpty() && enabledItem == null) {
@@ -420,125 +583,6 @@ fun subsManagePage(
                     }
                 }
             }
-            item("update-frequency") {
-                Card(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // 已存的旧值（比如删掉的每年）显示时回落到每天。
-                        val effectiveInterval =
-                            SubscriptionUpdateInterval.normalize(store.updateSubsInterval)
-                        val currentInterval =
-                            UpdateTimeOption.objects.findOption(effectiveInterval)
-                        GkSettingItem(
-                            title = stringResource(Res.string.update_frequency),
-                            subtitle =
-                                if (currentInterval == UpdateTimeOption.Pause) {
-                                    stringResource(Res.string.update_auto_paused)
-                                } else {
-                                    stringResource(
-                                        Res.string.update_auto_interval,
-                                        stringResource(currentInterval.labelResource),
-                                    )
-                                },
-                            imageVector =
-                                if (frequencyExpanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
-                            onClick = { frequencyExpanded = !frequencyExpanded },
-                        )
-                        AnimatedVisibility(visible = frequencyExpanded) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                UpdateTimeOption.objects.forEach { option ->
-                                    Row(
-                                        modifier =
-                                            Modifier.fillMaxWidth()
-                                                .clickable {
-                                                    vm.setUpdateInterval(option.value)
-                                                    frequencyExpanded = false
-                                                }
-                                                .padding(
-                                                    horizontal = itemHorizontalPadding,
-                                                    vertical = 12.dp,
-                                                ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(
-                                            selected = option.value == effectiveInterval,
-                                            onClick = null,
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = stringResource(option.labelResource),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item("advanced") {
-                Card(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding, vertical = 4.dp),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        GkSettingItem(
-                            title = stringResource(Res.string.advanced_settings),
-                            imageVector =
-                                if (advancedExpanded) GkIcons.ExpandLess
-                                else GkIcons.ExpandMore,
-                            onClick = { advancedExpanded = !advancedExpanded },
-                        )
-                        AnimatedVisibility(visible = advancedExpanded) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                GkSettingItem(
-                                    title = stringResource(Res.string.subscription_add),
-                                    onClick = {
-                                        vm.scope.launchUi {
-                                            // 新加的订阅加完就是开着的，列表直接显示它，不用再选中。
-                                            mainVm.subsLinkDialog.request()
-                                        }
-                                    },
-                                )
-                                if (enabledId != null) {
-                                    GkSettingItem(
-                                        title = stringResource(Res.string.rule_categories),
-                                        onClick = {
-                                            mainVm.navigator.navigate(SubsCategoryRoute(enabledId))
-                                        },
-                                    )
-                                    GkSettingItem(
-                                        title = stringResource(Res.string.global_rules),
-                                        onClick = {
-                                            mainVm.navigator.navigate(
-                                                SubsGlobalGroupListRoute(enabledId),
-                                            )
-                                        },
-                                    )
-                                }
-                                GkSettingItem(
-                                    title = stringResource(Res.string.subs_local),
-                                    onClick = {
-                                        mainVm.navigator.navigate(
-                                            SubsAppListRoute(SubscriptionIds.LOCAL),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
             if (enabledItem != null) {
                 item("app-search") {
                     Card(
@@ -546,17 +590,20 @@ fun subsManagePage(
                             Modifier.fillMaxWidth()
                                 .padding(
                                     horizontal = itemHorizontalPadding,
-                                    vertical = itemVerticalPadding,
+                                    vertical = 4.dp,
                                 ),
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(28.dp),
                         colors = homeCardColors,
                         border = homeCardBorder,
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(itemVerticalPadding),
+                            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             GkIcon(
+                                modifier = Modifier.height(20.dp),
                                 imageVector = Icons.Filled.Search,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 contentDescription = null,
@@ -586,6 +633,7 @@ fun subsManagePage(
                                 DropdownMenu(
                                     expanded = filterExpanded,
                                     onDismissRequest = { filterExpanded = false },
+                                    containerColor = dialogFillColor,
                                 ) {
                                     GkAppFilterContent(
                                         sort = store.subsAppSort,
@@ -600,11 +648,23 @@ fun subsManagePage(
                         }
                     }
                 }
+                item("apps-intro") {
+                    Text(
+                        text = stringResource(Res.string.subs_apps_intro),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier =
+                            Modifier.padding(
+                                horizontal = itemHorizontalPadding,
+                                vertical = 6.dp,
+                            ),
+                    )
+                }
                 if (appListState is Loadable.Loading) {
                     item("apps-loading") { GkLoadingState() }
                 }
                 if (appState != null && configIndex != null) {
-                    items(apps, { it.id }) { app ->
+                    itemsIndexed(apps, { _, app -> app.id }) { index, app ->
                         val enabledGroupCount =
                             remember(app, appState, environment) {
                                 app.groups.count { group ->
@@ -619,16 +679,26 @@ fun subsManagePage(
                                         .configuredEnabled
                                 }
                             }
-                        Box(
-                            modifier = Modifier.padding(horizontal = itemHorizontalPadding),
+                        GkGroupedRow(
+                            first = index == 0,
+                            last = index == apps.lastIndex,
                         ) {
                             GkSubsAppCard(
-                                appIcon = { GkAppIcon(app.id, 32.dp) },
+                                grouped = true,
+                                appIcon = {
+                                    Box(
+                                        Modifier.size(40.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                            .padding(5.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) { GkAppIcon(app.id, 30.dp) }
+                                },
                                 appName = { GkAppNameText(app.id, app.name) },
                                 subsId = enabledItem.id,
                                 rawApp = app,
                                 enabledGroupCount = enabledGroupCount,
-                                triggerSummary = appState.triggerStats?.app(app.id),
+                                triggerSummary = null,
                                 appInfo = appInfoMap[app.id],
                                 control =
                                     environment.app(
@@ -684,6 +754,8 @@ private fun SubsRow(
     refreshError: Exception?,
     selected: Boolean,
     refreshing: Boolean,
+    updateState: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
     onSelect: () -> Unit,
     onRefresh: () -> Unit,
     onToggleUse: (Boolean) -> Unit,
@@ -696,16 +768,14 @@ private fun SubsRow(
             Modifier.fillMaxWidth()
                 .padding(horizontal = itemHorizontalPadding, vertical = 4.dp)
                 .then(dragModifier),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(24.dp),
         colors = homeCardColors,
-        border =
-            if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            else homeCardBorder,
+        border = homeCardBorder,
         onClick = onSelect,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(itemVerticalPadding),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -713,7 +783,7 @@ private fun SubsRow(
             ) {
                 Text(
                     text = subsDisplayName(item.id, raw),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -733,79 +803,130 @@ private fun SubsRow(
                     )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            HorizontalDivider(color = glassDividerColor)
+            // 底部行：状态文字完整显示不截省略号，立即更新/编辑/删除空间不够时换到下一行。
+            val subsFailed =
+                raw != null &&
+                    (refreshError != null ||
+                        updateState.status ==
+                            SubscriptionRepository.UpdateStatus.Failure)
+            val subsUpdating =
+                updateState.status == SubscriptionRepository.UpdateStatus.Updating
+            val statusLine: @Composable (Modifier) -> Unit = { textModifier ->
                 if (raw != null) {
-                    Text(
-                        text =
-                            stringResource(
-                                Res.string.subs_version_update,
-                                stringResource(
-                                    Res.string.version_prefixed,
-                                    raw.version.toString(),
+                    Row(
+                        modifier = textModifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(8.dp).clip(CircleShape)
+                                .background(
+                                    if (subsFailed) MaterialTheme.colorScheme.error
+                                    else Color(0xFF2E9E63)
+                                )
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text =
+                                if (subsUpdating) {
+                                    stringResource(Res.string.subs_updating)
+                                } else if (subsFailed) {
+                                    stringResource(Res.string.subs_update_failed_tap)
+                                } else {
+                                    stringResource(
+                                        Res.string.subs_version_update,
+                                        stringResource(
+                                            Res.string.version_prefixed,
+                                            raw.version.toString(),
+                                        ),
+                                        subsUpdatedShortText(
+                                            updateState,
+                                            lastSuccessAt,
+                                            item.mtime,
+                                        ),
+                                    )
+                                },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                if (subsFailed) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            autoSize =
+                                TextAutoSize.StepBased(
+                                    minFontSize = 11.sp,
+                                    maxFontSize = 14.sp,
                                 ),
-                                subsUpdateText(item.mtime),
-                            ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
+                            modifier =
+                                if (subsFailed) {
+                                    Modifier.clickable(
+                                        enabled = !refreshing,
+                                        onClick = onRefresh,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                        )
+                    }
                 } else {
                     Text(
                         text = (loadError ?: refreshError)?.messageResource().orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
+                        modifier = textModifier,
                     )
+                }
+            }
+            val editDeleteButtons: @Composable () -> Unit = {
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !refreshing,
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                ) {
+                    Text(text = stringResource(Res.string.subs_update_now))
                 }
                 // 链接能改：667 也能改，后备链不动；没链接的订阅没有编辑入口。
                 if (item.updateUrl != null) {
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_edit))
                     }
                 }
                 TextButton(
                     onClick = onDelete,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = stringResource(Res.string.action_delete),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                if (raw != null) {
-                    TextButton(
-                        onClick = onRefresh,
-                        enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Text(text = stringResource(Res.string.subs_update_now))
-                    }
-                }
             }
-            if (raw != null && refreshError != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = refreshError.messageResource(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onRefresh,
-                        enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 440.dp) {
+                    Column(Modifier.fillMaxWidth()) {
+                        statusLine(Modifier.fillMaxWidth())
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            editDeleteButtons()
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(text = stringResource(Res.string.action_retry))
+                        statusLine(Modifier.weight(1f))
+                        editDeleteButtons()
                     }
                 }
             }
@@ -818,7 +939,8 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))
                     }
@@ -826,6 +948,57 @@ private fun SubsRow(
             }
         }
     }
+}
+
+/**
+ * 订阅卡底部短写法：刚更新写“已更新 刚刚”，否则“已更新 16:25”
+ * （跨天带日期），保证“版本 v668 · 已更新 刚刚”一行完整显示。
+ */
+@Composable
+fun subsUpdatedShortText(
+    state: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
+    mtime: Long,
+): String {
+    // Per-subscription state only: another subscription's success time
+    // must not make this row look freshly updated. With no state yet
+    // (fresh start) mtime is when this version was obtained.
+    val atMillis =
+        when {
+            state.atMillis > 0L -> state.atMillis
+            lastSuccessAt > 0L && state.status ==
+                SubscriptionRepository.UpdateStatus.Success -> lastSuccessAt
+            else -> mtime
+        }
+    if (
+        state.status == SubscriptionRepository.UpdateStatus.Success &&
+            System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
+    ) {
+        return stringResource(
+            if (state.synced) Res.string.subs_updated_just_now
+            else Res.string.subs_connected_just_now,
+        )
+    }
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+    val timeText =
+        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+        }
+    // 没同步到新版时这里是连接时间，不写“已更新”；还没有本条状态时
+    // 显示的是这版规则的获得时间，按“已更新”写才对得上。
+    return stringResource(
+        if (
+            state.status != SubscriptionRepository.UpdateStatus.Success || state.synced
+        ) {
+            Res.string.subs_updated_at_short
+        } else {
+            Res.string.subs_connected_at_short
+        },
+        timeText,
+    )
 }
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
@@ -842,3 +1015,105 @@ fun subsUpdateText(mtime: Long): String {
         )
     }
 }
+
+/** Failure reason wording for the visible update status. */
+@Composable
+fun subsFailureText(
+    failure: SubscriptionRepository.UpdateFailure,
+): String =
+    stringResource(
+        when (failure) {
+            SubscriptionRepository.UpdateFailure.Network ->
+                Res.string.subs_failure_network
+            SubscriptionRepository.UpdateFailure.Request ->
+                Res.string.subs_failure_request
+            SubscriptionRepository.UpdateFailure.Parse ->
+                Res.string.subs_failure_parse
+            else -> Res.string.subs_failure_other
+        },
+    )
+
+/** Clock/date wording for the last successful update. */
+@Composable
+fun subsLastSuccessText(atMillis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+    val text =
+        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        }
+    return stringResource(Res.string.subs_last_success, text)
+}
+
+/** Clock/date wording for the last successful connection (no new version synced). */
+@Composable
+fun subsLastConnectedText(atMillis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
+    val text =
+        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+        } else {
+            dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        }
+    return stringResource(Res.string.subs_last_connected, text)
+}
+
+/**
+ * One visible update status line shared by home and the subscription
+ * page: updating, updated just now (with rule version), failed with
+ * a reason and tap-to-retry, otherwise the last successful time.
+ * Null when there is nothing to show yet.
+ */
+@Composable
+fun subsUpdateStatusText(
+    state: SubscriptionRepository.UpdateState,
+    lastSuccessAt: Long,
+): String? =
+    when (state.status) {
+        SubscriptionRepository.UpdateStatus.Updating ->
+            stringResource(Res.string.subs_updating)
+        SubscriptionRepository.UpdateStatus.Failure ->
+            stringResource(
+                Res.string.subs_update_failed_retry,
+                subsFailureText(state.failure),
+            )
+        SubscriptionRepository.UpdateStatus.Success ->
+            if (state.failedCount > 0) {
+                stringResource(
+                    Res.string.subs_update_partial_retry,
+                    subsFailureText(state.failure),
+                )
+            } else if (
+                System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
+            ) {
+                when {
+                    state.synced && state.version > 0 ->
+                        stringResource(
+                            Res.string.subs_updated_just_now_version,
+                            state.version.toString(),
+                        )
+                    state.synced -> stringResource(Res.string.subs_updated_just_now)
+                    state.version > 0 ->
+                        stringResource(
+                            Res.string.subs_connected_latest_version,
+                            state.version.toString(),
+                        )
+                    else -> stringResource(Res.string.subs_connected_just_now)
+                }
+            } else if (state.synced) {
+                subsLastSuccessText(state.atMillis)
+            } else {
+                subsLastConnectedText(state.atMillis)
+            }
+        SubscriptionRepository.UpdateStatus.Idle ->
+            if (lastSuccessAt > 0L) subsLastConnectedText(lastSuccessAt) else null
+    }
+
+/** Whether tapping the status line should retry the update. */
+fun subsUpdateCanRetry(state: SubscriptionRepository.UpdateState): Boolean =
+    state.status == SubscriptionRepository.UpdateStatus.Failure ||
+        (state.status == SubscriptionRepository.UpdateStatus.Success &&
+            state.failedCount > 0)

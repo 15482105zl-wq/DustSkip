@@ -78,7 +78,7 @@ suspend fun assertUpdateClient(directory: File) {
             logNetworkFailure("http-status-log-check-$status", fetchError)
         }
         val version = UpdateClient.fetch(url)
-        assertEquals(NewVersion(2, "2", "gkd.apk", bytes.size.toLong()), version)
+        assertEquals(NewVersion(2, "2", "gkd.apk", fileSize = bytes.size.toLong()), version)
         logNetworkFailure(
             "transport-log-check",
             java.net.UnknownHostException("secret-host-log-check"),

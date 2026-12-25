@@ -63,4 +63,13 @@ class AppScopePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun ownPackageIsAlwaysBlockedFromMatching() {
+        val settings = SettingsStore()
+        assertTrue(
+            AppScopePolicy.blocksMatch(settings, emptySet(), emptySet(), "com.dustan.skipread"),
+        )
+        assertFalse(AppScopePolicy.blocksMatch(settings, emptySet(), emptySet(), "allowed"))
+    }
 }

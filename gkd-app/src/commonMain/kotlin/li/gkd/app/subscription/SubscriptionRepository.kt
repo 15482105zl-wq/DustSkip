@@ -40,6 +40,39 @@ object SubscriptionRepository {
     val refreshing: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
+    /** Visible subscription update state for home and subscription pages. */
+    enum class UpdateStatus { Idle, Updating, Success, Failure }
+
+    enum class UpdateFailure { None, Network, Request, Parse, Other }
+
+    data class UpdateState(
+        val status: UpdateStatus = UpdateStatus.Idle,
+        val atMillis: Long = 0L,
+        val version: Int = 0,
+        val failedCount: Int = 0,
+        val failure: UpdateFailure = UpdateFailure.None,
+        /** True only when a newer subscription was actually synced down. */
+        val synced: Boolean = false,
+        /** Aggregate state only: the enabled subscription a retry should target. */
+        val failedId: Long? = null,
+    )
+
+    /**
+     * Page-top aggregate: only enabled remote subscriptions count here, so a
+     * disabled subscription failing in a background refresh-all never turns
+     * the page top into a failure the user cannot clear.
+     */
+    val updateState: StateFlow<UpdateState>
+        field = MutableStateFlow(UpdateState())
+
+    /** Per-subscription update state; each row shows only its own result. */
+    val updateStates: StateFlow<Map<Long, UpdateState>>
+        field = MutableStateFlow(emptyMap())
+
+    private fun setUpdateState(id: Long, state: UpdateState) {
+        updateStates.value = updateStates.value + (id to state)
+    }
+
     val updating
         get() = updateMutex.state
 
@@ -262,8 +295,41 @@ object SubscriptionRepository {
                 )
             }
             Db.subsItemDao.updateEnable(id, enabled)
+            reconcileAggregateUpdateState()
             true
         }
+
+    /**
+     * The aggregate failure must always belong to a currently enabled
+     * subscription: disabling (or deleting) the failed one clears it, and
+     * enabling a subscription whose last refresh failed surfaces that
+     * failure again instead of leaving the page top stale.
+     * Caller must hold updateMutex.
+     */
+    private suspend fun reconcileAggregateUpdateState() {
+        val enabledIds =
+            Db.subsItemDao.queryAll()
+                .filter { it.enable && !it.isLocal }
+                .mapTo(mutableSetOf()) { it.id }
+        val aggregate = updateState.value
+        val failedId = aggregate.failedId
+        when {
+            failedId != null && failedId !in enabledIds ->
+                updateState.value = UpdateState()
+            aggregate.status == UpdateStatus.Idle -> {
+                val failedEnabled =
+                    enabledIds.firstNotNullOfOrNull { id ->
+                        updateStates.value[id]?.takeIf {
+                            it.status == UpdateStatus.Failure
+                        }?.let { id to it }
+                    }
+                if (failedEnabled != null) {
+                    updateState.value =
+                        failedEnabled.second.copy(failedCount = 1, failedId = failedEnabled.first)
+                }
+            }
+        }
+    }
 
     /**
      * 一次只能开一个：开某个订阅之前，先把其余已开的远程订阅关掉。
@@ -273,6 +339,7 @@ object SubscriptionRepository {
             Db.subsItemDao.queryAll()
                 .filter { it.id != exceptId && it.enable && !it.isLocal }
                 .forEach { Db.subsItemDao.updateEnable(it.id, false) }
+            reconcileAggregateUpdateState()
         }
 
     /**
@@ -287,6 +354,7 @@ object SubscriptionRepository {
             enabledRemote
                 .filter { it.id != keep.id }
                 .forEach { Db.subsItemDao.updateEnable(it.id, false) }
+            reconcileAggregateUpdateState()
         }
 
     suspend fun saveWithItem(
@@ -474,6 +542,10 @@ object SubscriptionRepository {
                             ),
                         )
                 }
+                updateStates.value = updateStates.value - deletion.ids
+                if (updateState.value.failedId in deletion.ids) {
+                    updateState.value = UpdateState()
+                }
                 LogUtils.i("deleteSubscription", deletion.ids)
                 result =
                     SubscriptionResult.Success(
@@ -540,6 +612,20 @@ object SubscriptionRepository {
                         return@tryWithStateLock
                     }
                     Db.subsItemDao.update(item.copy(updateUrl = url))
+                    // The download above already proved the new link and
+                    // fetched its content: save a newer version right away
+                    // so the page's follow-up refresh is only a re-check.
+                    // If that second download fails, the new link and its
+                    // content are already in place instead of the old link
+                    // being lost with nothing to show for it.
+                    val currentVersion =
+                        snapshotFlow.value.value?.subscriptions?.get(id)?.version
+                    if (currentVersion == null || subscription.version > currentVersion) {
+                        runCatching { saveLocked(subscription) }
+                            .onFailure {
+                                LogUtils.e("Subscription edit save failed subsId=$id", it)
+                            }
+                    }
                     result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Modified)
                     return@tryWithStateLock
                 }
@@ -613,6 +699,7 @@ object SubscriptionRepository {
                 // 不能再调 disableOtherRemoteSubscriptions（它自己又加锁，会死锁）。
                 items.filter { it.enable && !it.isLocal }
                     .forEach { Db.subsItemDao.updateEnable(it.id, false) }
+                reconcileAggregateUpdateState()
                 result = SubscriptionResult.Success(SubscriptionResult.SuccessKind.Added)
             }
             if (!acquired) return@withContext SubscriptionResult.Busy
@@ -654,7 +741,53 @@ object SubscriptionRepository {
                     val entries = items.map { item ->
                         UpdateEntry(item, snapshot.subscriptions[item.id])
                     }
-                    if (entries.any { !it.subsItem.isLocal } && !isNetworkRequestAllowed()) {
+                    val remoteEntries = entries.filter { !it.subsItem.isLocal }
+                    // Only the subscriptions actually being refreshed show
+                    // Updating, and the page-top aggregate only moves when
+                    // an enabled subscription is among them.
+                    remoteEntries.forEach { entry ->
+                        setUpdateState(
+                            entry.subsItem.id,
+                            (updateStates.value[entry.subsItem.id] ?: UpdateState()).copy(
+                                status = UpdateStatus.Updating,
+                                failure = UpdateFailure.None,
+                                failedCount = 0,
+                                failedId = null,
+                            ),
+                        )
+                    }
+                    if (remoteEntries.any { it.subsItem.enable }) {
+                        updateState.value = updateState.value.copy(
+                            status = UpdateStatus.Updating,
+                            failure = UpdateFailure.None,
+                            failedCount = 0,
+                            failedId = null,
+                        )
+                    }
+                    if (remoteEntries.isNotEmpty() && !isNetworkRequestAllowed()) {
+                        val nowMillis = System.currentTimeMillis()
+                        remoteEntries.forEach { entry ->
+                            setUpdateState(
+                                entry.subsItem.id,
+                                UpdateState(
+                                    status = UpdateStatus.Failure,
+                                    atMillis = nowMillis,
+                                    failedCount = 1,
+                                    failure = UpdateFailure.Network,
+                                ),
+                            )
+                        }
+                        val failedEnabled =
+                            remoteEntries.firstOrNull { it.subsItem.enable }
+                        if (failedEnabled != null) {
+                            updateState.value = UpdateState(
+                                status = UpdateStatus.Failure,
+                                atMillis = nowMillis,
+                                failedCount = 1,
+                                failure = UpdateFailure.Network,
+                                failedId = failedEnabled.subsItem.id,
+                            )
+                        }
                         result =
                             SubscriptionResult.Failure(
                                 SubscriptionResult.FailureReason.NetworkUnavailable,
@@ -663,20 +796,94 @@ object SubscriptionRepository {
                     }
                     LogUtils.i("开始检测更新")
                     var successCount = 0
-                    entries
-                        .filter { !it.subsItem.isLocal }
+                    var checkedCount = 0
+                    var latestVersion = 0
+                    var addedApps = 0
+                    var addedRules = 0
+                    var diffKnown = true
+                    var failureCount = 0
+                    var lastFailure: Exception? = null
+                    // Enabled-only tallies for the page-top aggregate; the
+                    // totals above still describe the whole refresh result.
+                    var enabledCheckedCount = 0
+                    var enabledSyncedCount = 0
+                    var enabledLatestVersion = 0
+                    var enabledFailureCount = 0
+                    var enabledLastFailure: Exception? = null
+                    var enabledFailedId: Long? = null
+                    remoteEntries
                         .forEach { entry ->
                             try {
                                 val subscription = fetchUpdate(entry)
+                                checkedCount++
+                                if (entry.subsItem.enable) enabledCheckedCount++
                                 if (subscription != null) {
+                                    val old = entry.subscription
+                                    if (old == null) {
+                                        diffKnown = false
+                                    } else {
+                                        addedApps += subscription.apps.size - old.apps.size
+                                        addedRules +=
+                                            subscription.appGroups.size - old.appGroups.size
+                                    }
                                     saveLocked(subscription)
                                     successCount++
+                                    latestVersion =
+                                        maxOf(latestVersion, subscription.version)
+                                    if (entry.subsItem.enable) {
+                                        enabledSyncedCount++
+                                        enabledLatestVersion =
+                                            maxOf(enabledLatestVersion, subscription.version)
+                                    }
+                                    setUpdateState(
+                                        entry.subsItem.id,
+                                        UpdateState(
+                                            status = UpdateStatus.Success,
+                                            atMillis = System.currentTimeMillis(),
+                                            version = subscription.version,
+                                            synced = true,
+                                        ),
+                                    )
                                 } else {
                                     clearUpdateError(entry.subsItem.id)
+                                    entry.subscription?.let {
+                                        latestVersion = maxOf(latestVersion, it.version)
+                                        if (entry.subsItem.enable) {
+                                            enabledLatestVersion =
+                                                maxOf(enabledLatestVersion, it.version)
+                                        }
+                                    }
+                                    setUpdateState(
+                                        entry.subsItem.id,
+                                        UpdateState(
+                                            status = UpdateStatus.Success,
+                                            atMillis = System.currentTimeMillis(),
+                                            version = entry.subscription?.version ?: 0,
+                                            synced = false,
+                                        ),
+                                    )
                                 }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
+                                failureCount++
+                                lastFailure = e
+                                if (entry.subsItem.enable) {
+                                    enabledFailureCount++
+                                    enabledLastFailure = e
+                                    if (enabledFailedId == null) {
+                                        enabledFailedId = entry.subsItem.id
+                                    }
+                                }
+                                setUpdateState(
+                                    entry.subsItem.id,
+                                    UpdateState(
+                                        status = UpdateStatus.Failure,
+                                        atMillis = System.currentTimeMillis(),
+                                        failedCount = 1,
+                                        failure = updateFailureOf(e),
+                                    ),
+                                )
                                 setUpdateError(entry.subsItem.id, e)
                                 val operation =
                                     "Subscription update failed subsId=${entry.subsItem.id}"
@@ -692,13 +899,84 @@ object SubscriptionRepository {
                                 }
                             }
                         }
+                    val nowMillis = System.currentTimeMillis()
+                    if (enabledCheckedCount > 0) {
+                        SettingsRepository.updateSettings {
+                            it.copy(lastSubsUpdateSuccessAt = nowMillis)
+                        }
+                    }
+                    // No enabled subscription was refreshed: leave the
+                    // page-top aggregate exactly as it was.
+                    if (remoteEntries.any { it.subsItem.enable }) {
+                        updateState.value =
+                            when {
+                                enabledFailureCount > 0 && enabledCheckedCount == 0 ->
+                                    UpdateState(
+                                        status = UpdateStatus.Failure,
+                                        atMillis = nowMillis,
+                                        failedCount = enabledFailureCount,
+                                        failure = updateFailureOf(enabledLastFailure),
+                                        failedId = enabledFailedId,
+                                    )
+                                enabledCheckedCount > 0 ->
+                                    UpdateState(
+                                        status = UpdateStatus.Success,
+                                        atMillis = nowMillis,
+                                        version = enabledLatestVersion,
+                                        synced = enabledSyncedCount > 0,
+                                        failedCount = enabledFailureCount,
+                                        failure =
+                                            if (enabledFailureCount > 0) {
+                                                updateFailureOf(enabledLastFailure)
+                                            } else {
+                                                UpdateFailure.None
+                                            },
+                                        failedId = enabledFailedId,
+                                    )
+                                else -> UpdateState()
+                            }
+                    }
                     result =
-                        SubscriptionResult.Success(
-                            kind = SubscriptionResult.SuccessKind.Refreshed,
-                            count = successCount,
-                        )
+                        if (failureCount > 0 && successCount == 0 && checkedCount == 0) {
+                            // Every candidate failed: say so, never
+                            // report it as "no updates".
+                            SubscriptionResult.Failure(
+                                reason = SubscriptionResult.FailureReason.UpdateFailed,
+                                cause = lastFailure,
+                            )
+                        } else {
+                            SubscriptionResult.Success(
+                                kind = SubscriptionResult.SuccessKind.Refreshed,
+                                count = successCount,
+                                failedCount = failureCount,
+                                version = latestVersion,
+                                addedApps =
+                                    if (diffKnown && addedApps >= 0) addedApps else null,
+                                addedRules =
+                                    if (diffKnown && addedRules >= 0) addedRules else null,
+                            )
+                        }
                     LogUtils.i("结束检测更新")
                 } finally {
+                    // A cancelled refresh must not leave rows (or the page
+                    // top) stuck on Updating forever.
+                    if (updateStates.value.values.any {
+                            it.status == UpdateStatus.Updating
+                        }
+                    ) {
+                        updateStates.value =
+                            updateStates.value.mapValues { (_, state) ->
+                                if (state.status == UpdateStatus.Updating) {
+                                    state.copy(status = UpdateStatus.Idle)
+                                } else {
+                                    state
+                                }
+                            }
+                    }
+                    if (updateState.value.status == UpdateStatus.Updating) {
+                        updateState.value =
+                            updateState.value.copy(status = UpdateStatus.Idle)
+                    }
                     refreshing.value = false
                 }
             }
@@ -844,11 +1122,19 @@ object SubscriptionRepository {
                 ))
     }
 
+    private fun updateFailureOf(error: Exception?): UpdateFailure =
+        when ((error as? SubscriptionException)?.reason) {
+            SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed ->
+                UpdateFailure.Request
+            SubscriptionFailureReason.TextParseFailed -> UpdateFailure.Parse
+            else -> UpdateFailure.Other
+        }
+
     /**
-     * 667 订阅更新失败时按后备地址顺序依次尝试（主地址 + 4 个后备），全部失败才报错，
+     * 667 订阅更新失败时按后备地址顺序依次尝试（自己的链接 + 4 个后备），全部失败才报错，
      * 这样主地址挂了也能更新。其它订阅只用自己的 updateUrl。
-     * 后备链只在 updateUrl 仍是官方主地址时挂：用户改成自定义链接后，主链失败就
-     * 直接报错，不再静默从官方上游拉回官方内容。
+     * 用户把 667 改成自定义链接后后备链照常挂在后面（编辑入口的说明就是这么写的）：
+     * 自定义链接先试，它挂了再依次试官方后备，拉回的仍是 id 667 且版本必须前进。
      */
     private suspend fun fetchUpdate(entry: UpdateEntry): RawSubscription? {
         val item = entry.subsItem
@@ -856,8 +1142,8 @@ object SubscriptionRepository {
         val itemUpdateUrl = item.updateUrl ?: return null
         if (!SubscriptionIds.isRemote(item.id)) return null
         val candidates =
-            if (item.id == 667L && itemUpdateUrl == SUBS_667_PRIMARY_URL) {
-                listOf(itemUpdateUrl) + subs667FallbackUrls
+            if (item.id == 667L) {
+                (listOf(itemUpdateUrl) + subs667FallbackUrls).distinct()
             } else {
                 listOf(itemUpdateUrl)
             }

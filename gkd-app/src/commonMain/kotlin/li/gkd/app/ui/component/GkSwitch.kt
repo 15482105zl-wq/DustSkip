@@ -24,7 +24,7 @@ fun GkSwitch(
     key: Any? = null,
     thumbContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
-    colors: SwitchColors = SwitchDefaults.colors(),
+    colors: SwitchColors = glassSwitchColors(),
     interactionSource: MutableInteractionSource? = null,
 ) =
     key(key, MaterialTheme.colorScheme.primary) {

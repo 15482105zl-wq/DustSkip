@@ -41,8 +41,15 @@ import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkTopAppBar
+import li.gkd.app.ui.component.GlassShapeSmall
+import li.gkd.app.ui.component.GlassSurface
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.home.glassBackdrop
+import li.gkd.app.ui.page.GkBackupDialogs
+import li.gkd.app.ui.page.BackupDialog
+import li.gkd.app.ui.home.shareAppBackup
+import li.gkd.app.ui.home.saveAppBackup
+import li.gkd.app.ui.home.importAppBackup
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.CrashReportRoute
 import li.gkd.app.ui.navigation.PrivacyInfoRoute
@@ -62,6 +69,16 @@ fun AboutPage() {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
     val vm = viewModel { AboutViewModel() }
+    val advancedVm = viewModel { AdvancedViewModel() }
+    val backupDialog by advancedVm.backupDialog.collectAsStateWithLifecycle()
+    GkBackupDialogs(
+        dialog = backupDialog,
+        onDismiss = { advancedVm.setBackupDialog(null) },
+        onExport = { advancedVm.setBackupDialog(BackupDialog.Export) },
+        onImport = host::importAppBackup,
+        onShare = host::shareAppBackup,
+        onSaveDownloads = host::saveAppBackup,
+    )
     val showVersionInfoDialog by vm.showVersionInfoDialog.collectAsStateWithLifecycle()
     val showShareAppDialog by vm.showShareAppDialog.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -129,7 +146,7 @@ fun AboutPage() {
                                     ToastUtils.show(Res.string.about_easter_egg.getSync())
                                 },
                             )
-                            .fillMaxWidth(0.33f)
+                            .fillMaxWidth(0.40f)
                             .aspectRatio(1f),
                 )
                 Column(
@@ -150,23 +167,41 @@ fun AboutPage() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(20.dp))
             }
 
-            GkSettingItem(
-                imageVector = null,
-                title = stringResource(Res.string.source_code),
-                onClick = {
-                    SystemActionFeedback.openExternal(AppLinks.Repository)
-                },
-            )
-            GkSettingItem(
-                imageVector = null,
-                title = stringResource(Res.string.privacy_info_title),
-                onClick = {
-                    mainVm.navigator.navigate(PrivacyInfoRoute)
-                },
-            )
+            AboutCard {
+                GkSettingItem(
+                    title = stringResource(Res.string.backup_restore),
+                    subtitle = stringResource(Res.string.backup_restore_description),
+                    onClick = { advancedVm.setBackupDialog(BackupDialog.Main) },
+                )
+            }
+            AboutCard {
+                GkSettingItem(
+                    title = stringResource(Res.string.logs_export),
+                    imageVector = GkIcons.Share,
+                    onClick = { mainVm.shareLog.show() },
+                )
+            }
+            AboutCard {
+                GkSettingItem(
+                    imageVector = null,
+                    title = stringResource(Res.string.source_code),
+                    onClick = {
+                        SystemActionFeedback.openExternal(AppLinks.Repository)
+                    },
+                )
+            }
+            AboutCard {
+                GkSettingItem(
+                    imageVector = null,
+                    title = stringResource(Res.string.privacy_info_title),
+                    onClick = {
+                        mainVm.navigator.navigate(PrivacyInfoRoute)
+                    },
+                )
+            }
 
             FeedbackSection {
                 launchAction {
@@ -181,11 +216,56 @@ fun AboutPage() {
                         mainVm.textDialog.showUrl(AppLinks.Issues)
                 }
             }
-            GkSettingItem(
-                title = stringResource(Res.string.crash_reports),
-                onClick = { mainVm.navigator.navigate(CrashReportRoute) },
+            AboutCard {
+                GkSettingItem(
+                    title = stringResource(Res.string.crash_reports),
+                    onClick = { mainVm.navigator.navigate(CrashReportRoute) },
+                )
+            }
+            Text(
+                text = stringResource(Res.string.about_open_source_title),
+                modifier = Modifier.titleItemPadding(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
             )
-            GkPageBottomSpace()
+            AboutCard {
+                GkSettingItem(
+                    title = "GKD",
+                    subtitle = stringResource(Res.string.about_open_source_gkd),
+                    onClick = {
+                        SystemActionFeedback.openExternal("https://github.com/gkd-kit/gkd")
+                    },
+                )
+            }
+            AboutCard {
+                GkSettingItem(
+                    title = "Voice Notify",
+                    subtitle = stringResource(Res.string.about_open_source_voice_notify),
+                    onClick = {
+                        SystemActionFeedback.openExternal(
+                            "https://github.com/pilot51/voicenotify",
+                        )
+                    },
+                )
+            }
+            AboutCard {
+                GkSettingItem(
+                    title = "GhostMode",
+                    subtitle = stringResource(Res.string.about_open_source_ghostmode),
+                    onClick = {
+                        SystemActionFeedback.openExternal(
+                            "https://github.com/Foxlape/GhostMode",
+                        )
+                    },
+                )
+            }
+            Text(
+                text = stringResource(Res.string.about_open_source_gpl),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.itemPadding(),
+            )
+            GkPageBottomSpace(height = 24.dp)
         }
     }
 
@@ -218,6 +298,17 @@ expect fun UiHost.GkShareAppDialog(
     onDismissRequest: () -> Unit,
 )
 
+/** 关于页每行一张玻璃卡，和其他页同款圆角描边，行与行之间留 10dp。 */
+@Composable
+private fun AboutCard(content: @Composable () -> Unit) {
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = GlassShapeSmall,
+        content = content,
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+}
+
 @Composable
 private fun FeedbackSection(onClick: () -> Unit) {
     Text(
@@ -226,7 +317,12 @@ private fun FeedbackSection(onClick: () -> Unit) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
-    Column(Modifier.clickable(onClick = onClick).fillMaxWidth().itemPadding()) {
-        Text(stringResource(Res.string.feedback_report), style = MaterialTheme.typography.bodyLarge)
+    AboutCard {
+        Column(Modifier.clickable(onClick = onClick).fillMaxWidth().itemPadding()) {
+            Text(
+                stringResource(Res.string.feedback_report),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
     }
 }

@@ -72,6 +72,8 @@ import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAppBarTextField
+import li.gkd.app.ui.component.glassBorderStroke
+import li.gkd.app.ui.component.glassFillColor
 import li.gkd.app.ui.component.GkAppNameText
 import li.gkd.app.ui.component.GkEmptyState
 import li.gkd.app.ui.component.GkFilterIconButton
@@ -596,7 +598,7 @@ private fun ActionLogContextHeader(
             modifier =
                 Modifier.size(24.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface),
+                    .background(glassFillColor),
             contentAlignment = Alignment.Center,
         ) {
             if (activityChanged) {
@@ -800,8 +802,9 @@ private fun ActionLogDialog(
             shape = MaterialTheme.shapes.large,
             colors =
                 CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = glassFillColor,
                 ),
+            border = glassBorderStroke,
         ) {
             if (showAppContext) {
                 ItemText(text = stringResource(Res.string.action_log_open_app), onClick = onOpenApp)

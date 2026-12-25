@@ -5,6 +5,7 @@ import androidx.compose.animation.core.AnimationConstants.DefaultDurationMillis
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +79,8 @@ fun GkAnimatedFloatingActionButton(
                                 }
                             },
                     onClick = onClick,
+                    containerColor = glassFillColor,
+                    contentColor = MaterialTheme.colorScheme.primary,
                     content = {
                         GkIcon(imageVector = imageVector, contentDescription = null)
                     },

@@ -1,0 +1,32 @@
+package li.gkd.app.ui.settings
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+actual fun callDndShizukuStatus(): CallDndShizukuStatus = CallDndShizukuStatus.Unsupported
+
+actual suspend fun callDndRequestShizukuAuthorization(): CallDndShizukuStatus =
+    CallDndShizukuStatus.Unsupported
+
+actual fun callDndOpenShizuku(): Boolean = false
+
+private val unsupportedSnapshot =
+    MutableStateFlow(CallDndUiSnapshot(state = CallDndFeatureState.Unsupported))
+
+actual fun callDndStateFlow(): StateFlow<CallDndUiSnapshot> = unsupportedSnapshot
+
+actual suspend fun callDndTurnOn(): CallDndActionResult =
+    CallDndActionResult(false, CallDndActionError.Unsupported)
+
+actual suspend fun callDndRestore(): CallDndActionResult =
+    CallDndActionResult(false, CallDndActionError.Unsupported)
+
+actual fun callDndSetSimSelection(selection: CallDndSimSelection) = Unit
+
+actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = Unit
+
+actual fun callDndMarkFirstConfirmSeen() = Unit
+
+actual fun callDndCheckExpiredOnOpen() = Unit
+
+actual fun callDndOpenExactAlarmSettings(): Boolean = false

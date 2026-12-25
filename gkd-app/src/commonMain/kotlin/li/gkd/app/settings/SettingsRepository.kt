@@ -25,6 +25,8 @@ import li.gkd.app.matching.MatchingRuntime
 import li.gkd.app.platform.requestAutomatorRestart
 import li.gkd.app.platform.requestCompanionServiceUpdate
 import li.gkd.app.storage.appStorage
+import li.gkd.selector.Selector
+import li.gkd.selector.SelectorCompileResult
 
 private class PreparedValueRestore(
     val begin: suspend () -> Unit,
@@ -157,6 +159,13 @@ private class PersistedValue<T>(
         val request = WriteRequest(currentVersion, value)
         check(writeRequests.trySend(request).isSuccess) { "设置写入队列已关闭: $filename" }
     }
+}
+
+enum class ScreenshotConfigResult {
+    Unchanged,
+    Saved,
+    InvalidApp,
+    InvalidSelector,
 }
 
 object SettingsRepository {
@@ -347,6 +356,7 @@ object SettingsRepository {
             blockMatchAppListValue.filename,
             blockA11yAppListValue.filename,
             companionScopeAppListValue.filename,
+            overlayPositionsValue.filename,
         )
     }
 
@@ -367,6 +377,32 @@ object SettingsRepository {
         ) {
             MatchingRuntime.coordinator.invalidate(MatchInvalidationReason.AutomationDisabled)
         }
+    }
+
+    fun saveCaptureScreenshotConfig(appId: String, eventSelector: String): ScreenshotConfigResult {
+        val current = settings.value
+        if (
+            appId == current.screenshotTargetAppId &&
+                eventSelector == current.screenshotEventSelector
+        ) {
+            return ScreenshotConfigResult.Unchanged
+        }
+        if (appId.isNotEmpty() && !appId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
+            return ScreenshotConfigResult.InvalidApp
+        }
+        if (
+            eventSelector.isNotEmpty() &&
+                Selector.compile(eventSelector) is SelectorCompileResult.Failure
+        ) {
+            return ScreenshotConfigResult.InvalidSelector
+        }
+        updateSettings {
+            it.copy(
+                screenshotTargetAppId = appId,
+                screenshotEventSelector = eventSelector,
+            )
+        }
+        return ScreenshotConfigResult.Saved
     }
 
     /** Mode selection preserves the enabled state until service handoff. */
@@ -413,6 +449,7 @@ object SettingsRepository {
             blockMatchAppListValue.filename to blockMatchAppListValue.encodeCurrent(),
             blockA11yAppListValue.filename to blockA11yAppListValue.encodeCurrent(),
             companionScopeAppListValue.filename to companionScopeAppListValue.encodeCurrent(),
+            overlayPositionsValue.filename to overlayPositionsValue.encodeCurrent(),
         )
 
     /**
@@ -429,6 +466,7 @@ object SettingsRepository {
                         blockMatchAppListValue,
                         blockA11yAppListValue,
                         companionScopeAppListValue,
+                        overlayPositionsValue,
                     )
                     .mapNotNull { value ->
                         entries[value.filename]?.let(value::prepareRestore)

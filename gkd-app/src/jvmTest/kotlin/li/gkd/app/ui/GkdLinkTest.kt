@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import li.gkd.app.ui.navigation.GkdLink
+import li.gkd.app.ui.navigation.CallDndRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 
@@ -15,6 +16,10 @@ class GkdLinkTest {
         assertEquals(
             GkdLink.Page(MatchDebugRoute),
             GkdLink.parse("gkd://page/matching-diagnostics"),
+        )
+        assertEquals(
+            GkdLink.Page(CallDndRoute),
+            GkdLink.parse("gkd://page/call-dnd"),
         )
         assertEquals(
             GkdLink.Page(PrivilegeServiceRoute),

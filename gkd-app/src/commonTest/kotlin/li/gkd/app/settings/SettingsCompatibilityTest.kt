@@ -69,8 +69,9 @@ class SettingsCompatibilityTest {
     @Test
     fun missingFieldsKeepLegacyDefaultsAndInheritedGroups() {
         val defaults = Json.decodeFromString<SettingsStore>("{}")
-        assertTrue(defaults.useA11y)
-        assertFalse(defaults.useAutomation)
+        // New installs default to automation (useA11y = false).
+        assertFalse(defaults.useA11y)
+        assertTrue(defaults.useAutomation)
         assertEquals(86_400_000L, defaults.updateSubsInterval)
         assertEquals(3, defaults.appSort)
         assertEquals(3, defaults.appGroupType)

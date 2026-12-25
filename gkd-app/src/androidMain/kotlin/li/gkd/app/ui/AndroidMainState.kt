@@ -92,10 +92,8 @@ class AndroidMainState(
             StorageMaintenance.clearExpired(AndroidStorage.storage)
         }
 
-        // DustSkip：使用声明弹窗已拿掉，更新检查不再以接受声明为前提
-        if (mainVm.updateStatus?.canRecheck == true) {
-            mainVm.updateStatus.checkUpdate()
-        }
+        // DustSkip：更新检查挂 MainActivity.onResume，切回前台查、每天一次，
+        // 常驻后台切回来也能查到（节流/稍后/不再提示在检查内部拦截）
 
         mainVm.scope.launchLogged(Dispatchers.IO) {
             AndroidStorage.storage.awaitHistoryMigration(HistoryDirectory.Crash)

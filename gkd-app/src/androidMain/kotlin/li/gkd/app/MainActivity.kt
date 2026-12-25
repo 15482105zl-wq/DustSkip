@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -21,6 +22,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import java.io.File
 import kotlinx.coroutines.launch
+import li.gkd.app.calldnd.CallDndController
+import li.gkd.app.crash.CrashDisplayActivity
+import li.gkd.app.crash.CrashPending
 import li.gkd.app.development.DesktopProfileExport
 import li.gkd.app.permission.PermissionRequests
 import li.gkd.app.permission.PermissionStates
@@ -110,6 +114,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 上次崩溃未确认：先看崩溃页，点继续进入应用才进主界面。
+        if (
+            !intent.getBooleanExtra(CrashPending.EXTRA_BYPASS, false) &&
+                CrashPending.hasPending(this)
+        ) {
+            startActivity(Intent(this, CrashDisplayActivity::class.java))
+            finish()
+            return
+        }
         installThemedSplashScreen()
         enableEdgeToEdge()
         fixTransparentNavigationBar()
@@ -125,6 +138,7 @@ class MainActivity : ComponentActivity() {
             MainActivityIntents.consume(this)
         }
         StatusService.autoStart()
+        CallDndController.checkExpiredOnOpen()
         setContent {
             // Keep app bars stable when fullscreen hides system bars, while following window
             // changes.
@@ -134,6 +148,9 @@ class MainActivity : ComponentActivity() {
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
             CompositionLocalProvider(
                 LocalTopBarWindowInsets provides topBarWindowInsets,
+                // 朗读设置页用 rememberLauncherForActivityResult 申请通知权限，
+                // 宿主必须显式提供，否则进设置页就崩。
+                LocalActivityResultRegistryOwner provides this@MainActivity,
             ) {
                 AppRoot()
             }
@@ -144,6 +161,24 @@ class MainActivity : ComponentActivity() {
                     MainActivityIntents.consume(this@MainActivity)
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // DustSkip：切回前台查更新（冷启动打开也算），每天最多查一次，
+        // 查到新版直接弹；应用常驻后台时靠这个，不靠进程初始化
+        try {
+            mainVm.updateStatus?.checkUpdate()
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "checkUpdate failed", t)
+        }
+        // 切回前台时通知朗读已授权未运行就请系统重绑（内部节流），
+        // 治重启后服务一直卡在启动中。
+        try {
+            li.gkd.app.ui.platform.requestSpeakRebind()
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "requestSpeakRebind failed", t)
         }
     }
 

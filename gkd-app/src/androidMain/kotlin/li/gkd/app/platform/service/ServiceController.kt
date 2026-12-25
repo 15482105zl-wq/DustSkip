@@ -1,5 +1,6 @@
 package li.gkd.app.platform.service
 
+import li.gkd.app.service.ButtonService
 import li.gkd.app.service.StatusService
 import li.gkd.app.settings.SettingsRepository
 
@@ -12,6 +13,13 @@ object ServiceController {
         )
         SettingsRepository.updateSettings { it.copy(enableStatusService = enabled) }
     }
+
+    fun setSnapshotButtonEnabled(enabled: Boolean) =
+        setEnabled(
+            enabled = enabled,
+            start = ButtonService::start,
+            stop = ButtonService::stop,
+        )
 
     private fun setEnabled(
         enabled: Boolean,

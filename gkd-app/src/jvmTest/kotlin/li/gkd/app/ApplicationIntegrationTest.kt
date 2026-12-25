@@ -537,9 +537,9 @@ class ApplicationIntegrationTest {
                 vm.navigator.bindHomeState(nextHome)
                 assertEquals(BottomNavItem.Settings, nextHome.selectedTab.value)
                 vm.navigator.navigate(AboutRoute)
-                state.handleGkdUri("gkd://page?tab=${BottomNavItem.VoiceNotify.key}")
+                state.handleGkdUri("gkd://page?tab=${BottomNavItem.Speak.key}")
                 assertEquals(HomeRoute, vm.navigator.topRoute)
-                assertEquals(BottomNavItem.VoiceNotify, nextHome.selectedTab.value)
+                assertEquals(BottomNavItem.Speak, nextHome.selectedTab.value)
                 kotlin.test.assertSame(vm, state.mainVm)
                 kotlin.test.assertSame(vm, MainViewModel.requireCurrent())
                 assertTrue(rootJob.isActive)
@@ -616,7 +616,7 @@ class ApplicationIntegrationTest {
             vm.homeState.selectTab(BottomNavItem.SkipAds)
             vm.homeState.clickTab(BottomNavItem.Settings)
             vm.homeState.selectTab(BottomNavItem.SkipAds)
-            vm.homeState.selectTab(BottomNavItem.VoiceNotify)
+            vm.homeState.selectTab(BottomNavItem.Speak)
             withTimeout(5_000) { vm.subscriptionsState.first { it is Loadable.Ready } }
             // Do not wait for the presentation flow: commands must consult current persisted items.
             Db.subsItemDao.upsert(first, second)

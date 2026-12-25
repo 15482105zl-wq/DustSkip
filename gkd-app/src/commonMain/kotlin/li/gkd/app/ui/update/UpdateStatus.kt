@@ -1,12 +1,25 @@
 package li.gkd.app.ui.update
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
+import java.util.Calendar
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,18 +56,17 @@ import li.gkd.app.storage.StorageMaintenance
 import li.gkd.app.storage.appStorage
 import li.gkd.app.storage.canSaveToDownloadsWithoutPermissionRequest
 import li.gkd.app.storage.saveToDownloads
+import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkUpgradeDialogs
 import li.gkd.app.ui.component.UpdateDownloadState
 import li.gkd.app.ui.component.UpdateInstallState
 import li.gkd.app.ui.home.importAppBackup
-import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.shareAppBackup
-import li.gkd.app.ui.page.BackupDialog
-import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.UiHost
 import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 /** App-owned update workflow; only package installation belongs to the platform. */
 class UpdateStatus(
@@ -66,7 +78,12 @@ class UpdateStatus(
 
     val checkUpdatingFlow: StateFlow<Boolean>
         field = MutableStateFlow(false)
+    // 设置页副标题用的真实检查状态：没查过不冒充已是最新
+    val checkStateFlow: StateFlow<UpdateCheckState>
+        field = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Unknown)
     private val newVersion = MutableStateFlow<NewVersion?>(null)
+    // 手动检查无新版时要弹的当前版本说明：null 不弹，空字符串只显示版本号
+    private val currentVersionDesc = MutableStateFlow<String?>(null)
     private val downloadStatus = MutableStateFlow<UpdateDownloadState?>(null)
     private var downloadJob: Job? = null
     private var downloaded: File? = null
@@ -76,26 +93,6 @@ class UpdateStatus(
     private val installCapability = privilegedPackageInstallCapability()
 
     private var versionUrl = ""
-    private var lastManual = false
-
-    /**
-     * 上次自动/手动检查的时间，落盘保存：只放内存里进程一重启就归零，
-     * 每次冷启动都会判定可查、每次都联网查一次。
-     */
-    private var lastCheckTime: Long = readLastCheckTime()
-
-    private fun readLastCheckTime(): Long =
-        runCatching { storage.read("last_update_check_time.txt")?.trim()?.toLong() }
-            .getOrNull()
-            ?: 0L
-
-    private suspend fun persistLastCheckTime(value: Long) {
-        withContext(Dispatchers.IO) {
-            runCatching {
-                storage.writeAtomically("last_update_check_time.txt", value.toString())
-            }
-        }
-    }
 
     private val ignoreMutex = Mutex()
 
@@ -105,37 +102,107 @@ class UpdateStatus(
             ?.let { Json.decodeFromString<Set<Int>>(it) }
             .orEmpty()
 
-    val canRecheck
-        get() = System.currentTimeMillis() - lastCheckTime > 86_400_000L
+    // 稍后提示：versionCode -> 到期时间（毫秒），到期前自动检查不弹这个版本
+    private fun readSnoozed(): Map<Int, Long> =
+        runCatching {
+            storage
+                .read("update_snooze.json")
+                ?.let { Json.decodeFromString<Map<Int, Long>>(it) }
+        }
+            .getOrNull()
+            .orEmpty()
+
+    // 自动检查每天中午 12 点后查一次：上次成功检查时间落盘，进程被杀重启也认
+    private fun readLastCheckTime(): Long =
+        storage.read("last_update_check_time.txt")?.trim()?.toLongOrNull() ?: 0L
+
+    private fun writeLastCheckTime(time: Long) {
+        storage.writeAtomically("last_update_check_time.txt", time.toString())
+    }
+
+    // 是否到了自动检查的点（设备本地时区）：
+    // 从没查过（新装）第一次打开就查；之后每天 12:00 后、且今天还没成功查过才查；
+    // 稍后提示刚到期、且到期点在上次检查之后时补查一次，免得被中午定点推迟到明天
+    private fun autoCheckDue(now: Long, lastCheckTime: Long, snoozed: Map<Int, Long>): Boolean {
+        if (lastCheckTime <= 0L) return true
+        val snoozeExpiredAfterLastCheck =
+            snoozed.any { (code, until) ->
+                code > META.versionCode && until in (lastCheckTime + 1)..now
+            }
+        if (snoozeExpiredAfterLastCheck) return true
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        if (cal.get(Calendar.HOUR_OF_DAY) < 12) return false
+        val today = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        cal.timeInMillis = lastCheckTime
+        val lastDay = cal.get(Calendar.YEAR) to cal.get(Calendar.DAY_OF_YEAR)
+        return lastDay != today
+    }
 
     fun checkUpdate(manual: Boolean = false) {
         if (checkUpdatingFlow.value) return
         checkUpdatingFlow.value = true
+        val previousState = checkStateFlow.value
+        checkStateFlow.value = UpdateCheckState.Checking
         scope.launch {
             try {
-                lastCheckTime = System.currentTimeMillis()
-                persistLastCheckTime(lastCheckTime)
-                val ignored =
-                    if (manual) emptySet()
-                    else ignoreMutex.withLock { withContext(Dispatchers.IO) { readIgnored() } }
+                val now = System.currentTimeMillis()
+                val (ignored, snoozed) =
+                    if (manual) emptySet<Int>() to emptyMap<Int, Long>()
+                    else
+                        ignoreMutex.withLock {
+                            withContext(Dispatchers.IO) { readIgnored() to readSnoozed() }
+                        }
+                if (!manual) {
+                    val lastCheckTime = withContext(Dispatchers.IO) { readLastCheckTime() }
+                    if (!autoCheckDue(now, lastCheckTime, snoozed)) {
+                        // 每天中午 12 点后查一次，手动检查不受限制；没真查不改状态
+                        checkStateFlow.value = previousState
+                        return@launch
+                    }
+                }
                 if (!isNetworkRequestAllowed()) {
-                    if (manual) ToastUtils.show(getString(Res.string.network_unavailable))
+                    if (manual) {
+                        checkStateFlow.value = UpdateCheckState.Failed
+                        ToastUtils.show(getString(Res.string.network_unavailable))
+                    } else {
+                        checkStateFlow.value = previousState
+                    }
                     return@launch
                 }
-                val url = AppLinks.StableUpdate
-                val result = withContext(Dispatchers.IO) { UpdateClient.fetch(url) }
+                val (url, result) =
+                    withContext(Dispatchers.IO) { UpdateClient.fetchLatest(AppLinks.StableUpdateUrls) }
+                if (!manual) {
+                    // 查成功才记时间；断网没查成不记，下次切回前台重试。
+                    // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
+                    withContext(Dispatchers.IO) { writeLastCheckTime(now) }
+                }
+                checkStateFlow.value =
+                    if (result.versionCode <= META.versionCode) UpdateCheckState.Latest
+                    else UpdateCheckState.Available(result.versionName)
                 if (result.versionCode <= META.versionCode) {
-                    if (manual) ToastUtils.show(getString(Res.string.updates_none))
+                    if (manual) {
+                        // 只显示清单里与当前版本号对齐的那条说明；
+                        // 没有对齐条目就只显示版本号，不拿别的版本说明串版
+                        currentVersionDesc.value =
+                            result.versionLogs.firstOrNull { it.code == META.versionCode }?.desc
+                                ?: ""
+                    }
                 } else if (manual || result.versionCode !in ignored) {
-                    lastManual = manual
-                    versionUrl = url
-                    manualBackupSaved = false
-                    newVersion.value = result
+                    val snoozeUntil = snoozed[result.versionCode] ?: 0L
+                    if (!manual && System.currentTimeMillis() < snoozeUntil) {
+                        // 稍后未到期不弹；到期后下一次切回前台补查直接弹
+                    } else {
+                        versionUrl = url
+                        manualBackupSaved = false
+                        newVersion.value = result
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logNetworkFailure("Update check failed", e)
+                checkStateFlow.value = UpdateCheckState.Failed
                 if (manual) ToastUtils.show(e.displayMessage())
             } finally {
                 checkUpdatingFlow.value = false
@@ -143,9 +210,12 @@ class UpdateStatus(
         }
     }
 
+    private var lastDownloadVersion: NewVersion? = null
+
     private fun startDownload(version: NewVersion) {
         if (installState.value is UpdateInstallState.Active) return
         if (downloadJob?.isActive == true) return
+        lastDownloadVersion = version
         newVersion.value = null
         downloadStatus.value = UpdateDownloadState.Loading(0f)
         downloaded = null
@@ -157,11 +227,14 @@ class UpdateStatus(
                 withContext(Dispatchers.IO) {
                     directory.mkdirs()
                     val transfer = currentCoroutineContext()
-                    UpdateClient.download(
-                        URI(versionUrl).resolve(version.downloadUrl).toString(),
-                        file,
-                        version.fileSize,
-                    ) {
+                    // 国内备用地址优先（jsDelivr 三个镜像域名同路径依次换），
+                    // GitHub 直连兜底；任一失败自动换下一个
+                    val urls =
+                        version.mirrorDownloadUrl
+                            ?.let { AppLinks.jsDelivrVariants(it) }
+                            .orEmpty() +
+                            URI(versionUrl).resolve(version.downloadUrl).toString()
+                    UpdateClient.downloadAny(urls, file, version.fileSize, version.sha256) {
                         if (transfer.isActive)
                             downloadStatus.value = UpdateDownloadState.Loading(it.coerceIn(0f, 1f))
                     }
@@ -204,6 +277,32 @@ class UpdateStatus(
         }
     }
 
+    private fun snoozeVersion() {
+        val version = newVersion.value ?: return
+        // 先关框再落盘，落盘失败也不卡住界面
+        newVersion.value = null
+        scope.launch {
+            try {
+                ignoreMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val next =
+                            readSnoozed().filterKeys { it > META.versionCode } +
+                                (version.versionCode to
+                                    System.currentTimeMillis() + 86_400_000L)
+                        storage.writeAtomically(
+                            "update_snooze.json",
+                            Json.encodeToString(next),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logNetworkFailure("Update snooze save failed", e)
+            }
+        }
+    }
+
     private fun install(host: UiHost, privileged: Boolean) {
         if (installState.value is UpdateInstallState.Active) return
         val file = downloaded ?: return
@@ -233,7 +332,11 @@ class UpdateStatus(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // Backup failure must not prevent installing the update.
+                        // Backup failure must not prevent installing the update,
+                        // but tell the user it did not happen.
+                        ToastUtils.show(
+                            getString(Res.string.update_backup_failed),
+                        )
                     }
                 }
                 val result =
@@ -263,52 +366,84 @@ class UpdateStatus(
     fun UpgradeDialog() {
         val host = LocalUiHost.current
         val version by newVersion.collectAsStateWithLifecycle()
-        var backupDialog by remember(version) { mutableStateOf<BackupDialog?>(null) }
         val status by downloadStatus.collectAsStateWithLifecycle()
         val installation by installState.collectAsStateWithLifecycle()
         val capability by
             installCapability.collectAsStateWithLifecycle(PackageInstallCapability.Checking)
-        val text = version?.let { value ->
-            val logs = value.versionLogs.takeWhile { it.code > META.versionCode }
-            ("v${META.versionName} -> v${value.versionName}\n\n" +
-                    when {
-                        logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }
-                        logs.isNotEmpty() -> logs.first().desc
-                        else -> ""
-                    })
+        val versionDesc = version?.let { value ->
+            val logs =
+                value.versionLogs
+                    .filter { it.code > META.versionCode }
+                    .sortedByDescending { it.code }
+            when {
+                logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }
+                logs.isNotEmpty() -> logs.first().desc
+                else -> ""
+            }
                 .trimEnd()
         }
+        val currentDesc by currentVersionDesc.collectAsStateWithLifecycle()
+        currentDesc?.let { desc ->
+            GkAlertDialog(
+                onDismissRequest = { currentVersionDesc.value = null },
+                title = { Text(stringResource(Res.string.update_latest_title)) },
+                text = {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = 400.dp)
+                                .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.update_current_version,
+                                    META.versionName,
+                                ),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (desc.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(desc)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { currentVersionDesc.value = null }) {
+                        Text(stringResource(Res.string.action_got_it))
+                    }
+                },
+            )
+        }
         GkUpgradeDialogs(
-            text,
-            !lastManual,
-            status,
+            versionName = version?.versionName,
+            versionDesc = versionDesc,
+            downloadStatus = status,
             onDownload = { version?.let(::startDownload) },
-            onDismissVersion = { newVersion.value = null },
             onIgnore = ::ignoreVersion,
-            onBackup = { backupDialog = BackupDialog.Export },
+            onSnooze = ::snoozeVersion,
             onCancelDownload = {
                 downloadJob?.cancel()
                 downloadStatus.value =
                     UpdateDownloadState.Failure(Exception(Res.string.download_abort.getSync()))
             },
             onDismissDownload = { downloadStatus.value = null },
+            onRetryDownload = { lastDownloadVersion?.let(::startDownload) },
             installCapability = capability,
             installState = installation,
             downloadedVersion = downloadedVersion?.versionName,
             onInternalInstall = { install(host, privileged = true) },
             onInstall = { install(host, privileged = false) },
         )
-        GkBackupDialogs(
-            dialog = backupDialog,
-            onDismiss = { backupDialog = null },
-            onExport = { backupDialog = BackupDialog.Export },
-            onImport = host::importAppBackup,
-            onShare = host::shareAppBackup,
-            onSaveDownloads = {
-                host.saveAppBackup {
-                    manualBackupSaved = true
-                }
-            },
-        )
     }
+}
+
+/** 更新检查真实状态，设置页副标题按它显示。 */
+sealed interface UpdateCheckState {
+    data object Unknown : UpdateCheckState
+    data object Checking : UpdateCheckState
+    data object Latest : UpdateCheckState
+    data class Available(val versionName: String) : UpdateCheckState
+    data object Failed : UpdateCheckState
 }

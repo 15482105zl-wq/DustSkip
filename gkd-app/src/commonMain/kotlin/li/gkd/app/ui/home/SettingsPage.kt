@@ -2,11 +2,23 @@ package li.gkd.app.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import li.gkd.app.META
+import li.gkd.app.ui.component.glassDividerColor
+import li.gkd.app.ui.component.glassSurface
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -37,16 +49,15 @@ import li.gkd.app.ui.option.DarkThemeOption
 import li.gkd.app.ui.option.LanguageOption
 import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.settings.InterfaceSettingsViewModel
+import li.gkd.app.ui.update.UpdateCheckState
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemPadding
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 设置页只留五项：主题、检查更新、导出日志、官方网站、关于，外加一行“高级”。
- * 工作模式不在这里：首页的工作模式区和工作模式页本身还在，
- * 工作模式页从首页跳广告开关的授权流程里进。
- * 点击提示、通知栏文字、从最近任务隐藏、保活策略、触摸优化、部分禁用与白名单、
- * 界面设置、备份与恢复都收进“高级”。
+ * 设置页一张卡四项：主题、语言、检查更新、关于；官方网站在最下方银色胶囊。
+ * 工作模式不在这里，从首页胶囊进；跳广告高级从跳广告页右上角进，
+ * 备份恢复和导出日志在关于页。
  */
 @Composable
 fun settingsPage(
@@ -58,6 +69,9 @@ fun settingsPage(
     val selectedLanguage by interfaceVm.selectedLanguage.collectAsStateWithLifecycle()
     val checkingUpdate =
         mainVm.updateStatus?.checkUpdatingFlow?.collectAsStateWithLifecycle()?.value ?: false
+    val updateCheckState =
+        mainVm.updateStatus?.checkStateFlow?.collectAsStateWithLifecycle()?.value
+            ?: UpdateCheckState.Unknown
     val scroll = rememberColumnScrollState()
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Settings, scroll::resetScrollAndAwait)
     return ScaffoldExt(
@@ -71,101 +85,147 @@ fun settingsPage(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
                     ),
-                title = { Text(BottomNavItem.Settings.label) },
+                title = {
+                        Text(
+                            BottomNavItem.Settings.label,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 28.sp,
+                            lineHeight = 34.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    },
             )
         },
         content = { padding ->
-            Column(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .then(Modifier.glassBackdrop())
-                        .padding(padding)
-                        .padding(horizontal = itemHorizontalPadding)
-                        .verticalScroll(scroll.scrollState),
-                verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
+            // 版本块贴底：内容区至少一屏高，中间用弹性空隙撑开；
+            // 内容比一屏高时照常滚动，版本块跟在卡片下面。
+            BoxWithConstraints(
+                Modifier.fillMaxSize().then(Modifier.glassBackdrop()).padding(padding)
             ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(scroll.scrollState)
+                            .heightIn(min = maxHeight)
+                            .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
                 ) {
-                    GkTextMenu(
-                        title = stringResource(Res.string.theme_mode),
-                        option = DarkThemeOption.objects.findOption(selectedTheme),
-                        onOptionChange = { interfaceVm.setTheme(it.value) },
-                    )
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    GkTextMenu(
-                        title = stringResource(Res.string.settings_language),
-                        option = LanguageOption.objects.findOption(selectedLanguage),
-                        onOptionChange = { interfaceVm.setLanguage(it.value) },
-                    )
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    if (mainVm.updateStatus != null) {
-                        Row(
-                            modifier =
-                                Modifier.clickable(
-                                        onClick = { mainVm.updateStatus.checkUpdate(true) },
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                        colors = homeCardColors,
+                        border = homeCardBorder,
+                    ) {
+                        GkTextMenu(
+                            title = stringResource(Res.string.theme_mode),
+                            subtitle = stringResource(Res.string.theme_mode_subtitle),
+                            option = DarkThemeOption.objects.findOption(selectedTheme),
+                            onOptionChange = { interfaceVm.setTheme(it.value) },
+                        )
+                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkTextMenu(
+                            title = stringResource(Res.string.settings_language),
+                            subtitle = stringResource(Res.string.settings_language_subtitle),
+                            option = LanguageOption.objects.findOption(selectedLanguage),
+                            onOptionChange = { interfaceVm.setLanguage(it.value) },
+                        )
+                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        if (mainVm.updateStatus != null) {
+                            Row(
+                                modifier =
+                                    Modifier.clickable(
+                                            onClick = { mainVm.updateStatus.checkUpdate(true) },
+                                        )
+                                        .fillMaxWidth()
+                                        .itemPadding(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(
+                                        text = stringResource(Res.string.update_check),
+                                        style = MaterialTheme.typography.bodyLarge,
                                     )
-                                    .fillMaxWidth()
-                                    .itemPadding(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                                    Text(
+                                        text =
+                                            when (val state = updateCheckState) {
+                                                UpdateCheckState.Checking ->
+                                                    stringResource(Res.string.update_status_checking)
+                                                UpdateCheckState.Latest ->
+                                                    stringResource(Res.string.update_status_latest)
+                                                is UpdateCheckState.Available ->
+                                                    stringResource(
+                                                        Res.string.update_status_available,
+                                                        state.versionName,
+                                                    )
+                                                UpdateCheckState.Failed ->
+                                                    stringResource(Res.string.update_status_failed)
+                                                UpdateCheckState.Unknown ->
+                                                    stringResource(
+                                                        Res.string.update_status_unknown,
+                                                        META.versionName,
+                                                    )
+                                            },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                GkRotatingLoadingIcon(loading = checkingUpdate)
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkSettingItem(
+                            title = stringResource(Res.string.about_title),
+                            subtitle = stringResource(Res.string.about_subtitle),
+                            onClick = {
+                                mainVm.navigator.navigate(AboutRoute)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.weight(1f))
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "DustSkip " + META.versionName,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 19.sp,
+                            lineHeight = 24.sp,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(Res.string.settings_based_on),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(28.dp))
+                        Box(
+                            modifier =
+                                Modifier.glassSurface(
+                                        androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                                    )
+                                    .clickable {
+                                        SystemActionFeedback.openExternal(AppLinks.OfficialSite)
+                                    }
+                                    .padding(horizontal = 22.dp, vertical = 12.dp),
                         ) {
                             Text(
-                                text = stringResource(Res.string.update_check),
+                                text = stringResource(Res.string.official_website_pill),
                                 style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
-                            GkRotatingLoadingIcon(loading = checkingUpdate)
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(Res.string.official_website_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    GkSettingItem(
-                        title = stringResource(Res.string.logs_export),
-                        imageVector = GkIcons.Share,
-                        onClick = {
-                            mainVm.shareLog.show()
-                        },
-                    )
-                    GkSettingItem(
-                        title = stringResource(Res.string.advanced_settings),
-                        onClick = {
-                            mainVm.navigator.navigate(AdvancedPageRoute)
-                        },
-                    )
+                    GkPageBottomSpace()
                 }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = homeCardColors,
-                    border = homeCardBorder,
-                ) {
-                    GkSettingItem(
-                        title = stringResource(Res.string.official_website),
-                        onClick = {
-                            SystemActionFeedback.openExternal(AppLinks.OfficialSite)
-                        },
-                    )
-                    GkSettingItem(
-                        title = stringResource(Res.string.about_title),
-                        onClick = {
-                            mainVm.navigator.navigate(AboutRoute)
-                        },
-                    )
-                }
-                GkPageBottomSpace()
             }
         },
     )

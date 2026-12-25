@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import li.gkd.app.resources.*
+import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.SubscriptionResult
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -70,5 +73,78 @@ fun RowScope.GkSubscriptionActions(
                 },
             )
         }
+    }
+}
+
+
+/** 订阅更新结果弹框：手动和下拉刷新成功、失败都弹，失败写明原因。 */
+suspend fun DialogRequests.showSubscriptionUpdateResult(
+    result: SubscriptionResult,
+    subsId: Long? = null,
+) {
+    // A single-subscription refresh reports that subscription's own
+    // failure, never the page-top aggregate (which only counts enabled
+    // subscriptions and may hold another subscription's result).
+    val state =
+        if (subsId != null) {
+            SubscriptionRepository.updateStates.value[subsId]
+                ?: SubscriptionRepository.UpdateState()
+        } else {
+            val aggregate = SubscriptionRepository.updateState.value
+            if (aggregate.failure == SubscriptionRepository.UpdateFailure.None) {
+                SubscriptionRepository.updateStates.value.values.firstOrNull {
+                    it.failure != SubscriptionRepository.UpdateFailure.None
+                } ?: aggregate
+            } else {
+                aggregate
+            }
+        }
+    val reason =
+        when (state.failure) {
+            SubscriptionRepository.UpdateFailure.Network ->
+                getString(Res.string.subs_failure_network)
+            SubscriptionRepository.UpdateFailure.Request ->
+                getString(Res.string.subs_failure_request)
+            SubscriptionRepository.UpdateFailure.Parse ->
+                getString(Res.string.subs_failure_parse)
+            SubscriptionRepository.UpdateFailure.Other ->
+                getString(Res.string.subs_failure_other)
+            SubscriptionRepository.UpdateFailure.None -> null
+        }
+    when (result) {
+        is SubscriptionResult.Success -> {
+            // 三种说法分清：真同步到新版才叫同步更新成功；连上但没新版
+            // 只叫连接成功；有失败且一条没同步成按更新失败报。
+            val title =
+                when {
+                    result.count > 0 -> getString(Res.string.subs_synced_title)
+                    result.failedCount > 0 ->
+                        getString(Res.string.subscription_update_failed)
+                    else -> getString(Res.string.subs_connected_title)
+                }
+            val body =
+                buildString {
+                    append(result.message().orEmpty())
+                    if (result.failedCount > 0 && reason != null) {
+                        if (isNotEmpty()) append('\n')
+                        append(reason)
+                    }
+                }
+            showMessage(title, body, compact = true)
+        }
+        is SubscriptionResult.Failure -> {
+            val body =
+                buildString {
+                    append(result.message())
+                    if (reason != null) append('\n').append(reason)
+                }
+            showMessage(getString(Res.string.subscription_update_failed), body, compact = true)
+        }
+        SubscriptionResult.Busy ->
+            showMessage(
+                getString(Res.string.subs_updating),
+                result.message() ?: getString(Res.string.subscription_busy_retry),
+                compact = true,
+            )
     }
 }

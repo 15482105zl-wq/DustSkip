@@ -5,7 +5,10 @@ import kotlin.reflect.KClass
 import li.gkd.app.META
 import li.gkd.app.resources.*
 import li.gkd.app.service.LifecycleHookService
+import li.gkd.app.service.ButtonService
 import li.gkd.app.service.MatchDiagnosticService
+import li.gkd.app.service.ScreenshotService
+import li.gkd.app.snapshot.SnapshotScreenshotStatus
 import org.jetbrains.compose.resources.StringResource
 
 enum class ForegroundNotificationKey(
@@ -13,6 +16,8 @@ enum class ForegroundNotificationKey(
     val channel: AppNotificationChannel = AppNotificationChannel.Service,
 ) {
     Status(id = 100),
+    Screenshot(id = 101),
+    Button(id = 102),
     MatchDiagnostic(id = 109),
 }
 
@@ -20,7 +25,11 @@ enum class PostedNotificationKey(
     val id: Int,
     val channel: AppNotificationChannel,
 ) {
+    SnapshotSaved(id = 105, channel = AppNotificationChannel.Snapshot),
     MatchDiagnosticSaved(id = 110, channel = AppNotificationChannel.Service),
+    CallDndOngoing(id = 120, channel = AppNotificationChannel.CallDnd),
+    CallDndRestore(id = 121, channel = AppNotificationChannel.CallDnd),
+    CallDndResult(id = 122, channel = AppNotificationChannel.CallDnd),
 }
 
 sealed interface AppNotificationSpec {
@@ -100,6 +109,46 @@ object NotificationCatalog {
             title = Res.string.match_debug_saved.getSync(),
             text = Res.string.match_debug_saved_notification_help.getSync(),
             uri = "gkd://page/matching-diagnostics",
+        )
+
+    fun screenshot() =
+        ForegroundNotification(
+            key = ForegroundNotificationKey.Screenshot,
+            titleResource = Res.string.screenshot_capture_enabled,
+            textResource = Res.string.screenshot_capture_notification_description,
+            uri = "gkd://page/snapshot-settings",
+            stopService = ScreenshotService::class,
+        )
+
+    fun button() =
+        ForegroundNotification(
+            key = ForegroundNotificationKey.Button,
+            titleResource = Res.string.snapshot_button_enabled,
+            textResource = Res.string.snapshot_button_notification_description,
+            uri = "gkd://page/snapshot-settings",
+            stopService = ButtonService::class,
+        )
+
+    fun snapshotSaved(
+        appName: String,
+        activityId: String?,
+        screenshotStatus: SnapshotScreenshotStatus,
+        savedToDownloads: Boolean,
+        exportDetail: String? = null,
+    ) =
+        PostedNotification(
+            key = PostedNotificationKey.SnapshotSaved,
+            title = Res.string.snapshot_saved_app.getSync(appName),
+            text =
+                buildList {
+                        activityId?.let(::add)
+                        screenshotStatus.detailText()?.let(::add)
+                        exportDetail?.let(::add)
+                        if (savedToDownloads) add(Res.string.saved_to_downloads.getSync())
+                    }
+                    .joinToString(separator = " · ")
+                    .takeIf { it.isNotEmpty() },
+            uri = "gkd://page/2",
         )
 
     fun status(

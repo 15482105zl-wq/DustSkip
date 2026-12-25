@@ -19,7 +19,9 @@ object AppScopePolicy {
         blockedA11y: Set<String>,
         appId: String,
     ): Boolean =
-        appId in blockedMatch ||
+        // DustSkip never matches rules against itself, whatever the saved block list contains.
+        appId == "com.dustan.skipread" ||
+            appId in blockedMatch ||
             (settings.enableBlockA11yAppList &&
                 appId in
                     blockedA11y(

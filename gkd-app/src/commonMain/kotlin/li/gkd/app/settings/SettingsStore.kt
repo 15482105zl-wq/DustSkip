@@ -11,7 +11,8 @@ import li.gkd.app.snapshot.SnapshotDisplayMode
 @Serializable
 data class SettingsStore(
     val enableAutomator: Boolean = false,
-    val automatorMode: Int = AutomatorMode.A11y.value,
+    // New installs default to automation; a saved choice is never overwritten.
+    val automatorMode: Int = AutomatorMode.Automation.value,
     val enableMatch: Boolean = true,
     val enableStatusService: Boolean = false,
     val enableStatusOverlay: Boolean = true,
@@ -61,8 +62,24 @@ data class SettingsStore(
     val snapshotDisplayMode: Int = SnapshotDisplayMode.ByTime.value,
     // 简化方案草稿 v1：首次打开自动进引导页的机会是否已消费过（只进一次）
     val setupGuideAutoShown: Boolean = false,
-    // 朗读页静音设置：音量静音开关，开着时按音量上/下键停止播报。
-    val volumeKeySilence: Boolean = true,
+    // 触摸优化（特权版无障碍）：null=用户没手动选过，保持正在运行的那个，
+    // 特权连接通断不自动翻转服务；true=手动开，特权连上时切特权版；
+    // false=手动关，固定普通版。老用户已开特权版的靠 null 保持不动。
+    val enablePrivilegedA11y: Boolean? = null,
+    // Last successful subscription update check (epoch millis, 0 = never).
+    val lastSubsUpdateSuccessAt: Long = 0L,
+    // 无障碍被系统清空的次数与最近一次时间戳（按 settings dump 最后写入者判断，
+    // 第一次就处理）。状态落盘，重启后首页状态行仍对。
+    val a11yExternalCloseCount: Int = 0,
+    val a11yExternalCloseLastAt: Long = 0L,
+    val a11yKilledBySystem: Boolean = false,
+    // 提示每次安装只弹一次（高级页可重置）；pending 表示已触发但还没弹出来，
+    // 应用不在前台时先记下，下次打开再弹。
+    val a11yKilledNoticeShown: Boolean = false,
+    val a11yKilledNoticePending: Boolean = false,
+    val a11yKilledNoticeSwitched: Boolean = false,
+    // 最后写入 enabled_accessibility_services 的包名，读不到为 null，提示里显示真正的改动者。
+    val a11yKilledBySource: String? = null,
 ) {
     val useA11y
         get() = automatorMode == AutomatorMode.A11y.value
