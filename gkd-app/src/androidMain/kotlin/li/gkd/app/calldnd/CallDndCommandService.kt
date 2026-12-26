@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
+import com.dustan.skipread.quiet.QuietValidator
 import li.gkd.aidl.ICallDndCommandService
 import org.json.JSONArray
 import org.json.JSONObject
@@ -113,9 +114,11 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         }
     }
 
-    /** Carrier-quiet package argument: only the known packages. */
+    /** Carrier-quiet package argument: only the known packages,
+     *  checked against the same allow-list the app side uses
+     *  (QuietValidator.TARGET_PACKAGES) — one list, not two. */
     private fun quietPackage(argument: String?): String? =
-        argument?.takeIf { it in QUIET_TARGET_PACKAGES }
+        argument?.takeIf { it in QuietValidator.TARGET_PACKAGES }
 
     /**
      * Carrier-quiet permission operations encode the permission in the
@@ -185,16 +188,6 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private const val COMMAND_TIMEOUT_MS = 10_000L
         private const val EXIT_PROCESS_KILLED = -3
         private const val EXIT_FAILURE = -1
-
-        private val QUIET_TARGET_PACKAGES = setOf(
-            "com.vivo.devicereg",
-            "com.mobiletools.systemhelper",
-            "com.oppo.ctautoregist",
-            "com.coloros.regservice",
-            "com.meizu.regservice",
-            "com.xiaomi.security.onetrack",
-            "com.miui.analytics",
-        )
 
         private val BINARY_MASK = Regex("[01]{16,32}")
         private val PACKAGE_NAME = Regex("[A-Za-z0-9._]+")

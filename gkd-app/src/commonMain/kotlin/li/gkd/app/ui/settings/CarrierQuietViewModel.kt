@@ -12,6 +12,7 @@ enum class CarrierQuietMessage {
     TurnedOff,
     Checked,
     Partial,
+    RestoreIncomplete,
     Failed,
     NoComponent,
     Unsupported,
@@ -65,6 +66,10 @@ class CarrierQuietViewModel : BaseViewModel() {
                 onMessage(CarrierQuietMessage.Unsupported)
             !current.anyInstalled ->
                 onMessage(CarrierQuietMessage.NoComponent)
+            // Switch already displays off but the restore is
+            // unfinished: tapping it retries the restore instead
+            // of turning back on.
+            current.restoreIncomplete -> turnOff(onMessage)
             current.enabled -> turnOff(onMessage)
             shizukuStatus.value == CallDndShizukuStatus.Ready ->
                 if (current.firstConfirmSeen) {
@@ -134,6 +139,29 @@ class CarrierQuietViewModel : BaseViewModel() {
         }
     }
 
+    /**
+     * 再次关闭恢复: the switch displays off but the last restore
+     * was not confirmed complete. Runs the restore again with the
+     * kept original-permission records.
+     */
+    fun retryRestore(onMessage: (CarrierQuietMessage) -> Unit) {
+        if (busy.value) return
+        refreshStatus()
+        val current = snapshot.value
+        when {
+            !current.supported ->
+                onMessage(CarrierQuietMessage.Unsupported)
+            !current.anyInstalled ->
+                onMessage(CarrierQuietMessage.NoComponent)
+            !current.restoreIncomplete -> Unit
+            shizukuStatus.value == CallDndShizukuStatus.Ready ->
+                turnOff(onMessage)
+            shizukuStatus.value == CallDndShizukuStatus.Unsupported ->
+                onMessage(CarrierQuietMessage.Unsupported)
+            else -> notReadyDialog.value = shizukuStatus.value
+        }
+    }
+
     fun check(onMessage: (CarrierQuietMessage) -> Unit) {
         if (busy.value) return
         refreshStatus()
@@ -178,6 +206,9 @@ class CarrierQuietViewModel : BaseViewModel() {
                             notReadyDialog.value = callDndShizukuStatus()
                             CarrierQuietMessage.Failed
                         }
+                        result.error ==
+                            CarrierQuietActionError.RestoreIncomplete ->
+                            CarrierQuietMessage.RestoreIncomplete
                         snapshot.value.attention ->
                             CarrierQuietMessage.Partial
                         else -> CarrierQuietMessage.Failed

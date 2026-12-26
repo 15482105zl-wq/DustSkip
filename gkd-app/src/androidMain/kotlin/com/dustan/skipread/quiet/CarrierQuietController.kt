@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,6 +50,10 @@ object CarrierQuietController {
     private const val PREFS = "carrier_quiet"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_ATTENTION = "attention"
+
+    /** User asked to turn off but the restore is not confirmed
+     *  complete yet. See QuietSwitchState. */
+    private const val KEY_RESTORE_INCOMPLETE = "restore_incomplete"
     private const val KEY_FIRST_CONFIRM = "first_confirm_seen"
 
     /** Re-run polling after reboot: Shizuku is usually not up yet when
@@ -61,6 +66,12 @@ object CarrierQuietController {
     /** Merges binder-received and polling auto re-runs. */
     private val autoRerunGate = QuietRerunGate()
     private val binderListenerRegistered = AtomicBoolean(false)
+    private val permissionListenerRegistered = AtomicBoolean(false)
+
+    /** Parsed config targets, cached for the process: the asset
+     *  never changes while running, so the 15-second page poll
+     *  only re-checks which components are installed. */
+    private val cachedTargets = atomic<List<QuietTarget>?>(null)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val snapshot: StateFlow<CarrierQuietUiSnapshot>
@@ -82,6 +93,26 @@ object CarrierQuietController {
         prefs.edit().putBoolean(KEY_ATTENTION, value).commit()
     }
 
+    private fun restoreIncomplete(): Boolean =
+        prefs.getBoolean(KEY_RESTORE_INCOMPLETE, false)
+
+    private fun setRestoreIncomplete(value: Boolean) {
+        prefs.edit().putBoolean(KEY_RESTORE_INCOMPLETE, value).commit()
+    }
+
+    private fun switchState(): QuietSwitchState = QuietSwitchState(
+        enabled = enabled(),
+        restoreIncomplete = restoreIncomplete(),
+    )
+
+    /** Switch as displayed; off while a restore is unfinished. */
+    private fun displayEnabled(): Boolean =
+        switchState().displayEnabled
+
+    /** Automatic re-silence gate: never while the user wants off. */
+    private fun shouldAutoSilence(): Boolean =
+        switchState().shouldAutoSilence
+
     fun markFirstConfirmSeen() {
         prefs.edit().putBoolean(KEY_FIRST_CONFIRM, true).commit()
         refreshInstalled()
@@ -90,7 +121,7 @@ object CarrierQuietController {
     /** Backup section state: the switch only. Original-permission
      *  records stay on this phone and are never backed up. */
     fun backupState(): QuietBackup.State =
-        QuietBackup.State(enabled = enabled())
+        QuietBackup.State(enabled = displayEnabled())
 
     /**
      * Restores the backup section: the switch only. Permission
@@ -104,23 +135,36 @@ object CarrierQuietController {
     fun restoreBackupState(state: QuietBackup.State) {
         setEnabled(state.enabled)
         if (state.enabled) {
+            // A restored on-switch supersedes an unfinished
+            // restore on this phone.
+            setRestoreIncomplete(false)
             // The user had this on where the backup was made; do
             // not make them pass the first-time confirmation again.
             prefs.edit().putBoolean(KEY_FIRST_CONFIRM, true).commit()
-            refreshInstalled()
-            if (!supported() ||
-                !snapshot.value.anyExecutableInstalled ||
-                CallDndShizukuClient.status() !=
-                CallDndShizukuStatus.Ready
-            ) {
-                // Switch is on but cannot be made real yet: say so
-                // instead of showing 已静默. The binder listener
-                // re-runs as soon as Shizuku comes up.
-                setAttention(true)
-                refreshInstalled(keepReport = true)
+            scope.launch {
+                runCatching {
+                    mutex.withLock {
+                        refreshInstalledLocked()
+                        if (!supported() ||
+                            !snapshot.value.anyExecutableInstalled ||
+                            CallDndShizukuClient.status() !=
+                            CallDndShizukuStatus.Ready
+                        ) {
+                            // Switch is on but cannot be made real
+                            // yet: say so instead of showing 已静默.
+                            // The binder and permission listeners
+                            // re-run as soon as Shizuku is ready.
+                            setAttention(true)
+                            refreshInstalledLocked(keepReport = true)
+                        }
+                    }
+                }
+                requestAutoRerun()
             }
-            requestAutoRerun()
         } else {
+            // Restored off executes nothing. An unfinished restore
+            // on this phone stays unfinished, so its records and
+            // the 再次关闭恢复 entry survive the backup restore.
             refreshInstalled()
         }
     }
@@ -133,12 +177,19 @@ object CarrierQuietController {
      */
     fun initialize() {
         runCatching {
-            refreshInstalled()
             registerBinderListener()
-            if (!supported() || !enabled()) return
-            if (!snapshot.value.anyExecutableInstalled) return
+            registerPermissionListener()
             scope.launch {
-                runCatching { rerunWhenReady() }
+                runCatching {
+                    mutex.withLock { refreshInstalledLocked() }
+                    if (!supported() || !shouldAutoSilence()) {
+                        return@runCatching
+                    }
+                    if (!snapshot.value.anyExecutableInstalled) {
+                        return@runCatching
+                    }
+                    rerunWhenReady()
+                }
             }
         }
     }
@@ -163,6 +214,32 @@ object CarrierQuietController {
     }
 
     /**
+     * Shizuku authorization granted is the other moment a left-on
+     * switch can be made real: the binder may have been up for a
+     * while with permission missing. Registered once per process;
+     * only a grant while the switch is on triggers the merged auto
+     * re-run, and a failure to register must never affect startup
+     * or the other features.
+     */
+    private fun registerPermissionListener() {
+        if (!permissionListenerRegistered.compareAndSet(false, true)) {
+            return
+        }
+        runCatching {
+            Shizuku.addRequestPermissionResultListener { _, grantResult ->
+                if (grantResult ==
+                    PackageManager.PERMISSION_GRANTED &&
+                    shouldAutoSilence()
+                ) {
+                    requestAutoRerun()
+                }
+            }
+        }.onFailure {
+            permissionListenerRegistered.set(false)
+        }
+    }
+
+    /**
      * Automatic re-silence after Shizuku comes up. Binder events and
      * the reboot polling funnel through here and the gate merges
      * duplicates, so the silence never runs twice at once. When
@@ -171,24 +248,31 @@ object CarrierQuietController {
      * here claims 已静默.
      */
     private fun requestAutoRerun() {
+        // The user asked to turn off (restore unfinished) or the
+        // switch is off: never re-silence automatically.
+        if (!supported() || !shouldAutoSilence()) return
         if (!autoRerunGate.tryAcquire()) return
         scope.launch {
             try {
                 runCatching {
-                    if (!supported() || !enabled()) return@runCatching
-                    refreshInstalled(keepReport = true)
-                    if (!snapshot.value.anyExecutableInstalled) {
+                    if (!supported() || !shouldAutoSilence()) {
                         return@runCatching
                     }
-                    if (CallDndShizukuClient.status() !=
-                        CallDndShizukuStatus.Ready
-                    ) {
-                        return@runCatching
-                    }
+                    // Installed refresh and the Shizuku status
+                    // check happen inside runOperation, under the
+                    // same mutex as every other operation. Stay
+                    // quiet when Shizuku is not ready or no
+                    // component is installed; only a real command
+                    // failure prompts.
                     val result = runOperation(
                         Operation.Silence, fromRerun = true,
                     )
-                    if (!result.success) promptRerunFailed()
+                    if (!result.success &&
+                        result.error ==
+                        CarrierQuietActionError.CommandFailed
+                    ) {
+                        promptRerunFailed()
+                    }
                 }
             } finally {
                 autoRerunGate.release()
@@ -198,7 +282,13 @@ object CarrierQuietController {
 
     private suspend fun rerunWhenReady() {
         repeat(RERUN_MAX_POLLS) { attempt ->
-            when (CallDndShizukuClient.status()) {
+            // The user turned the switch off meanwhile (or a
+            // restore is unfinished): stop, never re-silence.
+            if (!shouldAutoSilence()) return
+            val status = mutex.withLock {
+                CallDndShizukuClient.status()
+            }
+            when (status) {
                 CallDndShizukuStatus.Ready -> {
                     // Same merged path as the binder listener; if a
                     // binder-triggered run is already going, this
@@ -209,8 +299,10 @@ object CarrierQuietController {
                 CallDndShizukuStatus.NotInstalled,
                 CallDndShizukuStatus.TooOld,
                 CallDndShizukuStatus.Unsupported -> {
-                    setAttention(true)
-                    refreshInstalled(keepReport = true)
+                    mutex.withLock {
+                        setAttention(true)
+                        refreshInstalledLocked(keepReport = true)
+                    }
                     promptRerunFailed()
                     return
                 }
@@ -218,8 +310,11 @@ object CarrierQuietController {
             }
             if (attempt < RERUN_MAX_POLLS - 1) delay(RERUN_POLL_MILLIS)
         }
-        setAttention(true)
-        refreshInstalled(keepReport = true)
+        if (!shouldAutoSilence()) return
+        mutex.withLock {
+            setAttention(true)
+            refreshInstalledLocked(keepReport = true)
+        }
         promptRerunFailed()
     }
 
@@ -257,33 +352,51 @@ object CarrierQuietController {
     ): CarrierQuietActionResult = mutex.withLock {
         runCatching {
             if (!supported()) {
-                refreshInstalled()
+                refreshInstalledLocked()
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.Unsupported,
                 )
             }
+            // Installed refresh and the Shizuku status check run
+            // under the same mutex as the operation itself, so a
+            // page poll can never interleave with commands.
+            refreshInstalledLocked(keepReport = true)
             val installed = installedApps()
             if (installed.isEmpty()) {
-                refreshInstalled()
+                refreshInstalledLocked()
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.NoComponent,
                 )
             }
             if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
+                // Shizuku not ready: behavior unchanged. In
+                // particular a first turn-off does not mark the
+                // restore unfinished and the switch stays on; an
+                // already unfinished restore simply stays so.
                 if (operation == Operation.Silence) setAttention(true)
-                refreshInstalled(keepReport = true)
+                refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.ShizukuNotReady,
                 )
             }
 
-            // Persist the user's switch intent before running commands,
-            // so a reboot mid-operation still knows what was asked.
+            // Persist the user's switch intent before running
+            // commands, so a reboot mid-operation still knows what
+            // was asked. Turning on writes the switch on. Turning
+            // off does NOT write the switch off yet: it marks the
+            // restore unfinished (switch displays off, nothing
+            // re-silences automatically, records are kept) and the
+            // switch is only written off once the read-back below
+            // confirms everything is restored.
             when (operation) {
-                Operation.Silence -> setEnabled(true)
-                Operation.Restore -> setEnabled(false)
+                Operation.Silence -> {
+                    setEnabled(true)
+                    setRestoreIncomplete(false)
+                }
+                Operation.Restore -> setRestoreIncomplete(true)
                 Operation.Check -> Unit
             }
+            refreshInstalledLocked(keepReport = true)
 
             val logLines = mutableListOf<String>()
             val report = try {
@@ -317,13 +430,20 @@ object CarrierQuietController {
                 }
             } catch (error: Exception) {
                 setAttention(true)
-                refreshInstalled(keepReport = true)
+                if (operation == Operation.Restore) {
+                    setRestoreIncomplete(true)
+                }
+                refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(
-                    false, CarrierQuietActionError.CommandFailed,
+                    false,
+                    if (operation == Operation.Restore) {
+                        CarrierQuietActionError.RestoreIncomplete
+                    } else {
+                        CarrierQuietActionError.CommandFailed
+                    },
                 )
             }
 
-            applyReport(report, operation)
             // System-identity components are skipped and never
             // counted: success is judged on executable components
             // only, including ones added by an app update.
@@ -343,11 +463,31 @@ object CarrierQuietController {
                         }
                     Operation.Check -> true
                 }
+            // Only a restore confirmed complete by the read-back
+            // writes the switch off. Anything less keeps the
+            // switch displaying off with the restore unfinished:
+            // records stay, attention is set, the user is told
+            // 未完全恢复，请再点一次关闭, and no automatic path
+            // re-silences meanwhile.
+            if (operation == Operation.Restore) {
+                if (success) {
+                    setEnabled(false)
+                    setRestoreIncomplete(false)
+                } else {
+                    setRestoreIncomplete(true)
+                    setAttention(true)
+                }
+            }
+            applyReport(report, operation)
             if (fromRerun && !success) setAttention(true)
             CarrierQuietActionResult(
                 success,
-                if (success) CarrierQuietActionError.None
-                else CarrierQuietActionError.CommandFailed,
+                when {
+                    success -> CarrierQuietActionError.None
+                    operation == Operation.Restore ->
+                        CarrierQuietActionError.RestoreIncomplete
+                    else -> CarrierQuietActionError.CommandFailed
+                },
             )
         }.getOrElse {
             CarrierQuietActionResult(
@@ -423,14 +563,17 @@ object CarrierQuietController {
                     report.chainEnabled != true ||
                     silenced != executableCount
             Operation.Restore ->
-                report.failedSteps > 0 || counts.systemSkipped > 0
+                restoreIncomplete() || counts.systemSkipped > 0
             Operation.Check ->
-                enabled() && silenced != executableCount
+                restoreIncomplete() ||
+                    (displayEnabled() &&
+                        silenced != executableCount)
         }
         setAttention(attention)
         snapshot.value = CarrierQuietUiSnapshot(
             supported = supported(),
-            enabled = enabled(),
+            enabled = displayEnabled(),
+            restoreIncomplete = restoreIncomplete(),
             targets = targets,
             chainEnabled = report.chainEnabled,
             chainDetail = report.chainDetail,
@@ -449,8 +592,31 @@ object CarrierQuietController {
         )
     }
 
-    /** Re-reads which configured components are installed. */
+    /**
+     * Re-reads which configured components are installed, under
+     * the operation mutex: synchronously when it is free (the
+     * page reads the snapshot right after refreshing), queued
+     * behind a running operation otherwise, so a poll never
+     * interleaves with commands.
+     */
     fun refreshInstalled(keepReport: Boolean = false) {
+        if (mutex.tryLock()) {
+            try {
+                refreshInstalledLocked(keepReport)
+            } finally {
+                mutex.unlock()
+            }
+        } else {
+            scope.launch {
+                mutex.withLock {
+                    refreshInstalledLocked(keepReport)
+                }
+            }
+        }
+    }
+
+    /** Caller must hold [mutex]. */
+    private fun refreshInstalledLocked(keepReport: Boolean = false) {
         runCatching {
             val previous = snapshot.value
             val fresh = targetUis()
@@ -473,7 +639,8 @@ object CarrierQuietController {
             }
             snapshot.value = CarrierQuietUiSnapshot(
                 supported = supported(),
-                enabled = enabled(),
+                enabled = displayEnabled(),
+                restoreIncomplete = restoreIncomplete(),
                 targets = merged,
                 chainEnabled =
                     if (keepReport) previous.chainEnabled else null,
@@ -492,8 +659,12 @@ object CarrierQuietController {
      *  render as rows. System-identity rows are marked up front. */
     private fun targetUis(): List<CarrierQuietTargetUi> =
         loadTargets().mapNotNull { target ->
-            val info = packageInfo(target.packageName)
-                ?: return@mapNotNull null
+            // Polling path: only whether the component is
+            // installed (uid/sharedUserId ride along); requested
+            // permissions are read only when an operation runs.
+            val info = packageInfo(
+                target.packageName, withPermissions = false,
+            ) ?: return@mapNotNull null
             CarrierQuietTargetUi(
                 packageName = target.packageName,
                 note = target.note,
@@ -514,8 +685,9 @@ object CarrierQuietController {
 
     private fun installedApps(): List<SelectedApp> =
         loadTargets().mapNotNull { target ->
-            val info = packageInfo(target.packageName)
-                ?: return@mapNotNull null
+            val info = packageInfo(
+                target.packageName, withPermissions = true,
+            ) ?: return@mapNotNull null
             SelectedApp(
                 packageName = target.packageName,
                 label = target.note,
@@ -528,20 +700,33 @@ object CarrierQuietController {
             )
         }
 
-    private fun packageInfo(packageName: String): PackageInfo? =
+    private fun packageInfo(
+        packageName: String,
+        withPermissions: Boolean,
+    ): PackageInfo? =
         runCatching {
             @Suppress("DEPRECATION")
             app.packageManager.getPackageInfo(
-                packageName, PackageManager.GET_PERMISSIONS,
+                packageName,
+                if (withPermissions) {
+                    PackageManager.GET_PERMISSIONS
+                } else {
+                    0
+                },
             )
         }.getOrNull()
 
-    private fun loadTargets(): List<QuietTarget> =
-        runCatching {
-            val json = app.assets.open(CONFIG_ASSET)
+    /** Config targets, parsed once and cached for the process. */
+    private fun loadTargets(): List<QuietTarget> {
+        cachedTargets.value?.let { return it }
+        val json = runCatching {
+            app.assets.open(CONFIG_ASSET)
                 .bufferedReader().use { it.readText() }
-            QuietConfig.parse(json)
-        }.getOrDefault(emptyList())
+        }.getOrNull() ?: return emptyList()
+        val parsed = QuietConfig.parse(json)
+        cachedTargets.compareAndSet(expect = null, update = parsed)
+        return cachedTargets.value ?: parsed
+    }
 }
 
 /** Permission records in this feature's own storage. */

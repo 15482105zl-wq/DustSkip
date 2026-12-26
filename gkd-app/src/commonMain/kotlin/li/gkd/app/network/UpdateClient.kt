@@ -14,9 +14,10 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 object UpdateClient {
     suspend fun fetch(url: String): NewVersion =
@@ -36,46 +37,51 @@ object UpdateClient {
      * 取舍：慢于宽限的边缘若恰好有更新的清单，这次可能先按旧清单判，
      * 下次检查或手动再查能拿到；全失败才抛最后一个错误。
      */
-    suspend fun fetchLatest(urls: List<String>): Pair<String, NewVersion> = coroutineScope {
-        val deferreds =
-            urls.map { url ->
-                async {
+    suspend fun fetchLatest(urls: List<String>): Pair<String, NewVersion> =
+        coroutineScope {
+            val results = Channel<Pair<String, Any>>(urls.size)
+            val jobs = urls.map { url ->
+                launch {
                     try {
-                        url to fetch(url) as Any
+                        results.send(url to fetch(url))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        url to e as Any
+                        results.send(url to e)
                     }
                 }
             }
-        var firstSuccessAt = 0L
-        try {
-            while (true) {
-                val done = deferreds.filter { it.isCompleted }
-                val successes =
-                    done.mapNotNull { deferred ->
-                        val (url, result) = deferred.await()
-                        (result as? NewVersion)?.let { url to it }
+            try {
+                val successes = mutableListOf<Pair<String, NewVersion>>()
+                var lastError: Exception? = null
+                var received = 0
+                fun collect(result: Pair<String, Any>) {
+                    received++
+                    when (val value = result.second) {
+                        is NewVersion -> successes += result.first to value
+                        is Exception -> lastError = value
                     }
-                if (successes.isNotEmpty()) {
-                    if (firstSuccessAt == 0L) firstSuccessAt = System.currentTimeMillis()
-                    val graceOver =
-                        System.currentTimeMillis() - firstSuccessAt >= FETCH_GRACE_MILLIS
-                    if (done.size == deferreds.size || graceOver) {
-                        return@coroutineScope successes.maxBy { it.second.versionCode }
-                    }
-                } else if (done.size == deferreds.size) {
-                    val errors = done.map { it.await().second }
-                    throw errors.last() as Exception
                 }
-                delay(50)
+                // Wait for the first success (or every failure).
+                while (received < urls.size && successes.isEmpty()) {
+                    collect(results.receive())
+                }
+                if (successes.isEmpty()) {
+                    throw lastError
+                        ?: IllegalStateException("no update url")
+                }
+                // Grace window for a newer manifest from a slower
+                // edge, then take the highest version seen.
+                withTimeoutOrNull(FETCH_GRACE_MILLIS) {
+                    while (received < urls.size) {
+                        collect(results.receive())
+                    }
+                }
+                successes.maxBy { it.second.versionCode }
+            } finally {
+                jobs.forEach { it.cancel() }
             }
-            @Suppress("UNREACHABLE_CODE") throw IllegalStateException("unreachable")
-        } finally {
-            deferreds.forEach { it.cancel() }
         }
-    }
 
     suspend fun download(url: String, file: File, size: Long, progress: (Float) -> Unit) {
         NetworkClients.client

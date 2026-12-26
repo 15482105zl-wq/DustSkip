@@ -1536,6 +1536,10 @@
     <string name="carrier_quiet_log_expand">展开详情</string>
     <string name="carrier_quiet_log_collapse">收起详情</string>
     <string name="carrier_quiet_rerun">重新执行</string>
+    <string name="carrier_quiet_restore_incomplete_status">未完全恢复</string>
+    <string name="carrier_quiet_restore_incomplete_subtitle">未完全恢复，请再点一次关闭</string>
+    <string name="carrier_quiet_restore_incomplete">未完全恢复，请再点一次关闭</string>
+    <string name="carrier_quiet_restore_retry">再次关闭恢复</string>
     <string name="privilege_status_connected">特权服务：已连接（通过 Shizuku 或无线调试）</string>
     <string name="privilege_status_not_connected">特权服务：未连接</string>
     <string name="privilege_status_connecting">特权服务：连接中</string>

@@ -143,6 +143,16 @@ class QuietEngine(
 
     fun restore(apps: List<SelectedApp>): OperationReport {
         val steps = mutableListOf<StepResult>()
+        // Per-package restore outcome, judged only after the real
+        // state is read back below: the original record is dropped
+        // solely when the read-back confirms networking is open
+        // again and every recorded permission is granted again.
+        data class PendingRestore(
+            val app: SelectedApp,
+            val recorded: Set<String>?,
+            val commandsOk: Boolean,
+        )
+        val pending = mutableListOf<PendingRestore>()
 
         for (app in apps) {
             val pkg = app.packageName
@@ -205,20 +215,36 @@ class QuietEngine(
                 }
             }
 
-            // Only drop the record when everything went through, so a
-            // partial failure can be retried with the same record.
-            // The chain3 master switch is deliberately left alone.
-            if (allOk && recorded != null) {
-                records.clear(pkg)
-            } else if (!allOk && recorded != null) {
-                steps += StepResult(
-                    pkg, app.label, "原始记录", false,
-                    "有项目失败，原始记录保留，可再次点恢复重试",
-                )
-            }
+            // The record is not dropped here: a command reporting
+            // success is not proof the state came back. The
+            // read-back below decides, so a partial restore keeps
+            // the record and can be retried with it. The chain3
+            // master switch is deliberately left alone.
+            pending += PendingRestore(app, recorded, allOk)
         }
 
         val (chainEnabled, chainDetail, states) = readStates(apps)
+        val statesByPackage = states.associateBy { it.packageName }
+        for ((app, recorded, commandsOk) in pending) {
+            val pkg = app.packageName
+            val state = statesByPackage[pkg]
+            val networkingOk =
+                state?.networking == NetworkingState.ALLOW
+            val permissionsOk = recorded.orEmpty().all { permission ->
+                permission !in app.requestedPermissions ||
+                    state?.permissions
+                        ?.firstOrNull { it.permission == permission }
+                        ?.granted == true
+            }
+            if (commandsOk && networkingOk && permissionsOk) {
+                if (recorded != null) records.clear(pkg)
+            } else {
+                steps += StepResult(
+                    pkg, app.label, "恢复确认", false,
+                    "未完全恢复，原始记录保留，可再次点关闭重试",
+                )
+            }
+        }
         return OperationReport(
             title = "恢复结果",
             chainEnabled = chainEnabled,

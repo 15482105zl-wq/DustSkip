@@ -56,14 +56,42 @@ data class CommandResult(
             .filter { it.isNotEmpty() }
             .joinToString("\n")
 
-    /** Exit code alone is not proof: some shell commands print an
-     *  exception yet still return 0, so treat those as failures too. */
+    /**
+     * Exit code alone is not proof: some shell commands print an
+     * exception yet still return 0, so treat those as failures too.
+     * Only real failure signals count, not the whole output: a
+     * marker word in stderr, or a stdout line that starts with an
+     * explicit exception class name. The same words inside normal
+     * stdout (a package name, a help text) stay a success.
+     */
     val succeeded: Boolean
-        get() = exitCode == 0 &&
-            !combined.contains("Exception", ignoreCase = true) &&
-            !combined.contains("error:", ignoreCase = true) &&
-            !combined.contains("not allowed", ignoreCase = true) &&
-            !combined.contains("permission denial", ignoreCase = true)
+        get() {
+            if (exitCode != 0) return false
+            val stderrFailure = STDERR_FAILURE_MARKERS.any {
+                stderr.contains(it, ignoreCase = true)
+            }
+            if (stderrFailure) return false
+            return stdout.lineSequence().none {
+                EXCEPTION_CLASS_LINE.containsMatchIn(it.trimStart())
+            }
+        }
+
+    private companion object {
+        val STDERR_FAILURE_MARKERS = listOf(
+            "Exception",
+            "error:",
+            "not allowed",
+            "permission denial",
+        )
+
+        /** A line starting with an explicit exception class name,
+         *  e.g. `java.lang.SecurityException: ...` or
+         *  `SecurityException: ...`. */
+        val EXCEPTION_CLASS_LINE = Regex(
+            "^([A-Za-z_$][A-Za-z0-9_$]*\\.)*" +
+                "[A-Za-z_$][A-Za-z0-9_$]*(Exception|Error)\\b",
+        )
+    }
 
     fun describe(): String {
         val out = combined

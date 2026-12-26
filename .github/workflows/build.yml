@@ -40,12 +40,9 @@ jobs:
           printf '%s' "${{ secrets.SKIPREAD_STORE_FILE_BASE64 }}" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > ${{ github.workspace }}/skipread.jks
           keytool -list -keystore ${{ github.workspace }}/skipread.jks -storepass "${{ secrets.SKIPREAD_STORE_PASSWORD }}" | head -5
 
-      # 测试门槛：朗读逻辑、无障碍关闭判定、日志平台（androidHost）+
-      # 备份格式/归档读取、日志写入/字段/启动日志（jvm）。
-      # 更新客户端只有集成测试入口（ApplicationIntegrationTest 里的
-      # assertUpdateClient），整套桌面生命周期太重，不进发版门槛。
-      - run: ./gradlew :gkd-app:testAndroidHostTest --tests "com.dustan.skipread.speak.LogicTest" --tests "li.gkd.app.a11y.A11yCloseDecisionTest" --tests "li.gkd.app.logging.LogPlatformTest" --tests "com.dustan.skipread.quiet.QuietTest"
-      - run: ./gradlew :gkd-app:jvmTest --tests "li.gkd.app.backup.BackupArchiveReaderTest" --tests "li.gkd.app.backup.BackupFormatTest" --tests "li.gkd.app.backup.QuietBackupTest" --tests "li.gkd.app.logging.FileLogWriterTest" --tests "li.gkd.app.logging.LogFieldsTest" --tests "li.gkd.app.storage.StartupLogsTest"
+      # 测试门槛与 release.yml 共用一份清单，见
+      # .github/actions/run-tests/action.yml，新增测试类只改那里。
+      - uses: ./.github/actions/run-tests
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:

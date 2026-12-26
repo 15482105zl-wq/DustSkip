@@ -110,6 +110,8 @@ fun CarrierQuietPage() {
                     Res.string.carrier_quiet_checked
                 CarrierQuietMessage.Partial ->
                     Res.string.carrier_quiet_partial
+                CarrierQuietMessage.RestoreIncomplete ->
+                    Res.string.carrier_quiet_restore_incomplete
                 CarrierQuietMessage.Failed ->
                     Res.string.carrier_quiet_failed
                 CarrierQuietMessage.NoComponent ->
@@ -187,6 +189,9 @@ fun CarrierQuietPage() {
                                     Res.string.carrier_quiet_status_unsupported
                                 !snapshot.anyInstalled ->
                                     Res.string.carrier_quiet_no_component
+                                snapshot.restoreIncomplete ->
+                                    Res.string
+                                        .carrier_quiet_restore_incomplete_status
                                 isOn && snapshot.allSilenced ->
                                     Res.string.carrier_quiet_status_silenced
                                 isOn && snapshot.attention ->
@@ -208,6 +213,9 @@ fun CarrierQuietPage() {
                                     Res.string.carrier_quiet_unsupported_subtitle
                                 !snapshot.anyInstalled ->
                                     Res.string.carrier_quiet_no_component_subtitle
+                                snapshot.restoreIncomplete ->
+                                    Res.string
+                                        .carrier_quiet_restore_incomplete_subtitle
                                 isOn && snapshot.attention ->
                                     Res.string.carrier_quiet_attention_subtitle
                                 isOn ->
@@ -222,8 +230,14 @@ fun CarrierQuietPage() {
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     val buttonDescription = stringResource(
-                        if (isOn) Res.string.carrier_quiet_turn_off_desc
-                        else Res.string.carrier_quiet_turn_on_desc,
+                        when {
+                            snapshot.restoreIncomplete ->
+                                Res.string.carrier_quiet_restore_retry
+                            isOn ->
+                                Res.string.carrier_quiet_turn_off_desc
+                            else ->
+                                Res.string.carrier_quiet_turn_on_desc
+                        },
                     )
                     val green = MaterialTheme.colorScheme.primary
                     Box(
@@ -545,6 +559,28 @@ fun CarrierQuietPage() {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                }
+            }
+
+            // 关闭没完全恢复：开关已显示关，给一个再次关闭恢复入口，
+            // 用保留的原始记录把恢复做完。
+            if (snapshot.showRestoreRetry) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = { vm.retryRestore(::showMessage) },
+                    enabled = !busy,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = itemHorizontalPadding)
+                            .height(52.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_restore_retry,
+                        ),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
 

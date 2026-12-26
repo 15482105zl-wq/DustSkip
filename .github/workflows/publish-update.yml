@@ -5,8 +5,12 @@ name: publish-update
 # 输入：tag（如 v1.2.0）、更新说明（写入 versionLogs 的 desc）。
 # 校验（任一不满足直接失败）：tag 含 beta；对应 Release 不存在；
 # 无 dustskip-<tag>.apk 附件；签名指纹不对；apk 的 versionCode 不大于 index.json 现有值。
-# 成功后：更新 main 上的 update/index.json（downloadUrl、fileSize、版本号、追加 versionLogs），
-# 提交到 main，并清 jsDelivr 缓存。
+# 成功后：安装包推到单独的 mirror 分支（每次强制覆盖成单提交，
+# dustskip.apk 在分支根目录，走 jsDelivr @mirror 分发），再更新
+# main 上的 update/index.json（downloadUrl、mirrorDownloadUrl、
+# fileSize、版本号、追加 versionLogs）提交到 main，并清 jsDelivr
+# 缓存。main 上的 update/dustskip.apk 是旧镜像，保留不动、不再
+# 更新；先推 mirror 再提交 index，index 永远不指向不存在的包。
 
 on:
   workflow_dispatch:
@@ -88,8 +92,9 @@ jobs:
           if vc <= old_vc:
               raise SystemExit(f"versionCode {vc} 不大于现有值 {old_vc}，拒绝发布")
           data['downloadUrl'] = f"https://github.com/{repo}/releases/download/{tag}/dustskip-{tag}.apk"
-          # 国内备用下载：同一安装包同步一份到仓库 update/dustskip.apk 走 jsDelivr 分发
-          data['mirrorDownloadUrl'] = f"https://cdn.jsdelivr.net/gh/{repo}@main/update/dustskip.apk"
+          # 国内备用下载：同一安装包在单独的 mirror 分支根目录，
+          # 走 jsDelivr @mirror 分发（应用会拼三个镜像域名依次换）
+          data['mirrorDownloadUrl'] = f"https://cdn.jsdelivr.net/gh/{repo}@mirror/dustskip.apk"
           data['fileSize'] = fs
           data['sha256'] = os.environ.get('apk_sha256', '')
           data['versionCode'] = vc
@@ -102,19 +107,38 @@ jobs:
           print(f"index.json 已更新到 {vn} ({vc})，大小 {fs}")
           EOF
 
-      - name: commit and purge cache
+      - name: push apk to mirror branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # mirror 分支只放安装包一个文件，每次强制覆盖成单提交，
+          # 仓库不随版本累积安装包历史。先推 mirror 再提交 index，
+          # index 永远不指向不存在的包。
+          MIRROR_DIR=$(mktemp -d)
+          cp "dustskip-${TAG}.apk" "$MIRROR_DIR/dustskip.apk"
+          cd "$MIRROR_DIR"
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dustskip.apk
+          git commit -q -m "mirror dustskip.apk ${TAG}（${version_name}）"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:mirror
+          echo "mirror 分支已更新到 ${TAG}"
+
+      - name: commit index and purge cache
         env:
           TAG: ${{ inputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          cp "dustskip-${TAG}.apk" update/dustskip.apk
-          git add update/index.json && git add -f update/dustskip.apk
+          # 只提交 index.json；main 上的 update/dustskip.apk 是旧
+          # 镜像，保留本版不动，下一版起不再更新。
+          git add update/index.json
           git commit -m "update/index.json 升到 ${TAG}（${version_name}）"
           git push origin main
+          curl -s "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@mirror/dustskip.apk"
           curl -s "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/update/index.json"
-          curl -s "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/update/dustskip.apk"
-          curl -s "https://purge.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/dustskip.apk"
           # 旧仓库名也要清：已发布的 1.1.0 读的是旧地址，这行长期保留
           curl -s "https://purge.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json"
           echo

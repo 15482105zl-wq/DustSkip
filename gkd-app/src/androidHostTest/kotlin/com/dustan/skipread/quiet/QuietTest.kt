@@ -17,7 +17,9 @@ import li.gkd.app.ui.settings.carrierQuietUnverifiedNamesText
  * Carrier-quiet core tests, ported from DQuiet and adapted to the
  * known carrier packages. Covers the engine round trip, parsers,
  * command allow-list, config parsing, status derivation, the
- * seven-package allow-list in all three places, installed-only
+ * seven-package allow-list in both places (config file and the
+ * validator constant the command service also checks against),
+ * installed-only
  * rendering logic and the system-identity skip.
  */
 class QuietTest {
@@ -575,33 +577,23 @@ class QuietTest {
     }
 
     @Test
-    fun threePlacesAgreeOnTheSevenPackages() {
-        // The real config asset, the validator allow-list and the
-        // privileged command service whitelist must name exactly the
-        // same seven packages. The service set is private and its
-        // class cannot load on the host, so its source is read here;
-        // this guards the whitelist contract against drift.
+    fun twoPlacesAgreeOnTheSevenPackages() {
+        // The real config asset and the validator allow-list must
+        // name exactly the same seven packages. The privileged
+        // command service checks arguments against the same
+        // QuietValidator.TARGET_PACKAGES constant, so these two
+        // places agreeing covers the service too.
         val asset = repoFile(
             "gkd-android/src/main/assets/carrier_quiet_targets.json",
         ).readText()
         val configPackages = QuietConfig.parse(asset)
             .map { it.packageName }.toSet()
-        val serviceSource = repoFile(
-            "gkd-app/src/androidMain/kotlin/li/gkd/app/calldnd/" +
-                "CallDndCommandService.kt",
-        ).readText()
-        val serviceBlock = Regex(
-            "QUIET_TARGET_PACKAGES = setOf\\(([^)]*)\\)",
-        ).find(serviceSource)?.groupValues?.get(1)
-            ?: throw AssertionError("service whitelist not found")
-        val servicePackages = Regex("\"([^\"]+)\"")
-            .findAll(serviceBlock).map { it.groupValues[1] }.toSet()
 
         assertEquals(expectedPackages, configPackages)
         assertEquals(expectedPackages, QuietValidator.TARGET_PACKAGES)
-        assertEquals(expectedPackages, servicePackages)
+        assertEquals(configPackages, QuietValidator.TARGET_PACKAGES)
 
-        // System/phone shared-UID packages stay out of all three.
+        // System/phone shared-UID packages stay out of both.
         val excluded = listOf(
             "com.xiaomi.registration",
             "com.miui.dmregservice",
@@ -622,7 +614,6 @@ class QuietTest {
         for (pkg in excluded) {
             assertFalse(pkg in configPackages)
             assertFalse(pkg in QuietValidator.TARGET_PACKAGES)
-            assertFalse(pkg in servicePackages)
             assertFalse(
                 QuietValidator.isAllowed(
                     listOf("am", "force-stop", "--user", "0", pkg),
@@ -1061,6 +1052,229 @@ class QuietTest {
                 "小米 Analytics 数据组件",
             carrierQuietUnverifiedNamesText(several, ", "),
         )
+    }
+
+    @Test
+    fun commandResultSucceededOnlyOnRealFailureSignals() {
+        // Marker words inside normal stdout are not a failure:
+        // package names, help text and the like stay a success.
+        assertTrue(
+            CommandResult(
+                0,
+                "com.example.exceptionhandler:allow\n" +
+                    "error: none, not allowed list is empty, " +
+                    "permission denial count 0",
+                "",
+            ).succeeded,
+        )
+        assertTrue(CommandResult(0, "chain:enabled", "").succeeded)
+        // A stdout line merely mentioning an exception mid-line
+        // is not an exception report either.
+        assertTrue(
+            CommandResult(
+                0, "last SecurityException was yesterday", "",
+            ).succeeded,
+        )
+
+        // Real failures: a marker in stderr...
+        assertFalse(
+            CommandResult(
+                0, "", "java.lang.SecurityException: blocked",
+            ).succeeded,
+        )
+        assertFalse(
+            CommandResult(0, "", "error: unknown command").succeeded,
+        )
+        assertFalse(
+            CommandResult(
+                0, "", "operation not allowed for user 0",
+            ).succeeded,
+        )
+        assertFalse(
+            CommandResult(
+                0, "", "Permission Denial: not allowed to grant",
+            ).succeeded,
+        )
+        // ...or a stdout line starting with an explicit
+        // exception class name, even with exit code 0.
+        assertFalse(
+            CommandResult(
+                0,
+                "java.lang.SecurityException: blocked by system",
+                "",
+            ).succeeded,
+        )
+        assertFalse(
+            CommandResult(
+                0, "SecurityException: blocked", "",
+            ).succeeded,
+        )
+        assertFalse(
+            CommandResult(
+                0, "Exception in thread \"main\"", "",
+            ).succeeded,
+        )
+        // Non-zero exit always fails.
+        assertFalse(CommandResult(1, "", "").succeeded)
+    }
+
+    @Test
+    fun restoreReadbackFailureKeepsRecordAndRetryClears() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val records = FakeRecords()
+        // First restore: the grant command reports success but
+        // silently does not apply, so the read-back still shows
+        // the permission off.
+        var swallowGrant = false
+        val executor = CommandExecutor { command ->
+            if (swallowGrant && command[0] == "pm" &&
+                command[1] == "grant"
+            ) {
+                CommandResult(0, "", "")
+            } else {
+                device.executor().exec(command)
+            }
+        }
+        val engine = QuietEngine(executor, records)
+        engine.silence(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+
+        swallowGrant = true
+        val failed = engine.restore(listOf(app))
+        // Not confirmed restored: failed step, record kept.
+        assertTrue(failed.failedSteps > 0)
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+        assertEquals(
+            NetworkingState.ALLOW, failed.states[0].networking,
+        )
+
+        // 再次关闭恢复 with the kept record finishes the job and
+        // only then is the record dropped.
+        swallowGrant = false
+        val retried = engine.restore(listOf(app))
+        assertEquals(0, retried.failedSteps)
+        assertNull(records.get(app.packageName))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            device.granted[app.packageName],
+        )
+    }
+
+    @Test
+    fun restoreNetworkingReadbackFailureKeepsRecord() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val records = FakeRecords()
+        var swallowNetworking = false
+        val executor = CommandExecutor { command ->
+            if (swallowNetworking && command.size == 5 &&
+                command[2] == "set-package-networking-enabled" &&
+                command[3] == "true"
+            ) {
+                CommandResult(0, "", "")
+            } else {
+                device.executor().exec(command)
+            }
+        }
+        val engine = QuietEngine(executor, records)
+        engine.silence(listOf(app))
+
+        swallowNetworking = true
+        val failed = engine.restore(listOf(app))
+        assertTrue(failed.failedSteps > 0)
+        assertEquals(
+            NetworkingState.DENY, failed.states[0].networking,
+        )
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+
+        swallowNetworking = false
+        val retried = engine.restore(listOf(app))
+        assertEquals(0, retried.failedSteps)
+        assertNull(records.get(app.packageName))
+    }
+
+    @Test
+    fun switchStateDisplayAndRestoreRetryVisibility() {
+        // On and settled: displays on, auto re-silence allowed,
+        // no retry entry.
+        val on = QuietSwitchState(
+            enabled = true, restoreIncomplete = false,
+        )
+        assertTrue(on.displayEnabled)
+        assertTrue(on.shouldAutoSilence)
+        assertFalse(on.showRestoreRetry)
+
+        // Turn-off not confirmed complete: displays off, nothing
+        // re-silences automatically, retry entry shows.
+        val incomplete = QuietSwitchState(
+            enabled = true, restoreIncomplete = true,
+        )
+        assertFalse(incomplete.displayEnabled)
+        assertFalse(incomplete.shouldAutoSilence)
+        assertTrue(incomplete.showRestoreRetry)
+
+        // Fully off: displays off, no auto silence, no retry.
+        val off = QuietSwitchState(
+            enabled = false, restoreIncomplete = false,
+        )
+        assertFalse(off.displayEnabled)
+        assertFalse(off.shouldAutoSilence)
+        assertFalse(off.showRestoreRetry)
+
+        assertTrue(quietRestoreRetryVisible(true, true, 1))
+        assertFalse(quietRestoreRetryVisible(true, false, 1))
+        assertFalse(quietRestoreRetryVisible(false, true, 1))
+        assertFalse(quietRestoreRetryVisible(true, true, 0))
+        // Only system-skipped components: no button.
+        assertFalse(quietRestoreRetryVisible(true, true, 1, 1))
+
+        // Snapshot level: restore unfinished shows the retry
+        // button and never the 重新执行 (re-silence) button.
+        val snapshot = CarrierQuietUiSnapshot(
+            enabled = false,
+            restoreIncomplete = true,
+            attention = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "com.vivo.devicereg",
+                    note = "移动/电信组件",
+                    installed = true,
+                    state = CarrierQuietTargetState.Partial,
+                ),
+            ),
+        )
+        assertTrue(snapshot.showRestoreRetry)
+        assertFalse(snapshot.showRerun)
+    }
+
+    @Test
+    fun configIgnoresUnknownKeysAndSkipsMissingFields() {
+        val json = """{"version": 3, "targets": [
+            {"package": "com.vivo.devicereg", "note": "移动/电信组件",
+             "extra": {"nested": true}, "group": "whatever"},
+            {"package": "com.mobiletools.systemhelper"},
+            {"note": "没有包名"},
+            {"package": "com.miui.analytics", "note": "小米 Analytics 数据组件",
+             "group": "vendor", "unverified": true, "future": [1, 2]}
+        ]}"""
+        val targets = QuietConfig.parse(json)
+        assertEquals(2, targets.size)
+        // Unknown group falls back to carrier.
+        assertEquals(QuietGroup.CARRIER, targets[0].group)
+        assertEquals(QuietGroup.VENDOR, targets[1].group)
+        assertTrue(targets[1].unverified)
     }
 
     @Test

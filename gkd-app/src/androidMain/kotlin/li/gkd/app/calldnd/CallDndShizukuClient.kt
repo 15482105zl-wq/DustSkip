@@ -60,7 +60,7 @@ object CallDndShizukuClient {
     private const val USER_SERVICE_PROCESS_SUFFIX = "call-dnd"
     // Bumped when the command whitelist grows so a stale user-service
     // process from an older build is not reused.
-    private const val USER_SERVICE_VERSION = 5
+    private const val USER_SERVICE_VERSION = 6
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
         .getOrDefault(CallDndShizukuStatus.NotRunning)

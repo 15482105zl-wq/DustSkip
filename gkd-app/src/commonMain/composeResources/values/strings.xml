@@ -1542,6 +1542,10 @@
     <string name="carrier_quiet_log_expand">Show details</string>
     <string name="carrier_quiet_log_collapse">Hide details</string>
     <string name="carrier_quiet_rerun">Run again</string>
+    <string name="carrier_quiet_restore_incomplete_status">Not fully restored</string>
+    <string name="carrier_quiet_restore_incomplete_subtitle">Not fully restored. Please tap turn off once more</string>
+    <string name="carrier_quiet_restore_incomplete">Not fully restored. Please tap turn off once more</string>
+    <string name="carrier_quiet_restore_retry">Turn off again to restore</string>
     <string name="privilege_status_connected">Privileged service: connected (via Shizuku or wireless debugging)</string>
     <string name="privilege_status_not_connected">Privileged service: not connected</string>
     <string name="privilege_status_connecting">Privileged service: connecting</string>

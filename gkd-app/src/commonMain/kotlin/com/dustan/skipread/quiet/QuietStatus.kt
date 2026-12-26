@@ -1,6 +1,9 @@
 package com.dustan.skipread.quiet
 
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.atomicfu.atomic
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import li.gkd.app.logging.LogUtils
 
 enum class QuietStatus {
     SILENCED,
@@ -42,39 +45,65 @@ fun quietStatus(state: PackageState?): QuietStatus {
 }
 
 /**
- * Parses the target config file (assets/carrier_quiet_targets.json).
- * Duplicate packages keep the first entry, so the same package shows
- * once. A broken or unreadable config yields an empty list, never a
- * guessed package. Entries outside the validator allow-list are
- * dropped as well.
+ * Parses the target config file (assets/carrier_quiet_targets.json)
+ * with kotlinx.serialization, ignoring unknown keys. Duplicate
+ * packages keep the first entry, so the same package shows once.
+ * Entries outside the validator allow-list are dropped, unknown
+ * group values fall back to carrier, and an entry missing its
+ * package or note is skipped. A config that does not parse at all
+ * is logged and yields an empty list, never a guessed package.
  */
 object QuietConfig {
-    fun parse(json: String): List<QuietTarget> {
+    @Serializable
+    private data class Entry(
+        val `package`: String? = null,
+        val note: String? = null,
+        val unverified: Boolean = false,
+        val group: String? = null,
+    )
+
+    @Serializable
+    private data class ConfigFile(
+        val targets: List<Entry> = emptyList(),
+    )
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun parse(text: String): List<QuietTarget> {
+        val entries = try {
+            json.decodeFromString<ConfigFile>(text).targets
+        } catch (error: Exception) {
+            // Never silently turn a broken config into "no
+            // components": log it so the cause is findable.
+            runCatching {
+                LogUtils.e(
+                    "carrier quiet config parse failed",
+                    error,
+                )
+            }
+            println(
+                "carrier quiet config parse failed: " +
+                    (error.message ?: error.toString()),
+            )
+            return emptyList()
+        }
         val result = mutableListOf<QuietTarget>()
         val seen = mutableSetOf<String>()
-        // One flat object per component; fields may appear in any
-        // order. Unknown group values fall back to carrier, and
-        // entries outside the validator allow-list are dropped.
-        val entry = Regex("\\{([^{}]*)\\}")
-        val stringField = { name: String, body: String ->
-            Regex("\"$name\"\\s*:\\s*\"([^\"]*)\"")
-                .find(body)?.groupValues?.get(1)
-        }
-        for (match in entry.findAll(json)) {
-            val body = match.groupValues[1]
-            val pkg = stringField("package", body) ?: continue
-            val note = stringField("note", body) ?: continue
-            val unverified = Regex(
-                "\"unverified\"\\s*:\\s*(true|false)",
-            ).find(body)?.groupValues?.get(1) == "true"
-            val group = when (stringField("group", body)) {
-                "vendor" -> QuietGroup.VENDOR
-                else -> QuietGroup.CARRIER
-            }
+        for (entry in entries) {
+            val pkg = entry.`package` ?: continue
+            val note = entry.note ?: continue
             if (pkg.isEmpty() || pkg in seen) continue
             if (pkg !in QuietValidator.TARGET_PACKAGES) continue
             seen += pkg
-            result += QuietTarget(pkg, note, unverified, group)
+            result += QuietTarget(
+                packageName = pkg,
+                note = note,
+                unverified = entry.unverified,
+                group = when (entry.group) {
+                    "vendor" -> QuietGroup.VENDOR
+                    else -> QuietGroup.CARRIER
+                },
+            )
         }
         return result
     }
@@ -158,13 +187,59 @@ fun quietRerunVisible(
  * Manual operations stay serialized by the controller mutex.
  */
 class QuietRerunGate {
-    private val running = AtomicBoolean(false)
+    private val running = atomic(false)
 
-    val isRunning: Boolean get() = running.get()
+    val isRunning: Boolean get() = running.value
 
-    fun tryAcquire(): Boolean = running.compareAndSet(false, true)
+    fun tryAcquire(): Boolean =
+        running.compareAndSet(expect = false, update = true)
 
     fun release() {
-        running.set(false)
+        running.value = false
     }
+}
+
+/**
+ * The master-switch state model. [enabled] is the persisted switch;
+ * [restoreIncomplete] records that the user asked to turn off but
+ * the restore has not been confirmed complete yet. While it is set
+ * the switch displays off (the user's intent wins and nothing
+ * re-silences automatically), the original-permission records are
+ * kept, attention is shown, and the page offers 再次关闭恢复 so the
+ * restore can be finished with another tap. Only a restore whose
+ * read-back confirms everything is back writes [enabled] off and
+ * clears [restoreIncomplete].
+ */
+data class QuietSwitchState(
+    val enabled: Boolean,
+    val restoreIncomplete: Boolean,
+) {
+    /** What the switch shows: off while a restore is unfinished. */
+    val displayEnabled: Boolean
+        get() = enabled && !restoreIncomplete
+
+    /** Automatic re-silence (binder, polling, authorization) only
+     *  runs while the user actually wants the switch on. */
+    val shouldAutoSilence: Boolean
+        get() = displayEnabled
+
+    /** The page offers 再次关闭恢复 in this state. */
+    val showRestoreRetry: Boolean
+        get() = restoreIncomplete
+}
+
+/**
+ * Whether the feature page shows the “再次关闭恢复” button: a
+ * restore is unfinished and at least one executable component is
+ * installed to retry on. Skipped-only devices get no button; the
+ * master circle still retries there.
+ */
+fun quietRestoreRetryVisible(
+    supported: Boolean,
+    restoreIncomplete: Boolean,
+    installedCount: Int,
+    systemSkippedCount: Int = 0,
+): Boolean {
+    val executableCount = installedCount - systemSkippedCount
+    return supported && restoreIncomplete && executableCount > 0
 }

@@ -35,7 +35,7 @@ DustSkip 是一款安卓应用，做四件事：自动跳过开屏广告、把�
 
 - 正式版：到 Releases 下载安装包（APK），不用登录就能下。https://github.com/15482105zl-wq/DustSkip/releases
 - 应用内更新：装好后在设置里检查更新；更新检查和下载都有备用地址，没有加速也能下。
-- 备用下载：https://cdn.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/dustskip.apk
+- 备用下载：https://cdn.jsdelivr.net/gh/15482105zl-wq/DustSkip@mirror/dustskip.apk
 
 要求安卓 8.0 以上，安装包约 5 MB。官网：https://dustan.lovable.app
 

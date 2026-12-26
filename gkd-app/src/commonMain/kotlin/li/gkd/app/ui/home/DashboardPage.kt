@@ -1021,6 +1021,11 @@ private fun HomeFeatureList(
                         stringResource(
                             Res.string.home_carrier_quiet_status_silenced,
                         ) to MaterialTheme.colorScheme.primary
+                    carrierQuietSnapshot.restoreIncomplete ->
+                        stringResource(
+                            Res.string
+                                .carrier_quiet_restore_incomplete_subtitle,
+                        ) to MaterialTheme.colorScheme.error
                     carrierQuietSnapshot.attention ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_attention,

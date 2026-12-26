@@ -1,6 +1,7 @@
 package li.gkd.app.ui.settings
 
 import com.dustan.skipread.quiet.QuietGroup
+import com.dustan.skipread.quiet.quietRestoreRetryVisible
 import com.dustan.skipread.quiet.quietRerunVisible
 import kotlinx.coroutines.flow.StateFlow
 
@@ -53,8 +54,14 @@ data class CarrierQuietTargetUi(
 data class CarrierQuietUiSnapshot(
     /** Android 13+ only; below that this feature alone is disabled. */
     val supported: Boolean = true,
-    /** The master switch as the user left it. */
+    /** The master switch as it displays: off while a restore is
+     *  unfinished, even though the persisted switch is only
+     *  written off once the restore is confirmed complete. */
     val enabled: Boolean = false,
+    /** The user asked to turn off but the restore is not confirmed
+     *  complete yet: records are kept, attention is set, and the
+     *  page offers 再次关闭恢复. Nothing re-silences meanwhile. */
+    val restoreIncomplete: Boolean = false,
     val targets: List<CarrierQuietTargetUi> = emptyList(),
     /** chain3 master switch as last read; null = not read / unreadable. */
     val chainEnabled: Boolean? = null,
@@ -95,6 +102,19 @@ data class CarrierQuietUiSnapshot(
 
     /** Switch on but an executable component is not silenced yet:
      *  offer 重新执行 directly. Skipped-only devices get no button. */
+    /** Restore unfinished: offer 再次关闭恢复 directly, since the
+     *  switch already displays off and cannot be toggled off. */
+    val showRestoreRetry: Boolean
+        get() = quietRestoreRetryVisible(
+            supported = supported,
+            restoreIncomplete = restoreIncomplete,
+            installedCount = targets.count { it.installed },
+            systemSkippedCount = targets.count {
+                it.installed &&
+                    it.state == CarrierQuietTargetState.SystemSkipped
+            },
+        )
+
     val showRerun: Boolean
         get() = quietRerunVisible(
             supported = supported,
@@ -117,6 +137,10 @@ enum class CarrierQuietActionError {
     ShizukuNotReady,
     NoComponent,
     CommandFailed,
+
+    /** Turn-off ran but the read-back did not confirm everything
+     *  is restored; the user is told 未完全恢复，请再点一次关闭. */
+    RestoreIncomplete,
 }
 
 data class CarrierQuietActionResult(
