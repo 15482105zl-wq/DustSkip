@@ -6,6 +6,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import li.gkd.app.ui.settings.CarrierQuietTargetState
 import li.gkd.app.ui.settings.carrierQuietVisibleTargets
 import li.gkd.app.ui.settings.CarrierQuietTargetUi
@@ -1302,5 +1312,93 @@ class QuietTest {
         assertTrue(
             en.contains("Not yet verified on a real device"),
         )
+    }
+
+    // Regression: a config read/parse failure yielding an empty
+    // list must not be cached for the process; the next call reads
+    // again. Only a successful non-empty parse is cached.
+    @Test
+    fun targetsCacheRetriesAfterFailureAndCachesSuccess() {
+        val valid = """{"targets": [
+            {"package": "com.vivo.devicereg",
+             "note": "移动/电信组件"}
+        ]}"""
+        var reads = 0
+        val cache = QuietTargetsCache()
+        // Read failure: empty, not cached.
+        assertTrue(cache.load { reads++; null }.isEmpty())
+        // Parse failure: empty, not cached.
+        assertTrue(cache.load { reads++; "not json" }.isEmpty())
+        // Parses but empty: still not cached.
+        assertTrue(
+            cache.load { reads++; """{"targets": []}""" }.isEmpty(),
+        )
+        assertEquals(3, reads)
+        // Success: read again and cached from here on.
+        val targets = cache.load { reads++; valid }
+        assertEquals(1, targets.size)
+        assertEquals("com.vivo.devicereg", targets[0].packageName)
+        assertEquals(4, reads)
+        val again = cache.load { reads++; null }
+        assertEquals(targets, again)
+        assertEquals(4, reads)
+    }
+
+    // Regression: a suspending refresh waits for the operation
+    // mutex, so the snapshot read right after is fresh; the
+    // non-suspending refresh keeps queueing behind the operation
+    // instead of blocking its caller.
+    @Test
+    fun refreshAwaitWaitsForMutexQueuedRefreshDoesNot() =
+        runBlocking {
+            val mutex = Mutex()
+            val scope = CoroutineScope(
+                SupervisorJob() + Dispatchers.Default,
+            )
+            val gate = QuietRefreshGate(mutex, scope)
+            var snapshot = "old"
+
+            mutex.lock()
+            try {
+                // Non-suspending: returns at once, refresh queued.
+                gate.refreshQueued { }
+                assertEquals("old", snapshot)
+
+                // Suspending: does not return while locked.
+                val awaited = async {
+                    gate.refreshAwait { snapshot = "fresh" }
+                    snapshot
+                }
+                delay(100)
+                assertFalse(awaited.isCompleted)
+                assertEquals("old", snapshot)
+
+                mutex.unlock()
+                // After the lock frees, the awaited refresh has
+                // run before the caller reads the snapshot.
+                assertEquals(
+                    "fresh",
+                    withTimeout(5_000) { awaited.await() },
+                )
+            } finally {
+                if (mutex.isLocked) mutex.unlock()
+            }
+        }
+
+    // The queued refresh still runs once the operation releases
+    // the mutex (markFirstConfirmSeen / backup restore path).
+    @Test
+    fun queuedRefreshRunsAfterMutexReleased() = runBlocking {
+        val mutex = Mutex()
+        val scope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Default,
+        )
+        val gate = QuietRefreshGate(mutex, scope)
+        val refreshed = CompletableDeferred<Unit>()
+        mutex.withLock {
+            gate.refreshQueued { refreshed.complete(Unit) }
+            assertFalse(refreshed.isCompleted)
+        }
+        withTimeout(5_000) { refreshed.await() }
     }
 }

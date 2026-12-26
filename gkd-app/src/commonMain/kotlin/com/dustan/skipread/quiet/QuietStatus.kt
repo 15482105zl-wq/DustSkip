@@ -1,6 +1,10 @@
 package com.dustan.skipread.quiet
 
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import li.gkd.app.logging.LogUtils
@@ -106,6 +110,60 @@ object QuietConfig {
             )
         }
         return result
+    }
+}
+
+/**
+ * Parsed config targets, cached for the process once a read parses
+ * to a non-empty list: the asset never changes while running, so
+ * the page poll only re-checks which components are installed. A
+ * failed read or parse (empty list) is never cached, so the next
+ * call reads again instead of pinning "no components" for the
+ * whole process.
+ */
+class QuietTargetsCache {
+    private val cached = atomic<List<QuietTarget>?>(null)
+
+    fun load(read: () -> String?): List<QuietTarget> {
+        cached.value?.let { return it }
+        val json = read() ?: return emptyList()
+        val parsed = QuietConfig.parse(json)
+        if (parsed.isEmpty()) return parsed
+        cached.compareAndSet(expect = null, update = parsed)
+        return cached.value ?: parsed
+    }
+}
+
+/**
+ * Serializes installed-state refreshes with operations on the same
+ * [Mutex]. Non-suspending callers refresh synchronously when the
+ * mutex is free and queue behind a running operation otherwise.
+ * Suspending callers wait for the mutex, so the snapshot they read
+ * right after refreshing is the fresh one, never the stale one a
+ * queued refresh had not replaced yet. The mutex is not reentrant:
+ * code already holding it must call the locked refresh directly,
+ * never [refreshAwait].
+ */
+class QuietRefreshGate(
+    private val mutex: Mutex,
+    private val scope: CoroutineScope,
+) {
+    fun refreshQueued(refresh: () -> Unit) {
+        if (mutex.tryLock()) {
+            try {
+                refresh()
+            } finally {
+                mutex.unlock()
+            }
+        } else {
+            scope.launch {
+                mutex.withLock { refresh() }
+            }
+        }
+    }
+
+    suspend fun refreshAwait(refresh: () -> Unit) {
+        mutex.withLock { refresh() }
     }
 }
 

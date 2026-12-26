@@ -9,6 +9,9 @@ actual fun carrierQuietStateFlow(): StateFlow<CarrierQuietUiSnapshot> =
 actual fun carrierQuietRefreshInstalled() =
     CarrierQuietController.refreshInstalled(keepReport = true)
 
+actual suspend fun carrierQuietRefreshInstalledAwait() =
+    CarrierQuietController.refreshInstalledAwait(keepReport = true)
+
 actual suspend fun carrierQuietTurnOn(): CarrierQuietActionResult =
     CarrierQuietController.turnOn()
 

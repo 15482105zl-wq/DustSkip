@@ -5,7 +5,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,11 +67,11 @@ object CarrierQuietController {
     private val binderListenerRegistered = AtomicBoolean(false)
     private val permissionListenerRegistered = AtomicBoolean(false)
 
-    /** Parsed config targets, cached for the process: the asset
-     *  never changes while running, so the 15-second page poll
-     *  only re-checks which components are installed. */
-    private val cachedTargets = atomic<List<QuietTarget>?>(null)
+    /** Parsed config targets; only a successful non-empty parse
+     *  is cached, a failed read is retried on the next call. */
+    private val targetsCache = QuietTargetsCache()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshGate = QuietRefreshGate(mutex, scope)
 
     val snapshot: StateFlow<CarrierQuietUiSnapshot>
         field = MutableStateFlow(CarrierQuietUiSnapshot())
@@ -594,24 +593,28 @@ object CarrierQuietController {
 
     /**
      * Re-reads which configured components are installed, under
-     * the operation mutex: synchronously when it is free (the
-     * page reads the snapshot right after refreshing), queued
+     * the operation mutex: synchronously when it is free, queued
      * behind a running operation otherwise, so a poll never
-     * interleaves with commands.
+     * interleaves with commands. For non-suspending callers that
+     * do not read the snapshot right after (first-confirm seen,
+     * backup restore, page poll); suspending callers that judge
+     * from the snapshot use [refreshInstalledAwait] instead.
      */
     fun refreshInstalled(keepReport: Boolean = false) {
-        if (mutex.tryLock()) {
-            try {
-                refreshInstalledLocked(keepReport)
-            } finally {
-                mutex.unlock()
-            }
-        } else {
-            scope.launch {
-                mutex.withLock {
-                    refreshInstalledLocked(keepReport)
-                }
-            }
+        refreshGate.refreshQueued {
+            refreshInstalledLocked(keepReport)
+        }
+    }
+
+    /**
+     * Suspending refresh: waits for the operation mutex, so when
+     * this returns the snapshot is the fresh one. Callers already
+     * holding the mutex must use refreshInstalledLocked directly;
+     * the mutex is not reentrant and waiting here would deadlock.
+     */
+    suspend fun refreshInstalledAwait(keepReport: Boolean = false) {
+        refreshGate.refreshAwait {
+            refreshInstalledLocked(keepReport)
         }
     }
 
@@ -716,17 +719,15 @@ object CarrierQuietController {
             )
         }.getOrNull()
 
-    /** Config targets, parsed once and cached for the process. */
-    private fun loadTargets(): List<QuietTarget> {
-        cachedTargets.value?.let { return it }
-        val json = runCatching {
-            app.assets.open(CONFIG_ASSET)
-                .bufferedReader().use { it.readText() }
-        }.getOrNull() ?: return emptyList()
-        val parsed = QuietConfig.parse(json)
-        cachedTargets.compareAndSet(expect = null, update = parsed)
-        return cachedTargets.value ?: parsed
-    }
+    /** Config targets; a failed read or parse is not cached and
+     *  is retried on the next call. */
+    private fun loadTargets(): List<QuietTarget> =
+        targetsCache.load {
+            runCatching {
+                app.assets.open(CONFIG_ASSET)
+                    .bufferedReader().use { it.readText() }
+            }.getOrNull()
+        }
 }
 
 /** Permission records in this feature's own storage. */

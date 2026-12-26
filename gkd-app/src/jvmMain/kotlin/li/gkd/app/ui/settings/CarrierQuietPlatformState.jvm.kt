@@ -11,6 +11,8 @@ actual fun carrierQuietStateFlow(): StateFlow<CarrierQuietUiSnapshot> =
 
 actual fun carrierQuietRefreshInstalled() = Unit
 
+actual suspend fun carrierQuietRefreshInstalledAwait() = Unit
+
 actual suspend fun carrierQuietTurnOn(): CarrierQuietActionResult =
     CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
 

@@ -154,6 +154,13 @@ expect fun carrierQuietStateFlow(): StateFlow<CarrierQuietUiSnapshot>
 /** Re-reads installed components; does not run system commands. */
 expect fun carrierQuietRefreshInstalled()
 
+/**
+ * Suspending re-read: returns only after the refresh has run, so
+ * the snapshot read right after is fresh even while an operation
+ * was holding the refresh back.
+ */
+expect suspend fun carrierQuietRefreshInstalledAwait()
+
 /** Turns the master switch on and silences installed components. */
 expect suspend fun carrierQuietTurnOn(): CarrierQuietActionResult
 

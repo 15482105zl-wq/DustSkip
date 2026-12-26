@@ -44,6 +44,38 @@ class CarrierQuietViewModel : BaseViewModel() {
         carrierQuietRefreshInstalled()
     }
 
+    /** Suspending refresh for click decisions: the snapshot read
+     *  right after is fresh, never the one a queued refresh had
+     *  not replaced yet. */
+    private suspend fun refreshStatusAwait() {
+        shizukuStatus.value = callDndShizukuStatus()
+        carrierQuietRefreshInstalledAwait()
+    }
+
+    /**
+     * Runs a click decision after a suspending refresh. busy is
+     * set before launching so a second tap cannot queue another
+     * decision behind the refresh; it stays set while the action
+     * the decision started runs (runAction clears it), and is
+     * cleared here when the decision started no action.
+     */
+    private fun decideAfterRefresh(
+        onMessage: (CarrierQuietMessage) -> Unit,
+        decide: ((CarrierQuietMessage) -> Unit) -> Boolean,
+    ) {
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            var actionStarted = false
+            try {
+                refreshStatusAwait()
+                actionStarted = decide(onMessage)
+            } finally {
+                if (!actionStarted) busy.value = false
+            }
+        }
+    }
+
     fun dismissNotReadyDialog() {
         notReadyDialog.value = null
     }
@@ -58,28 +90,33 @@ class CarrierQuietViewModel : BaseViewModel() {
 
     /** Master switch: on silences, off restores. */
     fun onToggleClick(onMessage: (CarrierQuietMessage) -> Unit) {
-        if (busy.value) return
-        refreshStatus()
-        val current = snapshot.value
-        when {
-            !current.supported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            !current.anyInstalled ->
-                onMessage(CarrierQuietMessage.NoComponent)
-            // Switch already displays off but the restore is
-            // unfinished: tapping it retries the restore instead
-            // of turning back on.
-            current.restoreIncomplete -> turnOff(onMessage)
-            current.enabled -> turnOff(onMessage)
-            shizukuStatus.value == CallDndShizukuStatus.Ready ->
-                if (current.firstConfirmSeen) {
-                    turnOn(onMessage)
-                } else {
-                    showFirstConfirm.value = true
-                }
-            shizukuStatus.value == CallDndShizukuStatus.Unsupported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            else -> notReadyDialog.value = shizukuStatus.value
+        decideAfterRefresh(onMessage) { message ->
+            val current = snapshot.value
+            when {
+                !current.supported ->
+                    message(CarrierQuietMessage.Unsupported)
+                !current.anyInstalled ->
+                    message(CarrierQuietMessage.NoComponent)
+                // Switch already displays off but the restore is
+                // unfinished: tapping it retries the restore
+                // instead of turning back on.
+                current.restoreIncomplete ->
+                    return@decideAfterRefresh turnOff(message)
+                current.enabled ->
+                    return@decideAfterRefresh turnOff(message)
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Ready ->
+                    if (current.firstConfirmSeen) {
+                        return@decideAfterRefresh turnOn(message)
+                    } else {
+                        showFirstConfirm.value = true
+                    }
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Unsupported ->
+                    message(CarrierQuietMessage.Unsupported)
+                else -> notReadyDialog.value = shizukuStatus.value
+            }
+            false
         }
     }
 
@@ -93,24 +130,32 @@ class CarrierQuietViewModel : BaseViewModel() {
         showFirstConfirm.value = false
     }
 
-    private fun turnOn(onMessage: (CarrierQuietMessage) -> Unit) {
+    /** Returns true when an action was started (busy stays set
+     *  until runAction clears it). */
+    private fun turnOn(
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ): Boolean {
         runAction(
             action = { carrierQuietTurnOn() },
             success = CarrierQuietMessage.TurnedOn,
             onMessage = onMessage,
         )
+        return true
     }
 
-    private fun turnOff(onMessage: (CarrierQuietMessage) -> Unit) {
+    private fun turnOff(
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ): Boolean {
         if (shizukuStatus.value != CallDndShizukuStatus.Ready) {
             notReadyDialog.value = shizukuStatus.value
-            return
+            return false
         }
         runAction(
             action = { carrierQuietTurnOff() },
             success = CarrierQuietMessage.TurnedOff,
             onMessage = onMessage,
         )
+        return true
     }
 
     /**
@@ -118,24 +163,29 @@ class CarrierQuietViewModel : BaseViewModel() {
      * again directly; the original permission record is kept.
      */
     fun rerun(onMessage: (CarrierQuietMessage) -> Unit) {
-        if (busy.value) return
-        refreshStatus()
-        val current = snapshot.value
-        when {
-            !current.supported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            !current.anyInstalled ->
-                onMessage(CarrierQuietMessage.NoComponent)
-            !current.enabled -> Unit
-            shizukuStatus.value == CallDndShizukuStatus.Ready ->
-                runAction(
-                    action = { carrierQuietRerun() },
-                    success = CarrierQuietMessage.TurnedOn,
-                    onMessage = onMessage,
-                )
-            shizukuStatus.value == CallDndShizukuStatus.Unsupported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            else -> notReadyDialog.value = shizukuStatus.value
+        decideAfterRefresh(onMessage) { message ->
+            val current = snapshot.value
+            when {
+                !current.supported ->
+                    message(CarrierQuietMessage.Unsupported)
+                !current.anyInstalled ->
+                    message(CarrierQuietMessage.NoComponent)
+                !current.enabled -> Unit
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Ready -> {
+                    runAction(
+                        action = { carrierQuietRerun() },
+                        success = CarrierQuietMessage.TurnedOn,
+                        onMessage = message,
+                    )
+                    return@decideAfterRefresh true
+                }
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Unsupported ->
+                    message(CarrierQuietMessage.Unsupported)
+                else -> notReadyDialog.value = shizukuStatus.value
+            }
+            false
         }
     }
 
@@ -145,41 +195,49 @@ class CarrierQuietViewModel : BaseViewModel() {
      * kept original-permission records.
      */
     fun retryRestore(onMessage: (CarrierQuietMessage) -> Unit) {
-        if (busy.value) return
-        refreshStatus()
-        val current = snapshot.value
-        when {
-            !current.supported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            !current.anyInstalled ->
-                onMessage(CarrierQuietMessage.NoComponent)
-            !current.restoreIncomplete -> Unit
-            shizukuStatus.value == CallDndShizukuStatus.Ready ->
-                turnOff(onMessage)
-            shizukuStatus.value == CallDndShizukuStatus.Unsupported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            else -> notReadyDialog.value = shizukuStatus.value
+        decideAfterRefresh(onMessage) { message ->
+            val current = snapshot.value
+            when {
+                !current.supported ->
+                    message(CarrierQuietMessage.Unsupported)
+                !current.anyInstalled ->
+                    message(CarrierQuietMessage.NoComponent)
+                !current.restoreIncomplete -> Unit
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Ready ->
+                    return@decideAfterRefresh turnOff(message)
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Unsupported ->
+                    message(CarrierQuietMessage.Unsupported)
+                else -> notReadyDialog.value = shizukuStatus.value
+            }
+            false
         }
     }
 
     fun check(onMessage: (CarrierQuietMessage) -> Unit) {
-        if (busy.value) return
-        refreshStatus()
-        val current = snapshot.value
-        when {
-            !current.supported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            !current.anyInstalled ->
-                onMessage(CarrierQuietMessage.NoComponent)
-            shizukuStatus.value == CallDndShizukuStatus.Ready ->
-                runAction(
-                    action = { carrierQuietCheck() },
-                    success = CarrierQuietMessage.Checked,
-                    onMessage = onMessage,
-                )
-            shizukuStatus.value == CallDndShizukuStatus.Unsupported ->
-                onMessage(CarrierQuietMessage.Unsupported)
-            else -> notReadyDialog.value = shizukuStatus.value
+        decideAfterRefresh(onMessage) { message ->
+            val current = snapshot.value
+            when {
+                !current.supported ->
+                    message(CarrierQuietMessage.Unsupported)
+                !current.anyInstalled ->
+                    message(CarrierQuietMessage.NoComponent)
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Ready -> {
+                    runAction(
+                        action = { carrierQuietCheck() },
+                        success = CarrierQuietMessage.Checked,
+                        onMessage = message,
+                    )
+                    return@decideAfterRefresh true
+                }
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Unsupported ->
+                    message(CarrierQuietMessage.Unsupported)
+                else -> notReadyDialog.value = shizukuStatus.value
+            }
+            false
         }
     }
 
