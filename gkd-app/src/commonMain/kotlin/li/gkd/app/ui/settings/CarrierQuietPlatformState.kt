@@ -23,6 +23,19 @@ fun carrierQuietVisibleTargets(
     targets: List<CarrierQuietTargetUi>,
 ): List<CarrierQuietTargetUi> = targets.filter { it.installed }
 
+/** Display names of installed components not yet verified on a
+ *  real device, joined with [separator] (、 in Chinese, ", " in
+ *  English); null when none is installed, so the confirm dialog
+ *  adds no sentence. */
+fun carrierQuietUnverifiedNamesText(
+    targets: List<CarrierQuietTargetUi>,
+    separator: String,
+): String? = targets
+    .filter { it.installed && it.unverified }
+    .map { it.note }
+    .takeIf { it.isNotEmpty() }
+    ?.joinToString(separator)
+
 data class CarrierQuietTargetUi(
     val packageName: String,
     /** Config note, e.g. 移动/电信组件. */

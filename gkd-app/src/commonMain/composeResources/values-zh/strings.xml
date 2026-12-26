@@ -269,7 +269,7 @@
     <string name="backup_import_calldnd_failed">来电免打扰设置没恢复</string>
     <string name="backup_import_calldnd_partial">来电免打扰开启中，选卡和自动关闭时长没恢复，关掉来电免打扰后再导入一次</string>
     <string name="backup_import_quiet_failed">运营商静默设置没恢复</string>
-    <string name="backup_import_quiet_partial">运营商静默设置已恢复，部分记录因本机已有记录未覆盖，或有无法识别的内容已跳过</string>
+    <string name="backup_import_quiet_partial">运营商静默开关已恢复，有无法识别的内容已跳过</string>
     <string name="backup_import_speak_failed">朗读设置没恢复</string>
     <string name="backup_import_speak_partial">朗读设置已恢复，部分数值超出范围已修正或跳过</string>
     <string name="backup_import_confirmation">备份包含全部设置与订阅，导入会一起恢复；系统权限本身不在备份里，换机后需要重新开启。是否继续？</string>
@@ -1517,8 +1517,11 @@
     <string name="carrier_quiet_note_3">权限撤销和停止运行只处理主空间；联网限制可能同时影响分身和隐私空间里的同一组件</string>
     <string name="carrier_quiet_note_4">重启和系统更新后请复查：开关开着时，DustSkip 运行且 Shizuku 可用会自动重新执行</string>
     <string name="carrier_quiet_note_5">部分品牌可能拦截，出现部分成功时先看检查结果和日志里的失败原因</string>
+    <string name="carrier_quiet_note_6">关闭静默只放开各组件的联网，系统里的“联网限制总开关”会一直保持打开，这是为了不影响其他程序，不是没关成功</string>
     <string name="carrier_quiet_confirm_title">打开运营商静默</string>
     <string name="carrier_quiet_confirm_body">会限制已知运营商组件和厂商数据组件的联网，撤销它的后台定位、精确位置、大致位置和发送短信权限，并强制停止它。不是卸载，关闭开关会放开联网，并只恢复静默前原本已授予的权限。需要 Shizuku 正在运行并已授权。</string>
+    <string name="carrier_quiet_confirm_unverified">其中%1$s尚未在真机上验证，若有异常，关闭开关即可恢复。</string>
+    <string name="carrier_quiet_name_separator">、</string>
     <string name="carrier_quiet_confirm_on">打开</string>
     <string name="carrier_quiet_confirm_not_now">先不用</string>
     <string name="carrier_quiet_guide_title">运营商静默说明</string>

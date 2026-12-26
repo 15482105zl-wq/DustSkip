@@ -9,7 +9,9 @@ import java.io.File
 import li.gkd.app.ui.settings.CarrierQuietTargetState
 import li.gkd.app.ui.settings.carrierQuietVisibleTargets
 import li.gkd.app.ui.settings.CarrierQuietTargetUi
+import li.gkd.app.backup.QuietBackup
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
+import li.gkd.app.ui.settings.carrierQuietUnverifiedNamesText
 
 /**
  * Carrier-quiet core tests, ported from DQuiet and adapted to the
@@ -977,6 +979,114 @@ class QuietTest {
             report.states.all {
                 quietStatus(it) == QuietStatus.SILENCED
             },
+        )
+    }
+
+    @Test
+    fun legacyBackupImportLeavesNoRecordFirstSilenceReadsThisPhone() {
+        // A 1.7.4 backup carries another phone's record (SEND_SMS
+        // granted there). Import restores only the switch, so this
+        // phone still has no record afterwards.
+        val decoded = QuietBackup.decode(
+            """{"version":1,"enabled":true,"records":{""" +
+                """"com.vivo.devicereg":["android.permission.SEND_SMS"]}}""",
+        )
+        assertTrue(decoded!!.state.enabled)
+        val records = FakeRecords()
+        assertNull(records.get(app.packageName))
+
+        // On this phone only fine location is really granted, so
+        // the first silence records exactly that, and turning off
+        // restores only it -- never the imported SEND_SMS.
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+        engine.restore(listOf(app))
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            device.granted[app.packageName],
+        )
+    }
+
+    @Test
+    fun confirmUnverifiedNamesOnlyInstalledUnverified() {
+        fun ui(note: String, installed: Boolean, unverified: Boolean) =
+            CarrierQuietTargetUi(
+                packageName = note,
+                note = note,
+                installed = installed,
+                unverified = unverified,
+            )
+        // None installed unverified: no sentence.
+        assertNull(
+            carrierQuietUnverifiedNamesText(
+                listOf(
+                    ui("vivo 移动/电信组件", true, false),
+                    ui("魅族移动组件", false, true),
+                ),
+                "、",
+            ),
+        )
+        assertNull(carrierQuietUnverifiedNamesText(emptyList(), "、"))
+        // One installed unverified.
+        assertEquals(
+            "魅族移动组件",
+            carrierQuietUnverifiedNamesText(
+                listOf(
+                    ui("vivo 移动/电信组件", true, false),
+                    ui("魅族移动组件", true, true),
+                ),
+                "、",
+            ),
+        )
+        // Several: all listed, Chinese 、 / English comma.
+        val several = listOf(
+            ui("魅族移动组件", true, true),
+            ui("小米 OneTrack 数据组件", true, true),
+            ui("小米 Analytics 数据组件", true, true),
+        )
+        assertEquals(
+            "魅族移动组件、小米 OneTrack 数据组件、" +
+                "小米 Analytics 数据组件",
+            carrierQuietUnverifiedNamesText(several, "、"),
+        )
+        assertEquals(
+            "魅族移动组件, 小米 OneTrack 数据组件, " +
+                "小米 Analytics 数据组件",
+            carrierQuietUnverifiedNamesText(several, ", "),
+        )
+    }
+
+    @Test
+    fun noteSixExistsInChineseAndEnglish() {
+        val zh = repoFile(
+            "gkd-app/src/commonMain/composeResources/" +
+                "values-zh/strings.xml",
+        ).readText()
+        val en = repoFile(
+            "gkd-app/src/commonMain/composeResources/" +
+                "values/strings.xml",
+        ).readText()
+        assertTrue(zh.contains("carrier_quiet_note_6"))
+        assertTrue(zh.contains("联网限制总开关"))
+        assertTrue(zh.contains("不是没关成功"))
+        assertTrue(en.contains("carrier_quiet_note_6"))
+        assertTrue(en.contains("master switch stays on"))
+        assertTrue(
+            en.contains("does not mean turning off failed"),
+        )
+        // The confirm-dialog unverified sentence exists in both.
+        assertTrue(zh.contains("carrier_quiet_confirm_unverified"))
+        assertTrue(zh.contains("尚未在真机上验证"))
+        assertTrue(en.contains("carrier_quiet_confirm_unverified"))
+        assertTrue(
+            en.contains("Not yet verified on a real device"),
         )
     }
 }

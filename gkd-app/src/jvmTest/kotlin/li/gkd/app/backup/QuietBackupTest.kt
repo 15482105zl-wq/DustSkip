@@ -7,27 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Carrier-quiet backup section (quiet.json): switch state and
- * original-permission records. Guards the restore principle that
- * a record already on the device is never overwritten by an
- * imported one, while a new device takes the imported record.
+ * Carrier-quiet backup section (quiet.json): the switch only.
+ * Original-permission records are never exported or imported, so
+ * a restore can never bring another phone's record onto this
+ * one; the first silence records this phone's real permissions.
  */
 class QuietBackupTest {
 
     private val vivo = "com.vivo.devicereg"
-    private val unicom = "com.mobiletools.systemhelper"
-    private val fineLocation = "android.permission.ACCESS_FINE_LOCATION"
     private val sendSms = "android.permission.SEND_SMS"
 
     @Test
-    fun roundTripKeepsSwitchAndRecords() {
-        val state = QuietBackup.State(
-            enabled = true,
-            records = mapOf(
-                vivo to setOf(fineLocation, sendSms),
-                unicom to emptySet(),
-            ),
-        )
+    fun roundTripKeepsSwitchOn() {
+        val state = QuietBackup.State(enabled = true)
         val decoded = QuietBackup.decode(QuietBackup.encode(state))
         assertEquals(state, decoded?.state)
         assertFalse(decoded!!.corrected)
@@ -42,42 +34,36 @@ class QuietBackupTest {
     }
 
     @Test
-    fun existingRecordIsNeverOverwritten() {
-        val existing = mapOf(vivo to setOf(fineLocation))
-        val incoming = mapOf(
-            vivo to setOf(sendSms),
-            unicom to setOf(sendSms),
+    fun exportCarriesNoRecords() {
+        val encoded = QuietBackup.encode(
+            QuietBackup.State(enabled = true),
         )
-        val merged = QuietBackup.mergeRecords(existing, incoming)
-        // The device's own record wins; the imported one only
-        // fills packages that had no record yet.
-        assertEquals(setOf(fineLocation), merged[vivo])
-        assertEquals(setOf(sendSms), merged[unicom])
+        assertFalse(encoded.contains("records"))
+        assertFalse(encoded.contains(vivo))
+        assertFalse(encoded.contains(sendSms))
     }
 
     @Test
-    fun newDeviceTakesImportedRecords() {
-        val incoming = mapOf(vivo to setOf(fineLocation, sendSms))
-        assertEquals(
-            incoming,
-            QuietBackup.mergeRecords(emptyMap(), incoming),
-        )
-    }
-
-    @Test
-    fun unknownPackagesAndPermissionsAreDropped() {
+    fun legacyBackupRecordsAreIgnored() {
+        // A 1.7.4 backup still carries records; it imports fine,
+        // the switch is restored and the records are dropped, so
+        // nothing from the other phone lands on this one.
         val text = """
             {"version":1,"enabled":true,"records":{
-              "com.example.unknown":["$sendSms"],
-              "$vivo":["$sendSms","android.permission.CAMERA",42]
+              "$vivo":["$sendSms"]
             }}
         """.trimIndent()
         val decoded = QuietBackup.decode(text)
-        assertTrue(decoded!!.corrected)
-        assertTrue(decoded.state.enabled)
+        assertTrue(decoded!!.state.enabled)
+        assertEquals(QuietBackup.State(enabled = true), decoded.state)
+        assertFalse(decoded.corrected)
+        // Even a malformed legacy records value is ignored.
+        val malformed = QuietBackup.decode(
+            """{"version":1,"enabled":false,"records":"junk"}""",
+        )
         assertEquals(
-            mapOf(vivo to setOf(sendSms)),
-            decoded.state.records,
+            QuietBackup.State(enabled = false),
+            malformed?.state,
         )
     }
 

@@ -178,9 +178,8 @@ actual fun importQuietBackup(text: String): BackupSectionResult {
         return BackupSectionResult.Failed
     }
     return runCatching {
-        val heldBack =
-            CarrierQuietController.restoreBackupState(decoded.state)
-        if (decoded.corrected || heldBack) BackupSectionResult.Partial
+        CarrierQuietController.restoreBackupState(decoded.state)
+        if (decoded.corrected) BackupSectionResult.Partial
         else BackupSectionResult.Restored
     }.onFailure {
         LogUtils.d("import carrier quiet backup failed, skipped", it)

@@ -269,7 +269,7 @@
     <string name="backup_import_calldnd_failed">Call do-not-disturb settings were not restored</string>
     <string name="backup_import_calldnd_partial">Call do-not-disturb is on, so the SIM selection and auto-off duration were not restored. Turn it off and import again</string>
     <string name="backup_import_quiet_failed">Carrier Quiet settings were not restored</string>
-    <string name="backup_import_quiet_partial">Carrier Quiet settings restored; some records were kept as this phone already had its own, or unrecognized content was skipped</string>
+    <string name="backup_import_quiet_partial">Carrier Quiet switch restored; unrecognized content was skipped</string>
     <string name="backup_import_speak_failed">Reading settings were not restored</string>
     <string name="backup_import_speak_partial">Reading settings restored; some out-of-range values were corrected or skipped</string>
     <string name="backup_import_confirmation">This backup contains all settings and subscriptions. Importing restores all of them. System permissions themselves are not in the backup and must be granted again on a new phone. Continue?</string>
@@ -1523,8 +1523,11 @@
     <string name="carrier_quiet_note_3">Permission revokes and force-stop only handle the main space; network restriction may also affect the same component in clone and private spaces</string>
     <string name="carrier_quiet_note_4">Re-check after reboot and system updates: with the switch on, DustSkip re-runs automatically once it is running and Shizuku is available</string>
     <string name="carrier_quiet_note_5">Some brands may block this; on partial success, read the check result and log first</string>
+    <string name="carrier_quiet_note_6">Turning off only reopens each component's network access; the system network-restriction master switch stays on so other apps are not affected, which does not mean turning off failed</string>
     <string name="carrier_quiet_confirm_title">Turn on Carrier Quiet</string>
     <string name="carrier_quiet_confirm_body">This restricts the known carrier and vendor data components' network access, revokes their background location, precise location, approximate location and send-SMS permissions, and force-stops them. It is not uninstalling; turning off reopens the network and restores only the permissions granted before. Shizuku must be running and authorized.</string>
+    <string name="carrier_quiet_confirm_unverified">Not yet verified on a real device: %1$s. If anything goes wrong, turn the switch off to restore.</string>
+    <string name="carrier_quiet_name_separator">, </string>
     <string name="carrier_quiet_confirm_on">Turn on</string>
     <string name="carrier_quiet_confirm_not_now">Not now</string>
     <string name="carrier_quiet_guide_title">Carrier Quiet guide</string>

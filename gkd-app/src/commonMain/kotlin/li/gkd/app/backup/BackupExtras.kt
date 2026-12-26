@@ -4,7 +4,7 @@ package li.gkd.app.backup
  * Extra backup sections beside the skip-ads settings/subscriptions:
  * notification reading (checked apps and settings, through its own
  * storage interface), call do-not-disturb settings, and the
- * carrier-quiet switch with its original-permission records. Each
+ * carrier-quiet switch (permission records are never backed up). Each
  * section is one JSON file in the backup archive (speak.json /
  * calldnd.json / quiet.json). Old backups without these files
  * simply skip those sections.

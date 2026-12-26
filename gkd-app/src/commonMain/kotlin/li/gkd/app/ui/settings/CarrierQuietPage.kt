@@ -635,6 +635,9 @@ fun CarrierQuietPage() {
                     CarrierQuietNote(
                         stringResource(Res.string.carrier_quiet_note_5),
                     )
+                    CarrierQuietNote(
+                        stringResource(Res.string.carrier_quiet_note_6),
+                    )
                 }
             }
 
@@ -712,7 +715,24 @@ fun CarrierQuietPage() {
                 Text(stringResource(Res.string.carrier_quiet_confirm_title))
             },
             text = {
-                Text(stringResource(Res.string.carrier_quiet_confirm_body))
+                val unverifiedNames = carrierQuietUnverifiedNamesText(
+                    snapshot.targets,
+                    stringResource(
+                        Res.string.carrier_quiet_name_separator,
+                    ),
+                )
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_confirm_body,
+                    ) + if (unverifiedNames == null) {
+                        ""
+                    } else {
+                        stringResource(
+                            Res.string.carrier_quiet_confirm_unverified,
+                            unverifiedNames,
+                        )
+                    },
+                )
             },
             confirmButton = {
                 TextButton(
