@@ -39,6 +39,13 @@ suspend fun importBackup(source: FileSource) {
             lines.add(getString(Res.string.backup_import_calldnd_failed))
         else -> Unit
     }
+    when (result.quietResult) {
+        BackupSectionResult.Partial ->
+            lines.add(getString(Res.string.backup_import_quiet_partial))
+        BackupSectionResult.Failed ->
+            lines.add(getString(Res.string.backup_import_quiet_failed))
+        else -> Unit
+    }
     val text = lines.joinToString("\n")
     val dialogRequests = runCatching { MainViewModel.requireCurrent().dialogRequests }
         .getOrNull()

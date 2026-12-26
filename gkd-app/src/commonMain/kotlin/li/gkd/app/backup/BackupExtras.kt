@@ -3,9 +3,11 @@ package li.gkd.app.backup
 /**
  * Extra backup sections beside the skip-ads settings/subscriptions:
  * notification reading (checked apps and settings, through its own
- * storage interface) and call do-not-disturb settings. Each section
- * is one JSON file in the backup archive (speak.json / calldnd.json).
- * Old backups without these files simply skip both sections.
+ * storage interface), call do-not-disturb settings, and the
+ * carrier-quiet switch with its original-permission records. Each
+ * section is one JSON file in the backup archive (speak.json /
+ * calldnd.json / quiet.json). Old backups without these files
+ * simply skip those sections.
  */
 /**
  * How one extra section restored. Anything but [Restored] must reach the
@@ -28,3 +30,7 @@ expect fun importSpeakBackup(text: String): BackupSectionResult
 expect fun exportCallDndBackup(): String?
 
 expect fun importCallDndBackup(text: String): BackupSectionResult
+
+expect fun exportQuietBackup(): String?
+
+expect fun importQuietBackup(text: String): BackupSectionResult

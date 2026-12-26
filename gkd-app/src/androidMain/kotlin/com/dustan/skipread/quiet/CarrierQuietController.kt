@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import li.gkd.app.app
+import li.gkd.app.backup.QuietBackup
 import li.gkd.app.calldnd.CallDndShizukuClient
 import li.gkd.app.resources.*
 import li.gkd.app.ui.settings.CallDndShizukuStatus
@@ -84,6 +85,59 @@ object CarrierQuietController {
     fun markFirstConfirmSeen() {
         prefs.edit().putBoolean(KEY_FIRST_CONFIRM, true).commit()
         refreshInstalled()
+    }
+
+    /** Backup section state: switch plus original-permission
+     *  records. System permissions themselves are not backed up. */
+    fun backupState(): QuietBackup.State = QuietBackup.State(
+        enabled = enabled(),
+        records = SharedPrefsRecords(app).allKnown(),
+    )
+
+    /**
+     * Restores the backup section. Imported records only fill
+     * packages with no record on this device; an existing record
+     * is never overwritten (putIfAbsent), because it describes
+     * this device's own pre-silence state. A restored switch that
+     * is on re-runs the silence through the same merged auto
+     * re-run path as a Shizuku start; a switch restored off
+     * executes nothing. Returns true when an imported record had
+     * to be held back because this device already had a different
+     * one, so the import can report that honestly.
+     */
+    fun restoreBackupState(state: QuietBackup.State): Boolean {
+        var heldBack = false
+        val records = SharedPrefsRecords(app)
+        for ((pkg, permissions) in state.records) {
+            val existing = records.get(pkg)
+            if (existing == null) {
+                records.putIfAbsent(pkg, permissions)
+            } else if (existing != permissions) {
+                heldBack = true
+            }
+        }
+        setEnabled(state.enabled)
+        if (state.enabled) {
+            // The user had this on where the backup was made; do
+            // not make them pass the first-time confirmation again.
+            prefs.edit().putBoolean(KEY_FIRST_CONFIRM, true).commit()
+            refreshInstalled()
+            if (!supported() ||
+                !snapshot.value.anyExecutableInstalled ||
+                CallDndShizukuClient.status() !=
+                CallDndShizukuStatus.Ready
+            ) {
+                // Switch is on but cannot be made real yet: say so
+                // instead of showing 已静默. The binder listener
+                // re-runs as soon as Shizuku comes up.
+                setAttention(true)
+                refreshInstalled(keepReport = true)
+            }
+            requestAutoRerun()
+        } else {
+            refreshInstalled()
+        }
+        return heldBack
     }
 
     /**
@@ -535,4 +589,11 @@ class SharedPrefsRecords(context: Context) : PermissionRecords {
     override fun clear(packageName: String) {
         prefs.edit().remove(packageName).commit()
     }
+
+    /** All stored records for known packages, for backup export. */
+    fun allKnown(): Map<String, Set<String>> =
+        prefs.all.keys
+            .filter { it in QuietBackup.KNOWN_PACKAGES }
+            .mapNotNull { pkg -> get(pkg)?.let { pkg to it } }
+            .toMap()
 }

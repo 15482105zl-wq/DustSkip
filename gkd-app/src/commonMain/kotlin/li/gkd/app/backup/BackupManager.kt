@@ -39,21 +39,25 @@ data class BackupImportResult(
     val skippedConfigs: Int,
     val speakResult: BackupSectionResult? = null,
     val callDndResult: BackupSectionResult? = null,
+    val quietResult: BackupSectionResult? = null,
 ) {
     val hasPartialFailure: Boolean
         get() =
             speakResult != null && speakResult != BackupSectionResult.Restored ||
-                callDndResult != null && callDndResult != BackupSectionResult.Restored
+                callDndResult != null && callDndResult != BackupSectionResult.Restored ||
+                quietResult != null && quietResult != BackupSectionResult.Restored
 }
 
 private data class PreparedBackup(
     val dbData: SubscriptionConfigSnapshot?,
     val storeEntries: Map<String, String>,
     val subscriptions: List<RawSubscription>,
-    // Extra sections (reading / call do-not-disturb). Null in old
-    // backups: those sections are skipped, never an error.
+    // Extra sections (reading / call do-not-disturb / carrier
+    // quiet). Null in old backups: those sections are skipped,
+    // never an error.
     val speakBackup: String?,
     val callDndBackup: String?,
+    val quietBackup: String?,
 )
 
 object BackupManager {
@@ -84,13 +88,17 @@ object BackupManager {
                             BackupDatabaseData.fromSnapshot(subscriptionBackup.configuration),
                         ),
                     )
-                // One archive, three blocks: skip-ads above, plus
-                // notification reading and call do-not-disturb here.
+                // One archive, four blocks: skip-ads above, plus
+                // notification reading, call do-not-disturb and
+                // carrier quiet here.
                 exportSpeakBackup()?.let { text ->
                     tempDir.resolve("speak.json").writeText(text)
                 }
                 exportCallDndBackup()?.let { text ->
                     tempDir.resolve("calldnd.json").writeText(text)
+                }
+                exportQuietBackup()?.let { text ->
+                    tempDir.resolve("quiet.json").writeText(text)
                 }
                 tempDir.resolve("subscription").run {
                     mkdir()
@@ -150,6 +158,7 @@ object BackupManager {
             skippedConfigs = skipped,
             speakResult = prepared.speakBackup?.let { importSpeakBackup(it) },
             callDndResult = prepared.callDndBackup?.let { importCallDndBackup(it) },
+            quietResult = prepared.quietBackup?.let { importQuietBackup(it) },
         )
     }
 
@@ -241,6 +250,7 @@ object BackupManager {
                 subscriptions = subscriptions,
                 speakBackup = extraSection("speak.json"),
                 callDndBackup = extraSection("calldnd.json"),
+                quietBackup = extraSection("quiet.json"),
             )
         }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -133,10 +134,16 @@ fun AboutPage() {
                     .verticalScroll(rememberScrollState())
                     .padding(contentPadding),
         ) {
+            // Header per the 2026-12-26 template: icon about a
+            // third of the screen width, then name, version,
+            // based-on line and the carrier-quiet note with even
+            // spacing before the backup card. The page scrolls,
+            // so large fonts wrap instead of truncating.
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Spacer(modifier = Modifier.height(16.dp))
                 GkDustanLogo(
                     modifier =
                         Modifier.clickable(
@@ -146,28 +153,46 @@ fun AboutPage() {
                                     ToastUtils.show(Res.string.about_easter_egg.getSync())
                                 },
                             )
-                            .fillMaxWidth(0.40f)
+                            .fillMaxWidth(0.34f)
                             .aspectRatio(1f),
                 )
+                Spacer(modifier = Modifier.height(20.dp))
                 Column(
                     modifier =
                         Modifier.clip(MaterialTheme.shapes.extraSmall)
                             .clickable(onClick = { vm.setShowVersionInfoDialog(true) })
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(text = META.appName, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = META.appName,
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = META.versionName,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(Res.string.about_based_on),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            Res.string.about_carrier_quiet_own,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
                 }
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(28.dp))
             }
 
             AboutCard {

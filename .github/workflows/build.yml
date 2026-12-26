@@ -45,7 +45,7 @@ jobs:
       # 更新客户端只有集成测试入口（ApplicationIntegrationTest 里的
       # assertUpdateClient），整套桌面生命周期太重，不进发版门槛。
       - run: ./gradlew :gkd-app:testAndroidHostTest --tests "com.dustan.skipread.speak.LogicTest" --tests "li.gkd.app.a11y.A11yCloseDecisionTest" --tests "li.gkd.app.logging.LogPlatformTest" --tests "com.dustan.skipread.quiet.QuietTest"
-      - run: ./gradlew :gkd-app:jvmTest --tests "li.gkd.app.backup.BackupArchiveReaderTest" --tests "li.gkd.app.backup.BackupFormatTest" --tests "li.gkd.app.logging.FileLogWriterTest" --tests "li.gkd.app.logging.LogFieldsTest" --tests "li.gkd.app.storage.StartupLogsTest"
+      - run: ./gradlew :gkd-app:jvmTest --tests "li.gkd.app.backup.BackupArchiveReaderTest" --tests "li.gkd.app.backup.BackupFormatTest" --tests "li.gkd.app.backup.QuietBackupTest" --tests "li.gkd.app.logging.FileLogWriterTest" --tests "li.gkd.app.logging.LogFieldsTest" --tests "li.gkd.app.storage.StartupLogsTest"
 
       - run: ./gradlew :gkd-android:assembleGkdRelease
         env:

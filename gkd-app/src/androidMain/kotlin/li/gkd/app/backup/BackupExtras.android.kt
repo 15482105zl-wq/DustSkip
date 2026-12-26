@@ -1,5 +1,6 @@
 package li.gkd.app.backup
 
+import com.dustan.skipread.quiet.CarrierQuietController
 import com.dustan.skipread.speak.NotificationSwitch
 import com.dustan.skipread.speak.Prefs
 import com.dustan.skipread.speak.SpeakEngine
@@ -165,3 +166,23 @@ actual fun importCallDndBackup(text: String): BackupSectionResult =
     }.onFailure {
         LogUtils.d("import call dnd backup failed, skipped", it)
     }.getOrElse { BackupSectionResult.Failed }
+
+actual fun exportQuietBackup(): String? =
+    runCatching { QuietBackup.encode(CarrierQuietController.backupState()) }
+        .onFailure { LogUtils.d("export carrier quiet backup failed", it) }
+        .getOrNull()
+
+actual fun importQuietBackup(text: String): BackupSectionResult {
+    val decoded = QuietBackup.decode(text) ?: run {
+        LogUtils.d("carrier quiet backup section unreadable, skipped")
+        return BackupSectionResult.Failed
+    }
+    return runCatching {
+        val heldBack =
+            CarrierQuietController.restoreBackupState(decoded.state)
+        if (decoded.corrected || heldBack) BackupSectionResult.Partial
+        else BackupSectionResult.Restored
+    }.onFailure {
+        LogUtils.d("import carrier quiet backup failed, skipped", it)
+    }.getOrElse { BackupSectionResult.Failed }
+}
