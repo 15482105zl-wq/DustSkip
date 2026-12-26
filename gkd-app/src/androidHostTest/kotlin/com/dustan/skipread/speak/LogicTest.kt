@@ -756,6 +756,44 @@ class LogicTest {
     }
 
     @Test
+    fun announcedCallKeysExpireAndPrune() {
+        val now = 1_000_000L
+        val ttl = Logic.ANNOUNCED_CALL_TTL_MS
+        val announced = mapOf(
+            "fresh" to now - 1_000,
+            "stale" to now - ttl,
+            "gone" to now - 1_000
+        )
+        assertTrue(Logic.isCallAnnounced(announced, "fresh", now))
+        // Exactly at the TTL the key no longer blocks.
+        assertFalse(Logic.isCallAnnounced(announced, "stale", now))
+        assertFalse(Logic.isCallAnnounced(announced, "never", now))
+        // Reconnect prune: only still-active, unexpired keys stay.
+        assertEquals(
+            mapOf("fresh" to now - 1_000),
+            Logic.pruneAnnouncedCallKeys(
+                announced, setOf("fresh", "stale"), now
+            )
+        )
+        assertEquals(
+            emptyMap<String, Long>(),
+            Logic.pruneAnnouncedCallKeys(announced, emptySet(), now)
+        )
+    }
+
+    @Test
+    fun stopCurrentWhileRebuildingPopsOnlyQueueHead() {
+        val queue = ArrayDeque(listOf("first", "second", "third"))
+        assertEquals("first", Logic.popQueueHead(queue))
+        // Everything behind the head stays queued, in order.
+        assertEquals(listOf("second", "third"), queue.toList())
+        assertEquals("second", Logic.popQueueHead(queue))
+        assertEquals("third", Logic.popQueueHead(queue))
+        assertNull(Logic.popQueueHead(queue))
+        assertTrue(queue.isEmpty())
+    }
+
+    @Test
     fun themeModeResolution() {
         assertTrue(Logic.resolveDarkTheme(0, systemDark = true))
         assertFalse(Logic.resolveDarkTheme(0, systemDark = false))

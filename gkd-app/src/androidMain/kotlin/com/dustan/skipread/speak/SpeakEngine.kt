@@ -108,6 +108,10 @@ object SpeakEngine {
      */
     private var engineGeneration = 0
     private val queue = ArrayDeque<Item>()
+
+    /** Read from the shake / volume / call-poll callbacks off the
+     *  synchronized paths, hence volatile. */
+    @Volatile
     private var current: Item? = null
     private var currentUtteranceId: String? = null
 
@@ -146,7 +150,7 @@ object SpeakEngine {
                 // of speaking after it. Ringing alone leaves the
                 // queue to speakNext, which drops ordinary items and
                 // keeps a call announcement.
-                if (queue.isEmpty()) return
+                if (isQueueEmpty()) return
                 if (Logic.isAnsweredCallAudioMode(audioMode(ctx))) {
                     stopAll()
                     return
@@ -210,6 +214,11 @@ object SpeakEngine {
         if (ttsReady) speakNext()
     }
 
+    /** Queue-empty check under the same lock as speak/stop, for
+     *  the shake, volume and call-poll callbacks. */
+    @Synchronized
+    private fun isQueueEmpty(): Boolean = queue.isEmpty()
+
     /** True while an identical notification is speaking or queued. */
     @Synchronized
     fun isActiveHash(hash: Int): Boolean =
@@ -222,13 +231,14 @@ object SpeakEngine {
     @Synchronized
     fun stopCurrent() {
         if (current == null) {
-            // Engine is rebuilding between utterances; the circle
-            // still shows "停下", so honour it by dropping the queue
-            // and shutting the half-built engine down.
-            val queued = queue.toList()
-            queue.clear()
-            queued.forEach { it.onResult(Outcome.STOPPED) }
-            shutdownEngineIfIdle()
+            // Engine is rebuilding between utterances; nothing is
+            // speaking yet, so stop only the item that would speak
+            // next (the queue head) and leave the rest queued --
+            // one tap / volume press / shake stops one item, the
+            // same as while speaking. An emptied queue shuts the
+            // half-built engine down.
+            Logic.popQueueHead(queue)?.onResult(Outcome.STOPPED)
+            if (queue.isEmpty()) shutdownEngineIfIdle()
             return
         }
         finishCurrent(Outcome.STOPPED, stopEngine = true)
@@ -830,8 +840,8 @@ object SpeakEngine {
         override fun onSensorChanged(event: SensorEvent) {
             val ctx = appContext ?: return
             // Also while the engine rebuilds between utterances:
-            // shake still drops the queue.
-            if ((current == null && queue.isEmpty()) || !Prefs.shakeStop(ctx)) return
+            // shake still stops the next queued item.
+            if ((current == null && isQueueEmpty()) || !Prefs.shakeStop(ctx)) return
             // Grace period: picking the phone up as the utterance
             // starts must not stop it instantly.
             if (current != null &&
@@ -878,9 +888,9 @@ object SpeakEngine {
         val observer = object : ContentObserver(mainHandler) {
             override fun onChange(selfChange: Boolean) {
                 val context = appContext ?: return
-                // Also while rebuilding: a volume press drops the
-                // queue instead of letting it speak after.
-                if ((current == null && queue.isEmpty()) ||
+                // Also while rebuilding: a volume press stops the
+                // next queued item instead of letting it speak.
+                if ((current == null && isQueueEmpty()) ||
                     !Prefs.volumeStop(context)
                 ) {
                     return

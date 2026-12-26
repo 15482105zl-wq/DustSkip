@@ -34,7 +34,9 @@ class BootReceiver : BroadcastReceiver() {
             } catch (e: Exception) {
                 // Notification access may not be granted yet; nothing to do.
             }
-            NotificationSwitch.refresh(context)
+            // Restoring the switch notification must never break
+            // the boot / update path.
+            runCatching { NotificationSwitch.refresh(context) }
         }
     }
 }
@@ -99,6 +101,10 @@ object NotificationSwitch {
         }
     }
 
+    /** Channel setup runs once per process, not on every build. */
+    @Volatile
+    private var channelReady = false
+
     /** Build the switch notification (also creates the channel and
      *  deletes the old lowest-importance one). Null on failure. */
     fun buildNotification(context: Context): android.app.Notification? {
@@ -106,19 +112,24 @@ object NotificationSwitch {
             val manager =
                 context.getSystemService(NotificationManager::class.java)
                     ?: return null
-            // Low importance: shown in the shade, no sound, no
-            // vibration, no heads-up. Lock screen shows nothing.
-            val channel = NotificationChannel(
-                CHANNEL_ID, "通知栏开关", NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+            if (!channelReady) {
+                // Low importance: shown in the shade, no sound, no
+                // vibration, no heads-up. Lock screen shows nothing.
+                val channel = NotificationChannel(
+                    CHANNEL_ID, "通知栏开关", NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+                }
+                manager.createNotificationChannel(channel)
+                // The 1.0.9 plain-notification channel is gone for good.
+                if (manager.getNotificationChannel(OLD_CHANNEL_ID) != null) {
+                    manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+                }
+                channelReady = true
             }
-            manager.createNotificationChannel(channel)
-            // The 1.0.9 plain-notification channel is gone for good.
-            manager.deleteNotificationChannel(OLD_CHANNEL_ID)
 
             val (content, button) =
                 Logic.notificationSwitchText(Prefs.masterEnabled(context))

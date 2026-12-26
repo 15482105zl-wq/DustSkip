@@ -66,9 +66,13 @@ object Prefs {
         prefs(context).getStringSet("selected_apps", emptySet()) ?: emptySet()
 
     fun setAppSelected(context: Context, packageName: String, selected: Boolean) {
-        val current = selectedApps(context).toMutableSet()
-        if (selected) current += packageName else current -= packageName
-        prefs(context).edit().putStringSet("selected_apps", current).apply()
+        // Read-modify-write under the same lock as history/dedupe,
+        // so quick successive toggles cannot lose each other.
+        synchronized(lock) {
+            val current = selectedApps(context).toMutableSet()
+            if (selected) current += packageName else current -= packageName
+            prefs(context).edit().putStringSet("selected_apps", current).apply()
+        }
     }
 
     fun setSelectedApps(context: Context, packages: Set<String>) {

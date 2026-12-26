@@ -501,6 +501,51 @@ object Logic {
     fun isNewerVersion(remote: String, current: String): Boolean =
         compareVersions(remote, current) > 0
 
+    // ---- Announced incoming calls ----
+
+    /** An announced call key blocks re-announcing for this long;
+     *  after that, a missed onNotificationRemoved cannot silence
+     *  a later call that reuses the key. */
+    const val ANNOUNCED_CALL_TTL_MS = 2L * 60 * 1000
+
+    /** True when [key] was announced recently enough to still
+     *  count as the same incoming call. */
+    fun isCallAnnounced(
+        announcedAt: Map<String, Long>,
+        key: String,
+        now: Long,
+        ttlMs: Long = ANNOUNCED_CALL_TTL_MS
+    ): Boolean {
+        val at = announcedAt[key] ?: return false
+        return now - at in 0 until ttlMs
+    }
+
+    /**
+     * Keep only announced keys that are still active notifications
+     * and not expired. Run when the listener (re)connects, so keys
+     * from calls that ended while disconnected are forgotten.
+     */
+    fun pruneAnnouncedCallKeys(
+        announcedAt: Map<String, Long>,
+        activeKeys: Set<String>,
+        now: Long,
+        ttlMs: Long = ANNOUNCED_CALL_TTL_MS
+    ): Map<String, Long> = announcedAt.filter { (key, at) ->
+        key in activeKeys && now - at in 0 until ttlMs
+    }
+
+    // ---- Stopping speech ----
+
+    /**
+     * Pop only the queue head (the item that would speak next),
+     * leaving everything queued behind it untouched. Used when
+     * stopping while the engine is rebuilding and nothing is
+     * current yet: one tap / volume press / shake stops one item,
+     * never the whole queue.
+     */
+    fun <T> popQueueHead(queue: ArrayDeque<T>): T? =
+        if (queue.isEmpty()) null else queue.removeFirst()
+
     /** Inputs for one notification decision. */
     data class Input(
         val masterEnabled: Boolean,
