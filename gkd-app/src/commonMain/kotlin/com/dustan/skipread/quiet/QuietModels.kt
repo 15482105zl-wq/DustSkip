@@ -89,7 +89,8 @@ data class CommandResult(
          *  `SecurityException: ...`. */
         val EXCEPTION_CLASS_LINE = Regex(
             "^([A-Za-z_$][A-Za-z0-9_$]*\\.)*" +
-                "[A-Za-z_$][A-Za-z0-9_$]*(Exception|Error)\\b",
+                "([A-Za-z_$][A-Za-z0-9_$]*(Exception|Error)" +
+                "|Exception|Error)\\b",
         )
     }
 
