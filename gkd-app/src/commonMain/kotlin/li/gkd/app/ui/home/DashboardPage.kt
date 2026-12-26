@@ -443,6 +443,7 @@ fun dashboardPage(
                                         } else {
                                             0L
                                         },
+                                        store.lastSubsUpdateSuccessAt,
                                     ),
                                 subscriptionFailed =
                                     subsUpdateCanRetry(subsUpdateState),
@@ -1204,6 +1205,7 @@ private fun subsUpdatePart(
     heroSubRaw: li.gkd.app.subscription.RawSubscription?,
     updateState: SubscriptionRepository.UpdateState,
     lastSuccessAt: Long,
+    persistedSuccessAt: Long,
 ): String? {
     // 快照缺失时不显示裸 id：667 有固定名可以显示，其余订阅等快照回来再显示。
     if (heroSubItem == null || (heroSubItem.id != 667L && heroSubRaw == null)) {
@@ -1218,12 +1220,15 @@ private fun subsUpdatePart(
         SubscriptionRepository.UpdateStatus.Failure ->
             stringResource(Res.string.home_subs_failed, shortName)
         else -> {
+            // Memory first, then the persisted last-success time
+            // (reopening the app still shows the last successful
+            // check), then the subscription's mtime.
             val atMillis =
-                when {
-                    lastSuccessAt > 0L -> lastSuccessAt
-                    updateState.atMillis > 0L -> updateState.atMillis
-                    else -> heroSubItem.mtime
-                }
+                li.gkd.app.subscription.subscriptionDisplayMillis(
+                    lastSuccessAt,
+                    persistedSuccessAt,
+                    heroSubItem.mtime,
+                )
             val zone = ZoneId.systemDefault()
             val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
             val timeText =

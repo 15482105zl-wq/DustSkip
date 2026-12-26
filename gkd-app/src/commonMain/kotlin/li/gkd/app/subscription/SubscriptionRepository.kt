@@ -98,6 +98,21 @@ object SubscriptionRepository {
     suspend fun existingUpdateUrls(): Set<String> =
         Db.subsItemDao.queryAll().mapNotNullTo(mutableSetOf()) { it.updateUrl }
 
+    /**
+     * Fallback failure for the aggregate update-result dialog,
+     * restricted to currently enabled, non-local subscriptions.
+     */
+    suspend fun fallbackFailureState(): UpdateState? {
+        val enabledIds =
+            Db.subsItemDao.queryAll()
+                .filter { it.enable }
+                .mapTo(mutableSetOf()) { it.id }
+        return subscriptionFallbackFailureState(
+            updateStates.value,
+            enabledIds,
+        )
+    }
+
     suspend fun initialize(defaults: SubscriptionDefaults) =
         withContext(Dispatchers.IO) {
             // 首次安装时订阅表是空的：先记下来，后面只在首次安装种内置 667。

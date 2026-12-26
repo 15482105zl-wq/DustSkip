@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import li.gkd.app.resources.*
 import li.gkd.app.subscription.SubscriptionRepository
+import kotlinx.coroutines.CancellationException
 import li.gkd.app.subscription.SubscriptionResult
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -92,8 +93,15 @@ suspend fun DialogRequests.showSubscriptionUpdateResult(
         } else {
             val aggregate = SubscriptionRepository.updateState.value
             if (aggregate.failure == SubscriptionRepository.UpdateFailure.None) {
-                SubscriptionRepository.updateStates.value.values.firstOrNull {
-                    it.failure != SubscriptionRepository.UpdateFailure.None
+                // Fallback only among enabled, non-local
+                // subscriptions: a disabled or local one's stale
+                // failure is not this refresh's result.
+                try {
+                    SubscriptionRepository.fallbackFailureState()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
                 } ?: aggregate
             } else {
                 aggregate

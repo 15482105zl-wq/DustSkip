@@ -12,6 +12,42 @@ import li.gkd.app.util.JsonUtils
 
 class AccessibilitySettingRecordTest {
     @Test
+    fun lastWriterPrefersCurrentUserThenUserZeroThenFirst() {
+        fun record(userId: Int, source: String) =
+            AccessibilitySettingRecord(
+                1, 2, "a11y-destroyed", userId,
+                "enabled_accessibility_services", "value", source,
+            )
+        val records = listOf(
+            record(0, "com.android.settings"),
+            record(10, "com.example.safecenter"),
+            AccessibilitySettingRecord(
+                1, 2, "a11y-destroyed", 10,
+                "accessibility_enabled", "0", "com.example.other",
+            ),
+        )
+        // Current process user wins over user 0.
+        assertEquals(
+            "com.example.safecenter",
+            selectEnabledAccessibilityLastWriter(records, 10),
+        )
+        // No record for the current user: user 0 is next.
+        assertEquals(
+            "com.android.settings",
+            selectEnabledAccessibilityLastWriter(records, 11),
+        )
+        // Neither current user nor user 0: first match.
+        assertEquals(
+            "com.example.safecenter",
+            selectEnabledAccessibilityLastWriter(
+                listOf(record(10, "com.example.safecenter")),
+                11,
+            ),
+        )
+        assertNull(selectEnabledAccessibilityLastWriter(emptyList(), 0))
+    }
+
+    @Test
     fun compactRecordsOmitNullFieldsEvenInsideFullDiagnosticJson() {
         val baseline =
             AccessibilitySettingRecord(1, 2, "baseline", 0, "accessibility_enabled", "1", "android")

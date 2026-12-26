@@ -47,11 +47,17 @@ class SpeakService : NotificationListenerService() {
         runCatching {
             val activeKeys = activeNotifications
                 ?.map { it.key }?.toSet() ?: emptySet()
-            val pruned = Logic.pruneAnnouncedCallKeys(
-                announcedCallKeys, activeKeys, System.currentTimeMillis()
-            )
-            announcedCallKeys.clear()
-            announcedCallKeys.putAll(pruned)
+            // Prune-and-replace under the same lock as every other
+            // announcedCallKeys access, so a notification posted or
+            // removed concurrently cannot be lost or resurrected.
+            synchronized(announcedCallKeys) {
+                val pruned = Logic.pruneAnnouncedCallKeys(
+                    announcedCallKeys, activeKeys,
+                    System.currentTimeMillis()
+                )
+                announcedCallKeys.clear()
+                announcedCallKeys.putAll(pruned)
+            }
         }
         _isRunning.value = true
         // Own housekeeping, isolated: legacy checked-apps import and
@@ -113,7 +119,7 @@ class SpeakService : NotificationListenerService() {
         isConnected = false
         // Nothing announced before the disconnect may block a call
         // after the rebind.
-        announcedCallKeys.clear()
+        synchronized(announcedCallKeys) { announcedCallKeys.clear() }
         _isRunning.value = false
         // The system or a vendor ROM dropped the binding. Ask for a
         // rebind instead of sitting silently "enabled" but deaf;
@@ -157,11 +163,14 @@ class SpeakService : NotificationListenerService() {
         // and those updates must not announce again. The key is
         // remembered once an announcement is accepted and forgotten
         // when the notification goes away.
-        if (isCallNotification &&
-            Logic.isCallAnnounced(
-                announcedCallKeys, sbn.key, System.currentTimeMillis()
-            )
-        ) return
+        val alreadyAnnounced = isCallNotification &&
+            synchronized(announcedCallKeys) {
+                Logic.isCallAnnounced(
+                    announcedCallKeys, sbn.key,
+                    System.currentTimeMillis()
+                )
+            }
+        if (alreadyAnnounced) return
 
         val appLabel = appLabel(packageName)
         val (title, body) = extractText(notification)
@@ -258,7 +267,9 @@ class SpeakService : NotificationListenerService() {
 
         val speech = if (isCallNotification) {
             // Announce who is calling, once, whatever the read mode.
-            announcedCallKeys[sbn.key] = System.currentTimeMillis()
+            synchronized(announcedCallKeys) {
+                announcedCallKeys[sbn.key] = System.currentTimeMillis()
+            }
             Logic.composeCallSpeech(appLabel, title, body)
         } else {
             Logic.composeSpeech(
@@ -391,7 +402,11 @@ class SpeakService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         // The call is over (answered, rejected or missed); a later
         // call reusing this key may announce again.
-        if (sbn != null) announcedCallKeys.remove(sbn.key)
+        if (sbn != null) {
+            synchronized(announcedCallKeys) {
+                announcedCallKeys.remove(sbn.key)
+            }
+        }
     }
 
     companion object {

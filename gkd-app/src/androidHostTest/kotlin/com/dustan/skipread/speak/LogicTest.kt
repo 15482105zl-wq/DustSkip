@@ -762,17 +762,22 @@ class LogicTest {
         val announced = mapOf(
             "fresh" to now - 1_000,
             "stale" to now - ttl,
-            "gone" to now - 1_000
+            "gone" to now - 1_000,
+            // Clock moved backwards after announcing: a timestamp
+            // in the future must not block announcements.
+            "future" to now + 1_000
         )
         assertTrue(Logic.isCallAnnounced(announced, "fresh", now))
         // Exactly at the TTL the key no longer blocks.
         assertFalse(Logic.isCallAnnounced(announced, "stale", now))
         assertFalse(Logic.isCallAnnounced(announced, "never", now))
-        // Reconnect prune: only still-active, unexpired keys stay.
+        assertFalse(Logic.isCallAnnounced(announced, "future", now))
+        // Reconnect prune: only still-active, unexpired keys stay;
+        // the future-dated key is dropped even while still active.
         assertEquals(
             mapOf("fresh" to now - 1_000),
             Logic.pruneAnnouncedCallKeys(
-                announced, setOf("fresh", "stale"), now
+                announced, setOf("fresh", "stale", "future"), now
             )
         )
         assertEquals(

@@ -35,6 +35,25 @@ class AccessibilitySettingChanges {
     }
 }
 
+/**
+ * Who last wrote enabled_accessibility_services, for deciding
+ * whether the accessibility service was closed externally.
+ * Prefer the current process's user, then user 0, then the
+ * first matching record.
+ */
+fun selectEnabledAccessibilityLastWriter(
+    records: List<AccessibilitySettingRecord>,
+    currentUserId: Int,
+): String? {
+    val matches =
+        records.filter { it.name == "enabled_accessibility_services" }
+    return (
+        matches.firstOrNull { it.userId == currentUserId }
+            ?: matches.firstOrNull { it.userId == 0 }
+            ?: matches.firstOrNull()
+        )?.sourcePackage
+}
+
 /** Parse only the two secure settings, retaining user context and source attribution. */
 fun parseAccessibilitySettingsDump(
     lines: Sequence<String>,

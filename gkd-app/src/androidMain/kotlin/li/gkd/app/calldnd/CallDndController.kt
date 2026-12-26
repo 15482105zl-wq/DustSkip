@@ -145,10 +145,13 @@ object CallDndController {
         } else if (
             persisted.state == CallDndFeatureState.On &&
                 exactAlarmGranted() &&
-                lastAlarmExact == false
+                lastAlarmExact != true
         ) {
-            // Permission granted after the inexact fallback was scheduled:
-            // replace it with an exact alarm.
+            // Permission granted after the inexact fallback was
+            // scheduled, or the process restarted and no alarm has
+            // been scheduled in it yet (lastAlarmExact == null):
+            // (re)schedule, which upgrades to an exact alarm.
+            // Scheduling again is idempotent.
             scheduleAlarm()
         }
     }

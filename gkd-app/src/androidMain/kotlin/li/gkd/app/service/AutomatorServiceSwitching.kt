@@ -22,6 +22,7 @@ import li.gkd.app.matching.input.systemRecentCn
 import li.gkd.app.matching.input.topTaskAppId
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.priv.AutomationService
+import li.gkd.app.priv.currentUserId
 import li.gkd.app.priv.privilegeContextFlow
 import li.gkd.app.priv.recoverPrivilegeContext
 import li.gkd.app.priv.requestPrivilegeRecovery
@@ -184,8 +185,10 @@ private fun readEnabledA11yLastWriter(): String? {
                 "a11y-destroyed",
             )
         }
-    val matches = records.filter { it.name == "enabled_accessibility_services" }
-    return (matches.firstOrNull { it.userId == 0 } ?: matches.firstOrNull())?.sourcePackage
+    // Prefer this process's own user (multi-user / work profile),
+    // then user 0, then whatever record came first.
+    return li.gkd.app.matching.diagnostics
+        .selectEnabledAccessibilityLastWriter(records, currentUserId)
 }
 
 private fun onA11yKilledBySystem(sourcePackage: String?) {
@@ -246,6 +249,10 @@ fun onA11yDestroyedCheckExternal() {
                 null
             }
         withContext(Dispatchers.Main) {
+            // Reconnected while the dump was being read: this
+            // destroy is already superseded, do not treat it as
+            // the system closing the service.
+            if (A11yService.isRunning.value) return@withContext
             val now = System.currentTimeMillis()
             when (
                 decideA11yClose(

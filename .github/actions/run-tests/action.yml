@@ -15,4 +15,4 @@ runs:
     - shell: bash
       run: ./gradlew :gkd-app:testAndroidHostTest --tests "com.dustan.skipread.speak.LogicTest" --tests "li.gkd.app.a11y.A11yCloseDecisionTest" --tests "li.gkd.app.logging.LogPlatformTest" --tests "com.dustan.skipread.quiet.QuietTest"
     - shell: bash
-      run: ./gradlew :gkd-app:jvmTest --tests "li.gkd.app.backup.BackupArchiveReaderTest" --tests "li.gkd.app.backup.BackupFormatTest" --tests "li.gkd.app.backup.QuietBackupTest" --tests "li.gkd.app.logging.FileLogWriterTest" --tests "li.gkd.app.logging.LogFieldsTest" --tests "li.gkd.app.storage.StartupLogsTest" --tests "li.gkd.app.network.UpdateClientFetchLatestTest"
+      run: ./gradlew :gkd-app:jvmTest --tests "li.gkd.app.backup.BackupArchiveReaderTest" --tests "li.gkd.app.backup.BackupFormatTest" --tests "li.gkd.app.backup.QuietBackupTest" --tests "li.gkd.app.logging.FileLogWriterTest" --tests "li.gkd.app.logging.LogFieldsTest" --tests "li.gkd.app.storage.StartupLogsTest" --tests "li.gkd.app.network.UpdateClientFetchLatestTest" --tests "li.gkd.app.subscription.SubscriptionUpdateLogicTest" --tests "li.gkd.app.matching.diagnostics.AccessibilitySettingRecordTest"

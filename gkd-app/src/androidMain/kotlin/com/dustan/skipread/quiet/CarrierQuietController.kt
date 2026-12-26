@@ -130,19 +130,29 @@ object CarrierQuietController {
      * real granted permissions. A restored switch that is on
      * re-runs the silence through the same merged auto re-run path
      * as a Shizuku start; a switch restored off executes nothing.
+     *
+     * The state writes run inside the operation mutex, strictly
+     * serialized with a turn-off restore already in flight: the
+     * switch is written first, then the snapshot is refreshed.
+     * This returns before the writes land; callers must not rely
+     * on the restored state being visible synchronously (the
+     * backup result reported to the user is unchanged).
      */
     fun restoreBackupState(state: QuietBackup.State) {
-        setEnabled(state.enabled)
-        if (state.enabled) {
-            // A restored on-switch supersedes an unfinished
-            // restore on this phone.
-            setRestoreIncomplete(false)
-            // The user had this on where the backup was made; do
-            // not make them pass the first-time confirmation again.
-            prefs.edit().putBoolean(KEY_FIRST_CONFIRM, true).commit()
-            scope.launch {
-                runCatching {
-                    mutex.withLock {
+        scope.launch {
+            runCatching {
+                mutex.withLock {
+                    setEnabled(state.enabled)
+                    if (state.enabled) {
+                        // A restored on-switch supersedes an
+                        // unfinished restore on this phone.
+                        setRestoreIncomplete(false)
+                        // The user had this on where the backup
+                        // was made; do not make them pass the
+                        // first-time confirmation again.
+                        prefs.edit()
+                            .putBoolean(KEY_FIRST_CONFIRM, true)
+                            .commit()
                         refreshInstalledLocked()
                         if (!supported() ||
                             !snapshot.value.anyExecutableInstalled ||
@@ -156,15 +166,16 @@ object CarrierQuietController {
                             setAttention(true)
                             refreshInstalledLocked(keepReport = true)
                         }
+                    } else {
+                        // Restored off executes nothing. An
+                        // unfinished restore on this phone stays
+                        // unfinished, so its records and the
+                        // 再次关闭恢复 entry survive the restore.
+                        refreshInstalledLocked()
                     }
                 }
-                requestAutoRerun()
             }
-        } else {
-            // Restored off executes nothing. An unfinished restore
-            // on this phone stays unfinished, so its records and
-            // the 再次关闭恢复 entry survive the backup restore.
-            refreshInstalled()
+            if (state.enabled) requestAutoRerun()
         }
     }
 
