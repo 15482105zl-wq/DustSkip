@@ -82,3 +82,20 @@ fun subscriptionTimeIsToday(
     java.time.Instant.ofEpochMilli(atMillis).atZone(zone).toLocalDate() ==
         java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
 
+
+/**
+ * Compact card time: today shows the clock only ("15:41"), another
+ * day carries the date ("12-26 07:28"), so the subscription card's
+ * update and check times fit on one line without wrapping.
+ */
+fun subscriptionCompactDayTime(
+    atMillis: Long,
+    nowMillis: Long,
+    zone: java.time.ZoneId,
+): String {
+    val dateTime = java.time.Instant.ofEpochMilli(atMillis).atZone(zone)
+    val pattern =
+        if (subscriptionTimeIsToday(atMillis, nowMillis, zone)) "HH:mm"
+        else "MM-dd HH:mm"
+    return dateTime.format(java.time.format.DateTimeFormatter.ofPattern(pattern))
+}

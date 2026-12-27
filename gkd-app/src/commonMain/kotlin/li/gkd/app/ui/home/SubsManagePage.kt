@@ -70,7 +70,7 @@ import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.subscription.matchesSearch
 import li.gkd.app.subscription.subscriptionCardCheckedMillis
-import li.gkd.app.subscription.subscriptionTimeIsToday
+import li.gkd.app.subscription.subscriptionCompactDayTime
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAppBarTextField
@@ -853,10 +853,10 @@ private fun SubsRow(
                             color =
                                 if (subsFailed) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 1,
                             autoSize =
                                 TextAutoSize.StepBased(
-                                    minFontSize = 11.sp,
+                                    minFontSize = 9.sp,
                                     maxFontSize = 14.sp,
                                 ),
                             modifier =
@@ -953,9 +953,10 @@ private fun SubsRow(
 }
 
 /**
- * 订阅卡底部两个时间：更新时间是这版规则的获得时间（mtime，拿到
- * 新版才变），检查时间是上次查有没有新版成功的时间，没查过只写
- * 更新时间。例：12-26 07:28 更新 · 今天 12:48 已检查。
+ * 订阅卡底部两个时间一行缩短：更新时间是这版规则的获得时间
+ * （mtime，拿到新版才变），检查时间是上次查有没有新版成功的
+ * 时间，没查过只写更新时间。今天只写时刻，跨天带日期。
+ * 例：v671 · 12-26 07:28更新 · 15:41已检查。
  */
 @Composable
 fun subsCardTimesText(
@@ -974,20 +975,13 @@ fun subsCardTimesText(
         stringResource(Res.string.subs_card_checked_at, subsDayTimeText(checkedAt))
 }
 
-/** 今天写“今天 12:48”，跨天带日期“12-26 07:28”。 */
-@Composable
-fun subsDayTimeText(atMillis: Long): String {
-    val zone = ZoneId.systemDefault()
-    val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
-    return if (subscriptionTimeIsToday(atMillis, System.currentTimeMillis(), zone)) {
-        stringResource(
-            Res.string.subs_time_today,
-            dateTime.format(DateTimeFormatter.ofPattern("HH:mm")),
-        )
-    } else {
-        dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-    }
-}
+/** 今天只写时刻“15:41”，跨天带日期“12-26 07:28”，一行放下。 */
+fun subsDayTimeText(atMillis: Long): String =
+    subscriptionCompactDayTime(
+        atMillis,
+        System.currentTimeMillis(),
+        ZoneId.systemDefault(),
+    )
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
 @Composable

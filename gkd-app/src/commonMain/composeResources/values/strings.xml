@@ -957,7 +957,7 @@
     <string name="subs_updated_today">Updated today</string>
     <string name="subs_use">Use</string>
     <string name="subs_updated_on">Updated %1$s</string>
-    <string name="subs_version_update">Version %1$s · %2$s</string>
+    <string name="subs_version_update">%1$s · %2$s</string>
     <string name="subscription_add">Add subscription</string>
     <string name="subscription_add_dialog_open">Open add subscription dialog</string>
     <string name="subscription_add_success">Subscription added</string>
@@ -1705,7 +1705,6 @@
     <string name="home_subs_checked_at">%1$s · checked %2$s</string>
     <string name="subs_card_updated_at">updated %1$s</string>
     <string name="subs_card_checked_at">checked %1$s</string>
-    <string name="subs_time_today">today %1$s</string>
     <string name="subs_apps_intro">Apps below can be configured manually</string>
     <string name="speak_legacy_import_failed">Apps checked in the old version could not be imported; please select them again</string>
     <string name="keepalive_guide_title">Keep-alive guide</string>

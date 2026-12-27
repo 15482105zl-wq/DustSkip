@@ -957,7 +957,7 @@
     <string name="subs_updated_today">今天已更新</string>
     <string name="subs_use">使用</string>
     <string name="subs_updated_on">更新于 %1$s</string>
-    <string name="subs_version_update">版本 %1$s · %2$s</string>
+    <string name="subs_version_update">%1$s · %2$s</string>
     <string name="subscription_add">添加订阅</string>
     <string name="subscription_add_dialog_open">打开添加订阅弹窗</string>
     <string name="subscription_add_success">成功添加订阅</string>
@@ -1697,9 +1697,8 @@
     <string name="subs_checked_latest_version">已检查 · 已是最新 v%1$s</string>
     <string name="subs_last_checked">上次检查成功 %1$s</string>
     <string name="home_subs_checked_at">%1$s · %2$s 已检查</string>
-    <string name="subs_card_updated_at">%1$s 更新</string>
-    <string name="subs_card_checked_at">%1$s 已检查</string>
-    <string name="subs_time_today">今天 %1$s</string>
+    <string name="subs_card_updated_at">%1$s更新</string>
+    <string name="subs_card_checked_at">%1$s已检查</string>
     <string name="subs_apps_intro">以下应用可手动配置规则</string>
     <string name="speak_legacy_import_failed">旧版勾选的应用没能导入，请重新勾选要朗读的应用</string>
     <string name="keepalive_guide_title">保活引导</string>

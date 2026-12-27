@@ -167,4 +167,32 @@ class SubscriptionUpdateLogicTest {
         assertEquals(false, subscriptionTimeIsToday(millis(26, 23, 59), now, zone))
         assertEquals(false, subscriptionTimeIsToday(millis(26, 7, 28), now, zone))
     }
+
+    @Test
+    fun compactDayTimeTodayClockOnlyOtherDayWithDate() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        fun millis(day: Int, hour: Int, minute: Int): Long =
+            java.time.ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone)
+                .toInstant()
+                .toEpochMilli()
+        val now = millis(27, 15, 44)
+        // Checked today: clock only, so the card line stays one line.
+        assertEquals(
+            "15:41",
+            subscriptionCompactDayTime(millis(27, 15, 41), now, zone),
+        )
+        assertEquals(
+            "00:01",
+            subscriptionCompactDayTime(millis(27, 0, 1), now, zone),
+        )
+        // Updated on another day: the date stays.
+        assertEquals(
+            "12-26 07:28",
+            subscriptionCompactDayTime(millis(26, 7, 28), now, zone),
+        )
+        assertEquals(
+            "12-25 13:19",
+            subscriptionCompactDayTime(millis(25, 13, 19), now, zone),
+        )
+    }
 }
