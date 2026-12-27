@@ -36,3 +36,49 @@ fun subscriptionDisplayMillis(
         persistedSuccessAt > 0L -> persistedSuccessAt
         else -> mtime
     }
+/**
+ * Which check time one subscription card may show next to its update
+ * time, or null to show the update time only. The card's own
+ * in-memory success wins. The persisted last-success time is a
+ * single global value written only when an enabled subscription was
+ * checked successfully, so after a restart it may only stand in for
+ * the enabled subscription's card, never for every card. A failed
+ * check shows the failure, not an older check time.
+ */
+fun subscriptionCardCheckedMillis(
+    state: SubscriptionRepository.UpdateState,
+    persistedSuccessAt: Long,
+    isEnabled: Boolean,
+): Long? =
+    when {
+        state.status == SubscriptionRepository.UpdateStatus.Failure -> null
+        state.status == SubscriptionRepository.UpdateStatus.Success &&
+            state.atMillis > 0L -> state.atMillis
+        isEnabled && persistedSuccessAt > 0L -> persistedSuccessAt
+        else -> null
+    }
+
+/**
+ * Whether the home subscription line's time is an update time (word
+ * it as updated) rather than a check time (word it as checked). A
+ * synced success is an update; with no check on record at all the
+ * line falls back to the subscription's modification time, which is
+ * when this version was obtained, so it is an update time too.
+ */
+fun subscriptionHomeTimeIsUpdateTime(
+    state: SubscriptionRepository.UpdateState,
+    memorySuccessAt: Long,
+    persistedSuccessAt: Long,
+): Boolean =
+    (state.status == SubscriptionRepository.UpdateStatus.Success && state.synced) ||
+        (memorySuccessAt <= 0L && persistedSuccessAt <= 0L)
+
+/** Whether two instants fall on the same local day in [zone]. */
+fun subscriptionTimeIsToday(
+    atMillis: Long,
+    nowMillis: Long,
+    zone: java.time.ZoneId,
+): Boolean =
+    java.time.Instant.ofEpochMilli(atMillis).atZone(zone).toLocalDate() ==
+        java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+

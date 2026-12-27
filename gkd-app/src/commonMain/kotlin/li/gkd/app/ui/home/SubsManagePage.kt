@@ -69,6 +69,8 @@ import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
 import li.gkd.app.subscription.matchesSearch
+import li.gkd.app.subscription.subscriptionCardCheckedMillis
+import li.gkd.app.subscription.subscriptionTimeIsToday
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkAppBarTextField
@@ -510,7 +512,7 @@ fun subsManagePage(
                                     updateState =
                                         subsUpdateStates[item.id]
                                             ?: SubscriptionRepository.UpdateState(),
-                                    lastSuccessAt = 0L,
+                                    persistedSuccessAt = store.lastSubsUpdateSuccessAt,
                                     onSelect = { mainVm.subsSheet.show(item.id) },
                                     onRefresh = { refreshSub(item.id) },
                                     onToggleUse = { enabled -> toggleUse(item, enabled) },
@@ -755,7 +757,7 @@ private fun SubsRow(
     selected: Boolean,
     refreshing: Boolean,
     updateState: SubscriptionRepository.UpdateState,
-    lastSuccessAt: Long,
+    persistedSuccessAt: Long,
     onSelect: () -> Unit,
     onRefresh: () -> Unit,
     onToggleUse: (Boolean) -> Unit,
@@ -839,9 +841,10 @@ private fun SubsRow(
                                             Res.string.version_prefixed,
                                             raw.version.toString(),
                                         ),
-                                        subsUpdatedShortText(
+                                        subsCardTimesText(
                                             updateState,
-                                            lastSuccessAt,
+                                            persistedSuccessAt,
+                                            item.enable,
                                             item.mtime,
                                         ),
                                     )
@@ -850,8 +853,7 @@ private fun SubsRow(
                             color =
                                 if (subsFailed) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
                             autoSize =
                                 TextAutoSize.StepBased(
                                     minFontSize = 11.sp,
@@ -951,54 +953,40 @@ private fun SubsRow(
 }
 
 /**
- * 订阅卡底部短写法：刚更新写“已更新 刚刚”，否则“已更新 16:25”
- * （跨天带日期），保证“版本 v668 · 已更新 刚刚”一行完整显示。
+ * 订阅卡底部两个时间：更新时间是这版规则的获得时间（mtime，拿到
+ * 新版才变），检查时间是上次查有没有新版成功的时间，没查过只写
+ * 更新时间。例：12-26 07:28 更新 · 今天 12:48 已检查。
  */
 @Composable
-fun subsUpdatedShortText(
+fun subsCardTimesText(
     state: SubscriptionRepository.UpdateState,
-    lastSuccessAt: Long,
+    persistedSuccessAt: Long,
+    isEnabled: Boolean,
     mtime: Long,
 ): String {
-    // Per-subscription state only: another subscription's success time
-    // must not make this row look freshly updated. With no state yet
-    // (fresh start) mtime is when this version was obtained.
-    val atMillis =
-        when {
-            state.atMillis > 0L -> state.atMillis
-            lastSuccessAt > 0L && state.status ==
-                SubscriptionRepository.UpdateStatus.Success -> lastSuccessAt
-            else -> mtime
-        }
-    if (
-        state.status == SubscriptionRepository.UpdateStatus.Success &&
-            System.currentTimeMillis() - state.atMillis < 5 * 60 * 1000L
-    ) {
-        return stringResource(
-            if (state.synced) Res.string.subs_updated_just_now
-            else Res.string.subs_connected_just_now,
-        )
-    }
+    val updatedText =
+        stringResource(Res.string.subs_card_updated_at, subsDayTimeText(mtime))
+    val checkedAt =
+        subscriptionCardCheckedMillis(state, persistedSuccessAt, isEnabled)
+            ?: return updatedText
+    return updatedText +
+        " · " +
+        stringResource(Res.string.subs_card_checked_at, subsDayTimeText(checkedAt))
+}
+
+/** 今天写“今天 12:48”，跨天带日期“12-26 07:28”。 */
+@Composable
+fun subsDayTimeText(atMillis: Long): String {
     val zone = ZoneId.systemDefault()
     val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
-    val timeText =
-        if (dateTime.toLocalDate() == LocalDate.now(zone)) {
-            dateTime.format(DateTimeFormatter.ofPattern("HH:mm"))
-        } else {
-            dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-        }
-    // 没同步到新版时这里是连接时间，不写“已更新”；还没有本条状态时
-    // 显示的是这版规则的获得时间，按“已更新”写才对得上。
-    return stringResource(
-        if (
-            state.status != SubscriptionRepository.UpdateStatus.Success || state.synced
-        ) {
-            Res.string.subs_updated_at_short
-        } else {
-            Res.string.subs_connected_at_short
-        },
-        timeText,
-    )
+    return if (subscriptionTimeIsToday(atMillis, System.currentTimeMillis(), zone)) {
+        stringResource(
+            Res.string.subs_time_today,
+            dateTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+        )
+    } else {
+        dateTime.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+    }
 }
 
 /** 订阅的更新时间：是今天就写“今天已更新”，否则写真实日期。不写死任何订阅号。 */
@@ -1047,9 +1035,9 @@ fun subsLastSuccessText(atMillis: Long): String {
     return stringResource(Res.string.subs_last_success, text)
 }
 
-/** Clock/date wording for the last successful connection (no new version synced). */
+/** Clock/date wording for the last successful check (no new version synced). */
 @Composable
-fun subsLastConnectedText(atMillis: Long): String {
+fun subsLastCheckedText(atMillis: Long): String {
     val zone = ZoneId.systemDefault()
     val dateTime = Instant.ofEpochMilli(atMillis).atZone(zone)
     val text =
@@ -1058,7 +1046,7 @@ fun subsLastConnectedText(atMillis: Long): String {
         } else {
             dateTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
         }
-    return stringResource(Res.string.subs_last_connected, text)
+    return stringResource(Res.string.subs_last_checked, text)
 }
 
 /**
@@ -1098,18 +1086,18 @@ fun subsUpdateStatusText(
                     state.synced -> stringResource(Res.string.subs_updated_just_now)
                     state.version > 0 ->
                         stringResource(
-                            Res.string.subs_connected_latest_version,
+                            Res.string.subs_checked_latest_version,
                             state.version.toString(),
                         )
-                    else -> stringResource(Res.string.subs_connected_just_now)
+                    else -> stringResource(Res.string.subs_checked_just_now)
                 }
             } else if (state.synced) {
                 subsLastSuccessText(state.atMillis)
             } else {
-                subsLastConnectedText(state.atMillis)
+                subsLastCheckedText(state.atMillis)
             }
         SubscriptionRepository.UpdateStatus.Idle ->
-            if (lastSuccessAt > 0L) subsLastConnectedText(lastSuccessAt) else null
+            if (lastSuccessAt > 0L) subsLastCheckedText(lastSuccessAt) else null
     }
 
 /** Whether tapping the status line should retry the update. */

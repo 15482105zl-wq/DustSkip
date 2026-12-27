@@ -1211,7 +1211,7 @@ private fun subsUpdatePart(
     if (heroSubItem == null || (heroSubItem.id != 667L && heroSubRaw == null)) {
         return null
     }
-    // 首页状态行短写法：订阅 667 · 16:25 更新，保证一行放下。
+    // 首页状态行短写法：订阅 667 · 16:25 已检查（拿到新版写更新），保证一行放下。
     val shortName =
         stringResource(Res.string.home_subs_short_name, heroSubItem.id.toString())
     return when (updateState.status) {
@@ -1239,12 +1239,15 @@ private fun subsUpdatePart(
                 }
             stringResource(
                 if (
-                    updateState.status ==
-                        SubscriptionRepository.UpdateStatus.Success && updateState.synced
+                    li.gkd.app.subscription.subscriptionHomeTimeIsUpdateTime(
+                        updateState,
+                        lastSuccessAt,
+                        persistedSuccessAt,
+                    )
                 ) {
                     Res.string.home_subs_updated_at
                 } else {
-                    Res.string.home_subs_connected_at
+                    Res.string.home_subs_checked_at
                 },
                 shortName,
                 timeText,

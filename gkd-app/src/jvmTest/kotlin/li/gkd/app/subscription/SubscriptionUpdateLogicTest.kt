@@ -74,4 +74,97 @@ class SubscriptionUpdateLogicTest {
             ),
         )
     }
+
+    private fun success(atMillis: Long, synced: Boolean = false) =
+        SubscriptionRepository.UpdateState(
+            status = SubscriptionRepository.UpdateStatus.Success,
+            atMillis = atMillis,
+            synced = synced,
+        )
+
+    @Test
+    fun cardCheckedMillisUsesOwnSuccessFirst() {
+        // This subscription's own check wins over the persisted time,
+        // whether or not it is the enabled one.
+        assertEquals(
+            300L,
+            subscriptionCardCheckedMillis(success(300L), 200L, isEnabled = true),
+        )
+        assertEquals(
+            300L,
+            subscriptionCardCheckedMillis(success(300L), 200L, isEnabled = false),
+        )
+    }
+
+    @Test
+    fun cardCheckedMillisAfterRestartOnlyForEnabled() {
+        val idle = SubscriptionRepository.UpdateState()
+        // Reopened app: the persisted global check time stands in only
+        // for the enabled subscription it was written for.
+        assertEquals(
+            200L,
+            subscriptionCardCheckedMillis(idle, 200L, isEnabled = true),
+        )
+        // A disabled card must not borrow that time; it shows only its
+        // update time until it is checked itself.
+        assertNull(
+            subscriptionCardCheckedMillis(idle, 200L, isEnabled = false),
+        )
+    }
+
+    @Test
+    fun cardCheckedMillisNeverCheckedOrFailedShowsNothing() {
+        val idle = SubscriptionRepository.UpdateState()
+        assertNull(subscriptionCardCheckedMillis(idle, 0L, isEnabled = true))
+        // A failed check shows the failure, never an older check time.
+        assertNull(
+            subscriptionCardCheckedMillis(failed(), 200L, isEnabled = true),
+        )
+    }
+
+    @Test
+    fun homeTimeWordingFollowsWhatTheTimeIs() {
+        // Synced a new version: the time is an update time.
+        assertEquals(
+            true,
+            subscriptionHomeTimeIsUpdateTime(success(300L, synced = true), 300L, 200L),
+        )
+        // Checked, no new version: a check time.
+        assertEquals(
+            false,
+            subscriptionHomeTimeIsUpdateTime(success(300L), 300L, 200L),
+        )
+        // Reopened app with a persisted check: still a check time.
+        assertEquals(
+            false,
+            subscriptionHomeTimeIsUpdateTime(
+                SubscriptionRepository.UpdateState(),
+                memorySuccessAt = 0L,
+                persistedSuccessAt = 200L,
+            ),
+        )
+        // No check on record: the line shows the version's obtained
+        // time (mtime), so it must be worded as an update.
+        assertEquals(
+            true,
+            subscriptionHomeTimeIsUpdateTime(
+                SubscriptionRepository.UpdateState(),
+                memorySuccessAt = 0L,
+                persistedSuccessAt = 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun timeIsTodayUsesLocalDay() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        fun millis(day: Int, hour: Int, minute: Int): Long =
+            java.time.ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone)
+                .toInstant()
+                .toEpochMilli()
+        val now = millis(27, 12, 48)
+        assertEquals(true, subscriptionTimeIsToday(millis(27, 0, 1), now, zone))
+        assertEquals(false, subscriptionTimeIsToday(millis(26, 23, 59), now, zone))
+        assertEquals(false, subscriptionTimeIsToday(millis(26, 7, 28), now, zone))
+    }
 }

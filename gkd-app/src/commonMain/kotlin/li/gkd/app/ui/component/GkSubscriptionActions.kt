@@ -121,14 +121,14 @@ suspend fun DialogRequests.showSubscriptionUpdateResult(
         }
     when (result) {
         is SubscriptionResult.Success -> {
-            // 三种说法分清：真同步到新版才叫同步更新成功；连上但没新版
-            // 只叫连接成功；有失败且一条没同步成按更新失败报。
+            // 三种说法分清：真同步到新版才叫同步更新成功；查过但没新版
+            // 只叫已检查；有失败且一条没同步成按更新失败报。
             val title =
                 when {
                     result.count > 0 -> getString(Res.string.subs_synced_title)
                     result.failedCount > 0 ->
                         getString(Res.string.subscription_update_failed)
-                    else -> getString(Res.string.subs_connected_title)
+                    else -> getString(Res.string.subs_checked_title)
                 }
             val body =
                 buildString {
