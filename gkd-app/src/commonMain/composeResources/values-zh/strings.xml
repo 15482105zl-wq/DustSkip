@@ -97,7 +97,8 @@
     <string name="a11y_killed_last_changer">最后改动者：%1$s</string>
     <string name="a11y_killed_last_changer_unknown">最后改动者：未知</string>
     <string name="a11y_killed_reset">重置无障碍被关闭提示</string>
-    <string name="a11y_killed_reset_desc">恢复无障碍自动重开，下次再被系统反复关闭时重新弹出提示</string>
+    <string name="a11y_killed_manual_hint">未连接特权环境时，无法区分系统关闭与 1 分钟内连续手动关闭，如是自己关的，可在跳广告页右上角点“高级”，再点“跳广告高级”，点“重置无障碍被关闭提示”后再手动打开。</string>
+    <string name="a11y_killed_reset_desc">如是自己手动关的、被误报时点这里：恢复无障碍自动重开，下次再被系统关闭时重新弹出提示</string>
     <string name="a11y_killed_reset_done">已重置</string>
     <string name="a11y_not_running">无障碍未运行</string>
     <string name="a11y_touch_stutter">短暂触摸卡顿</string>

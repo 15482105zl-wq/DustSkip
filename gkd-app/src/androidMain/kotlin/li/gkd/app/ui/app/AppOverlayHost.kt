@@ -115,7 +115,8 @@ private fun A11yKilledNotice(mainVm: MainViewModel) {
         val goWorkMode =
             mainVm.dialogRequests.confirm(
                 title = Res.string.a11y_killed_by_system.getSync(),
-                text = body + "\n" + lastChanger,
+                text = body + "\n" + lastChanger + "\n\n" +
+                    Res.string.a11y_killed_manual_hint.getSync(),
                 confirmText = Res.string.a11y_killed_go_work_mode.getSync(),
                 dismissText = Res.string.action_understood.getSync(),
             )

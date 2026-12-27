@@ -97,7 +97,8 @@
     <string name="a11y_killed_last_changer">Last changed by: %1$s</string>
     <string name="a11y_killed_last_changer_unknown">Last changed by: unknown</string>
     <string name="a11y_killed_reset">Reset accessibility turned-off notice</string>
-    <string name="a11y_killed_reset_desc">Restore automatic accessibility reopening and show the notice again next time the system keeps turning it off</string>
+    <string name="a11y_killed_manual_hint">Without a privileged environment connected, the app cannot tell a system turn-off from turning it off manually twice within 1 minute. If you turned it off yourself, tap “Advanced” at the top right of the Skip-ads page, then “Skip-ads advanced”, tap “Reset accessibility turned-off notice”, and turn it back on manually.</string>
+    <string name="a11y_killed_reset_desc">If you turned it off yourself and this was a false alarm, tap here: restores automatic accessibility reopening and shows the notice again next time the system turns it off</string>
     <string name="a11y_killed_reset_done">Reset done</string>
     <string name="a11y_not_running">Accessibility is not running</string>
     <string name="a11y_touch_stutter">Brief touch input interruption</string>
