@@ -1,7 +1,6 @@
 package li.gkd.app.ui.home
 
 import androidx.compose.ui.unit.sp
-import li.gkd.app.ui.component.glassDividerColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
