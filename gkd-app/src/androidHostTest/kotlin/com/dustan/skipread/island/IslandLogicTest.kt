@@ -129,4 +129,29 @@ class IslandLogicTest {
         m.clearMusic()
         assertTrue(m.offer(event("music:song2", IslandLogic.Kind.MUSIC)))
     }
+
+    @Test
+    fun systemOverlayReminderNeverShows() {
+        assertTrue(
+            IslandLogic.isSystemOverlayReminder(
+                "android",
+                "\u201cDustSkip\u201d \u6b63\u5728\u5176\u4ed6\u5e94\u7528\u7684\u4e0a\u5c42\u663e\u793a",
+                "",
+            ),
+        )
+        assertTrue(
+            IslandLogic.isSystemOverlayReminder(
+                "com.android.systemui", "DustSkip is displaying over other apps", "",
+            ),
+        )
+        // 普通应用消息哪怕提到上层显示也不误杀
+        assertFalse(
+            IslandLogic.isSystemOverlayReminder(
+                "com.tencent.mm", "\u4e0a\u5c42\u663e\u793a", "",
+            ),
+        )
+        assertFalse(
+            IslandLogic.isSystemOverlayReminder("android", "\u5145\u7535\u5b8c\u6210", ""),
+        )
+    }
 }
