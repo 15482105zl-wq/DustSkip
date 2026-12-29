@@ -24,33 +24,43 @@ object IslandPrefs {
 
     /**
      * 挖孔微调（dp），治个别 ROM 挖孔矩形不准。
-     * 上下默认 +24：boss 真机实测岛贴状态栏会盖住状态栏内容，
-     * 手动调到 +24 才正常。旧默认 0 的用户一次性迁移到 +24，
-     * 自己调过其他值的不动；迁移后用户再调回 0 不再强改。
+     * 上下内部基准下移 24dp：boss 真机实测岛贴状态栏会盖住
+     * 状态栏内容，手动调 +24 才正常。设置页上下以新基准为 0
+     * 显示，用户在此基础上加减，显示 0 就是 boss 调好的位置。
+     * 迁移：旧存储 +24（boss 手调）→ 显示 0 位置不变；旧默认 0
+     * → 显示 0 位置下移到新基准；其他自调值 → 显示=旧值-24
+     * 位置不变。迁移后用户再调任意值不再强改。
      */
-    const val DEFAULT_OFFSET_Y_DP = 24
+    const val BASE_OFFSET_Y_DP = 24
 
     fun offsetXDp(context: Context): Int = prefs(context).getInt("offsetX", 0)
 
+    /** 设置页显示的上下微调值（相对新基准，0=默认位置）。 */
     fun offsetYDp(context: Context): Int {
         val p = prefs(context)
-        if (!p.getBoolean("offsetYDefaultMigrated", false)) {
+        if (!p.getBoolean("offsetYBaseMigrated", false)) {
             val stored = p.getInt("offsetY", 0)
-            val migrated = if (stored == 0) DEFAULT_OFFSET_Y_DP else stored
+            val display = when {
+                // 中间版已自动迁移过：存储是绝对值，换算显示保持位置
+                p.getBoolean("offsetYDefaultMigrated", false) ->
+                    stored - BASE_OFFSET_Y_DP
+                stored == 0 || stored == BASE_OFFSET_Y_DP -> 0
+                else -> stored - BASE_OFFSET_Y_DP
+            }
             p.edit()
-                .putInt("offsetY", migrated)
-                .putBoolean("offsetYDefaultMigrated", true)
+                .putInt("offsetY", display)
+                .putBoolean("offsetYBaseMigrated", true)
                 .apply()
-            return migrated
+            return display
         }
-        return p.getInt("offsetY", DEFAULT_OFFSET_Y_DP)
+        return p.getInt("offsetY", 0)
     }
 
     fun setOffset(context: Context, xDp: Int, yDp: Int) {
         prefs(context).edit()
             .putInt("offsetX", xDp)
             .putInt("offsetY", yDp)
-            .putBoolean("offsetYDefaultMigrated", true)
+            .putBoolean("offsetYBaseMigrated", true)
             .apply()
     }
 
