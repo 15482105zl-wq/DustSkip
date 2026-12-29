@@ -854,8 +854,8 @@ private fun SubsRow(
         onClick = onSelect,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -883,8 +883,7 @@ private fun SubsRow(
                     )
                 }
             }
-            HorizontalDivider(color = glassDividerColor)
-            // 底部行：状态文字完整显示不截省略号，立即更新/编辑/删除空间不够时换到下一行。
+            // 底部行：状态与操作同一行，卡片只留主要内容。
             val subsFailed =
                 raw != null &&
                     (refreshError != null ||
@@ -961,7 +960,7 @@ private fun SubsRow(
                 TextButton(
                     onClick = onRefresh,
                     enabled = !refreshing,
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier.height(28.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
                     Text(text = stringResource(Res.string.subs_update_now))
@@ -971,7 +970,7 @@ private fun SubsRow(
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
-                        modifier = Modifier.height(32.dp),
+                        modifier = Modifier.height(28.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_edit))
@@ -979,7 +978,7 @@ private fun SubsRow(
                 }
                 TextButton(
                     onClick = onDelete,
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier.height(28.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
                     Text(
@@ -988,27 +987,12 @@ private fun SubsRow(
                     )
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth < 440.dp) {
-                    Column(Modifier.fillMaxWidth()) {
-                        statusLine(Modifier.fillMaxWidth())
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            editDeleteButtons()
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        statusLine(Modifier.weight(1f))
-                        editDeleteButtons()
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                statusLine(Modifier.weight(1f))
+                editDeleteButtons()
             }
             if (raw == null && loadError != null) {
                 Row(
@@ -1019,7 +1003,7 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.height(32.dp),
+                        modifier = Modifier.height(28.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))
