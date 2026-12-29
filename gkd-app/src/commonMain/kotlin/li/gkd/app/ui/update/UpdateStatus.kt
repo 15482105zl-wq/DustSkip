@@ -102,6 +102,14 @@ class UpdateStatus(
             ?.let { Json.decodeFromString<Set<Int>>(it) }
             .orEmpty()
 
+    // 测试构建比 test 序号、正式构建比 versionCode；忽略/稍后键
+    // 测试版用 900000+testCode，避免与正式 versionCode 撞键。
+    private val currentEffectiveCode: Int
+        get() = if (META.isTestBuild) 900_000 + META.testCode else META.versionCode
+
+    private fun effectiveCode(version: li.gkd.app.network.NewVersion): Int =
+        if (META.isTestBuild) 900_000 + version.testCode else version.versionCode
+
     // 稍后提示：versionCode -> 到期时间（毫秒），到期前自动检查不弹这个版本
     private fun readSnoozed(): Map<Int, Long> =
         runCatching {
@@ -127,7 +135,7 @@ class UpdateStatus(
         if (lastCheckTime <= 0L) return true
         val snoozeExpiredAfterLastCheck =
             snoozed.any { (code, until) ->
-                code > META.versionCode && until in (lastCheckTime + 1)..now
+                code > currentEffectiveCode && until in (lastCheckTime + 1)..now
             }
         if (snoozeExpiredAfterLastCheck) return true
         val cal = Calendar.getInstance()
@@ -171,16 +179,16 @@ class UpdateStatus(
                     return@launch
                 }
                 val (url, result) =
-                    withContext(Dispatchers.IO) { UpdateClient.fetchLatest(AppLinks.StableUpdateUrls) }
+                    withContext(Dispatchers.IO) { UpdateClient.fetchLatest(AppLinks.updateUrls(META.isTestBuild)) }
                 if (!manual) {
                     // 查成功才记时间；断网没查成不记，下次切回前台重试。
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
                     withContext(Dispatchers.IO) { writeLastCheckTime(now) }
                 }
                 checkStateFlow.value =
-                    if (result.versionCode <= META.versionCode) UpdateCheckState.Latest
+                    if (effectiveCode(result) <= currentEffectiveCode) UpdateCheckState.Latest
                     else UpdateCheckState.Available(result.versionName)
-                if (result.versionCode <= META.versionCode) {
+                if (effectiveCode(result) <= currentEffectiveCode) {
                     if (manual) {
                         // 只显示清单里与当前版本号对齐的那条说明；
                         // 没有对齐条目就只显示版本号，不拿别的版本说明串版
@@ -188,8 +196,8 @@ class UpdateStatus(
                             result.versionLogs.firstOrNull { it.code == META.versionCode }?.desc
                                 ?: ""
                     }
-                } else if (manual || result.versionCode !in ignored) {
-                    val snoozeUntil = snoozed[result.versionCode] ?: 0L
+                } else if (manual || effectiveCode(result) !in ignored) {
+                    val snoozeUntil = snoozed[effectiveCode(result)] ?: 0L
                     if (!manual && System.currentTimeMillis() < snoozeUntil) {
                         // 稍后未到期不弹；到期后下一次切回前台补查直接弹
                     } else {
@@ -260,7 +268,7 @@ class UpdateStatus(
             try {
                 ignoreMutex.withLock {
                     withContext(Dispatchers.IO) {
-                        val next = readIgnored() + version.versionCode
+                        val next = readIgnored() + effectiveCode(version)
                         storage.writeAtomically(
                             "ignore_version_list.json",
                             Json.encodeToString(next),
@@ -286,8 +294,8 @@ class UpdateStatus(
                 ignoreMutex.withLock {
                     withContext(Dispatchers.IO) {
                         val next =
-                            readSnoozed().filterKeys { it > META.versionCode } +
-                                (version.versionCode to
+                            readSnoozed().filterKeys { it > currentEffectiveCode } +
+                                (effectiveCode(version) to
                                     System.currentTimeMillis() + 86_400_000L)
                         storage.writeAtomically(
                             "update_snooze.json",
@@ -373,7 +381,7 @@ class UpdateStatus(
         val versionDesc = version?.let { value ->
             val logs =
                 value.versionLogs
-                    .filter { it.code > META.versionCode }
+                    .filter { it.code > currentEffectiveCode }
                     .sortedByDescending { it.code }
             when {
                 logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }
