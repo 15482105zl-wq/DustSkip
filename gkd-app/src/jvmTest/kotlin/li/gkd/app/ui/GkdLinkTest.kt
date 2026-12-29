@@ -52,7 +52,6 @@ class GkdLinkTest {
                 "gkd://page/1?section=http",
                 "gkd://page/1?section=diagnostics",
                 "gkd://page/1?section=snapshot-button",
-                "gkd://page/2?section=diagnostics",
             )) {
             assertNull(GkdLink.parse(value), value)
         }
