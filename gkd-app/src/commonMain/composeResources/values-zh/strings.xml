@@ -472,6 +472,8 @@
     <string name="history_title">历史记录</string>
     <string name="home_permissions_battery_missing">电池优化未忽略</string>
     <string name="home_permissions_ready">权限已齐</string>
+    <string name="skip_permission_title">权限</string>
+    <string name="skip_permission_missing">还差 %1$s 项 ›</string>
     <string name="home_permissions_remaining">还差 %1$s 项，去开启</string>
     <string name="home_permissions_first_step">第一步：开启权限</string>
     <string name="home_permissions_remaining_prompt">还差 %1$s 项，点这里一步步开启</string>
