@@ -1755,6 +1755,7 @@
     <string name="circle_on">On</string>
     <string name="circle_off">Off</string>
     <string name="home_circle_running">Running</string>
+    <string name="home_circle_stopped">Stopped</string>
     <string name="home_circle_idle">Off</string>
     <string name="home_circle_hint">%1$s of 5 features on</string>
     <string name="skip_circle_on">Skipping</string>
