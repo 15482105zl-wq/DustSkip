@@ -140,6 +140,17 @@
             android:name="com.dustan.skipread.speak.ToggleMasterReceiver"
             android:exported="false" />
 
+        <!-- Dust 岛充电唤醒：电源接通/断开在隐式广播豁免名单里，
+             进程被杀后插电也能拉起岛；只在插拔瞬间工作，不轮询。 -->
+        <receiver
+            android:name="com.dustan.skipread.island.IslandPowerReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 朗读自己的开机/更新恢复，不缠跳广告与防骚扰的开机逻辑。 -->
         <receiver
             android:name="com.dustan.skipread.speak.BootReceiver"
