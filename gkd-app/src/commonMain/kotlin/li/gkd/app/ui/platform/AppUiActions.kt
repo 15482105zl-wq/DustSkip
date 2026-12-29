@@ -95,3 +95,8 @@ expect fun setIslandEnabled(enabled: Boolean)
 expect fun islandOverlayGranted(): Boolean
 /** 打开悬浮窗权限设置页（不强迫，用户自己开）。 */
 expect fun openIslandOverlaySettings()
+/** 挖孔微调 offsetX/offsetY（dp）。 */
+expect fun observeIslandOffset(): StateFlow<Pair<Int, Int>>
+expect fun setIslandOffset(xDp: Int, yDp: Int)
+/** 试弹一下预览岛；无悬浮窗权限或正有真实通知显示时返回 false，不干扰真实通知。 */
+expect fun islandPreview(title: String, body: String): Boolean
