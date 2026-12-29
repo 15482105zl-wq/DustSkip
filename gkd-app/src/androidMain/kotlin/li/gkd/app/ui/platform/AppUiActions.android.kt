@@ -284,6 +284,26 @@ actual fun setIslandEnabled(enabled: Boolean) {
 actual fun islandOverlayGranted(): Boolean =
     android.provider.Settings.canDrawOverlays(app)
 
+private val islandOffsetFlow by lazy {
+    MutableStateFlow(IslandPrefs.offsetXDp(app) to IslandPrefs.offsetYDp(app))
+}
+
+actual fun observeIslandOffset(): StateFlow<Pair<Int, Int>> {
+    islandOffsetFlow.value = IslandPrefs.offsetXDp(app) to IslandPrefs.offsetYDp(app)
+    return islandOffsetFlow
+}
+
+actual fun setIslandOffset(xDp: Int, yDp: Int) {
+    val x = xDp.coerceIn(-60, 60)
+    val y = yDp.coerceIn(-20, 80)
+    IslandPrefs.setOffset(app, x, y)
+    islandOffsetFlow.value = x to y
+    runCatching { IslandController.onOffsetChanged(app) }
+}
+
+actual fun islandPreview(title: String, body: String): Boolean =
+    runCatching { IslandController.preview(app, title, body) }.getOrDefault(false)
+
 actual fun openIslandOverlaySettings() {
     runCatching {
         val intent = android.content.Intent(
