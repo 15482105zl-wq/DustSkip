@@ -93,6 +93,9 @@ data class ActionLogRoute(
 
 @Serializable data object CarrierQuietRoute : AppRoute
 
+@Serializable data object IslandRoute : AppRoute
+
+
 
 @Serializable data object MatchDebugRoute : AppRoute
 
