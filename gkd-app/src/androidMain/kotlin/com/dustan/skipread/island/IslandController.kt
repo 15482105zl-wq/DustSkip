@@ -530,15 +530,14 @@ object IslandController {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            // NO_LIMITS 让窗口能进状态栏区贴最上方盖挖孔；
-            // 普通悬浮窗层级仍在系统横幅之下，盖不住横幅是系统限制。
+            // boss 定：展开态保持状态栏下面，不挡通知栏内容；
+            // 常住小胶囊在状态栏行。普通悬浮窗盖不住系统横幅。
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = dp(ctx, IslandPrefs.offsetYDp(ctx))
+            y = dp(ctx, 6) + dp(ctx, IslandPrefs.offsetYDp(ctx))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -658,7 +657,7 @@ object IslandController {
         val center = cutoutCenterX(context, screenWidth) +
             dp(context, IslandPrefs.offsetXDp(context))
         lp.x = max(0, min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2))
-        lp.y = dp(context, IslandPrefs.offsetYDp(context))
+        lp.y = dp(context, 6) + dp(context, IslandPrefs.offsetYDp(context))
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
