@@ -7,6 +7,9 @@ import li.gkd.app.ui.navigation.GkdLink
 import li.gkd.app.ui.navigation.CallDndRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
+import li.gkd.app.ui.navigation.SkipAdsRoute
+import li.gkd.app.ui.navigation.SpeakRoute
+import li.gkd.app.ui.navigation.SnapshotPageRoute
 
 class GkdLinkTest {
     @Test
@@ -25,6 +28,18 @@ class GkdLinkTest {
             GkdLink.Page(PrivilegeServiceRoute),
             GkdLink.parse("gkd://page/4"),
         )
+        assertEquals(
+            GkdLink.Page(SnapshotPageRoute),
+            GkdLink.parse("gkd://page/2"),
+        )
+        assertEquals(
+            GkdLink.Page(SkipAdsRoute),
+            GkdLink.parse("gkd://page/skip-ads"),
+        )
+        assertEquals(
+            GkdLink.Page(SpeakRoute),
+            GkdLink.parse("gkd://page/speak"),
+        )
         assertEquals(GkdLink.WeChatScanner, GkdLink.parse("gkd://invoke/1"))
     }
 
@@ -33,7 +48,6 @@ class GkdLinkTest {
         for (value in
             listOf(
                 "gkd://page/1",
-                "gkd://page/2",
                 "gkd://page/3",
                 "gkd://page/1?section=http",
                 "gkd://page/1?section=diagnostics",

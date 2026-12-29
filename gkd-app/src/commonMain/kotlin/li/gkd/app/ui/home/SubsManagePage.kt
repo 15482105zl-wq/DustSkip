@@ -279,6 +279,12 @@ fun subsManagePage(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
+                navigationIcon = {
+                    li.gkd.app.ui.component.GkIconButton(
+                        imageVector = GkIcons.ArrowBack,
+                        onClick = mainVm.navigator::pop,
+                    )
+                },
                 title = {
                         Text(
                             text = BottomNavItem.SkipAds.label,
@@ -386,6 +392,14 @@ fun subsManagePage(
                     .fillMaxSize()
                     .then(Modifier.glassBackdrop()),
         ) {
+            // 顶部先放跳广告自己的权限与工作模式（首页挪来），再订阅与规则。
+            item("skip-permissions") {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    SkipAdsPermissionHeader(vm)
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
             item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
             item("subs-update-status") {
                 val statusText =

@@ -35,6 +35,8 @@ sealed interface GkdLink {
                             "/call-dnd" -> Page(CallDndRoute)
                             "/carrier-quiet" -> Page(CarrierQuietRoute)
                             "/island" -> Page(IslandRoute)
+                            "/skip-ads" -> Page(SkipAdsRoute)
+                            "/speak" -> Page(SpeakRoute)
                             "/4" -> Page(PrivilegeServiceRoute)
                             else -> null
                         }

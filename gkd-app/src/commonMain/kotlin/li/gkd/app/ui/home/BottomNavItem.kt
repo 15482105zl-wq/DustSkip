@@ -44,6 +44,8 @@ sealed class BottomNavItem(
         )
 
     companion object {
-        val allSubObjects by lazy { arrayOf(Dashboard, SkipAds, Speak, Settings) }
+        // 底部标签只剩首页、设置；跳广告/朗读改首页五行点进独立页，
+        // SkipAds/Speak 对象只留作标题与旧深链 tab 键兼容，不进底部栏。
+        val allSubObjects by lazy { arrayOf(Dashboard, Settings) }
     }
 }

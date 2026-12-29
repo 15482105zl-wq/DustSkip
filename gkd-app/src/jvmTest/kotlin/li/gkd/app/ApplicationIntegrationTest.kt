@@ -537,8 +537,12 @@ class ApplicationIntegrationTest {
                 assertEquals(BottomNavItem.Settings, nextHome.selectedTab.value)
                 vm.navigator.navigate(AboutRoute)
                 state.handleGkdUri("gkd://page?tab=${BottomNavItem.Speak.key}")
-                assertEquals(HomeRoute, vm.navigator.topRoute)
-                assertEquals(BottomNavItem.Speak, nextHome.selectedTab.value)
+                // 朗读标签已删：旧深链落朗读独立页，底部选中回首页。
+                assertEquals(
+                    li.gkd.app.ui.navigation.SpeakRoute,
+                    vm.navigator.topRoute,
+                )
+                assertEquals(BottomNavItem.Dashboard, nextHome.selectedTab.value)
                 kotlin.test.assertSame(vm, state.mainVm)
                 kotlin.test.assertSame(vm, MainViewModel.requireCurrent())
                 assertTrue(rootJob.isActive)

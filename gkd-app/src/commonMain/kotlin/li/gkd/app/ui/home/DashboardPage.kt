@@ -1,6 +1,5 @@
 package li.gkd.app.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,8 +10,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,7 +80,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import li.gkd.app.META
 import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
-import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleGroupSummary
 import li.gkd.app.settings.AutomatorMode
@@ -106,6 +102,8 @@ import li.gkd.app.ui.navigation.CallDndRoute
 import li.gkd.app.ui.navigation.CarrierQuietRoute
 import li.gkd.app.ui.navigation.IslandRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
+import li.gkd.app.ui.navigation.SkipAdsRoute
+import li.gkd.app.ui.navigation.SpeakRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
@@ -118,10 +116,7 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
-import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.switchAutomator
-import li.gkd.app.ui.platform.requestSpeakRebindManual
-import li.gkd.app.ui.platform.toggleSpeakMaster
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
@@ -205,17 +200,6 @@ fun dashboardPage(
     val listenerEnabled = notificationListenerEnabled()
     val isRunning by observeSpeakRunning().collectAsStateWithLifecycle()
     val masterEnabled by observeSpeakMasterEnabled().collectAsStateWithLifecycle()
-    val batteryUnrestricted = ignoresBatteryOptimizations()
-    val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
-    if (showRestrictionDetails) {
-        GkPermissionRestrictionDialog(
-            privilegeAvailable = platform.privilegeAvailable,
-            capabilities = platform.privilegeCapabilities,
-            appRestrictions = platform.appRestrictions,
-            onDismiss = { vm.setShowRestrictionDetails(false) },
-            onPrivilege = { mainVm.navigator.navigate(PrivilegeServiceRoute) },
-        )
-    }
     val scroll = rememberColumnScrollState()
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Dashboard, scroll::resetScrollAndAwait)
     val serviceSubtitleRes = platform.subtitle(store)
@@ -227,37 +211,12 @@ fun dashboardPage(
             serviceSubtitleRes == Res.string.a11y_partially_disabled ||
             serviceSubtitleRes == Res.string.automation_unauthorized ||
             serviceSubtitleRes == Res.string.automation_partially_disabled
-    val connected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
-    val warningTitle =
-        when {
-            connected && platform.privilegeCapabilities?.restricted == true ->
-                Res.string.adb_permission_restricted
-            !connected && platform.restricted -> Res.string.app_permission_restricted
-            else -> null
-        }
-    // Keep the outgoing text until the exit transition finishes.
-    var retainedWarningTitle by remember { mutableStateOf(warningTitle) }
-    if (warningTitle != null) retainedWarningTitle = warningTitle
-    val openRestrictionDetails = stringResource(Res.string.restriction_details_open)
-    val openListenerSettings = {
-        if (host.openNotificationListenerSettings() == PlatformResult.Unsupported) {
-            ToastUtils.show(Res.string.platform_action_unsupported.getSync())
-        }
-    }
     // 主无障碍服务只在工作模式选了“无障碍”时才要求：选了“自动化”时点击滑动走特权服务，
     // 系统还会自动关闭主无障碍服务（“当前应用使用自动化，无障碍将自动关闭”），
     // 所以自动化下无障碍那行不显示、也不计入未完成数。
     // 注意 a11yEnabled 只认主服务（标准/特权两个组件），自动化下的“伴生无障碍”
     // （SelectToSpeakServiceCompanion）是另一个服务，不算在这里。
     val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
-    val a11yRequired = automatorMode == AutomatorMode.A11y
-    val remainingPermissions =
-        listOfNotNull(
-                if (a11yRequired) platform.a11yEnabled else null,
-                listenerEnabled,
-                batteryUnrestricted,
-            )
-            .count { !it }
     // 首页订阅行只显示开着的订阅；多个开着时优先取 667；
     // 一个都没开着时不显示订阅行。
     val enabledSubItems = subscriptionsState.value?.subItems?.filter { it.enable }.orEmpty()
@@ -367,10 +326,7 @@ fun dashboardPage(
             // 条件块（来电提示条、权限卡、警告卡）排在圆圈下面、功能列表上面，
             // 圆圈位置和比例不被提醒挤动；全完成时一块都不显示。
             // 高度估算含各自下面的 10dp 间距，放不下整页滚动。
-            val optionalHeight =
-                (if (showBanner) 56.dp + 10.dp else 0.dp) +
-                    (if (remainingPermissions > 0) 76.dp + 10.dp else 0.dp) +
-                    (if (warningTitle != null) 92.dp + 10.dp else 0.dp)
+            val optionalHeight = if (showBanner) 56.dp + 10.dp else 0.dp
             // 主卡高估算（圆圈 + 省时行 + 状态行）：宁可多算，
             // 估算只影响空隙分配，实际放不下会滚动，不裁内容。
             val mainCardHeight = 252.dp + 30.dp * fontScale
@@ -378,7 +334,6 @@ fun dashboardPage(
             var gapTop = 10.dp
             var gapMiddle = 12.dp
             var gapBottom = 12.dp
-            var showWorkHint = automatorMode == AutomatorMode.A11y
             fun totalHeight(): Dp =
                 optionalHeight +
                     gapTop +
@@ -387,9 +342,6 @@ fun dashboardPage(
                     (rowMinHeight * 5 + 4.dp) +
                     gapBottom +
                     76.dp +
-                    12.dp +
-                    48.dp +
-                    (if (showWorkHint) 8.dp + 16.dp * fontScale else 0.dp) +
                     12.dp
             fun fits() = totalHeight() <= availHeight - 16.dp
             // a. 三份空隙一点点缩到 10dp。
@@ -398,8 +350,6 @@ fun dashboardPage(
                 if (gapMiddle > 10.dp) gapMiddle = maxOf(10.dp, gapMiddle - 1.dp)
                 if (gapBottom > 10.dp) gapBottom = maxOf(10.dp, gapBottom - 1.dp)
             }
-            // b. 隐藏工作模式小字。
-            if (!fits()) showWorkHint = false
             val scrollable = !fits()
             if (!scrollable) {
                 // 卡片拉近：多余高度先给顶部最多 18dp；高屏还剩很多时
@@ -494,33 +444,8 @@ fun dashboardPage(
                             }
                             Spacer(Modifier.height(10.dp))
                         }
-                        // 权限没齐时权限卡在圆圈下面，点开进引导页，逻辑不变。
-                        if (remainingPermissions > 0) {
-                            PermissionGuideCard(
-                                remainingPermissions = remainingPermissions,
-                                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
-                            )
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        if (warningTitle != null) AnimatedVisibility(
-                            visible = warningTitle != null,
-                            enter = expandVertically(expandFrom = Alignment.Top),
-                            exit = shrinkVertically(shrinkTowards = Alignment.Top),
-                        ) {
-                            DashboardWarningCard(
-                                title = stringResource(requireNotNull(retainedWarningTitle)),
-                                description =
-                                    stringResource(
-                                        if (retainedWarningTitle == Res.string.adb_permission_restricted)
-                                            Res.string.adb_restricted_privilege_notice
-                                        else Res.string.permission_restricted_privilege_notice,
-                                    ),
-                                onClickLabel = openRestrictionDetails,
-                                onClick = { vm.setShowRestrictionDetails(true) },
-                            )
-                        }
-                        if (warningTitle != null) Spacer(Modifier.height(10.dp))
-                        // 功能列表：五个功能一行一个。
+                        // 功能列表：五个功能一行一个，点行进各自独立页。
+                        // 权限警告不在首页串门：跳广告的在跳广告页、朗读的在朗读页。
                         HomeEntrance(index = 1, play = playEntrance) {
                             HomeFeatureList(
                                 rowMinHeight = rowMinHeight,
@@ -543,20 +468,8 @@ fun dashboardPage(
                                         else ->
                                             stringResource(Res.string.skip_ads_disabled) to null
                                     },
-                                skipChecked = platform.serviceEnabled,
-                                onSkipChange = { enabled ->
-                                    when (
-                                        val route =
-                                            platform.authorizationRoute(
-                                                enabled,
-                                                store,
-                                            )
-                                    ) {
-                                        PrivilegeServiceRoute ->
-                                            vm.setShowRestrictionDetails(true)
-                                        null -> switchAutomator()
-                                        else -> mainVm.navigator.navigate(route)
-                                    }
+                                onOpenSkipAds = {
+                                    mainVm.navigator.navigate(SkipAdsRoute)
                                 },
                                 voiceStatus =
                                     when {
@@ -575,25 +488,8 @@ fun dashboardPage(
                                                 Res.string.home_voice_status_off
                                             ) to null
                                     },
-                                voiceChecked = listenerEnabled && isRunning && masterEnabled,
-                                onVoiceChange = {
-                                    if (!listenerEnabled) {
-                                        openListenerSettings()
-                                    } else if (!isRunning) {
-                                        // 已授权未运行（重启后系统没绑上）：主动请系统重绑，
-                                        // 不再只弹提示干等。
-                                        requestSpeakRebindManual()
-                                        ToastUtils.show(
-                                            Res.string.speak_status_starting.getSync(),
-                                        )
-                                    } else if (
-                                        toggleSpeakMaster() ==
-                                            PlatformResult.Unsupported
-                                    ) {
-                                        ToastUtils.show(
-                                            Res.string.platform_action_unsupported.getSync(),
-                                        )
-                                    }
+                                onOpenSpeak = {
+                                    mainVm.navigator.navigate(SpeakRoute)
                                 },
                                 callDndSnapshot = callDndSnapshot,
                                 onOpenCallDnd = {
@@ -650,60 +546,7 @@ fun dashboardPage(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        // 两个小胶囊 + 工作模式小字，左对齐。
-                        HomeEntrance(index = 2, play = playEntrance) {
-                            Column {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-                                    HomePill(
-                                        text =
-                                            if (remainingPermissions == 0) {
-                                                "✓ " +
-                                                    stringResource(
-                                                        Res.string.home_permissions_ready
-                                                    )
-                                            } else {
-                                                stringResource(
-                                                    Res.string.home_permissions_not_ready
-                                                )
-                                            },
-                                        warning = remainingPermissions > 0,
-                                        onClick = {
-                                            mainVm.navigator.navigate(PermissionSetupRoute)
-                                        },
-                                    )
-                                    HomePill(
-                                        text =
-                                            stringResource(Res.string.work_mode_title) +
-                                                " · " +
-                                                stringResource(
-                                                    if (
-                                                        automatorMode ==
-                                                            AutomatorMode.Automation
-                                                    )
-                                                        Res.string.home_work_mode_automation
-                                                    else Res.string.home_work_mode_a11y_short
-                                                ) +
-                                                " ›",
-                                        warning = false,
-                                        onClick = {
-                                            mainVm.navigator.navigate(WorkModeRoute)
-                                        },
-                                    )
-                                }
-                                if (showWorkHint) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text =
-                                            stringResource(Res.string.home_work_mode_a11y_hint),
-                                        fontSize = 12.sp,
-                                        lineHeight = 16.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    )
-                                }
-                            }
-                        }
+                        // 保活引导留首页原位（boss 定）；权限/工作模式胶囊已挪跳广告页顶部。
                         // 最后一行距底部导航至少 12dp，滚动时同样保留。
                         Spacer(Modifier.height(12.dp))
                     }
@@ -918,24 +761,22 @@ private fun HomeMainCard(
     }
 }
 
-/** 功能列表：一张玻璃卡里五行，跳广告、通知朗读、来电免打扰、运营商静默、Dust 岛一行一个。 */
+/** 功能列表：一张玻璃卡里五行，跳广告、通知朗读、Dust 岛、来电免打扰、运营商静默，点行进各自独立页。 */
 @Composable
 private fun HomeFeatureList(
     rowMinHeight: Dp,
     animationsEnabled: Boolean,
     skipStatus: Pair<String, Color?>,
-    skipChecked: Boolean,
-    onSkipChange: (Boolean) -> Unit,
+    onOpenSkipAds: () -> Unit,
     voiceStatus: Pair<String, Color?>,
-    voiceChecked: Boolean,
-    onVoiceChange: () -> Unit,
+    onOpenSpeak: () -> Unit,
+    islandEnabled: Boolean,
+    islandOverlayGranted: Boolean,
+    onOpenIsland: () -> Unit,
     callDndSnapshot: CallDndUiSnapshot,
     onOpenCallDnd: () -> Unit,
     carrierQuietSnapshot: CarrierQuietUiSnapshot,
     onOpenCarrierQuiet: () -> Unit,
-    islandEnabled: Boolean,
-    islandOverlayGranted: Boolean,
-    onOpenIsland: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -949,16 +790,9 @@ private fun HomeFeatureList(
                 title = stringResource(Res.string.skip_ads_title),
                 status = skipStatus.first,
                 statusColor = skipStatus.second,
-                onClick = { onSkipChange(!skipChecked) },
-            ) {
-                HomeRowSwitch(checked = skipChecked, onCheckedChange = onSkipChange)
-            }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .height(1.dp)
-                    .background(glassDividerColor)
-            )
+                onClick = onOpenSkipAds,
+            ) { HomeRowArrow() }
+            HomeRowDivider()
             HomeFeatureRow(
                 rowMinHeight = rowMinHeight,
                 animationsEnabled = animationsEnabled,
@@ -966,19 +800,31 @@ private fun HomeFeatureList(
                 title = stringResource(Res.string.speak_title),
                 status = voiceStatus.first,
                 statusColor = voiceStatus.second,
-                onClick = onVoiceChange,
-            ) {
-                HomeRowSwitch(
-                    checked = voiceChecked,
-                    onCheckedChange = { onVoiceChange() },
-                )
-            }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .height(1.dp)
-                    .background(glassDividerColor)
-            )
+                onClick = onOpenSpeak,
+            ) { HomeRowArrow() }
+            HomeRowDivider()
+            val islandStatus: Pair<String, Color?> =
+                when {
+                    islandEnabled && !islandOverlayGranted ->
+                        stringResource(Res.string.island_need_overlay) to
+                            MaterialTheme.colorScheme.error
+                    islandEnabled ->
+                        stringResource(Res.string.home_island_status_on) to
+                            MaterialTheme.colorScheme.primary
+                    else ->
+                        stringResource(Res.string.home_island_status_off) to null
+                }
+            HomeFeatureRow(
+                rowMinHeight = rowMinHeight,
+                animationsEnabled = animationsEnabled,
+                imageVector = GkIcons.Notifications,
+                title = stringResource(Res.string.island_title),
+                status = islandStatus.first,
+                statusColor = islandStatus.second,
+                statusMaxLines = 2,
+                onClick = onOpenIsland,
+            ) { HomeRowArrow() }
+            HomeRowDivider()
             val callStatus: Pair<String, Color?> =
                 when (callDndSnapshot.state) {
                     CallDndFeatureState.On -> {
@@ -1007,19 +853,8 @@ private fun HomeFeatureList(
                 statusColor = callStatus.second,
                 statusMaxLines = 3,
                 onClick = onOpenCallDnd,
-            ) {
-                GkIcon(
-                    imageVector = GkIcons.KeyboardArrowRight,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = null,
-                )
-            }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .height(1.dp)
-                    .background(glassDividerColor)
-            )
+            ) { HomeRowArrow() }
+            HomeRowDivider()
             val carrierStatus: Pair<String, Color?> =
                 when {
                     !carrierQuietSnapshot.supported ->
@@ -1062,48 +897,28 @@ private fun HomeFeatureList(
                 statusColor = carrierStatus.second,
                 statusMaxLines = 3,
                 onClick = onOpenCarrierQuiet,
-            ) {
-                GkIcon(
-                    imageVector = GkIcons.KeyboardArrowRight,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = null,
-                )
-            }
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .height(1.dp)
-                    .background(glassDividerColor)
-            )
-            val islandStatus: Pair<String, Color?> =
-                when {
-                    islandEnabled && !islandOverlayGranted ->
-                        stringResource(Res.string.island_need_overlay) to
-                            MaterialTheme.colorScheme.error
-                    islandEnabled ->
-                        stringResource(Res.string.home_island_status_on) to
-                            MaterialTheme.colorScheme.primary
-                    else ->
-                        stringResource(Res.string.home_island_status_off) to null
-                }
-            HomeFeatureRow(
-                rowMinHeight = rowMinHeight,
-                animationsEnabled = animationsEnabled,
-                imageVector = GkIcons.Notifications,
-                title = stringResource(Res.string.island_title),
-                status = islandStatus.first,
-                statusColor = islandStatus.second,
-                statusMaxLines = 2,
-                onClick = onOpenIsland,
-            ) {
-                GkIcon(
-                    imageVector = GkIcons.KeyboardArrowRight,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    contentDescription = null,
-                )
-            }
+            ) { HomeRowArrow() }
         }
     }
+}
+
+@Composable
+private fun HomeRowDivider() {
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .height(1.dp)
+            .background(glassDividerColor)
+    )
+}
+
+@Composable
+private fun HomeRowArrow() {
+    GkIcon(
+        imageVector = GkIcons.KeyboardArrowRight,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        contentDescription = null,
+    )
 }
 
 /** 功能行：图标方块、标题状态、右边控件；行高只设最小值，字体放大自己撑高。 */
@@ -1435,5 +1250,143 @@ private fun IconTextCard(
         )
         Spacer(modifier = Modifier.width(itemHorizontalPadding))
         content()
+    }
+}
+
+/**
+ * 跳广告页顶部：只显示跳广告自己的权限（无障碍/特权/电池）与工作模式，
+ * 从首页挪来；朗读的通知使用权不在这里数、不用朗读的人不用开。
+ * 服务开关也收在这里，首页五行只负责进页。
+ */
+@Composable
+fun SkipAdsPermissionHeader(vm: HomeViewModel) {
+    val mainVm = MainViewModel.requireCurrent()
+    val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    val platform = dashboardPlatformState()
+    RefreshPermissions()
+    val batteryUnrestricted = ignoresBatteryOptimizations()
+    val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
+    val a11yRequired = automatorMode == AutomatorMode.A11y
+    val remainingPermissions =
+        listOfNotNull(
+                if (a11yRequired) platform.a11yEnabled else null,
+                batteryUnrestricted,
+            )
+            .count { !it }
+    val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
+    if (showRestrictionDetails) {
+        GkPermissionRestrictionDialog(
+            privilegeAvailable = platform.privilegeAvailable,
+            capabilities = platform.privilegeCapabilities,
+            appRestrictions = platform.appRestrictions,
+            onDismiss = { vm.setShowRestrictionDetails(false) },
+            onPrivilege = { mainVm.navigator.navigate(PrivilegeServiceRoute) },
+        )
+    }
+    val connected = platform.privilegeStatus == DashboardPrivilegeStatus.Connected
+    val warningTitle =
+        when {
+            connected && platform.privilegeCapabilities?.restricted == true ->
+                Res.string.adb_permission_restricted
+            !connected && platform.restricted -> Res.string.app_permission_restricted
+            else -> null
+        }
+    var retainedWarningTitle by remember { mutableStateOf(warningTitle) }
+    if (warningTitle != null) retainedWarningTitle = warningTitle
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 服务开关行：原首页跳广告行开关挪到这里，授权走向不变。
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = homeCardColors,
+            border = homeCardBorder,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.skip_ads_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(platform.subtitle(store)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HomeRowSwitch(
+                    checked = platform.serviceEnabled,
+                    onCheckedChange = { enabled ->
+                        when (val route = platform.authorizationRoute(enabled, store)) {
+                            PrivilegeServiceRoute -> vm.setShowRestrictionDetails(true)
+                            null -> switchAutomator()
+                            else -> mainVm.navigator.navigate(route)
+                        }
+                    },
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        ) {
+            HomePill(
+                text =
+                    if (remainingPermissions == 0) {
+                        "✓ " + stringResource(Res.string.home_permissions_ready)
+                    } else {
+                        stringResource(Res.string.home_permissions_not_ready)
+                    },
+                warning = remainingPermissions > 0,
+                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+            )
+            HomePill(
+                text =
+                    stringResource(Res.string.work_mode_title) +
+                        " · " +
+                        stringResource(
+                            if (automatorMode == AutomatorMode.Automation)
+                                Res.string.home_work_mode_automation
+                            else Res.string.home_work_mode_a11y_short
+                        ) +
+                        " ›",
+                warning = false,
+                onClick = { mainVm.navigator.navigate(WorkModeRoute) },
+            )
+        }
+        if (automatorMode == AutomatorMode.A11y) {
+            Text(
+                text = stringResource(Res.string.home_work_mode_a11y_hint),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        if (remainingPermissions > 0) {
+            PermissionGuideCard(
+                remainingPermissions = remainingPermissions,
+                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+            )
+        }
+        if (warningTitle != null) {
+            DashboardWarningCard(
+                title = stringResource(requireNotNull(retainedWarningTitle)),
+                description =
+                    stringResource(
+                        if (retainedWarningTitle == Res.string.adb_permission_restricted)
+                            Res.string.adb_restricted_privilege_notice
+                        else Res.string.permission_restricted_privilege_notice,
+                    ),
+                onClickLabel = stringResource(Res.string.restriction_details_open),
+                onClick = { vm.setShowRestrictionDetails(true) },
+            )
+        }
     }
 }

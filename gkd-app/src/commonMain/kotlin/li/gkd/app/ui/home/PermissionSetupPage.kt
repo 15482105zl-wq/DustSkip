@@ -67,18 +67,24 @@ import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
+/** 权限归属：跳广告与朗读各看各的，不用朗读的人不用开通知使用权。 */
+enum class PermissionOwner {
+    SkipAds,
+    Speak,
+}
+
 /**
- * 引导页“开启 N 项权限”：文案按 Cloud 复核结论第四节逐字写。
- * - 每步一句话为什么要 + “去开启”主按钮 + 默认折叠的“怎么开？”（第 3 步是“怎么设？”）
- * - 无障碍那步只在工作模式选了“无障碍”时显示：选了“自动化”时点击滑动走特权服务，
- *   不需要开主无障碍服务，系统还会自动把它关掉，所以那步不显示、计数与标题都按 2 项算
- * - 第 1、2 步的“开关是灰色的？看这里”进受限制的设置帮助页；第 2 步另有一行页面名字提示；
- *   第 3 步写电池通用说法，不写品牌专属行
- * - 首次打开且权限没齐时由 AppOverlayHost 直接进本页（见 setupGuideAutoShown），底部留“稍后再说”
+ * 引导页“开启 N 项权限”，按功能拆开：
+ * - 跳广告（PermissionSetupRoute）：无障碍（仅工作模式选“无障碍”时）+ 电池；
+ *   选“自动化”时点击滑动走特权服务，不需要主无障碍，那步不显示。
+ * - 朗读（SpeakPermissionSetupRoute）：只通知使用权。
+ * - 电池/自启动归首页保活引导（boss 定留首页），朗读页不重复一份；
+ *   跳广告引导保留电池步，因为跳广告后台运行也要它。
+ * - 首次打开只按跳广告权限自动进本页（AppOverlayHost），不逼开朗读权限。
  * - 底部没齐时显示“还有 %1$s 项条件未完成”，全齐了显示“全部就绪”加“返回首页”
  */
 @Composable
-fun PermissionSetupPage() {
+fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
     val platform = dashboardPlatformState()
@@ -86,15 +92,18 @@ fun PermissionSetupPage() {
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val listenerEnabled = notificationListenerEnabled()
     val batteryUnrestricted = ignoresBatteryOptimizations()
-    // 和首页权限卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
+    // 主无障碍服务只在工作模式选了“无障碍”时才要求，且只归跳广告。
     val a11yRequired =
-        AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
-    val total = if (a11yRequired) 3 else 2
+        owner == PermissionOwner.SkipAds &&
+            AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
+    val listenerRequired = owner == PermissionOwner.Speak
+    val batteryRequired = owner == PermissionOwner.SkipAds
+    val total = listOf(a11yRequired, listenerRequired, batteryRequired).count { it }
     val remaining =
         listOfNotNull(
                 if (a11yRequired) platform.a11yEnabled else null,
-                listenerEnabled,
-                batteryUnrestricted,
+                if (listenerRequired) listenerEnabled else null,
+                if (batteryRequired) batteryUnrestricted else null,
             )
             .count { !it }
     GkScaffold(
@@ -196,8 +205,8 @@ fun PermissionSetupPage() {
                     },
                 )
             }
-            SetupStepCard(
-                step = if (a11yRequired) 2 else 1,
+            if (listenerRequired) SetupStepCard(
+                step = 1,
                 imageVector = GkIcons.Notifications,
                 title = stringResource(Res.string.notification_listener_label),
                 description = stringResource(Res.string.setup_listener_why),
@@ -217,8 +226,8 @@ fun PermissionSetupPage() {
                     mainVm.navigator.navigate(RestrictedSettingsRoute)
                 },
             )
-            SetupStepCard(
-                step = if (a11yRequired) 3 else 2,
+            if (batteryRequired) SetupStepCard(
+                step = total,
                 imageVector = GkIcons.Bolt,
                 title = stringResource(Res.string.battery_unrestricted_label),
                 description = stringResource(Res.string.setup_battery_why),
@@ -236,7 +245,7 @@ fun PermissionSetupPage() {
             )
             // 自启动卡：只做引导，不编号、不计入权限数量和进度条、不显示打勾，
             // 应用读不到这个开关。
-            SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
+            if (batteryRequired) SetupAutostartCard(onOpenAppDetails = ::openAppDetails)
             GkPageBottomSpace()
         }
     }

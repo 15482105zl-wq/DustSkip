@@ -92,8 +92,12 @@ class AppNavigator(private val scope: CoroutineScope) {
 
     fun openHome(tabKey: Int?) {
         scope.launch {
-            selectHomeTab(tabKey)
+            // 旧深链 tab=1/2（跳广告/朗读标签已删）落到各自独立页，
+            // 底部选中回首页，返回即回首页五行。
+            val legacyRoute = legacyTabRoute(tabKey)
+            selectHomeTab(if (legacyRoute != null) BottomNavItem.Dashboard.key else tabKey)
             backStack.subList(1, backStack.size).clear()
+            if (legacyRoute != null) backStack.add(AppNavEntry(legacyRoute))
         }
     }
 
@@ -101,10 +105,21 @@ class AppNavigator(private val scope: CoroutineScope) {
         scope.launch {
             backStack.clear()
             backStack.add(AppNavEntry(HomeRoute))
-            if (route != null && route != HomeRoute) backStack.add(AppNavEntry(route))
-            selectHomeTab(homeTabKey)
+            val legacyRoute = if (route == null) legacyTabRoute(homeTabKey) else null
+            val target = route ?: legacyRoute
+            if (target != null && target != HomeRoute) backStack.add(AppNavEntry(target))
+            selectHomeTab(
+                if (legacyRoute != null) BottomNavItem.Dashboard.key else homeTabKey
+            )
         }
     }
+
+    private fun legacyTabRoute(tabKey: Int?): AppRoute? =
+        when (tabKey) {
+            BottomNavItem.SkipAds.key -> SkipAdsRoute
+            BottomNavItem.Speak.key -> SpeakRoute
+            else -> null
+        }
 
     private fun selectHomeTab(tabKey: Int?) {
         val tab = BottomNavItem.allSubObjects.firstOrNull { it.key == tabKey } ?: return

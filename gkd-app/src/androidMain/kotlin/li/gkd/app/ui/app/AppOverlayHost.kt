@@ -23,7 +23,6 @@ import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
-import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.util.ToastUtils
 import li.gkd.app.util.copyText
 
@@ -57,21 +56,20 @@ fun AppOverlayHost() {
  * DustSkip 简化第一批（草稿 v1）：首次打开且权限没齐时直接进引导页。
  * 电池状态首次刷新前是 null，等它有值再算，避免首帧误判。
  * 只消费一次：不管这次权限齐不齐都把 setupGuideAutoShown 置 true，之后权限再被撤回也不自动跳，
- * 首页权限卡仍是入口。
+ * 跳广告页顶部权限卡仍是入口。
  */
 @Composable
 private fun SetupGuideAutoOpen(mainVm: MainViewModel) {
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val platform = dashboardPlatformState()
-    val listenerEnabled = notificationListenerEnabled()
     val battery = ignoresBatteryOptimizations()
-    // 和首页权限卡同款规则：主无障碍服务只在工作模式选了“无障碍”时才要求。
+    // 首次引导只看跳广告自己的权限（无障碍+电池），不逼开朗读的通知使用权：
+    // 不用朗读的人不用开，朗读权限在朗读页自己开。
     val a11yRequired =
         AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
     val remaining =
         listOfNotNull(
                 if (a11yRequired) platform.a11yEnabled else null,
-                listenerEnabled,
                 battery,
             )
             .count { !it }

@@ -39,6 +39,8 @@ import li.gkd.app.ui.navigation.ImagePreviewRoute
 import li.gkd.app.ui.navigation.MatchDebugRoute
 import li.gkd.app.ui.navigation.NotificationTextRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
+import li.gkd.app.ui.navigation.SkipAdsRoute
+import li.gkd.app.ui.navigation.SpeakRoute
 import li.gkd.app.ui.navigation.RuleExcludeEditorRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.navigation.SubsAppListRoute
@@ -167,7 +169,7 @@ class DesktopState(
             homeTabKey =
                 when (request.page) {
                     "edit-whitelist" -> BottomNavItem.Dashboard.key
-                    else -> homeTabKey(request.page) ?: BottomNavItem.Settings.key
+                    else -> homeTabKey(request.page) ?: BottomNavItem.Dashboard.key
                 },
         )
         lastEvent = null
@@ -245,8 +247,6 @@ class DesktopState(
         private val homePages by lazy {
             mapOf(
                 BottomNavItem.Dashboard.key to "dashboard",
-                BottomNavItem.SkipAds.key to "subscriptions",
-                BottomNavItem.Speak.key to "speak",
                 BottomNavItem.Settings.key to "settings",
             )
         }
@@ -264,6 +264,8 @@ private val desktopRoutes by lazy {
         "about" to AboutRoute,
         "block-a11y-setup" to BlockA11ySetupRoute,
         "permission-setup" to PermissionSetupRoute,
+        "subscriptions" to SkipAdsRoute,
+        "speak" to SpeakRoute,
         "work-mode" to WorkModeRoute,
         "advanced" to AdvancedPageRoute,
         "matching-debug" to MatchDebugRoute,

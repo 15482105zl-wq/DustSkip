@@ -10,7 +10,10 @@ import li.gkd.app.ui.crash.CrashReportPage
 import li.gkd.app.ui.home.ActionToastPage
 import li.gkd.app.ui.home.BlockA11ySetupPage
 import li.gkd.app.ui.home.HomePage
+import li.gkd.app.ui.home.SkipAdsPage
+import li.gkd.app.ui.home.SpeakHomePage
 import li.gkd.app.ui.home.NotificationTextPage
+import li.gkd.app.ui.home.PermissionOwner
 import li.gkd.app.ui.home.PermissionSetupPage
 import li.gkd.app.ui.home.RestrictedSettingsPage
 import li.gkd.app.ui.home.SpeakAppsPage
@@ -87,6 +90,9 @@ fun GkAppNavigation() {
                 CallDndRoute -> CallDndPage()
                 CarrierQuietRoute -> CarrierQuietPage()
                 IslandRoute -> IslandPage()
+                SkipAdsRoute -> SkipAdsPage()
+                SpeakRoute -> SpeakHomePage()
+                SpeakPermissionSetupRoute -> PermissionSetupPage(PermissionOwner.Speak)
                 MatchDebugRoute -> MatchDebugPage()
                 SnapshotPageRoute -> SnapshotPage()
                 is SnapshotPreviewRoute -> SnapshotPreviewPage(route)
