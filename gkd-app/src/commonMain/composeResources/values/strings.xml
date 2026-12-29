@@ -1747,6 +1747,11 @@
     <string name="island_preview_title">Dust Island</string>
     <string name="island_preview_body">This is the spot, check it lines up with the camera</string>
     <string name="island_preview_failed">Cannot preview, grant overlay permission first</string>
+    <string name="island_size_title">Island size</string>
+    <string name="island_size_subtitle">Default is the original size; Large and Extra large scale it up</string>
+    <string name="island_size_default">Default</string>
+    <string name="island_size_large">Large</string>
+    <string name="island_size_xlarge">Extra large</string>
     <string name="island_charging_title">Stay visible while charging</string>
     <string name="island_charging_subtitle">On: island stays with battery level while charging. Off: pops once when plugged in</string>
     <string name="island_notes_title">Notes</string>
