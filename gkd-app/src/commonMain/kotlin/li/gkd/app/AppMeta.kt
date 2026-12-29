@@ -32,7 +32,7 @@ data class AppMeta(
     val isTestBuild
         get() = testCode > 0
     val testCode: Int
-        get() = Regex("-test(\d+)").find(versionName)
+        get() = Regex("""-test(\d+)""").find(versionName)
             ?.groupValues?.get(1)?.toIntOrNull() ?: 0
 }
 
