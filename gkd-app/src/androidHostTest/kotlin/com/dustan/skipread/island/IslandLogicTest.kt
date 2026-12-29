@@ -131,6 +131,14 @@ class IslandLogicTest {
     }
 
     @Test
+    fun sizeScaleLevels() {
+        assertTrue(IslandLogic.sizeScale(0) == 1f)
+        assertTrue(IslandLogic.sizeScale(1) > 1f)
+        assertTrue(IslandLogic.sizeScale(2) > IslandLogic.sizeScale(1))
+        assertTrue(IslandLogic.sizeScale(99) == 1f)
+    }
+
+    @Test
     fun fullscreenSuppressOnlyAfterStatusBarSeen() {
         // 见过状态栏、现在藏了：全屏，抑制
         assertTrue(IslandLogic.fullscreenSuppress(true, false, false))
