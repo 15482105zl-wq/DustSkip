@@ -1,5 +1,6 @@
 package li.gkd.app.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +58,13 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeIslandChargingResident
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandOffset
+import li.gkd.app.ui.platform.observeIslandSize
 import li.gkd.app.ui.platform.openIslandOverlaySettings
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.setIslandChargingResident
 import li.gkd.app.ui.platform.setIslandEnabled
 import li.gkd.app.ui.platform.setIslandOffset
+import li.gkd.app.ui.platform.setIslandSize
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.stringResource
@@ -76,6 +80,7 @@ fun IslandPage() {
     val enabled by observeIslandEnabled().collectAsStateWithLifecycle()
     val offset by observeIslandOffset().collectAsStateWithLifecycle()
     val chargingResident by observeIslandChargingResident().collectAsStateWithLifecycle()
+    val islandSize by observeIslandSize().collectAsStateWithLifecycle()
     val overlayGranted = islandOverlayGranted()
     val listenerEnabled = notificationListenerEnabled()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -146,6 +151,58 @@ fun IslandPage() {
                     onClick = { if (!overlayGranted) openIslandOverlaySettings() },
                 )
                 GkUnifiedCard {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.island_size_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(Res.string.island_size_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val labels = listOf(
+                                Res.string.island_size_default,
+                                Res.string.island_size_large,
+                                Res.string.island_size_xlarge,
+                            )
+                            labels.forEachIndexed { level, label ->
+                                val selected = islandSize == level
+                                Box(
+                                    modifier = Modifier.weight(1f)
+                                        .background(
+                                            if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant
+                                            },
+                                            RoundedCornerShape(50),
+                                        )
+                                        .clickable { setIslandSize(level) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(label),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    GkUnifiedDivider()
                     GkUnifiedSwitchRow(
                         title = stringResource(Res.string.island_charging_title),
                         subtitle = stringResource(Res.string.island_charging_subtitle),
@@ -194,7 +251,7 @@ fun IslandPage() {
                             value = offset.second,
                             onChange = { setIslandOffset(offset.first, it) },
                         )
-                        TextButton(onClick = { setIslandOffset(0, 0) }) {
+                        TextButton(onClick = { setIslandOffset(0, 24) }) {
                             Text(stringResource(Res.string.island_offset_reset))
                         }
                     }
