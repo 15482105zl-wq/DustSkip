@@ -72,6 +72,21 @@ object IslandLogic {
     }
 
     /**
+     * 全屏避让判定：状态栏从可见变不可见（竖屏全屏视频/游戏藏了
+     * 状态栏）才抑制岛；状态栏回来就解除。从没见过状态栏可见时
+     * 不抑制——有些机型悬浮窗拿到的 insets 一直是 0，不能误杀岛。
+     */
+    fun fullscreenSuppress(
+        seenStatusBarVisible: Boolean,
+        statusBarVisibleNow: Boolean,
+        wasSuppressed: Boolean,
+    ): Boolean = when {
+        statusBarVisibleNow -> false
+        seenStatusBarVisible -> true
+        else -> wasSuppressed
+    }
+
+    /**
      * 岛状态机：当前一条 + 排队。音乐是常驻底态，
      * 通知/来电盖过音乐，播完（dismissCurrent）回到音乐或收起。
      */
