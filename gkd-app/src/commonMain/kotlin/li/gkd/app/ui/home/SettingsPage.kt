@@ -152,7 +152,9 @@ fun settingsPage(
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                     Text(
-                                        text =
+                                        text = (if (META.isTestBuild) {
+                                            stringResource(Res.string.update_test_build) + " · "
+                                        } else "") +
                                             when (val state = updateCheckState) {
                                                 UpdateCheckState.Checking ->
                                                     stringResource(Res.string.update_status_checking)
