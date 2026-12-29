@@ -241,13 +241,11 @@ fun CallDndPage() {
             Row(
                 modifier =
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp))
-                        .background(
-                            glassFillColor,
-                        )
+                        .background(homeCardColors.containerColor)
                         .border(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(24.dp),
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            RoundedCornerShape(999.dp),
                         )
                         .padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -255,6 +253,11 @@ fun CallDndPage() {
             ) {
                 // 状态文字用 weight(fill=false)：按钮先按固有宽度量，
                 // 文字只占剩余宽度并自动换行，不会把按钮挤成竖排撑高胶囊。
+                Text(
+                    text = stringResource(Res.string.call_dnd_shizuku_status_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Text(
                     text = shizukuStatusText(status),
                     style = MaterialTheme.typography.bodyMedium,
