@@ -295,7 +295,7 @@ actual fun observeIslandOffset(): StateFlow<Pair<Int, Int>> {
 
 actual fun setIslandOffset(xDp: Int, yDp: Int) {
     val x = xDp.coerceIn(-60, 60)
-    val y = yDp.coerceIn(-20, 80)
+    val y = yDp.coerceIn(-44, 80)
     IslandPrefs.setOffset(app, x, y)
     islandOffsetFlow.value = x to y
     runCatching { IslandController.onOffsetChanged(app) }
