@@ -395,9 +395,9 @@ fun subsManagePage(
             // 顶部先放跳广告自己的权限与工作模式（首页挪来），再订阅与规则。
             item("skip-permissions") {
                 Column {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(16.dp))
                     SkipAdsPermissionHeader(vm)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
             }
             item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }

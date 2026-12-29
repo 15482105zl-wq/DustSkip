@@ -285,7 +285,7 @@ fun speakPage(): ScaffoldExt {
                             )
                         }
                     }
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(

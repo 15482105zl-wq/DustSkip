@@ -330,10 +330,10 @@ fun dashboardPage(
             // 主卡高估算（圆圈 + 省时行 + 状态行）：宁可多算，
             // 估算只影响空隙分配，实际放不下会滚动，不裁内容。
             val mainCardHeight = 252.dp + 30.dp * fontScale
-            val rowMinHeight = 62.dp
+            val rowMinHeight = 64.dp
             var gapTop = 10.dp
-            var gapMiddle = 12.dp
-            var gapBottom = 12.dp
+            var gapMiddle = 14.dp
+            var gapBottom = 14.dp
             fun totalHeight(): Dp =
                 optionalHeight +
                     gapTop +
@@ -1279,7 +1279,7 @@ fun SkipAdsPermissionHeader(vm: HomeViewModel) {
     if (warningTitle != null) retainedWarningTitle = warningTitle
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 权限与工作模式同一行左右并排，和原来首页一样，整行在跳广告卡片上面。
         Row(
