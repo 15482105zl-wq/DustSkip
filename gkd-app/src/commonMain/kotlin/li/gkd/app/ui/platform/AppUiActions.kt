@@ -103,3 +103,6 @@ expect fun islandPreview(title: String, body: String): Boolean
 /** 充电时一直显示开关（默认关=插电弹一下）。 */
 expect fun observeIslandChargingResident(): StateFlow<Boolean>
 expect fun setIslandChargingResident(resident: Boolean)
+/** 岛大小档位：0 默认（原大小）/ 1 大 / 2 超大。 */
+expect fun observeIslandSize(): StateFlow<Int>
+expect fun setIslandSize(level: Int)
