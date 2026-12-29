@@ -251,7 +251,7 @@ fun IslandPage() {
                             value = offset.second,
                             onChange = { setIslandOffset(offset.first, it) },
                         )
-                        TextButton(onClick = { setIslandOffset(0, 24) }) {
+                        TextButton(onClick = { setIslandOffset(0, 0) }) {
                             Text(stringResource(Res.string.island_offset_reset))
                         }
                     }
