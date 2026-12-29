@@ -66,6 +66,12 @@ object IslandController {
     private var albumBitmap: android.graphics.Bitmap? = null
     private var batteryReceiver: BroadcastReceiver? = null
     private var wasPlugged = false
+    // Manifest 电源接收器拉起时强制算一次插电过渡（进程刚被拉起，
+    // wasPlugged 初始 false 且 sticky 初始值不算过渡，弹一下会漏）。
+    private var forcePlugTransition = false
+    // 全屏避让：见过状态栏可见后它消失=竖屏全屏视频/游戏，抑制岛。
+    private var seenStatusBarVisible = false
+    private var fullscreenSuppressed = false
 
     private const val SHOW_MS = 4500L
     private const val CALL_SHOW_MS = 8000L
@@ -75,6 +81,34 @@ object IslandController {
         try {
             if (canShow(context)) ensureBatteryReceiver(context)
         } catch (e: Exception) {
+        }
+    }
+
+    /**
+     * Manifest 电源接收器转发：进程被杀后插电拉起岛。
+     * 尊重岛开关/充电一直显示/手动收起抑制（内部判定），
+     * 只在插电瞬间工作，不轮询。
+     */
+    fun onPowerConnected(context: Context) {
+        handler.post {
+            try {
+                if (!canShow(context)) return@post
+                forcePlugTransition = true
+                ensureBatteryReceiver(context)
+                refreshBattery(context, plugTransition = true)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    fun onPowerDisconnected(context: Context) {
+        handler.post {
+            try {
+                forcePlugTransition = false
+                ensureBatteryReceiver(context)
+                refreshBattery(context, plugTransition = false)
+            } catch (e: Exception) {
+            }
         }
     }
 
@@ -309,7 +343,9 @@ object IslandController {
         val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val full = status == BatteryManager.BATTERY_STATUS_FULL || pct >= 100
-        val plugTransition = plugged && !wasPlugged && !initial
+        val plugTransition = plugged &&
+            (forcePlugTransition || (!wasPlugged && !initial))
+        if (plugged) forcePlugTransition = false
         wasPlugged = plugged
         if (!plugged) {
             val wasShowing = state.showing?.kind == IslandLogic.Kind.CHARGING ||
@@ -487,6 +523,40 @@ object IslandController {
             FrameLayout.LayoutParams(dp(ctx, 30), dp(ctx, 30), Gravity.TOP or Gravity.END)
         )
 
+        // 全屏判定：悬浮窗 insets 里状态栏从可见变不可见，
+        // 说明前台进了竖屏全屏（视频/游戏藏状态栏），岛收起避让；
+        // 状态栏回来恢复显示常住。从没见过可见不抑制，防误杀。
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            try {
+                val visible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    insets.isVisible(android.view.WindowInsets.Type.statusBars())
+                } else {
+                    @Suppress("DEPRECATION")
+                    insets.systemWindowInsetTop > 0
+                }
+                if (visible) seenStatusBarVisible = true
+                val suppress = IslandLogic.fullscreenSuppress(
+                    seenStatusBarVisible, visible, fullscreenSuppressed,
+                )
+                if (suppress != fullscreenSuppressed) {
+                    fullscreenSuppressed = suppress
+                    handler.post {
+                        try {
+                            if (suppress) {
+                                waveView?.stop()
+                                root?.visibility = View.GONE
+                            } else if (state.showing != null) {
+                                render(ctx, expanded = state.current != null)
+                            }
+                        } catch (e: Exception) {
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+            }
+            insets
+        }
+
         var downY = 0f
         island.setOnTouchListener { _, ev ->
             when (ev.action) {
@@ -562,6 +632,11 @@ object IslandController {
     }
 
     private fun render(context: Context, expanded: Boolean) {
+        // 全屏避让中不显示（状态保留，退出全屏由 insets 回调恢复常住）。
+        if (fullscreenSuppressed) {
+            root?.visibility = View.GONE
+            return
+        }
         val event = state.showing ?: run { hide(); return }
         if (!ensureWindow(context)) return
         val ctx = appContext ?: context.applicationContext
