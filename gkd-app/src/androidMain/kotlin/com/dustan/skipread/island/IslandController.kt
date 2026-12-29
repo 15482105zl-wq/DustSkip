@@ -257,6 +257,18 @@ object IslandController {
         }
     }
 
+    /** 大小档位变化：岛正显示时立刻按新倍率重画。 */
+    fun onSizeChanged(context: Context) {
+        handler.post {
+            try {
+                if (state.showing != null && root?.visibility == View.VISIBLE) {
+                    render(context, expanded = state.current != null)
+                }
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     fun onEnabledChanged(context: Context) {
         handler.post {
             try {
@@ -694,10 +706,22 @@ object IslandController {
                 if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
         }
 
+        // 大小档位：默认原大小，大/超大宽高字号同比例放大（不超屏宽）。
+        val scale = IslandLogic.sizeScale(IslandPrefs.sizeLevel(ctx))
+        fun sdp(value: Int): Int = (dp(ctx, value) * scale).toInt()
+        islandView?.setPadding(sdp(14), sdp(5), sdp(14), sdp(5))
+        (islandView?.background as? GradientDrawable)?.cornerRadius = sdp(28).toFloat()
+        iconView?.layoutParams = LinearLayout.LayoutParams(sdp(24), sdp(24))
+        titleView?.textSize = 14f * scale
+        bodyView?.textSize = 12.5f * scale
+        muteView?.textSize = 14f * scale
+        waveView?.layoutParams = LinearLayout.LayoutParams(sdp(34), sdp(22))
+        bubbleView?.layoutParams =
+            FrameLayout.LayoutParams(sdp(30), sdp(30), Gravity.TOP or Gravity.END)
         val targetWidth = if (expanded) {
-            min(screenWidth - dp(ctx, 24), dp(ctx, 340))
+            min(screenWidth - dp(ctx, 24), sdp(340))
         } else {
-            min(screenWidth - dp(ctx, 80), dp(ctx, 240))
+            min(screenWidth - dp(ctx, 80), sdp(240))
         }
         val island = islandView ?: return
         // 内容晚浮现：先形状弹簧展开，内容延迟淡入
