@@ -1242,37 +1242,34 @@ fun SkipAdsPermissionHeader(vm: HomeViewModel) {
     if (warningTitle != null) retainedWarningTitle = warningTitle
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 权限与工作模式同一行左右并排，和原来首页一样，整行在跳广告卡片上面。
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        ) {
-            HomePill(
-                text =
-                    if (remainingPermissions == 0) {
-                        "✓ " + stringResource(Res.string.home_permissions_ready)
-                    } else {
-                        stringResource(Res.string.home_permissions_not_ready)
-                    },
-                warning = remainingPermissions > 0,
-                onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
-            )
-            HomePill(
-                text =
-                    stringResource(Res.string.work_mode_title) +
-                        " · " +
-                        stringResource(
-                            if (automatorMode == AutomatorMode.Automation)
-                                Res.string.home_work_mode_automation
-                            else Res.string.home_work_mode_a11y_short
-                        ) +
-                        " ›",
-                warning = false,
-                onClick = { mainVm.navigator.navigate(WorkModeRoute) },
-            )
-        }
+        // 权限一行、工作模式一行，和其他页权限胶囊行同一样式。
+        GkPermissionPillRow(
+            title = stringResource(Res.string.skip_permission_title),
+            status =
+                if (remainingPermissions == 0) {
+                    stringResource(Res.string.permission_done)
+                } else {
+                    stringResource(
+                        Res.string.skip_permission_missing,
+                        remainingPermissions.toString(),
+                    )
+                },
+            granted = remainingPermissions == 0,
+            onClick = { mainVm.navigator.navigate(PermissionSetupRoute) },
+        )
+        GkPermissionPillRow(
+            title = stringResource(Res.string.work_mode_title),
+            status =
+                stringResource(
+                    if (automatorMode == AutomatorMode.Automation)
+                        Res.string.home_work_mode_automation
+                    else Res.string.home_work_mode_a11y_short
+                ) + " ›",
+            granted = true,
+            onClick = { mainVm.navigator.navigate(WorkModeRoute) },
+        )
         if (automatorMode == AutomatorMode.A11y) {
             Text(
                 text = stringResource(Res.string.home_work_mode_a11y_hint),
