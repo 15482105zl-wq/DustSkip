@@ -19,6 +19,21 @@ object AppLinks {
             "https://gcore.jsdelivr.net/gh/15482105zl-wq/DustSkip@main/update/index.json",
             "https://cdn.jsdelivr.net/gh/15482105zl-wq/gkd@main/update/index.json",
         )
+    // 测试清单：只有测试构建（versionName 带 -testN）才读，
+    // 正式版构建绝不读。清单与测试包都在 island 分支，
+    // 不进正式 index、不发 Release。
+    val TestUpdateUrls =
+        listOf(
+            "https://cdn.jsdelivr.net/gh/15482105zl-wq/DustSkip@island/update/test-index.json",
+            "https://fastly.jsdelivr.net/gh/15482105zl-wq/DustSkip@island/update/test-index.json",
+            "https://gcore.jsdelivr.net/gh/15482105zl-wq/DustSkip@island/update/test-index.json",
+            "https://raw.githubusercontent.com/15482105zl-wq/DustSkip/island/update/test-index.json",
+        )
+
+    /** 按构建选清单：测试构建走测试清单，正式构建走正式清单。 */
+    fun updateUrls(isTestBuild: Boolean): List<String> =
+        if (isTestBuild) TestUpdateUrls else StableUpdateUrls
+
     const val DocConfig = "https://registry.npmmirror.com/@gkd-kit/docs/latest/files/_config.json"
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =
