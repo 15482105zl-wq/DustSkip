@@ -1722,4 +1722,5 @@
     <string name="island_title">Dust Island</string>
     <string name="island_subtitle">Pops up on new notifications, independent of reading</string>
     <string name="island_need_overlay">Needs overlay permission, tap to grant</string>
+    <string name="update_test_build">Test build</string>
 </resources>
