@@ -71,6 +71,13 @@ object IslandLogic {
             text.contains("shown on top", ignoreCase = true)
     }
 
+    /** 岛大小倍率：默认就是原来的大小，大/超大按比例放大宽高字号。 */
+    fun sizeScale(level: Int): Float = when (level) {
+        1 -> 1.18f
+        2 -> 1.38f
+        else -> 1f
+    }
+
     /**
      * 全屏避让判定：状态栏从可见变不可见（竖屏全屏视频/游戏藏了
      * 状态栏）才抑制岛；状态栏回来就解除。从没见过状态栏可见时
