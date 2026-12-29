@@ -95,6 +95,7 @@ import li.gkd.app.ui.component.rememberPinnedListScrollState
 import li.gkd.app.ui.component.rememberReorderSession
 import li.gkd.app.ui.component.rememberRuleControlEnvironment
 import li.gkd.app.ui.image.GkAppIcon
+import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.navigation.SubsAppListRoute
@@ -140,6 +141,8 @@ fun subsManagePage(
     val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
     val subsUpdateStates by SubscriptionRepository.updateStates.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    // 跳过记录实时次数：action_log 数据库流，跳一次立刻涨。
+    val todayCount by vm.todayCountState.collectAsStateWithLifecycle()
     val platform = dashboardPlatformState()
 
     val refreshSub: (Long) -> Unit = { id ->
@@ -427,14 +430,18 @@ fun subsManagePage(
                                 }
                             },
                         )
+                        // 圆圈下面是记录入口：实时今日跳过次数，点进跳过记录。
                         GkCircleHint(
                             text = stringResource(
-                                if (platform.serviceEnabled && store.enableMatch) {
-                                    Res.string.skip_circle_hint_on
-                                } else {
-                                    Res.string.skip_circle_hint_off
-                                },
+                                Res.string.skip_record_entry,
+                                ((todayCount as? Loadable.Ready)?.value ?: 0).toString(),
                             ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    mainVm.navigator.navigate(ActionLogRoute())
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
                 }
