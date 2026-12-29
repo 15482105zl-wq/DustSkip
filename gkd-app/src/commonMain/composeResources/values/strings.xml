@@ -472,6 +472,8 @@
     <string name="history_title">History</string>
     <string name="home_permissions_battery_missing">Battery optimization not ignored</string>
     <string name="home_permissions_ready">All permissions granted</string>
+    <string name="skip_permission_title">Permissions</string>
+    <string name="skip_permission_missing">%1$s missing ›</string>
     <string name="home_permissions_remaining">%1$s more to enable</string>
     <string name="home_permissions_first_step">Step 1: Enable permissions</string>
     <string name="home_permissions_remaining_prompt">%1$s more to go, tap here to enable them one by one</string>
