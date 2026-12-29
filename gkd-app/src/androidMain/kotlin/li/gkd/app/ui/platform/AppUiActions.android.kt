@@ -319,6 +319,22 @@ actual fun setIslandChargingResident(resident: Boolean) {
     runCatching { IslandController.onChargingResidentChanged(app) }
 }
 
+private val islandSizeFlow by lazy {
+    MutableStateFlow(IslandPrefs.sizeLevel(app))
+}
+
+actual fun observeIslandSize(): StateFlow<Int> {
+    islandSizeFlow.value = IslandPrefs.sizeLevel(app)
+    return islandSizeFlow
+}
+
+actual fun setIslandSize(level: Int) {
+    val clamped = level.coerceIn(0, 2)
+    IslandPrefs.setSizeLevel(app, clamped)
+    islandSizeFlow.value = clamped
+    runCatching { IslandController.onSizeChanged(app) }
+}
+
 actual fun openIslandOverlaySettings() {
     runCatching {
         val intent = android.content.Intent(
