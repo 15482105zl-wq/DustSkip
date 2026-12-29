@@ -141,14 +141,33 @@ fun IslandPage() {
                         },
                     ),
                 )
+                // 两行权限胶囊同样式：悬浮窗在上，通知使用权在下。
                 GkPermissionPillRow(
                     title = stringResource(Res.string.island_overlay_title),
                     status = stringResource(
-                        if (overlayGranted) Res.string.island_overlay_granted
-                        else Res.string.island_overlay_not_granted
+                        if (overlayGranted) Res.string.permission_done
+                        else Res.string.go_enable
                     ) + if (overlayGranted) "" else " \u203a",
                     granted = overlayGranted,
                     onClick = { if (!overlayGranted) openIslandOverlaySettings() },
+                )
+                GkPermissionPillRow(
+                    title = stringResource(Res.string.island_listener_title),
+                    status = stringResource(
+                        if (listenerEnabled) Res.string.permission_done
+                        else Res.string.go_enable
+                    ) + if (listenerEnabled) "" else " \u203a",
+                    granted = listenerEnabled,
+                    onClick = {
+                        if (!listenerEnabled &&
+                            host.openNotificationListenerSettings() ==
+                                PlatformResult.Unsupported
+                        ) {
+                            ToastUtils.show(
+                                Res.string.platform_action_unsupported.getSync(),
+                            )
+                        }
+                    },
                 )
                 GkUnifiedCard {
                     Column(
@@ -208,24 +227,6 @@ fun IslandPage() {
                         subtitle = stringResource(Res.string.island_charging_subtitle),
                         checked = chargingResident,
                         onCheckedChange = { setIslandChargingResident(it) },
-                    )
-                    GkUnifiedDivider()
-                    GkUnifiedNavRow(
-                        title = stringResource(Res.string.island_listener_title),
-                        subtitle = stringResource(
-                            if (listenerEnabled) Res.string.island_listener_granted
-                            else Res.string.island_listener_not_granted
-                        ),
-                        onClick = {
-                            if (!listenerEnabled &&
-                                host.openNotificationListenerSettings() ==
-                                    PlatformResult.Unsupported
-                            ) {
-                                ToastUtils.show(
-                                    Res.string.platform_action_unsupported.getSync(),
-                                )
-                            }
-                        },
                     )
                     GkUnifiedDivider()
                     Column(
