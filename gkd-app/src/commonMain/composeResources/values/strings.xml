@@ -1760,7 +1760,7 @@
     <string name="home_circle_hint">%1$s of 5 features on</string>
     <string name="skip_circle_on">Skipping</string>
     <string name="skip_circle_off">Off</string>
-    <string name="skip_circle_hint_on">Ads get skipped automatically</string>
+    <string name="skip_record_entry">Skipped %1$s today · View records ›</string>
     <string name="skip_circle_hint_off">Skip ads is off, see permission and work mode below</string>
     <string name="skip_bottom_update">Update subscriptions now</string>
 </resources>
