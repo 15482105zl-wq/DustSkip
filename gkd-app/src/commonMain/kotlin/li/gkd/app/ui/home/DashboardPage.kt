@@ -961,42 +961,6 @@ private fun HomeFeatureRow(
     }
 }
 
-/** 首页小胶囊：权限状态、工作模式，玻璃底 1dp 描边。 */
-@Composable
-private fun HomePill(text: String, warning: Boolean, onClick: () -> Unit) {
-    // 触控区高 48dp，胶囊视觉仍是 40dp。
-    Box(
-        modifier =
-            Modifier.height(48.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier =
-                Modifier.height(40.dp)
-                    .glassSurface(RoundedCornerShape(999.dp))
-                    .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                fontSize = 14.sp,
-                lineHeight = 17.sp,
-                maxLines = 1,
-                softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 14.sp),
-                color =
-                    if (warning) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
-}
-
 /** 自动关闭时刻：今天只写时分，跨天带日期，和来电页口径一致。 */
 private fun formatAutoOffClock(millis: Long): String {
     val zone = ZoneId.systemDefault()
