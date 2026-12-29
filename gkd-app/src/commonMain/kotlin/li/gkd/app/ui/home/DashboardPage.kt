@@ -104,6 +104,7 @@ import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.CallDndRoute
 import li.gkd.app.ui.navigation.CarrierQuietRoute
+import li.gkd.app.ui.navigation.IslandRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.WorkModeRoute
@@ -112,7 +113,9 @@ import li.gkd.app.ui.platform.animationsEnabled
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
+import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
 import li.gkd.app.ui.platform.openNotificationListenerSettings
@@ -321,6 +324,8 @@ fun dashboardPage(
         val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
         val carrierQuietSnapshot by carrierQuietStateFlow()
             .collectAsStateWithLifecycle()
+        val islandEnabled by observeIslandEnabled()
+            .collectAsStateWithLifecycle()
         val animationsEnabled = remember(host) { host.animationsEnabled() }
         val playEntrance =
             remember { animationsEnabled && !HomeEntranceState.played }
@@ -379,7 +384,7 @@ fun dashboardPage(
                     gapTop +
                     mainCardHeight +
                     gapMiddle +
-                    (rowMinHeight * 4 + 3.dp) +
+                    (rowMinHeight * 5 + 4.dp) +
                     gapBottom +
                     76.dp +
                     12.dp +
@@ -515,7 +520,7 @@ fun dashboardPage(
                             )
                         }
                         if (warningTitle != null) Spacer(Modifier.height(10.dp))
-                        // 功能列表：四个功能一行一个。
+                        // 功能列表：五个功能一行一个。
                         HomeEntrance(index = 1, play = playEntrance) {
                             HomeFeatureList(
                                 rowMinHeight = rowMinHeight,
@@ -599,6 +604,11 @@ fun dashboardPage(
                                     mainVm.navigator.navigate(
                                         CarrierQuietRoute,
                                     )
+                                },
+                                islandEnabled = islandEnabled,
+                                islandOverlayGranted = islandOverlayGranted(),
+                                onOpenIsland = {
+                                    mainVm.navigator.navigate(IslandRoute)
                                 },
                             )
                         }
@@ -908,7 +918,7 @@ private fun HomeMainCard(
     }
 }
 
-/** 功能列表：一张玻璃卡里四行，跳广告、通知朗读、来电免打扰、运营商静默一行一个。 */
+/** 功能列表：一张玻璃卡里五行，跳广告、通知朗读、来电免打扰、运营商静默、Dust 岛一行一个。 */
 @Composable
 private fun HomeFeatureList(
     rowMinHeight: Dp,
@@ -923,6 +933,9 @@ private fun HomeFeatureList(
     onOpenCallDnd: () -> Unit,
     carrierQuietSnapshot: CarrierQuietUiSnapshot,
     onOpenCarrierQuiet: () -> Unit,
+    islandEnabled: Boolean,
+    islandOverlayGranted: Boolean,
+    onOpenIsland: () -> Unit,
 ) {
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -1049,6 +1062,39 @@ private fun HomeFeatureList(
                 statusColor = carrierStatus.second,
                 statusMaxLines = 3,
                 onClick = onOpenCarrierQuiet,
+            ) {
+                GkIcon(
+                    imageVector = GkIcons.KeyboardArrowRight,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = null,
+                )
+            }
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .height(1.dp)
+                    .background(glassDividerColor)
+            )
+            val islandStatus: Pair<String, Color?> =
+                when {
+                    islandEnabled && !islandOverlayGranted ->
+                        stringResource(Res.string.island_need_overlay) to
+                            MaterialTheme.colorScheme.error
+                    islandEnabled ->
+                        stringResource(Res.string.home_island_status_on) to
+                            MaterialTheme.colorScheme.primary
+                    else ->
+                        stringResource(Res.string.home_island_status_off) to null
+                }
+            HomeFeatureRow(
+                rowMinHeight = rowMinHeight,
+                animationsEnabled = animationsEnabled,
+                imageVector = GkIcons.Notifications,
+                title = stringResource(Res.string.island_title),
+                status = islandStatus.first,
+                statusColor = islandStatus.second,
+                statusMaxLines = 2,
+                onClick = onOpenIsland,
             ) {
                 GkIcon(
                     imageVector = GkIcons.KeyboardArrowRight,
