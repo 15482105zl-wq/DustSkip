@@ -131,6 +131,18 @@ class IslandLogicTest {
     }
 
     @Test
+    fun fullscreenSuppressOnlyAfterStatusBarSeen() {
+        // 见过状态栏、现在藏了：全屏，抑制
+        assertTrue(IslandLogic.fullscreenSuppress(true, false, false))
+        // 状态栏回来：解除
+        assertFalse(IslandLogic.fullscreenSuppress(true, true, true))
+        // 从没见过状态栏可见（insets 一直 0 的机型）：不误杀
+        assertFalse(IslandLogic.fullscreenSuppress(false, false, false))
+        // 已抑制且仍没见过可见：保持抑制
+        assertTrue(IslandLogic.fullscreenSuppress(false, false, true))
+    }
+
+    @Test
     fun systemOverlayReminderNeverShows() {
         assertTrue(
             IslandLogic.isSystemOverlayReminder(
