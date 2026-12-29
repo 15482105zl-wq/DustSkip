@@ -241,13 +241,18 @@ fun CarrierQuietPage() {
                         .background(homeCardColors.containerColor)
                         .border(
                             1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(24.dp),
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            RoundedCornerShape(999.dp),
                         )
                         .padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Text(
+                    text = stringResource(Res.string.call_dnd_shizuku_status_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Text(
                     text = carrierQuietShizukuStatusText(status),
                     style = MaterialTheme.typography.bodyMedium,
