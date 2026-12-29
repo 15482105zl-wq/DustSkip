@@ -334,9 +334,6 @@ fun CallDndPage() {
                     textAlign = TextAlign.Center,
                 )
             }
-        }
-    }
-
             GkUnifiedCard {
                 GkUnifiedSwitchRow(
                     title = stringResource(Res.string.call_dnd_title),

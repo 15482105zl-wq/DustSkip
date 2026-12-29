@@ -328,9 +328,6 @@ fun CarrierQuietPage() {
                     textAlign = TextAlign.Center,
                 )
             }
-        }
-    }
-
             GkUnifiedCard {
                 GkUnifiedSwitchRow(
                     title = stringResource(Res.string.carrier_quiet_title),
