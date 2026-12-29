@@ -87,3 +87,11 @@ expect fun setPrivilegedA11yEnabled(enabled: Boolean)
 expect fun requestSpeakRebindManual()
 
 expect fun dynamicColorAvailable(): Boolean
+
+/** Dust 岛独立开关（默认关），与朗读互不影响。 */
+expect fun observeIslandEnabled(): StateFlow<Boolean>
+expect fun setIslandEnabled(enabled: Boolean)
+/** 岛需要的悬浮窗权限是否已开。 */
+expect fun islandOverlayGranted(): Boolean
+/** 打开悬浮窗权限设置页（不强迫，用户自己开）。 */
+expect fun openIslandOverlaySettings()
