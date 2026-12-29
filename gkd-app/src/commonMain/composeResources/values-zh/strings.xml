@@ -1716,4 +1716,5 @@
     <string name="island_title">Dust 岛</string>
     <string name="island_subtitle">有新消息就弹，与朗读互不影响</string>
     <string name="island_need_overlay">还差悬浮窗权限，点这里去开</string>
+    <string name="update_test_build">测试版</string>
 </resources>
