@@ -18,6 +18,7 @@ import java.util.Calendar
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.dustan.skipread.island.IslandController
 
 /**
  * Listens for notifications and speaks the ones from apps the user selected.
@@ -143,6 +144,18 @@ class SpeakService : NotificationListenerService() {
         val extras = notification.extras ?: return
         val packageName = sbn.packageName ?: return
         if (packageName == this.packageName) return
+
+        // Dust 岛转发（各走各的）：岛看通知栏真有新消息就弹，
+        // 不挑应用；willSpeak 只是交叉标记。try/catch 隔离，
+        // 岛异常绝不影响朗读。过滤在 IslandLogic。
+        runCatching {
+            IslandController.onNotification(
+                this, sbn,
+                willSpeak = packageName in Prefs.selectedApps(this) &&
+                    Prefs.masterEnabled(this),
+            )
+            forwardMediaSessions()
+        }
 
         // Only ticked apps are read or recorded. Unticked apps'
         // notification content is never stored in the history.
@@ -399,7 +412,21 @@ class SpeakService : NotificationListenerService() {
         return title to body
     }
 
+    /** 听歌常驻：活跃媒体会话转发给岛，隔离失败。 */
+    private fun forwardMediaSessions() {
+        runCatching {
+            val manager = getSystemService(
+                android.media.session.MediaSessionManager::class.java
+            ) ?: return
+            val sessions = manager.getActiveSessions(
+                ComponentName(this, SpeakService::class.java)
+            ) ?: emptyList()
+            IslandController.onMediaSessions(this, sessions)
+        }
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        runCatching { forwardMediaSessions() }
         // The call is over (answered, rejected or missed); a later
         // call reusing this key may announce again.
         if (sbn != null) {
