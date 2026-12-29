@@ -141,9 +141,10 @@ fun GkStatusCircle(
 
 /** 圆圈下一句说明（朗读页原样）。 */
 @Composable
-fun GkCircleHint(text: String, color: Color? = null) {
+fun GkCircleHint(text: String, color: Color? = null, modifier: Modifier = Modifier) {
     Text(
         text = text,
+        modifier = modifier,
         style = MaterialTheme.typography.bodyMedium,
         color = color ?: MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
