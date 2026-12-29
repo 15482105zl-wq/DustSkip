@@ -1741,7 +1741,7 @@
     <string name="island_listener_not_granted">Not granted, island receives nothing</string>
     <string name="island_listener_open">Grant</string>
     <string name="island_offset_title">Position fine-tune</string>
-    <string name="island_offset_subtitle">Nudge if the island misses the camera, applies at once</string>
+    <string name="island_offset_subtitle">Vertical 0 is the default spot below the status bar, applies at once</string>
     <string name="island_offset_x">Left / right</string>
     <string name="island_offset_y">Up / down</string>
     <string name="island_offset_reset">Reset</string>
@@ -1757,7 +1757,7 @@
     <string name="island_charging_title">Stay visible while charging</string>
     <string name="island_charging_subtitle">On: island stays with battery level while charging. Off: pops once when plugged in</string>
     <string name="island_notes_title">Notes</string>
-    <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in landscape full screen it stays out of the way. Tap the island to stop reading, swipe up to dismiss. Charging and music residents can also be swiped away: charging returns after replugging, music on the next track or after pause and play</string>
+    <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in full-screen video or games it stays out of the way. Tap the island to stop reading, swipe up to dismiss. Charging and music residents can also be swiped away: charging returns after replugging, music on the next track or after pause and play</string>
     <string name="update_test_build">Test build</string>
     <string name="circle_on">On</string>
     <string name="circle_off">Off</string>
