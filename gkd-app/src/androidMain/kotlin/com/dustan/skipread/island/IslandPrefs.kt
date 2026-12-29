@@ -14,6 +14,14 @@ object IslandPrefs {
         prefs(context).edit().putBoolean("enabled", enabled).apply()
     }
 
+    /** 充电时一直显示（默认关=插电弹一下收回）。 */
+    fun chargingResident(context: Context): Boolean =
+        prefs(context).getBoolean("chargingResident", false)
+
+    fun setChargingResident(context: Context, resident: Boolean) {
+        prefs(context).edit().putBoolean("chargingResident", resident).apply()
+    }
+
     /** 挖孔微调（dp），治个别 ROM 挖孔矩形不准。 */
     fun offsetXDp(context: Context): Int = prefs(context).getInt("offsetX", 0)
     fun offsetYDp(context: Context): Int = prefs(context).getInt("offsetY", 0)

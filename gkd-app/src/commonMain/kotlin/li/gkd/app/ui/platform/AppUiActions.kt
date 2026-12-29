@@ -100,3 +100,6 @@ expect fun observeIslandOffset(): StateFlow<Pair<Int, Int>>
 expect fun setIslandOffset(xDp: Int, yDp: Int)
 /** 试弹一下预览岛；无悬浮窗权限或正有真实通知显示时返回 false，不干扰真实通知。 */
 expect fun islandPreview(title: String, body: String): Boolean
+/** 充电时一直显示开关（默认关=插电弹一下）。 */
+expect fun observeIslandChargingResident(): StateFlow<Boolean>
+expect fun setIslandChargingResident(resident: Boolean)

@@ -55,10 +55,12 @@ import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.islandPreview
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeIslandChargingResident
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandOffset
 import li.gkd.app.ui.platform.openIslandOverlaySettings
 import li.gkd.app.ui.platform.openNotificationListenerSettings
+import li.gkd.app.ui.platform.setIslandChargingResident
 import li.gkd.app.ui.platform.setIslandEnabled
 import li.gkd.app.ui.platform.setIslandOffset
 import li.gkd.app.ui.style.itemHorizontalPadding
@@ -75,6 +77,7 @@ fun IslandPage() {
     val host = LocalUiHost.current
     val enabled by observeIslandEnabled().collectAsStateWithLifecycle()
     val offset by observeIslandOffset().collectAsStateWithLifecycle()
+    val chargingResident by observeIslandChargingResident().collectAsStateWithLifecycle()
     val overlayGranted = islandOverlayGranted()
     val listenerEnabled = notificationListenerEnabled()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -241,6 +244,41 @@ fun IslandPage() {
                                 )
                             }
                         },
+                    )
+                }
+            }
+
+            IslandSectionTitle(stringResource(Res.string.island_charging_title))
+            Card(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = itemHorizontalPadding),
+                shape = RoundedCornerShape(24.dp),
+                colors = homeCardColors,
+                border = homeCardBorder,
+            ) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clickable { setIslandChargingResident(!chargingResident) }
+                            .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.island_charging_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(Res.string.island_charging_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    GkSwitch(
+                        checked = chargingResident,
+                        onCheckedChange = { setIslandChargingResident(it) },
                     )
                 }
             }

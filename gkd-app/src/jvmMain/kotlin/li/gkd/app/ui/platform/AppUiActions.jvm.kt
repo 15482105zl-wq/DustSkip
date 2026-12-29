@@ -111,3 +111,5 @@ actual fun openIslandOverlaySettings() {}
 actual fun observeIslandOffset(): StateFlow<Pair<Int, Int>> = MutableStateFlow(0 to 0)
 actual fun setIslandOffset(xDp: Int, yDp: Int) {}
 actual fun islandPreview(title: String, body: String): Boolean = false
+actual fun observeIslandChargingResident(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun setIslandChargingResident(resident: Boolean) {}

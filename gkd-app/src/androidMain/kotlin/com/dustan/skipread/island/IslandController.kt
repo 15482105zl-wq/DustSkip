@@ -2,7 +2,11 @@ package com.dustan.skipread.island
 
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -58,6 +62,8 @@ object IslandController {
     private var appContext: Context? = null
     private var dismissRunnable: Runnable? = null
     private var mediaController: MediaController? = null
+    private var batteryReceiver: BroadcastReceiver? = null
+    private var wasPlugged = false
 
     private const val SHOW_MS = 4500L
     private const val CALL_SHOW_MS = 8000L
@@ -69,6 +75,7 @@ object IslandController {
     fun onNotification(context: Context, sbn: StatusBarNotification, willSpeak: Boolean) {
         try {
             if (!canShow(context)) return
+            ensureBatteryReceiver(context)
             val n = sbn.notification ?: return
             val extras = n.extras ?: return
             val title = extras.getCharSequence("android.title")?.toString().orEmpty()
@@ -119,6 +126,7 @@ object IslandController {
     fun onMediaSessions(context: Context, controllers: List<MediaController>) {
         try {
             if (!canShow(context)) return
+            ensureBatteryReceiver(context)
             val playing = controllers.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
             }
@@ -126,14 +134,14 @@ object IslandController {
                 try {
                     if (playing == null) {
                         state.clearMusic()
-                        if (state.showing == null) hide() else render(context, expanded = false)
+                        if (state.showing == null) hide() else render(context, expanded = state.current != null)
                         return@post
                     }
                     val meta = playing.metadata
                     val title = meta?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).orEmpty()
                     val artist = meta?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
                     val event = IslandLogic.Event(
-                        key = "music:${playing.packageName}",
+                        key = "music:${playing.packageName}:$title",
                         packageName = playing.packageName,
                         appLabel = artist,
                         title = title,
@@ -202,11 +210,131 @@ object IslandController {
             try {
                 if (!canShow(context)) {
                     state.clearAll()
+                    wasPlugged = false
                     hide()
+                } else {
+                    ensureBatteryReceiver(context)
                 }
             } catch (e: Exception) {
                 hide()
             }
+        }
+    }
+
+    /** 充电常住开关变化：开着且正充电立刻常住；关了收起常住（下次插电弹一下）。 */
+    fun onChargingResidentChanged(context: Context) {
+        handler.post {
+            try {
+                if (!canShow(context)) return@post
+                ensureBatteryReceiver(context)
+                if (!IslandPrefs.chargingResident(context)) {
+                    val wasShowing = state.showing?.kind == IslandLogic.Kind.CHARGING
+                    state.clearCharging()
+                    if (wasShowing) {
+                        if (state.showing == null) hide()
+                        else render(context, expanded = state.current != null)
+                    }
+                } else {
+                    refreshBattery(context, plugTransition = false)
+                }
+            } catch (e: Exception) {
+                hide()
+            }
+        }
+    }
+
+    private fun ensureBatteryReceiver(context: Context) {
+        if (batteryReceiver != null) return
+        try {
+            val ctx = context.applicationContext
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    handler.post {
+                        try {
+                            onBatteryIntent(c, intent)
+                        } catch (e: Exception) {
+                        }
+                    }
+                }
+            }
+            val sticky = ctx.registerReceiver(
+                receiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            )
+            batteryReceiver = receiver
+            // 注册即拿到当前电量：已在充电且常住开着，立刻显示。
+            if (sticky != null) handler.post { onBatteryIntent(ctx, sticky, initial = true) }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun refreshBattery(context: Context, plugTransition: Boolean) {
+        try {
+            val sticky = context.applicationContext.registerReceiver(
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            )
+            if (sticky != null) onBatteryIntent(context, sticky, initial = !plugTransition)
+        } catch (e: Exception) {
+        }
+    }
+
+    /**
+     * 充电岛：常住开=充电期间一直显示电量，充满显示已充满，拔电收起；
+     * 常住关=插电那一下弹绿色电池+电量几秒收回。优先级低于来电/通知/听歌。
+     */
+    private fun onBatteryIntent(context: Context, intent: Intent, initial: Boolean = false) {
+        if (!canShow(context)) return
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val full = status == BatteryManager.BATTERY_STATUS_FULL || pct >= 100
+        val plugTransition = plugged && !wasPlugged && !initial
+        wasPlugged = plugged
+        if (!plugged) {
+            val wasShowing = state.showing?.kind == IslandLogic.Kind.CHARGING ||
+                state.current?.key == "charging-transient"
+            state.clearCharging()
+            if (state.current?.key == "charging-transient") state.dismissCurrent()
+            if (wasShowing) {
+                if (state.showing == null) hide()
+                else render(context, expanded = state.current != null)
+            }
+            return
+        }
+        if (isLocked(context) || isLandscape(context)) return
+        val title = if (full) "已充满" else "充电中"
+        val body = if (pct >= 0) "$pct%" else ""
+        if (IslandPrefs.chargingResident(context)) {
+            val event = IslandLogic.Event(
+                key = "charging",
+                packageName = context.packageName,
+                appLabel = title,
+                title = title,
+                body = body,
+                willSpeak = false,
+                kind = IslandLogic.Kind.CHARGING,
+                at = System.currentTimeMillis(),
+            )
+            val immediate = state.offer(event)
+            if (immediate) render(context, expanded = false)
+        } else if (plugTransition) {
+            // 弹一下：走当前条队列，通知/来电在时排队等，完了回常驻。
+            val event = IslandLogic.Event(
+                key = "charging-transient",
+                packageName = context.packageName,
+                appLabel = title,
+                title = title,
+                body = body,
+                willSpeak = false,
+                kind = IslandLogic.Kind.NOTIFICATION,
+                at = System.currentTimeMillis(),
+            )
+            val immediate = state.offer(event)
+            if (immediate) render(context, expanded = false)
+            scheduleDismiss(context, event)
         }
     }
 
@@ -227,8 +355,8 @@ object IslandController {
                 val next = state.dismissCurrent()
                 if (next == null) hide()
                 else {
-                    render(context, expanded = next.kind != IslandLogic.Kind.MUSIC)
-                    if (next.kind != IslandLogic.Kind.MUSIC) scheduleDismiss(context, next)
+                    render(context, expanded = next.kind == IslandLogic.Kind.NOTIFICATION || next.kind == IslandLogic.Kind.CALL)
+                    if (next.kind == IslandLogic.Kind.NOTIFICATION || next.kind == IslandLogic.Kind.CALL) scheduleDismiss(context, next)
                 }
             } catch (e: Exception) {
                 hide()
@@ -347,13 +475,17 @@ object IslandController {
                 MotionEvent.ACTION_DOWN -> { downY = ev.rawY; true }
                 MotionEvent.ACTION_UP -> {
                     if (downY - ev.rawY > dp(ctx, 24)) {
-                        // 上滑收起当前条
+                        // 上滑收起：通知收当前条；听歌/充电常住手动关掉，
+                        // 本轮不再冒（充电等拔电再插，听歌等下一首/暂停再播）。
                         dismissRunnable?.let { handler.removeCallbacks(it) }
-                        val next = state.dismissCurrent()
+                        val next = if (state.current != null) state.dismissCurrent()
+                            else state.dismissResident()
                         if (next == null) hide()
                         else {
-                            render(ctx, expanded = next.kind != IslandLogic.Kind.MUSIC)
-                            if (next.kind != IslandLogic.Kind.MUSIC) scheduleDismiss(ctx, next)
+                            val expanded = next.kind == IslandLogic.Kind.NOTIFICATION ||
+                                next.kind == IslandLogic.Kind.CALL
+                            render(ctx, expanded = expanded)
+                            if (expanded) scheduleDismiss(ctx, next)
                         }
                     } else {
                         // 点岛停当前朗读；没在念就收起
@@ -433,11 +565,24 @@ object IslandController {
         }
         bodyView?.visibility =
             if (bodyView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        val isCharging = event.kind == IslandLogic.Kind.CHARGING ||
+            event.key == "charging-transient"
+        if (isCharging) {
+            iconView?.visibility = View.GONE
+            titleView?.setTextColor(Color.rgb(74, 222, 128))
+            muteView?.text = "🔋"
+            muteView?.visibility = View.VISIBLE
+        } else {
+            titleView?.setTextColor(Color.WHITE)
+            muteView?.text = "🔇"
+        }
         val speaking = event.willSpeak || event.kind == IslandLogic.Kind.MUSIC
         waveView?.visibility = if (speaking) View.VISIBLE else View.GONE
         if (speaking) waveView?.start() else waveView?.stop()
-        muteView?.visibility =
-            if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
+        if (!isCharging) {
+            muteView?.visibility =
+                if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
+        }
 
         val targetWidth = if (expanded) {
             min(screenWidth - dp(ctx, 24), dp(ctx, 340))

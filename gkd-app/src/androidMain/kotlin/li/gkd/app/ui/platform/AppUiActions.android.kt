@@ -304,6 +304,21 @@ actual fun setIslandOffset(xDp: Int, yDp: Int) {
 actual fun islandPreview(title: String, body: String): Boolean =
     runCatching { IslandController.preview(app, title, body) }.getOrDefault(false)
 
+private val islandChargingFlow by lazy {
+    MutableStateFlow(IslandPrefs.chargingResident(app))
+}
+
+actual fun observeIslandChargingResident(): StateFlow<Boolean> {
+    islandChargingFlow.value = IslandPrefs.chargingResident(app)
+    return islandChargingFlow
+}
+
+actual fun setIslandChargingResident(resident: Boolean) {
+    IslandPrefs.setChargingResident(app, resident)
+    islandChargingFlow.value = resident
+    runCatching { IslandController.onChargingResidentChanged(app) }
+}
+
 actual fun openIslandOverlaySettings() {
     runCatching {
         val intent = android.content.Intent(

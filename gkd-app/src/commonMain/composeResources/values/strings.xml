@@ -1747,7 +1747,9 @@
     <string name="island_preview_title">Dust Island</string>
     <string name="island_preview_body">This is the spot, check it lines up with the camera</string>
     <string name="island_preview_failed">Cannot preview, grant overlay permission first</string>
+    <string name="island_charging_title">Stay visible while charging</string>
+    <string name="island_charging_subtitle">On: island stays with battery level while charging. Off: pops once when plugged in</string>
     <string name="island_notes_title">Notes</string>
-    <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in landscape full screen it stays out of the way. Tap the island to stop reading, swipe up to dismiss</string>
+    <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in landscape full screen it stays out of the way. Tap the island to stop reading, swipe up to dismiss. Charging and music residents can also be swiped away: charging returns after replugging, music on the next track or after pause and play</string>
     <string name="update_test_build">Test build</string>
 </resources>

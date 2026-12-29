@@ -1741,7 +1741,9 @@
     <string name="island_preview_title">Dust 岛</string>
     <string name="island_preview_body">就是这个位置，看看对没对准摄像头</string>
     <string name="island_preview_failed">试弹不了，先开悬浮窗权限</string>
+    <string name="island_charging_title">充电时一直显示</string>
+    <string name="island_charging_subtitle">打开后充电期间岛常住显示电量；关着时插电弹一下就收回</string>
     <string name="island_notes_title">说明</string>
-    <string name="island_notes">岛与通知朗读各走各的：岛看通知栏，有新消息就弹，不挑应用；朗读看勾选，勾了才念。两者交叉时一边读一边弹岛，没勾选的只弹不读。常驻通知（音乐播放、下载进度等）不弹岛，只弹新来的提醒；听歌时会常住顶部。锁屏时只念不弹，横屏全屏时自动避让，不挡画面。点岛停当前朗读，上滑收起</string>
+    <string name="island_notes">岛与通知朗读各走各的：岛看通知栏，有新消息就弹，不挑应用；朗读看勾选，勾了才念。两者交叉时一边读一边弹岛，没勾选的只弹不读。常驻通知（音乐播放、下载进度等）不弹岛，只弹新来的提醒；听歌时会常住顶部。锁屏时只念不弹，横屏全屏时自动避让，不挡画面。点岛停当前朗读，上滑收起。充电、听歌常住也能上滑手动关掉：充电的等拔电再插才再显示，听歌的等下一首或暂停再播放才再显示</string>
     <string name="update_test_build">测试版</string>
 </resources>

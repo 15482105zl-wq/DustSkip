@@ -87,4 +87,46 @@ class IslandLogicTest {
                 IslandLogic.priority(IslandLogic.Kind.MUSIC)
         )
     }
+
+    @Test
+    fun chargingResidentBelowNotificationAndMusic() {
+        val s = IslandLogic.State()
+        assertTrue(s.offer(event("charging", IslandLogic.Kind.CHARGING)))
+        assertEquals("charging", s.showing?.key)
+        // 通知盖过充电常驻，完了回充电
+        assertTrue(s.offer(event("a")))
+        assertEquals("a", s.showing?.key)
+        assertEquals("charging", s.dismissCurrent()?.key)
+        // 听歌盖过充电，暂停后回充电
+        assertTrue(s.offer(event("music:x", IslandLogic.Kind.MUSIC)))
+        assertEquals("music:x", s.showing?.key)
+        s.clearMusic()
+        assertEquals("charging", s.showing?.key)
+        // 拔电收起
+        s.clearCharging()
+        assertNull(s.showing)
+    }
+
+    @Test
+    fun manualDismissResidentSuppressesThisRound() {
+        val s = IslandLogic.State()
+        s.offer(event("charging", IslandLogic.Kind.CHARGING))
+        assertNull(s.dismissResident())
+        // 本轮充电更新不再冒，拔电再插才再显示
+        assertFalse(s.offer(event("charging", IslandLogic.Kind.CHARGING)))
+        assertNull(s.showing)
+        s.clearCharging()
+        assertTrue(s.offer(event("charging", IslandLogic.Kind.CHARGING)))
+
+        val m = IslandLogic.State()
+        m.offer(event("music:song1", IslandLogic.Kind.MUSIC))
+        assertNull(m.dismissResident())
+        assertFalse(m.offer(event("music:song1", IslandLogic.Kind.MUSIC)))
+        // 下一首 key 变了再显示
+        assertTrue(m.offer(event("music:song2", IslandLogic.Kind.MUSIC)))
+        // 暂停再播：clearMusic 清抑制
+        m.dismissResident()
+        m.clearMusic()
+        assertTrue(m.offer(event("music:song2", IslandLogic.Kind.MUSIC)))
+    }
 }

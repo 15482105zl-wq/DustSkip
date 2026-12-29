@@ -7,7 +7,7 @@ package com.dustan.skipread.island
  */
 object IslandLogic {
 
-    enum class Kind { CALL, NOTIFICATION, MUSIC }
+    enum class Kind { CALL, NOTIFICATION, MUSIC, CHARGING }
 
     data class Event(
         val key: String,
@@ -20,11 +20,12 @@ object IslandLogic {
         val at: Long = 0L,
     )
 
-    /** 优先级：来电 > 新通知 > 音乐常驻。数值大者优先。 */
+    /** 优先级：来电 > 新通知 > 音乐常驻 > 充电常驻。数值大者优先。 */
     fun priority(kind: Kind): Int = when (kind) {
-        Kind.CALL -> 3
-        Kind.NOTIFICATION -> 2
-        Kind.MUSIC -> 1
+        Kind.CALL -> 4
+        Kind.NOTIFICATION -> 3
+        Kind.MUSIC -> 2
+        Kind.CHARGING -> 1
     }
 
     /**
@@ -61,11 +62,15 @@ object IslandLogic {
             private set
         var music: Event? = null
             private set
+        var charging: Event? = null
+            private set
         private val queue = mutableListOf<Event>()
+        // 手动上滑收起的常驻本轮不再冒：听歌等下一首/暂停再播，充电等拔电再插。
+        private val suppressedResidents = mutableSetOf<String>()
         val queuedCount: Int get() = queue.size
 
-        /** 当前应显示的事件：当前通知优先，其次音乐常驻。 */
-        val showing: Event? get() = current ?: music
+        /** 当前应显示：通知优先，其次听歌常驻，再充电常驻。 */
+        val showing: Event? get() = current ?: music ?: charging
 
         /**
          * 新事件进来。返回 true 表示应立即显示（换内容），
@@ -74,8 +79,14 @@ object IslandLogic {
          */
         fun offer(event: Event): Boolean {
             if (event.kind == Kind.MUSIC) {
+                if (event.key in suppressedResidents) return false
                 music = event
                 return current == null
+            }
+            if (event.kind == Kind.CHARGING) {
+                if (event.key in suppressedResidents) return false
+                charging = event
+                return current == null && music == null
             }
             val cur = current
             if (cur == null) {
@@ -98,20 +109,40 @@ object IslandLogic {
             return false
         }
 
-        /** 当前条结束/被划掉：下一条顶上，没有则回音乐或收起。 */
+        /** 当前条结束/被划掉：下一条顶上，没有则回常驻或收起。 */
         fun dismissCurrent(): Event? {
             current = if (queue.isEmpty()) null else queue.removeAt(0)
             return showing
         }
 
+        /**
+         * 上滑手动收起常驻（听歌/充电）：本轮不再自己冒出来。
+         * 听歌 key 带曲目，下一首 key 变了自然再显示；暂停再播由
+         * clearMusic 清掉抑制。充电 key 固定，拔电 clearCharging 清抑制。
+         */
+        fun dismissResident(): Event? {
+            val resident = music ?: charging ?: return showing
+            suppressedResidents.add(resident.key)
+            if (resident.kind == Kind.MUSIC) music = null else charging = null
+            return showing
+        }
+
         fun clearMusic() {
             music = null
+            suppressedResidents.removeAll { it.startsWith("music:") }
+        }
+
+        fun clearCharging() {
+            charging = null
+            suppressedResidents.removeAll { it.startsWith("charging") }
         }
 
         fun clearAll() {
             current = null
             music = null
+            charging = null
             queue.clear()
+            suppressedResidents.clear()
         }
     }
 }
