@@ -21,6 +21,7 @@ import li.gkd.app.ui.settings.AboutPage
 import li.gkd.app.ui.settings.AdvancedPage
 import li.gkd.app.ui.settings.CallDndPage
 import li.gkd.app.ui.settings.CarrierQuietPage
+import li.gkd.app.ui.settings.IslandPage
 import li.gkd.app.ui.settings.PrivacyInfoPage
 import li.gkd.app.ui.settings.AppWhitelistPage
 import li.gkd.app.ui.settings.ServiceScopeAppListPage
@@ -85,6 +86,7 @@ fun GkAppNavigation() {
                 AdvancedPageRoute -> AdvancedPage()
                 CallDndRoute -> CallDndPage()
                 CarrierQuietRoute -> CarrierQuietPage()
+                IslandRoute -> IslandPage()
                 MatchDebugRoute -> MatchDebugPage()
                 SnapshotPageRoute -> SnapshotPage()
                 is SnapshotPreviewRoute -> SnapshotPreviewPage(route)
