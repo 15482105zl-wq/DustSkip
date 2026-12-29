@@ -46,7 +46,6 @@ import li.gkd.app.ui.home.GkPermissionPillRow
 import li.gkd.app.ui.home.GkStatusCircle
 import li.gkd.app.ui.home.GkUnifiedCard
 import li.gkd.app.ui.home.GkUnifiedDivider
-import li.gkd.app.ui.home.GkUnifiedNavRow
 import li.gkd.app.ui.home.GkUnifiedSwitchRow
 import li.gkd.app.ui.home.GkUnifiedTitle
 import li.gkd.app.ui.home.glassBackdrop
