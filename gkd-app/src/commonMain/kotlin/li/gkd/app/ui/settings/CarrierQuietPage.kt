@@ -67,7 +67,6 @@ import li.gkd.app.ui.home.GkCircleHint
 import li.gkd.app.ui.home.GkStatusCircle
 import li.gkd.app.ui.home.GkUnifiedCard
 import li.gkd.app.ui.home.GkUnifiedDivider
-import li.gkd.app.ui.home.GkUnifiedSwitchRow
 import li.gkd.app.ui.home.GkUnifiedTitle
 import li.gkd.app.ui.home.unifiedCircleSize
 import li.gkd.app.ui.home.glassBackdrop
@@ -196,14 +195,15 @@ fun CarrierQuietPage() {
                             Res.string.carrier_quiet_status_silenced
                         isOn && snapshot.attention ->
                             Res.string.carrier_quiet_status_attention
-                        isOn -> Res.string.carrier_quiet_status_on
-                        else -> Res.string.carrier_quiet_status_off
+                        isOn -> Res.string.circle_on
+                        else -> Res.string.circle_off
                     },
                 ),
                 active = isOn && snapshot.allSilenced,
                 circleSize = circleSize,
                 compact = compact,
                 enabled = buttonEnabled,
+                onClick = { vm.onToggleClick(::showMessage) },
                 content = if (busy) {
                     {
                         CircularProgressIndicator(
@@ -326,22 +326,6 @@ fun CarrierQuietPage() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                )
-            }
-            GkUnifiedCard {
-                GkUnifiedSwitchRow(
-                    title = stringResource(Res.string.carrier_quiet_title),
-                    subtitle = stringResource(
-                        when {
-                            snapshot.restoreIncomplete ->
-                                Res.string.carrier_quiet_restore_retry
-                            isOn -> Res.string.carrier_quiet_turn_off_desc
-                            else -> Res.string.carrier_quiet_turn_on_desc
-                        },
-                    ),
-                    checked = isOn,
-                    enabled = buttonEnabled,
-                    onCheckedChange = { vm.onToggleClick(::showMessage) },
                 )
             }
             // 已知组件真实状态：装没装、静默没有，都如实显示。
