@@ -408,14 +408,24 @@ fun subsManagePage(
                         GkStatusCircle(
                             text = stringResource(
                                 if (platform.serviceEnabled && store.enableMatch) {
-                                    Res.string.skip_circle_on
+                                    Res.string.circle_on
                                 } else {
-                                    Res.string.skip_circle_off
+                                    Res.string.circle_off
                                 },
                             ),
                             active = platform.serviceEnabled && store.enableMatch,
                             circleSize = unifiedCircleSize(circleWidth, 1000.dp),
                             compact = false,
+                            onClick = {
+                                // 点圆圈开关跳广告匹配；服务没开先提示去开权限/工作模式。
+                                if (platform.serviceEnabled) {
+                                    vm.toggleMatching()
+                                } else {
+                                    ToastUtils.show(
+                                        Res.string.skip_circle_hint_off.getSync(),
+                                    )
+                                }
+                            },
                         )
                         GkCircleHint(
                             text = stringResource(
