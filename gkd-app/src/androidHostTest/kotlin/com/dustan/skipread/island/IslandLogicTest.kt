@@ -1,0 +1,90 @@
+package com.dustan.skipread.island
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class IslandLogicTest {
+
+    private fun event(
+        key: String,
+        kind: IslandLogic.Kind = IslandLogic.Kind.NOTIFICATION,
+        willSpeak: Boolean = false,
+    ) = IslandLogic.Event(key, "pkg.$key", key, "t", "b", willSpeak, kind)
+
+    @Test
+    fun filterOnlyNewAlerts() {
+        fun show(
+            ongoing: Boolean = false,
+            summary: Boolean = false,
+            progress: Boolean = false,
+            category: String? = "msg",
+            own: Boolean = false,
+            content: Boolean = true,
+        ) = IslandLogic.shouldShow(ongoing, summary, progress, category, own, content)
+
+        assertTrue(show())
+        assertFalse(show(ongoing = true)) // 音乐条/保活常驻
+        assertFalse(show(summary = true))
+        assertFalse(show(progress = true)) // 下载进度
+        assertFalse(show(category = "transport"))
+        assertFalse(show(own = true))
+        assertFalse(show(content = false))
+        // 来电即使常驻也弹
+        assertTrue(show(ongoing = true, category = "call"))
+    }
+
+    @Test
+    fun queueAndBubbleCount() {
+        val s = IslandLogic.State()
+        assertTrue(s.offer(event("a")))
+        assertFalse(s.offer(event("b")))
+        assertFalse(s.offer(event("c")))
+        assertEquals(2, s.queuedCount)
+        assertEquals("b", s.dismissCurrent()?.key)
+        assertEquals(1, s.queuedCount)
+        assertEquals("c", s.dismissCurrent()?.key)
+        assertNull(s.dismissCurrent())
+    }
+
+    @Test
+    fun sameKeyUpdateDoesNotDuplicate() {
+        val s = IslandLogic.State()
+        s.offer(event("a"))
+        s.offer(event("b"))
+        assertFalse(s.offer(event("b")))
+        assertEquals(1, s.queuedCount)
+        assertTrue(s.offer(event("a")))
+        assertEquals(1, s.queuedCount)
+    }
+
+    @Test
+    fun callPreemptsNotificationAndMusicIsBase() {
+        val s = IslandLogic.State()
+        assertTrue(s.offer(event("music", IslandLogic.Kind.MUSIC)))
+        assertEquals("music", s.showing?.key)
+        assertTrue(s.offer(event("a")))
+        assertEquals("a", s.showing?.key)
+        assertTrue(s.offer(event("call", IslandLogic.Kind.CALL)))
+        assertEquals("call", s.showing?.key)
+        // 被抢的 a 回队首，通话结束顶上来，之后回音乐
+        assertEquals("a", s.dismissCurrent()?.key)
+        assertEquals("music", s.dismissCurrent()?.key)
+        s.clearMusic()
+        assertNull(s.showing)
+    }
+
+    @Test
+    fun priorityOrder() {
+        assertTrue(
+            IslandLogic.priority(IslandLogic.Kind.CALL) >
+                IslandLogic.priority(IslandLogic.Kind.NOTIFICATION)
+        )
+        assertTrue(
+            IslandLogic.priority(IslandLogic.Kind.NOTIFICATION) >
+                IslandLogic.priority(IslandLogic.Kind.MUSIC)
+        )
+    }
+}
