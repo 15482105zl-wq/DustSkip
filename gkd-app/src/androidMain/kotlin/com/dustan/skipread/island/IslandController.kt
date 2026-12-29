@@ -1,0 +1,516 @@
+package com.dustan.skipread.island
+
+import android.animation.ValueAnimator
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.media.session.MediaController
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.service.notification.StatusBarNotification
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.dustan.skipread.speak.SpeakEngine
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Dust 岛悬浮窗控制器。独立包、独立存储；所有入口 try/catch，
+ * 异常只收岛，绝不影响四功能与启动。不改 Application.onCreate，
+ * 由 SpeakService 转发通知事件时懒启动。
+ *
+ * 形：顶部状态栏行黑胶囊，中心对准 DisplayCutout 挖孔中心
+ * （无挖孔居中），宽/高/圆角弹簧回弹（Overshoot 近似），
+ * 内容晚浮现；排队小泡在右；听歌常驻左专辑图右声波。
+ * 普通悬浮窗盖不住状态栏/锁屏：展开往下让，锁屏只念不弹。
+ */
+object IslandController {
+    private val handler = Handler(Looper.getMainLooper())
+    private val state = IslandLogic.State()
+    private var windowManager: WindowManager? = null
+    private var root: FrameLayout? = null
+    private var islandView: LinearLayout? = null
+    private var bubbleView: TextView? = null
+    private var iconView: ImageView? = null
+    private var titleView: TextView? = null
+    private var bodyView: TextView? = null
+    private var waveView: WaveView? = null
+    private var muteView: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var appContext: Context? = null
+    private var dismissRunnable: Runnable? = null
+    private var mediaController: MediaController? = null
+
+    private const val SHOW_MS = 4500L
+    private const val CALL_SHOW_MS = 8000L
+
+    fun canShow(context: Context): Boolean =
+        IslandPrefs.enabled(context) && Settings.canDrawOverlays(context)
+
+    /** SpeakService 转发：每条通知都来，过滤在 IslandLogic。 */
+    fun onNotification(context: Context, sbn: StatusBarNotification, willSpeak: Boolean) {
+        try {
+            if (!canShow(context)) return
+            val n = sbn.notification ?: return
+            val extras = n.extras ?: return
+            val title = extras.getCharSequence("android.title")?.toString().orEmpty()
+            val body = (extras.getCharSequence("android.bigText")
+                ?: extras.getCharSequence("android.text"))?.toString().orEmpty()
+            val isCall = n.category == "call"
+            val show = IslandLogic.shouldShow(
+                isOngoing = sbn.isOngoing,
+                isGroupSummary = (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0,
+                hasProgress = extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX, 0) > 0,
+                category = n.category,
+                isOwnPackage = sbn.packageName == context.packageName,
+                hasContent = title.isNotBlank() || body.isNotBlank(),
+            )
+            if (!show) return
+            if (isLocked(context) || isLandscape(context)) return
+            val label = try {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
+            } catch (e: Exception) {
+                sbn.packageName
+            }
+            val event = IslandLogic.Event(
+                key = sbn.key ?: "${sbn.packageName}:${sbn.id}",
+                packageName = sbn.packageName,
+                appLabel = label,
+                title = title,
+                body = body,
+                willSpeak = willSpeak,
+                kind = if (isCall) IslandLogic.Kind.CALL else IslandLogic.Kind.NOTIFICATION,
+                at = System.currentTimeMillis(),
+            )
+            handler.post {
+                try {
+                    val immediate = state.offer(event)
+                    if (immediate) render(context, expanded = true) else renderBubble()
+                    scheduleDismiss(context, event)
+                } catch (e: Exception) {
+                    hide()
+                }
+            }
+        } catch (e: Exception) {
+            // 岛出错只收岛
+        }
+    }
+
+    /** SpeakService 转发活跃媒体会话：听歌常驻。 */
+    fun onMediaSessions(context: Context, controllers: List<MediaController>) {
+        try {
+            if (!canShow(context)) return
+            val playing = controllers.firstOrNull {
+                it.playbackState?.state == PlaybackState.STATE_PLAYING
+            }
+            handler.post {
+                try {
+                    if (playing == null) {
+                        state.clearMusic()
+                        if (state.showing == null) hide() else render(context, expanded = false)
+                        return@post
+                    }
+                    val meta = playing.metadata
+                    val title = meta?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+                    val artist = meta?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+                    val event = IslandLogic.Event(
+                        key = "music:${playing.packageName}",
+                        packageName = playing.packageName,
+                        appLabel = artist,
+                        title = title,
+                        body = artist,
+                        willSpeak = false,
+                        kind = IslandLogic.Kind.MUSIC,
+                        at = System.currentTimeMillis(),
+                    )
+                    val immediate = state.offer(event)
+                    if (immediate && !isLocked(context) && !isLandscape(context)) {
+                        render(context, expanded = false)
+                    }
+                } catch (e: Exception) {
+                    hide()
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    fun onEnabledChanged(context: Context) {
+        handler.post {
+            try {
+                if (!canShow(context)) {
+                    state.clearAll()
+                    hide()
+                }
+            } catch (e: Exception) {
+                hide()
+            }
+        }
+    }
+
+    private fun isLocked(context: Context): Boolean = try {
+        (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun isLandscape(context: Context): Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun scheduleDismiss(context: Context, event: IslandLogic.Event) {
+        dismissRunnable?.let { handler.removeCallbacks(it) }
+        val delay = if (event.kind == IslandLogic.Kind.CALL) CALL_SHOW_MS else SHOW_MS
+        val r = Runnable {
+            try {
+                val next = state.dismissCurrent()
+                if (next == null) hide()
+                else {
+                    render(context, expanded = next.kind != IslandLogic.Kind.MUSIC)
+                    if (next.kind != IslandLogic.Kind.MUSIC) scheduleDismiss(context, next)
+                }
+            } catch (e: Exception) {
+                hide()
+            }
+        }
+        dismissRunnable = r
+        handler.postDelayed(r, delay)
+    }
+
+    private fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
+    /** 挖孔中心 x（像素）；无挖孔返回屏幕中心。 */
+    private fun cutoutCenterX(context: Context, screenWidth: Int): Int {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                val cutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    wm.currentWindowMetrics.windowInsets.displayCutout
+                } else {
+                    @Suppress("DEPRECATION")
+                    wm.defaultDisplay?.cutout
+                }
+                val rects: List<Rect> = cutout?.boundingRects.orEmpty()
+                val top = rects.filter { it.top <= dp(context, 8) }
+                    .maxByOrNull { it.width() }
+                if (top != null && top.width() > 0) return top.centerX()
+            }
+        } catch (e: Exception) {
+        }
+        return screenWidth / 2
+    }
+
+    private fun ensureWindow(context: Context): Boolean {
+        if (root != null) return true
+        if (!Settings.canDrawOverlays(context)) return false
+        val ctx = context.applicationContext
+        appContext = ctx
+        val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        windowManager = wm
+
+        val island = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(ctx, 28).toFloat()
+                setStroke(dp(ctx, 1), Color.argb(90, 148, 180, 220))
+            }
+            setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8))
+        }
+        val icon = ImageView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 28), dp(ctx, 28))
+        }
+        val texts = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { leftMargin = dp(ctx, 10); rightMargin = dp(ctx, 8) }
+        }
+        val title = TextView(ctx).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val body = TextView(ctx).apply {
+            setTextColor(Color.argb(210, 210, 220, 235))
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        texts.addView(title)
+        texts.addView(body)
+        val wave = WaveView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 22))
+        }
+        val mute = TextView(ctx).apply {
+            text = "🔇"
+            textSize = 14f
+        }
+        island.addView(icon)
+        island.addView(texts)
+        island.addView(wave)
+        island.addView(mute)
+
+        val bubble = TextView(ctx).apply {
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.BLACK)
+                setStroke(dp(ctx, 1), Color.argb(90, 148, 180, 220))
+            }
+            visibility = View.GONE
+        }
+        val frame = FrameLayout(ctx)
+        frame.addView(
+            island,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            )
+        )
+        frame.addView(
+            bubble,
+            FrameLayout.LayoutParams(dp(ctx, 30), dp(ctx, 30), Gravity.TOP or Gravity.END)
+        )
+
+        var downY = 0f
+        island.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> { downY = ev.rawY; true }
+                MotionEvent.ACTION_UP -> {
+                    if (downY - ev.rawY > dp(ctx, 24)) {
+                        // 上滑收起当前条
+                        dismissRunnable?.let { handler.removeCallbacks(it) }
+                        val next = state.dismissCurrent()
+                        if (next == null) hide()
+                        else {
+                            render(ctx, expanded = next.kind != IslandLogic.Kind.MUSIC)
+                            if (next.kind != IslandLogic.Kind.MUSIC) scheduleDismiss(ctx, next)
+                        }
+                    } else {
+                        // 点岛停当前朗读；没在念就收起
+                        val stopped = try {
+                            SpeakEngine.stopCurrent(); true
+                        } catch (e: Exception) {
+                            false
+                        }
+                        if (!stopped) hide()
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            y = dp(ctx, 6) + dp(ctx, IslandPrefs.offsetYDp(ctx))
+        }
+        return try {
+            wm.addView(frame, lp)
+            root = frame
+            islandView = island
+            bubbleView = bubble
+            iconView = icon
+            titleView = title
+            bodyView = body
+            waveView = wave
+            muteView = mute
+            params = lp
+            true
+        } catch (e: Exception) {
+            root = null
+            false
+        }
+    }
+
+    private fun render(context: Context, expanded: Boolean) {
+        val event = state.showing ?: run { hide(); return }
+        if (!ensureWindow(context)) return
+        val ctx = appContext ?: context.applicationContext
+        val metrics = ctx.resources.displayMetrics
+        val screenWidth = metrics.widthPixels
+
+        // 图标：应用图标（音乐为专辑图占位用应用图标）
+        try {
+            iconView?.setImageDrawable(
+                ctx.packageManager.getApplicationIcon(event.packageName)
+            )
+            iconView?.visibility = View.VISIBLE
+        } catch (e: PackageManager.NameNotFoundException) {
+            iconView?.visibility = View.GONE
+        }
+        titleView?.text = when {
+            event.kind == IslandLogic.Kind.MUSIC -> event.title.ifBlank { event.appLabel }
+            event.title.isNotBlank() -> event.title
+            else -> event.appLabel
+        }
+        bodyView?.text = when {
+            event.kind == IslandLogic.Kind.MUSIC -> event.body
+            event.body.isNotBlank() -> event.body
+            else -> event.appLabel
+        }
+        bodyView?.visibility =
+            if (bodyView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        val speaking = event.willSpeak || event.kind == IslandLogic.Kind.MUSIC
+        waveView?.visibility = if (speaking) View.VISIBLE else View.GONE
+        if (speaking) waveView?.start() else waveView?.stop()
+        muteView?.visibility =
+            if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
+
+        val targetWidth = if (expanded) {
+            min(screenWidth - dp(ctx, 24), dp(ctx, 340))
+        } else {
+            min(screenWidth - dp(ctx, 80), dp(ctx, 240))
+        }
+        val island = islandView ?: return
+        // 内容晚浮现：先形状弹簧展开，内容延迟淡入
+        island.alpha = 1f
+        titleView?.alpha = 0f
+        bodyView?.alpha = 0f
+        val startWidth = if (island.width > 0) island.width else dp(ctx, 120)
+        ValueAnimator.ofInt(startWidth, targetWidth).apply {
+            duration = 420
+            interpolator = OvershootInterpolator(1.1f)
+            addUpdateListener { anim ->
+                val w = anim.animatedValue as Int
+                island.layoutParams = island.layoutParams.apply { width = w }
+                positionWindow(ctx, screenWidth)
+                island.requestLayout()
+            }
+            start()
+        }
+        handler.postDelayed({
+            titleView?.animate()?.alpha(1f)?.setDuration(180)?.start()
+            bodyView?.animate()?.alpha(1f)?.setDuration(180)?.start()
+        }, 140)
+        renderBubble()
+        root?.visibility = View.VISIBLE
+    }
+
+    private fun positionWindow(context: Context, screenWidth: Int) {
+        val lp = params ?: return
+        val islandWidth = islandView?.layoutParams?.width?.takeIf { it > 0 }
+            ?: dp(context, 240)
+        val bubbleExtra = if (state.queuedCount > 0) dp(context, 36) else 0
+        val center = cutoutCenterX(context, screenWidth) +
+            dp(context, IslandPrefs.offsetXDp(context))
+        lp.x = max(0, min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2))
+        lp.y = dp(context, 6) + dp(context, IslandPrefs.offsetYDp(context))
+        try {
+            windowManager?.updateViewLayout(root, lp)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun renderBubble() {
+        val bubble = bubbleView ?: return
+        val count = state.queuedCount
+        if (count > 0 && root?.visibility == View.VISIBLE) {
+            bubble.text = "+$count"
+            bubble.visibility = View.VISIBLE
+        } else {
+            bubble.visibility = View.GONE
+        }
+        appContext?.let { positionWindow(it, it.resources.displayMetrics.widthPixels) }
+    }
+
+    fun hide() {
+        handler.post {
+            try {
+                waveView?.stop()
+                root?.let { windowManager?.removeView(it) }
+            } catch (e: Exception) {
+            }
+            root = null
+            islandView = null
+            bubbleView = null
+            params = null
+        }
+    }
+
+    /** 蓝紫声波：5 根柱子正弦跳动。 */
+    class WaveView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(96, 165, 250)
+            strokeCap = Paint.Cap.ROUND
+        }
+        private var animator: ValueAnimator? = null
+        private var phase = 0f
+
+        fun start() {
+            if (animator?.isRunning == true) return
+            animator = ValueAnimator.ofFloat(0f, (Math.PI * 2).toFloat()).apply {
+                duration = 900
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener {
+                    phase = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun stop() {
+            animator?.cancel()
+            animator = null
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val bars = 5
+            val w = width.toFloat()
+            val h = height.toFloat()
+            paint.strokeWidth = w / 9f
+            for (i in 0 until bars) {
+                val x = w * (i + 0.5f) / bars
+                val amp = 0.35f + 0.65f * kotlin.math.abs(sin(phase + i * 0.9f))
+                val half = h / 2f * amp
+                canvas.drawLine(x, h / 2f - half, x, h / 2f + half, paint)
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            stop()
+            super.onDetachedFromWindow()
+        }
+    }
+}
