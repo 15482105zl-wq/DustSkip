@@ -1735,7 +1735,7 @@
     <string name="island_listener_not_granted">未开启，岛收不到新消息</string>
     <string name="island_listener_open">去开启</string>
     <string name="island_offset_title">位置微调</string>
-    <string name="island_offset_subtitle">岛没对准摄像头时挪一挪，挪完立刻生效</string>
+    <string name="island_offset_subtitle">上下 0 就是默认位置（状态栏下面），挪完立刻生效</string>
     <string name="island_offset_x">左右</string>
     <string name="island_offset_y">上下</string>
     <string name="island_offset_reset">恢复默认</string>
@@ -1751,7 +1751,7 @@
     <string name="island_charging_title">充电时一直显示</string>
     <string name="island_charging_subtitle">打开后充电期间岛常住显示电量；关着时插电弹一下就收回</string>
     <string name="island_notes_title">说明</string>
-    <string name="island_notes">岛与通知朗读各走各的：岛看通知栏，有新消息就弹，不挑应用；朗读看勾选，勾了才念。两者交叉时一边读一边弹岛，没勾选的只弹不读。常驻通知（音乐播放、下载进度等）不弹岛，只弹新来的提醒；听歌时会常住顶部。锁屏时只念不弹，横屏全屏时自动避让，不挡画面。点岛停当前朗读，上滑收起。充电、听歌常住也能上滑手动关掉：充电的等拔电再插才再显示，听歌的等下一首或暂停再播放才再显示</string>
+    <string name="island_notes">岛与通知朗读各走各的：岛看通知栏，有新消息就弹，不挑应用；朗读看勾选，勾了才念。两者交叉时一边读一边弹岛，没勾选的只弹不读。常驻通知（音乐播放、下载进度等）不弹岛，只弹新来的提醒；听歌时会常住顶部。锁屏时只念不弹，全屏看视频玩游戏时自动避让，不挡画面。点岛停当前朗读，上滑收起。充电、听歌常住也能上滑手动关掉：充电的等拔电再插才再显示，听歌的等下一首或暂停再播放才再显示</string>
     <string name="update_test_build">测试版</string>
     <string name="circle_on">已开启</string>
     <string name="circle_off">已关闭</string>
