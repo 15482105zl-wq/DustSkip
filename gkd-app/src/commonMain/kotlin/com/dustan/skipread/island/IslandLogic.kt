@@ -54,6 +54,24 @@ object IslandLogic {
     }
 
     /**
+     * 系统「正在其他应用的上层显示」提醒不是用户消息，岛绝不弹它。
+     * 这条通知来自 android/systemui，标题或正文带上层显示字样。
+     */
+    fun isSystemOverlayReminder(
+        packageName: String,
+        title: String,
+        body: String,
+    ): Boolean {
+        if (packageName != "android" && packageName != "com.android.systemui") {
+            return false
+        }
+        val text = title + body
+        return text.contains("上层显示") ||
+            text.contains("displaying over", ignoreCase = true) ||
+            text.contains("shown on top", ignoreCase = true)
+    }
+
+    /**
      * 岛状态机：当前一条 + 排队。音乐是常驻底态，
      * 通知/来电盖过音乐，播完（dismissCurrent）回到音乐或收起。
      */
