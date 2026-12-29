@@ -1749,6 +1749,7 @@
     <string name="circle_on">已开启</string>
     <string name="circle_off">已关闭</string>
     <string name="home_circle_running">运行中</string>
+    <string name="home_circle_stopped">已停止</string>
     <string name="home_circle_idle">未开启</string>
     <string name="home_circle_hint">五项功能已开启 %1$s 项</string>
     <string name="skip_circle_on">跳广告中</string>
