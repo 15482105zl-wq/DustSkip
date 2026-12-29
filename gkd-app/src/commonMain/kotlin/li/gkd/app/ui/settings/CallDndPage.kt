@@ -70,7 +70,6 @@ import li.gkd.app.ui.home.GkCircleHint
 import li.gkd.app.ui.home.GkStatusCircle
 import li.gkd.app.ui.home.GkUnifiedCard
 import li.gkd.app.ui.home.GkUnifiedDivider
-import li.gkd.app.ui.home.GkUnifiedSwitchRow
 import li.gkd.app.ui.home.GkUnifiedTitle
 import li.gkd.app.ui.home.unifiedCircleSize
 import li.gkd.app.ui.home.glassBackdrop
@@ -199,15 +198,16 @@ fun CallDndPage() {
             GkStatusCircle(
                 text = stringResource(
                     when {
-                        isOn -> Res.string.call_dnd_status_on
+                        isOn -> Res.string.circle_on
                         isPending -> Res.string.call_dnd_status_pending
-                        else -> Res.string.call_dnd_status_off
+                        else -> Res.string.circle_off
                     },
                 ),
                 active = isOn,
                 circleSize = circleSize,
                 compact = compact,
-                enabled = buttonEnabled,
+                enabled = buttonEnabled && !isPending,
+                onClick = { vm.onToggleClick(::showMessage) },
                 content = if (busy) {
                     {
                         CircularProgressIndicator(
@@ -332,18 +332,6 @@ fun CallDndPage() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                )
-            }
-            GkUnifiedCard {
-                GkUnifiedSwitchRow(
-                    title = stringResource(Res.string.call_dnd_title),
-                    subtitle = stringResource(
-                        if (isOn) Res.string.call_dnd_status_on
-                        else Res.string.call_dnd_status_off
-                    ),
-                    checked = isOn,
-                    enabled = buttonEnabled && !isPending,
-                    onCheckedChange = { vm.onToggleClick(::showMessage) },
                 )
             }
             // 拦截哪张卡：只有一张卡（或取不到卡槽信息）时不显示；
