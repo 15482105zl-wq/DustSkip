@@ -154,6 +154,49 @@ object IslandController {
         }
     }
 
+    /** 试弹预览：不进真实通知队列语义，正显示真实内容时不抢；开关关着也能试位置（需悬浮窗权限）。 */
+    fun preview(context: Context, title: String, body: String): Boolean {
+        if (!Settings.canDrawOverlays(context)) return false
+        if (isLocked(context) || isLandscape(context)) return false
+        var accepted = false
+        // handler 同步判断用 latch 式标志：post 后立即返回是否已排入
+        handler.post {
+            try {
+                if (state.showing != null && state.showing?.key != "preview") return@post
+                val event = IslandLogic.Event(
+                    key = "preview",
+                    packageName = context.packageName,
+                    appLabel = title,
+                    title = title,
+                    body = body,
+                    willSpeak = true,
+                    kind = IslandLogic.Kind.NOTIFICATION,
+                    at = System.currentTimeMillis(),
+                )
+                state.offer(event)
+                render(context, expanded = true)
+                scheduleDismiss(context, event)
+            } catch (e: Exception) {
+                hide()
+            }
+        }
+        accepted = true
+        return accepted
+    }
+
+    /** 微调实时生效：岛正显示时立即挪位置。 */
+    fun onOffsetChanged(context: Context) {
+        handler.post {
+            try {
+                if (root != null) {
+                    val width = context.resources.displayMetrics.widthPixels
+                    positionWindow(context, width)
+                }
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     fun onEnabledChanged(context: Context) {
         handler.post {
             try {
