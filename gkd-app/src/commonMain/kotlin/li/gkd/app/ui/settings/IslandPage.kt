@@ -117,15 +117,14 @@ fun IslandPage() {
                 GkStatusCircle(
                     text = stringResource(
                         when {
-                            enabled && !overlayGranted ->
-                                Res.string.island_status_need_overlay
-                            enabled -> Res.string.island_status_on
-                            else -> Res.string.island_status_off
+                            enabled -> Res.string.circle_on
+                            else -> Res.string.circle_off
                         },
                     ),
                     active = enabled && overlayGranted,
                     circleSize = circleSize,
                     compact = compact,
+                    onClick = { setIslandEnabled(!enabled) },
                 )
                 GkCircleHint(
                     text = stringResource(
@@ -147,13 +146,6 @@ fun IslandPage() {
                     onClick = { if (!overlayGranted) openIslandOverlaySettings() },
                 )
                 GkUnifiedCard {
-                    GkUnifiedSwitchRow(
-                        title = stringResource(Res.string.island_title),
-                        subtitle = stringResource(Res.string.island_on_subtitle),
-                        checked = enabled,
-                        onCheckedChange = { setIslandEnabled(it) },
-                    )
-                    GkUnifiedDivider()
                     GkUnifiedSwitchRow(
                         title = stringResource(Res.string.island_charging_title),
                         subtitle = stringResource(Res.string.island_charging_subtitle),
