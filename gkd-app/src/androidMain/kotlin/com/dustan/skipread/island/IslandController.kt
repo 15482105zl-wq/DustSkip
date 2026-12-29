@@ -62,11 +62,21 @@ object IslandController {
     private var appContext: Context? = null
     private var dismissRunnable: Runnable? = null
     private var mediaController: MediaController? = null
+    private var mediaCallback: MediaController.Callback? = null
+    private var albumBitmap: android.graphics.Bitmap? = null
     private var batteryReceiver: BroadcastReceiver? = null
     private var wasPlugged = false
 
     private const val SHOW_MS = 4500L
     private const val CALL_SHOW_MS = 8000L
+
+    /** 通知监听连上时叫醒：提前注册充电接收器，插电不用等下一条通知。 */
+    fun ensureStarted(context: Context) {
+        try {
+            if (canShow(context)) ensureBatteryReceiver(context)
+        } catch (e: Exception) {
+        }
+    }
 
     fun canShow(context: Context): Boolean =
         IslandPrefs.enabled(context) && Settings.canDrawOverlays(context)
@@ -81,6 +91,7 @@ object IslandController {
             val title = extras.getCharSequence("android.title")?.toString().orEmpty()
             val body = (extras.getCharSequence("android.bigText")
                 ?: extras.getCharSequence("android.text"))?.toString().orEmpty()
+            if (IslandLogic.isSystemOverlayReminder(sbn.packageName, title, body)) return
             val isCall = n.category == "call"
             val show = IslandLogic.shouldShow(
                 isOngoing = sbn.isOngoing,
@@ -133,11 +144,18 @@ object IslandController {
             handler.post {
                 try {
                     if (playing == null) {
+                        albumBitmap = null
                         state.clearMusic()
                         if (state.showing == null) hide() else render(context, expanded = state.current != null)
                         return@post
                     }
+                    registerMediaCallback(context, playing)
                     val meta = playing.metadata
+                    albumBitmap = meta?.getBitmap(
+                        android.media.MediaMetadata.METADATA_KEY_ALBUM_ART,
+                    ) ?: meta?.getBitmap(
+                        android.media.MediaMetadata.METADATA_KEY_ART,
+                    )
                     val title = meta?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).orEmpty()
                     val artist = meta?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
                     val event = IslandLogic.Event(
@@ -211,7 +229,7 @@ object IslandController {
                 if (!canShow(context)) {
                     state.clearAll()
                     wasPlugged = false
-                    hide()
+                    destroyWindow()
                 } else {
                     ensureBatteryReceiver(context)
                 }
@@ -406,10 +424,10 @@ object IslandController {
                 cornerRadius = dp(ctx, 28).toFloat()
                 setStroke(dp(ctx, 1), Color.argb(90, 148, 180, 220))
             }
-            setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8))
+            setPadding(dp(ctx, 14), dp(ctx, 5), dp(ctx, 14), dp(ctx, 5))
         }
         val icon = ImageView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 28), dp(ctx, 28))
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24))
         }
         val texts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -512,12 +530,19 @@ object IslandController {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
+            // NO_LIMITS 让窗口能进状态栏区贴最上方盖挖孔；
+            // 普通悬浮窗层级仍在系统横幅之下，盖不住横幅是系统限制。
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = dp(ctx, 6) + dp(ctx, IslandPrefs.offsetYDp(ctx))
+            y = dp(ctx, IslandPrefs.offsetYDp(ctx))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         return try {
             wm.addView(frame, lp)
@@ -544,21 +569,32 @@ object IslandController {
         val metrics = ctx.resources.displayMetrics
         val screenWidth = metrics.widthPixels
 
-        // 图标：应用图标（音乐为专辑图占位用应用图标）
+        // 图标：音乐用专辑图（取不到退应用图标），其余用应用图标。
         try {
-            iconView?.setImageDrawable(
-                ctx.packageManager.getApplicationIcon(event.packageName)
-            )
+            val album = albumBitmap
+            if (event.kind == IslandLogic.Kind.MUSIC && album != null) {
+                iconView?.setImageBitmap(album)
+            } else {
+                iconView?.setImageDrawable(
+                    ctx.packageManager.getApplicationIcon(event.packageName)
+                )
+            }
             iconView?.visibility = View.VISIBLE
         } catch (e: PackageManager.NameNotFoundException) {
             iconView?.visibility = View.GONE
         }
+        val chargingEvent = event.kind == IslandLogic.Kind.CHARGING ||
+            event.key == "charging-transient"
         titleView?.text = when {
+            // 充电一行显示「充电中 93%」，不占两行高度。
+            chargingEvent -> listOf(event.title, event.body)
+                .filter { it.isNotBlank() }.joinToString(" ")
             event.kind == IslandLogic.Kind.MUSIC -> event.title.ifBlank { event.appLabel }
             event.title.isNotBlank() -> event.title
             else -> event.appLabel
         }
         bodyView?.text = when {
+            chargingEvent -> ""
             event.kind == IslandLogic.Kind.MUSIC -> event.body
             event.body.isNotBlank() -> event.body
             else -> event.appLabel
@@ -622,7 +658,7 @@ object IslandController {
         val center = cutoutCenterX(context, screenWidth) +
             dp(context, IslandPrefs.offsetXDp(context))
         lp.x = max(0, min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2))
-        lp.y = dp(context, 6) + dp(context, IslandPrefs.offsetYDp(context))
+        lp.y = dp(context, IslandPrefs.offsetYDp(context))
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
@@ -641,17 +677,62 @@ object IslandController {
         appContext?.let { positionWindow(it, it.resources.displayMetrics.widthPixels) }
     }
 
+    /**
+     * 收起只隐藏不删窗口：窗口反复 add/remove 会触发系统
+     * 「正在其他应用的上层显示」提醒每次都弹。窗口常驻，
+     * 显示/收起只改可见性；只有岛被关掉才真正移除。
+     */
     fun hide() {
         handler.post {
             try {
                 waveView?.stop()
-                root?.let { windowManager?.removeView(it) }
+                root?.visibility = View.GONE
             } catch (e: Exception) {
             }
-            root = null
-            islandView = null
-            bubbleView = null
-            params = null
+        }
+    }
+
+    private fun destroyWindow() {
+        try {
+            waveView?.stop()
+            root?.let { windowManager?.removeView(it) }
+        } catch (e: Exception) {
+        }
+        root = null
+        islandView = null
+        bubbleView = null
+        params = null
+    }
+
+    /** 播放暂停/停止立刻收音乐常驻，不等下一条通知。 */
+    private fun registerMediaCallback(context: Context, controller: MediaController) {
+        if (mediaController === controller && mediaCallback != null) return
+        try {
+            mediaCallback?.let { mediaController?.unregisterCallback(it) }
+        } catch (e: Exception) {
+        }
+        val cb = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                if (state?.state == PlaybackState.STATE_PLAYING) return
+                handler.post {
+                    try {
+                        albumBitmap = null
+                        this@IslandController.state.clearMusic()
+                        if (this@IslandController.state.showing == null) hide()
+                        else render(
+                            context,
+                            expanded = this@IslandController.state.current != null,
+                        )
+                    } catch (e: Exception) {
+                    }
+                }
+            }
+        }
+        try {
+            controller.registerCallback(cb, handler)
+            mediaController = controller
+            mediaCallback = cb
+        } catch (e: Exception) {
         }
     }
 
