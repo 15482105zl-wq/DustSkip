@@ -40,10 +40,6 @@ import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkRotatingLoadingIcon
 import li.gkd.app.ui.component.GkSettingItem
 import li.gkd.app.ui.component.GkSwitch
-import li.gkd.app.ui.platform.islandOverlayGranted
-import li.gkd.app.ui.platform.observeIslandEnabled
-import li.gkd.app.ui.platform.openIslandOverlaySettings
-import li.gkd.app.ui.platform.setIslandEnabled
 import li.gkd.app.ui.component.GkTextMenu
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
@@ -178,40 +174,6 @@ fun settingsPage(
                                     )
                                 }
                                 GkRotatingLoadingIcon(loading = checkingUpdate)
-                            }
-                        }
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
-                        run {
-                            val islandEnabled by observeIslandEnabled()
-                                .collectAsStateWithLifecycle()
-                            val overlayGranted = islandOverlayGranted()
-                            Row(
-                                modifier = Modifier.fillMaxWidth().itemPadding(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(Res.string.island_title),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                    Text(
-                                        text = if (islandEnabled && !overlayGranted) {
-                                            stringResource(Res.string.island_need_overlay)
-                                        } else {
-                                            stringResource(Res.string.island_subtitle)
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = if (islandEnabled && !overlayGranted) {
-                                            Modifier.clickable { openIslandOverlaySettings() }
-                                        } else Modifier,
-                                    )
-                                }
-                                GkSwitch(
-                                    checked = islandEnabled,
-                                    onCheckedChange = { setIslandEnabled(it) },
-                                )
                             }
                         }
                         HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
