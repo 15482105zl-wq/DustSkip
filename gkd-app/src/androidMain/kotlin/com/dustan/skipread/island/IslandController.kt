@@ -619,7 +619,7 @@ object IslandController {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = dp(ctx, 6) + dp(ctx, IslandPrefs.offsetYDp(ctx))
+            y = dp(ctx, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(ctx))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -756,7 +756,7 @@ object IslandController {
         val center = cutoutCenterX(context, screenWidth) +
             dp(context, IslandPrefs.offsetXDp(context))
         lp.x = max(0, min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2))
-        lp.y = dp(context, 6) + dp(context, IslandPrefs.offsetYDp(context))
+        lp.y = dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context))
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
