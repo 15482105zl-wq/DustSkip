@@ -399,6 +399,7 @@ fun subsManagePage(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val circleWidth = maxWidth
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -413,7 +414,7 @@ fun subsManagePage(
                                 },
                             ),
                             active = platform.serviceEnabled && store.enableMatch,
-                            circleSize = unifiedCircleSize(maxWidth, 1000.dp),
+                            circleSize = unifiedCircleSize(circleWidth, 1000.dp),
                             compact = false,
                         )
                         GkCircleHint(
