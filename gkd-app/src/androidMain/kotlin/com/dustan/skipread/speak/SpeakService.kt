@@ -141,6 +141,53 @@ class SpeakService : NotificationListenerService() {
         }, delay)
     }
 
+    /**
+     * 岛的声波标记要说真话：勾选且总开关开还不够，安静时段、
+     * 静音不念、勿扰不念、亮屏不念拦下时岛显静音标记不显声波。
+     * 只做低成本子集（不查去重/忽略词/音量），异常一律算不念。
+     */
+    private fun islandWillSpeak(packageName: String): Boolean {
+        return try {
+            if (packageName !in Prefs.selectedApps(this)) return false
+            if (!Prefs.masterEnabled(this)) return false
+            if (Prefs.quietEnabled(this)) {
+                val calendar = Calendar.getInstance()
+                val minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 +
+                    calendar.get(Calendar.MINUTE)
+                if (Logic.inQuietTime(
+                        minuteOfDay, Prefs.quietStart(this), Prefs.quietEnd(this),
+                    )
+                ) return false
+            }
+            if (Prefs.silentNoSpeak(this)) {
+                val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
+                    audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE
+                ) return false
+            }
+            if (Prefs.dndNoSpeak(this)) {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager
+                val dnd = try {
+                    nm.currentInterruptionFilter >
+                        NotificationManager.INTERRUPTION_FILTER_ALL
+                } catch (e: Exception) {
+                    false
+                }
+                if (dnd) return false
+            }
+            if (!Prefs.screenOnSpeak(this)) {
+                val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+                val keyguard = getSystemService(Context.KEYGUARD_SERVICE)
+                    as KeyguardManager
+                if (power.isInteractive && !keyguard.isKeyguardLocked) return false
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         val extras = notification.extras ?: return
@@ -153,8 +200,7 @@ class SpeakService : NotificationListenerService() {
         runCatching {
             IslandController.onNotification(
                 this, sbn,
-                willSpeak = packageName in Prefs.selectedApps(this) &&
-                    Prefs.masterEnabled(this),
+                willSpeak = islandWillSpeak(packageName),
             )
             forwardMediaSessions()
         }
