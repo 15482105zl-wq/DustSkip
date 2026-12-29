@@ -654,8 +654,8 @@ private fun HomeMainCard(
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             GkStatusCircle(
                 text = stringResource(
-                    if (enabledFeatureCount > 0) Res.string.circle_on
-                    else Res.string.circle_off,
+                    if (enabledFeatureCount > 0) Res.string.home_circle_running
+                    else Res.string.home_circle_stopped,
                 ),
                 active = enabledFeatureCount > 0 && !warning,
                 circleSize = unifiedCircleSize(maxWidth, 1000.dp),
