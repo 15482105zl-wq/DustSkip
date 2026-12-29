@@ -152,57 +152,6 @@ fun speakPage(): ScaffoldExt {
                 verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-            // 朗读自己的权限区：只通知使用权。保活引导留首页，不在这里重复；
-            // 不用朗读的人不用开，也不影响跳广告。
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-                onClick = {
-                    if (!permissionGranted) {
-                        if (host.openNotificationListenerSettings() ==
-                            PlatformResult.Unsupported
-                        ) {
-                            ToastUtils.show(
-                                Res.string.platform_action_unsupported.getSync(),
-                            )
-                        }
-                    }
-                },
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(Res.string.notification_listener_label),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        )
-                        Text(
-                            text =
-                                stringResource(
-                                    if (permissionGranted) Res.string.permission_done
-                                    else Res.string.speak_permission_needed
-                                ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color =
-                                if (permissionGranted)
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    if (!permissionGranted) {
-                        Text(
-                            text = stringResource(Res.string.go_enable) + " ›",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
             // 大圆圈：正在念显示停下；没开通知读取显示未开启，
             // 点它去授权页，不偷偷翻总开关。
             Box(
@@ -318,6 +267,44 @@ fun speakPage(): ScaffoldExt {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
+                )
+            }
+            // 朗读权限一行，放在朗读卡片上面：只通知使用权，保活引导留首页不重复。
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(homeCardColors.containerColor)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                    .clickable {
+                        if (!permissionGranted &&
+                            host.openNotificationListenerSettings() ==
+                                PlatformResult.Unsupported
+                        ) {
+                            ToastUtils.show(
+                                Res.string.platform_action_unsupported.getSync(),
+                            )
+                        }
+                    }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.notification_listener_label),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text =
+                        stringResource(
+                            if (permissionGranted) Res.string.permission_done
+                            else Res.string.go_enable
+                        ) + if (permissionGranted) "" else " ›",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color =
+                        if (permissionGranted)
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
                 )
             }
             Card(

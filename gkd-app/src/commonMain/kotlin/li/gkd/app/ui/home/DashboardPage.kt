@@ -998,22 +998,6 @@ private fun HomeFeatureRow(
     }
 }
 
-/** 功能行开关占 54×32dp：Material 开关本体 52×32dp，缩放贴合设计尺寸。 */
-@Composable
-private fun HomeRowSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Box(Modifier.size(width = 54.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-        GkSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier =
-                Modifier.graphicsLayer {
-                    scaleX = 54f / 52f
-                    scaleY = 1f
-                },
-        )
-    }
-}
-
 /** 首页小胶囊：权限状态、工作模式，玻璃底 1dp 描边。 */
 @Composable
 private fun HomePill(text: String, warning: Boolean, onClick: () -> Unit) {
@@ -1256,7 +1240,7 @@ private fun IconTextCard(
 /**
  * 跳广告页顶部：只显示跳广告自己的权限（无障碍/特权/电池）与工作模式，
  * 从首页挪来；朗读的通知使用权不在这里数、不用朗读的人不用开。
- * 服务开关也收在这里，首页五行只负责进页。
+ * 服务开关在工作模式页，首页五行只负责进页。
  */
 @Composable
 fun SkipAdsPermissionHeader(vm: HomeViewModel) {
@@ -1297,41 +1281,7 @@ fun SkipAdsPermissionHeader(vm: HomeViewModel) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 服务开关行：原首页跳广告行开关挪到这里，授权走向不变。
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = homeCardColors,
-            border = homeCardBorder,
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(Res.string.skip_ads_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(platform.subtitle(store)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                HomeRowSwitch(
-                    checked = platform.serviceEnabled,
-                    onCheckedChange = { enabled ->
-                        when (val route = platform.authorizationRoute(enabled, store)) {
-                            PrivilegeServiceRoute -> vm.setShowRestrictionDetails(true)
-                            null -> switchAutomator()
-                            else -> mainVm.navigator.navigate(route)
-                        }
-                    },
-                )
-            }
-        }
+        // 权限与工作模式同一行左右并排，和原来首页一样，整行在跳广告卡片上面。
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
