@@ -21,6 +21,8 @@ import com.dustan.skipread.speak.Prefs
 import com.dustan.skipread.speak.SpeakEngine
 import com.dustan.skipread.speak.SpeakService
 import com.dustan.skipread.speak.SpeakState
+import com.dustan.skipread.island.IslandController
+import com.dustan.skipread.island.IslandPrefs
 import li.gkd.app.app
 import li.gkd.app.appScope
 import li.gkd.app.logging.LogUtils
@@ -263,3 +265,31 @@ actual fun requestSpeakRebindManual() {
 }
 
 actual fun dynamicColorAvailable() = AndroidTarget.S
+
+private val islandEnabledFlow by lazy {
+    MutableStateFlow(IslandPrefs.enabled(app))
+}
+
+actual fun observeIslandEnabled(): StateFlow<Boolean> {
+    islandEnabledFlow.value = IslandPrefs.enabled(app)
+    return islandEnabledFlow
+}
+
+actual fun setIslandEnabled(enabled: Boolean) {
+    IslandPrefs.setEnabled(app, enabled)
+    islandEnabledFlow.value = enabled
+    runCatching { IslandController.onEnabledChanged(app) }
+}
+
+actual fun islandOverlayGranted(): Boolean =
+    android.provider.Settings.canDrawOverlays(app)
+
+actual fun openIslandOverlaySettings() {
+    runCatching {
+        val intent = android.content.Intent(
+            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            android.net.Uri.parse("package:" + app.packageName),
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        app.startActivity(intent)
+    }
+}
