@@ -41,6 +41,8 @@ class SpeakService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        // 岛充电接收器提前注册（岛关着时内部直接返回，不影响朗读）。
+        runCatching { IslandController.ensureStarted(this) }
         rebindAttempts = 0
         isConnected = true
         // Calls that ended while disconnected are forgotten, so
