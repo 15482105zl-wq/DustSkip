@@ -123,14 +123,14 @@ fun settingsPage(
                             option = DarkThemeOption.objects.findOption(selectedTheme),
                             onOptionChange = { interfaceVm.setTheme(it.value) },
                         )
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkUnifiedDivider()
                         GkTextMenu(
                             title = stringResource(Res.string.settings_language),
                             subtitle = stringResource(Res.string.settings_language_subtitle),
                             option = LanguageOption.objects.findOption(selectedLanguage),
                             onOptionChange = { interfaceVm.setLanguage(it.value) },
                         )
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkUnifiedDivider()
                         if (mainVm.updateStatus != null) {
                             Row(
                                 modifier =
@@ -176,7 +176,7 @@ fun settingsPage(
                                 GkRotatingLoadingIcon(loading = checkingUpdate)
                             }
                         }
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkUnifiedDivider()
                         GkSettingItem(
                             title = stringResource(Res.string.about_title),
                             subtitle = stringResource(Res.string.about_subtitle),

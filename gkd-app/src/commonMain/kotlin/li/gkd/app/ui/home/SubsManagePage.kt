@@ -140,6 +140,7 @@ fun subsManagePage(
     val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
     val subsUpdateStates by SubscriptionRepository.updateStates.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    val platform = dashboardPlatformState()
 
     val refreshSub: (Long) -> Unit = { id ->
         vm.scope.launchUi {
@@ -392,7 +393,42 @@ fun subsManagePage(
                     .fillMaxSize()
                     .then(Modifier.glassBackdrop()),
         ) {
-            // 顶部先放跳广告自己的权限与工作模式（首页挪来），再订阅与规则。
+            // 大圆圈与朗读页同大小同样式：圆内跳广告状态，只显示不带开关。
+            item("skip-circle") {
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        GkStatusCircle(
+                            text = stringResource(
+                                if (platform.serviceEnabled && store.enableMatch) {
+                                    Res.string.skip_circle_on
+                                } else {
+                                    Res.string.skip_circle_off
+                                },
+                            ),
+                            active = platform.serviceEnabled && store.enableMatch,
+                            circleSize = unifiedCircleSize(maxWidth, 1000.dp),
+                            compact = false,
+                        )
+                        GkCircleHint(
+                            text = stringResource(
+                                if (platform.serviceEnabled && store.enableMatch) {
+                                    Res.string.skip_circle_hint_on
+                                } else {
+                                    Res.string.skip_circle_hint_off
+                                },
+                            ),
+                        )
+                    }
+                }
+            }
+            // 权限与工作模式一行在卡片上面（首页挪来），再订阅与规则。
             item("skip-permissions") {
                 Column {
                     Spacer(Modifier.height(16.dp))
@@ -754,6 +790,16 @@ fun subsManagePage(
                                 else stringResource(Res.string.rules_empty),
                         )
                     }
+                }
+            }
+            item("skip-bottom-update") {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(16.dp))
+                    GkBottomPillButton(
+                        text = stringResource(Res.string.skip_bottom_update),
+                        enabled = enabledItem != null && !refreshing,
+                        onClick = { enabledItem?.let { refreshSub(it.id) } },
+                    )
                 }
             }
             gkPageBottomSpace()

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +62,14 @@ import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.glassFillColor
 import li.gkd.app.ui.component.glassSurface
 import li.gkd.app.ui.component.gkTopAppBarScroll
+import li.gkd.app.ui.home.GkBottomPillButton
+import li.gkd.app.ui.home.GkCircleHint
+import li.gkd.app.ui.home.GkStatusCircle
+import li.gkd.app.ui.home.GkUnifiedCard
+import li.gkd.app.ui.home.GkUnifiedDivider
+import li.gkd.app.ui.home.GkUnifiedSwitchRow
+import li.gkd.app.ui.home.GkUnifiedTitle
+import li.gkd.app.ui.home.unifiedCircleSize
 import li.gkd.app.ui.home.glassBackdrop
 import li.gkd.app.ui.home.homeCardBorder
 import li.gkd.app.ui.home.homeCardColors
@@ -153,268 +162,196 @@ fun CarrierQuietPage() {
                         onClick = mainVm.navigator::pop,
                     )
                 },
-                title = {
-                    Text(text = stringResource(Res.string.carrier_quiet_title))
-                },
+                title = { GkUnifiedTitle(stringResource(Res.string.carrier_quiet_title)) },
             )
         },
     ) { contentPadding ->
+        BoxWithConstraints(
+            Modifier.fillMaxSize()
+                .then(Modifier.glassBackdrop())
+                .padding(contentPadding)
+                .padding(horizontal = 16.dp),
+        ) {
+        val circleSize = unifiedCircleSize(maxWidth, maxHeight)
+        val compact = maxHeight < 680.dp
         Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .then(Modifier.glassBackdrop())
-                    .padding(contentPadding)
-                    .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val isOn = snapshot.enabled
             val buttonEnabled = !busy && snapshot.supported &&
                 snapshot.anyInstalled
-            Card(
+            // 大圆圈与朗读页同大小同样式：只显示状态，开关在大卡行里。
+            GkStatusCircle(
+                text = stringResource(
+                    when {
+                        !snapshot.supported ->
+                            Res.string.carrier_quiet_status_unsupported
+                        !snapshot.anyInstalled ->
+                            Res.string.carrier_quiet_no_component
+                        snapshot.restoreIncomplete ->
+                            Res.string.carrier_quiet_restore_incomplete_status
+                        isOn && snapshot.allSilenced ->
+                            Res.string.carrier_quiet_status_silenced
+                        isOn && snapshot.attention ->
+                            Res.string.carrier_quiet_status_attention
+                        isOn -> Res.string.carrier_quiet_status_on
+                        else -> Res.string.carrier_quiet_status_off
+                    },
+                ),
+                active = isOn && snapshot.allSilenced,
+                circleSize = circleSize,
+                compact = compact,
+                enabled = buttonEnabled,
+                content = if (busy) {
+                    {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+            GkCircleHint(
+                text = stringResource(
+                    when {
+                        !snapshot.supported ->
+                            Res.string.carrier_quiet_unsupported_subtitle
+                        !snapshot.anyInstalled ->
+                            Res.string.carrier_quiet_no_component_subtitle
+                        snapshot.restoreIncomplete ->
+                            Res.string.carrier_quiet_restore_incomplete_subtitle
+                        isOn && snapshot.attention ->
+                            Res.string.carrier_quiet_attention_subtitle
+                        isOn -> Res.string.carrier_quiet_status_on_subtitle
+                        else -> Res.string.carrier_quiet_status_off_subtitle
+                    },
+                ),
+            )
+            if (busy) {
+                GkCircleHint(text = stringResource(Res.string.carrier_quiet_working))
+            }
+            // Shizuku 状态胶囊：与来电免打扰共用文案和按钮。
+            Row(
                 modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = itemHorizontalPadding)
-                        .padding(top = 16.dp),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp))
+                        .background(homeCardColors.containerColor)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(24.dp),
+                        )
+                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                !snapshot.supported ->
-                                    Res.string.carrier_quiet_status_unsupported
-                                !snapshot.anyInstalled ->
-                                    Res.string.carrier_quiet_no_component
-                                snapshot.restoreIncomplete ->
-                                    Res.string
-                                        .carrier_quiet_restore_incomplete_status
-                                isOn && snapshot.allSilenced ->
-                                    Res.string.carrier_quiet_status_silenced
-                                isOn && snapshot.attention ->
-                                    Res.string.carrier_quiet_status_attention
-                                isOn ->
-                                    Res.string.carrier_quiet_status_on
-                                else ->
-                                    Res.string.carrier_quiet_status_off
+                Text(
+                    text = carrierQuietShizukuStatusText(status),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                when (status) {
+                    CallDndShizukuStatus.NotInstalled,
+                    CallDndShizukuStatus.TooOld ->
+                        TextButton(
+                            onClick = {
+                                SystemActionFeedback.openExternal(
+                                    CARRIER_QUIET_SHIZUKU_DOWNLOAD_URL,
+                                )
                             },
-                        ),
-                        style = MaterialTheme.typography.headlineMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(
-                            when {
-                                !snapshot.supported ->
-                                    Res.string.carrier_quiet_unsupported_subtitle
-                                !snapshot.anyInstalled ->
-                                    Res.string.carrier_quiet_no_component_subtitle
-                                snapshot.restoreIncomplete ->
-                                    Res.string
-                                        .carrier_quiet_restore_incomplete_subtitle
-                                isOn && snapshot.attention ->
-                                    Res.string.carrier_quiet_attention_subtitle
-                                isOn ->
-                                    Res.string.carrier_quiet_status_on_subtitle
-                                else ->
-                                    Res.string.carrier_quiet_status_off_subtitle
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    val buttonDescription = stringResource(
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.call_dnd_download_shizuku,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    CallDndShizukuStatus.NotRunning ->
+                        TextButton(onClick = ::openShizukuOrToast) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.call_dnd_open_shizuku,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    CallDndShizukuStatus.NotAuthorized -> {
+                        TextButton(onClick = ::requestAuthorization) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.call_dnd_authorize,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        TextButton(onClick = ::openShizukuOrToast) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.call_dnd_open_shizuku,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    CallDndShizukuStatus.Ready -> Unit
+                    CallDndShizukuStatus.Unsupported -> Unit
+                }
+            }
+            if (status == CallDndShizukuStatus.NotInstalled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        Res.string.call_dnd_shizuku_download_hint,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (status == CallDndShizukuStatus.NotAuthorized) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        Res.string.calldnd_shizuku_manual_hint,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+
+            GkUnifiedCard {
+                GkUnifiedSwitchRow(
+                    title = stringResource(Res.string.carrier_quiet_title),
+                    subtitle = stringResource(
                         when {
                             snapshot.restoreIncomplete ->
                                 Res.string.carrier_quiet_restore_retry
-                            isOn ->
-                                Res.string.carrier_quiet_turn_off_desc
-                            else ->
-                                Res.string.carrier_quiet_turn_on_desc
+                            isOn -> Res.string.carrier_quiet_turn_off_desc
+                            else -> Res.string.carrier_quiet_turn_on_desc
                         },
-                    )
-                    val green = MaterialTheme.colorScheme.primary
-                    Box(
-                        modifier =
-                            Modifier.size(120.dp)
-                                .alpha(if (buttonEnabled) 1f else 0.5f)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isOn) green
-                                    else green.copy(alpha = 0.15f),
-                                )
-                                .border(
-                                    width = 2.dp,
-                                    color = green,
-                                    shape = CircleShape,
-                                )
-                                .clickable(enabled = buttonEnabled) {
-                                    vm.onToggleClick(::showMessage)
-                                }
-                                .semantics {
-                                    contentDescription = buttonDescription
-                                },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                color =
-                                    if (isOn) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        green
-                                    },
-                                modifier = Modifier.size(40.dp),
-                            )
-                        } else {
-                            GkIcon(
-                                imageVector =
-                                    if (isOn) GkIcons.ToggleOn
-                                    else GkIcons.ToggleOff,
-                                tint =
-                                    if (isOn) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        green
-                                    },
-                                contentDescription = null,
-                                modifier = Modifier.size(44.dp),
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = buttonDescription,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                    if (busy) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(
-                                Res.string.carrier_quiet_working,
-                            ),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(20.dp))
-                    // Shizuku 状态胶囊：与来电免打扰共用文案和按钮。
-                    Row(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(24.dp))
-                                .background(glassFillColor)
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(24.dp),
-                                )
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = carrierQuietShizukuStatusText(status),
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        when (status) {
-                            CallDndShizukuStatus.NotInstalled,
-                            CallDndShizukuStatus.TooOld ->
-                                TextButton(
-                                    onClick = {
-                                        SystemActionFeedback.openExternal(
-                                            CARRIER_QUIET_SHIZUKU_DOWNLOAD_URL,
-                                        )
-                                    },
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            Res.string.call_dnd_download_shizuku,
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            CallDndShizukuStatus.NotRunning ->
-                                TextButton(onClick = ::openShizukuOrToast) {
-                                    Text(
-                                        text = stringResource(
-                                            Res.string.call_dnd_open_shizuku,
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            CallDndShizukuStatus.NotAuthorized -> {
-                                TextButton(onClick = ::requestAuthorization) {
-                                    Text(
-                                        text = stringResource(
-                                            Res.string.call_dnd_authorize,
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                TextButton(onClick = ::openShizukuOrToast) {
-                                    Text(
-                                        text = stringResource(
-                                            Res.string.call_dnd_open_shizuku,
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                            CallDndShizukuStatus.Ready -> Unit
-                            CallDndShizukuStatus.Unsupported -> Unit
-                        }
-                    }
-                    if (status == CallDndShizukuStatus.NotInstalled) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(
-                                Res.string.call_dnd_shizuku_download_hint,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    if (status == CallDndShizukuStatus.NotAuthorized) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(
-                                Res.string.calldnd_shizuku_manual_hint,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+                    ),
+                    checked = isOn,
+                    enabled = buttonEnabled,
+                    onCheckedChange = { vm.onToggleClick(::showMessage) },
+                )
             }
-
             // 已知组件真实状态：装没装、静默没有，都如实显示。
             CarrierQuietSectionTitle(
                 stringResource(Res.string.carrier_quiet_components_title),
             )
-            Card(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = itemHorizontalPadding),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
+            GkUnifiedCard {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     if (!snapshot.anyInstalled) {
                         Text(
@@ -571,7 +508,6 @@ fun CarrierQuietPage() {
                     enabled = !busy,
                     modifier =
                         Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding)
                             .height(52.dp),
                 ) {
                     Text(
@@ -592,7 +528,6 @@ fun CarrierQuietPage() {
                     enabled = !busy,
                     modifier =
                         Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding)
                             .height(52.dp),
                 ) {
                     Text(
@@ -605,53 +540,21 @@ fun CarrierQuietPage() {
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = itemHorizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = { vm.check(::showMessage) },
-                    enabled = !busy && snapshot.supported &&
-                        snapshot.anyInstalled,
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) {
-                    Text(
-                        text = stringResource(
-                            Res.string.carrier_quiet_check,
-                        ),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Button(
-                    onClick = { showGuide = true },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) {
-                    Text(
-                        text = stringResource(
-                            Res.string.carrier_quiet_guide,
-                        ),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+            GkBottomPillButton(
+                text = stringResource(Res.string.carrier_quiet_check),
+                enabled = !busy && snapshot.supported && snapshot.anyInstalled,
+                onClick = { vm.check(::showMessage) },
+            )
+            GkBottomPillButton(
+                text = stringResource(Res.string.carrier_quiet_guide),
+                onClick = { showGuide = true },
+            )
 
             // 说明卡：不是卸载、只处理主空间、重启复查、品牌拦截。
             CarrierQuietSectionTitle(
                 stringResource(Res.string.carrier_quiet_notes_title),
             )
-            Card(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = itemHorizontalPadding),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
+            GkUnifiedCard {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -740,6 +643,7 @@ fun CarrierQuietPage() {
             }
 
             GkPageBottomSpace()
+        }
         }
     }
 

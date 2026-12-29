@@ -329,7 +329,7 @@ fun dashboardPage(
             val optionalHeight = if (showBanner) 56.dp + 10.dp else 0.dp
             // 主卡高估算（圆圈 + 省时行 + 状态行）：宁可多算，
             // 估算只影响空隙分配，实际放不下会滚动，不裁内容。
-            val mainCardHeight = 252.dp + 30.dp * fontScale
+            val mainCardHeight = 228.dp + 30.dp * fontScale
             val rowMinHeight = 64.dp
             var gapTop = 10.dp
             var gapMiddle = 14.dp
@@ -382,6 +382,15 @@ fun dashboardPage(
                         // 主卡：状态、订阅、今日跳过和省下的时间。
                         HomeEntrance(index = 0, play = playEntrance) {
                             HomeMainCard(
+                                enabledFeatureCount =
+                                    listOf(
+                                        platform.serviceEnabled,
+                                        isRunning && masterEnabled,
+                                        islandEnabled && islandOverlayGranted(),
+                                        callDndSnapshot.state ==
+                                            CallDndFeatureState.On,
+                                        carrierQuietSnapshot.enabled,
+                                    ).count { it },
                                 status = serviceSubtitle,
                                 serviceEnabled = platform.serviceEnabled,
                                 warning = serviceWarning,
@@ -568,6 +577,7 @@ fun dashboardPage(
  */
 @Composable
 private fun HomeMainCard(
+    enabledFeatureCount: Int,
     status: String,
     serviceEnabled: Boolean,
     warning: Boolean,
@@ -640,79 +650,32 @@ private fun HomeMainCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // 设计图比例：外圆约占内容宽 52%，内圆约外圆 82%，矮屏按高度收。
+        // 首页圆圈与朗读页同大小同样式（共享组件）：圆内应用总状态，只显示不带开关。
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val outer = minOf(maxWidth * 0.52f, 196.dp)
-            Box(
-                modifier =
-                    Modifier.size(outer)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f),
-                                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
-                                )
-                            )
-                        )
-                        .border(1.dp, glassDividerColor, CircleShape)
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = circleDescription
-                        }
-                        .clickable(onClickLabel = circleClickLabel, onClick = onOpenActionLog),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier =
-                        Modifier.size(outer * 0.82f)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
-                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-                                    )
-                                )
-                            )
-                            .border(1.dp, glassDividerColor, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(Res.string.home_today_skipped),
-                            fontSize = 14.sp,
-                            lineHeight = 18.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = if (countValue == null) "—" else animatedCount.toString(),
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 54.sp,
-                            lineHeight = 58.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            // 5 位数时自动缩小塞进内圆，不顶满不裁切。
-                            autoSize =
-                                TextAutoSize.StepBased(
-                                    minFontSize = 30.sp,
-                                    maxFontSize = 54.sp,
-                                ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                        )
-                        Text(
-                            text = stringResource(Res.string.home_today_skipped_unit),
-                            fontSize = 14.sp,
-                            lineHeight = 17.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            GkStatusCircle(
+                text = stringResource(
+                    if (enabledFeatureCount > 0) Res.string.home_circle_running
+                    else Res.string.home_circle_idle,
+                ),
+                active = enabledFeatureCount > 0 && !warning,
+                circleSize = unifiedCircleSize(maxWidth, 1000.dp),
+                compact = false,
+                description = circleDescription,
+            )
         }
+        Spacer(Modifier.height(8.dp))
+        GkCircleHint(
+            text = stringResource(
+                Res.string.home_circle_hint,
+                enabledFeatureCount.toString(),
+            ),
+        )
         Spacer(Modifier.height(14.dp))
         Text(
-            text = stringResource(Res.string.today_saved_label) + " " + savedText,
+            text = stringResource(Res.string.home_today_skipped) + " " +
+                (if (countValue == null) "—" else animatedCount.toString()) +
+                stringResource(Res.string.home_today_skipped_unit) + " · " +
+                stringResource(Res.string.today_saved_label) + " " + savedText,
             fontSize = 16.sp,
             lineHeight = 21.sp,
             color = MaterialTheme.colorScheme.onSurface,
