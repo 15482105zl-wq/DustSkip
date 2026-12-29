@@ -1713,4 +1713,7 @@
     <string name="skip_advanced_title">跳广告高级</string>
     <string name="snapshot_node_overlap">此处有 %1$s 个层叠节点</string>
     <string name="snapshot_node_overlap_details">#%1$s · %2$s</string>
+    <string name="island_title">Dust 岛</string>
+    <string name="island_subtitle">有新消息就弹，与朗读互不影响</string>
+    <string name="island_need_overlay">还差悬浮窗权限，点这里去开</string>
 </resources>
