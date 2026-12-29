@@ -158,10 +158,10 @@ fun speakPage(): ScaffoldExt {
                 text = stringResource(
                     when {
                         speaking -> Res.string.speak_circle_stop
-                        !permissionGranted -> Res.string.speak_circle_not_enabled
+                        !permissionGranted -> Res.string.circle_off
                         notConnected -> Res.string.speak_circle_not_connected
-                        masterEnabled -> Res.string.speak_circle_reading
-                        else -> Res.string.speak_circle_paused
+                        masterEnabled -> Res.string.circle_on
+                        else -> Res.string.circle_off
                     },
                 ),
                 active = speaking || (isRunning && masterEnabled),
