@@ -144,6 +144,7 @@ object IslandController {
     private val callWillSpeakOverrides = mutableMapOf<String, Boolean>()
     private var callReconcileRunnable: Runnable? = null
     private var lastCallReconcileAt = 0L
+    private var lastMusicWatchdogAt = 0L
     // 最近一次媒体会话名单：选中会话暂停/销毁且 provider 不可用时
     // 拿它对账选其他在播会话（控制器对象查的是实时状态）。
     private var lastKnownMediaControllers: List<MediaController> = emptyList()
@@ -166,6 +167,13 @@ object IslandController {
         val key: String,
         val fingerprint: String?,
         val isCall: Boolean = false,
+        // 来电回放用：重连/开岛时正通话的来电靠这些字段
+        // 重新上岛登记，不等下一条更新。普通种子可不填。
+        val packageName: String = "",
+        val appLabel: String = "",
+        val title: String = "",
+        val body: String = "",
+        val contentIntent: PendingIntent? = null,
     )
 
     /**
@@ -369,12 +377,68 @@ object IslandController {
         return currentRemoved
     }
 
+    /**
+     * 活跃来电回放登记（boss 定版：重连/开岛正通话弹岛）：
+     * 名单里是来电、岛上还没有的，登记追踪并 offer 上岛；
+     * 手动上滑收起过的本通仍被逻辑层抑制挡住不复活，
+     * 追踪保留到挂断移除/名单对账清抑制。回放不朗读
+     * （willSpeak=false，声音靠通知到达时那一遍）。
+     * 返回有没有立即显示的新来电（调用方负责重画/计时，
+     * 这里已处理 render 与计时，返回仅供日志口径）。
+     */
+    private fun replayActiveCalls(
+        context: Context,
+        seeds: List<ActiveNotificationSeed>? = null,
+    ): Boolean {
+        val list = seeds ?: try {
+            activeNotificationsProvider?.invoke()
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        var shown = false
+        for (seed in list) {
+            if (!seed.isCall) continue
+            trackedCallKeys.add(seed.key)
+            if (state.containsKey(seed.key)) continue
+            val event = IslandLogic.Event(
+                key = seed.key,
+                packageName = seed.packageName,
+                appLabel = seed.appLabel.ifBlank { seed.packageName },
+                title = seed.title,
+                body = seed.body,
+                willSpeak = false,
+                kind = IslandLogic.Kind.CALL,
+                at = now(),
+            )
+            if (seed.contentIntent != null) {
+                contentIntents[seed.key] = seed.contentIntent
+            }
+            when (state.offer(event, now())) {
+                IslandLogic.OfferResult.IMMEDIATE -> {
+                    shown = true
+                    cancelPreview()
+                    try {
+                        render(context, expanded = true)
+                    } finally {
+                        scheduleDismiss(context, event)
+                    }
+                }
+                IslandLogic.OfferResult.QUEUED -> renderBubble(resize = true)
+                else -> Unit
+            }
+        }
+        if (trackedCallKeys.isNotEmpty()) scheduleCallReconcile(context)
+        return shown
+    }
+
     /** 恢复对账：充电、媒体、活跃通知都按此刻真实状态重查。 */
     private fun reconcileResidents(context: Context) {
         if (!canShow(context)) return
         ensureReceivers(context)
         // 先种子化再对账常驻：恢复瞬间旧通知更新不抢弹。
         seedActiveNotifications()
+        // 开岛/打开应用/授权恢复时正通话：来电回放上岛登记。
+        replayActiveCalls(context)
         // 过期当前条/排队条先清（计时丢失/睡眠暂停的卡死条），
         // 电量按 sticky 真值对账（拔电漏广播也清充电条）。
         state.pruneExpiredOnWake(now())
@@ -419,6 +483,9 @@ object IslandController {
      * 重连靠 onListenerReconnected 对账，不弹断开期间的旧条目。
      */
     fun onListenerDisconnected(context: Context) {
+        // 只留 applicationContext：断开 post 延迟执行时服务
+        // 可能已销毁，绝不长期持有服务本身。
+        val context = context.applicationContext
         // 同步递增代次：快速重连后这个 post 醒来时已过期，
         // 不清新连接注册的 provider、不清新连接的条目。
         val epoch = ++listenerEpoch
@@ -512,6 +579,9 @@ object IslandController {
                     for (key in staleCalls) removeStaleCallKey(key)
                 }
                 state.pruneExpiredOnWake(now())
+                // 重连时正通话：活跃来电回放上岛并登记追踪，
+                // 不等拨号器下一条更新（可能永远不来）。
+                replayActiveCalls(context, activeSeeds)
                 refreshBattery(context, plugTransition = false)
                 if (sessions != null) processMediaSessions(context, sessions)
                 scheduleQueuePrune(context)
@@ -604,15 +674,21 @@ object IslandController {
         val r = Runnable {
             callReconcileRunnable = null
             try {
-                if (epoch != listenerEpoch) return@Runnable
-                if (!IslandPrefs.enabled(context)) return@Runnable
-                reconcileCallEntries(context, force = true)
-                // provider 暂时为空也保留链：注册回来自动恢复
-                // 对账，不等下一通来电。追踪清空后自停。
-                if (trackedCallKeys.isNotEmpty()) {
-                    scheduleCallReconcile(context)
+                if (epoch == listenerEpoch &&
+                    IslandPrefs.enabled(context)
+                ) {
+                    reconcileCallEntries(context, force = true)
                 }
             } catch (e: Exception) {
+            } finally {
+                // 续排进 finally：对账抛异常/epoch 变化都不
+                // 断链。provider 暂时为空也保留链，注册回来
+                // 自动恢复；追踪清空或岛关后自停不空转。
+                if (trackedCallKeys.isNotEmpty() &&
+                    IslandPrefs.enabled(context)
+                ) {
+                    scheduleCallReconcile(context)
+                }
             }
         }
         callReconcileRunnable = r
@@ -1242,6 +1318,8 @@ object IslandController {
                 if (state.queuedCount != beforeQueued) renderBubble(resize = true)
             }
         }
+        // 纯音乐常驻也要看门狗兜底（回调漏停时收残留）。
+        scheduleWatchdog(context)
     }
 
     private fun downsampleAlbum(bitmap: Bitmap?): Bitmap? {
@@ -1747,19 +1825,44 @@ object IslandController {
      * 全屏抑制恢复不只靠 insets 回调：render 前主动查一次
      * 状态栏 insets，状态栏已回来就解除。
      */
+    /** 状态栏此刻是否可见（窗口 insets 实查，旧系统走 insetTop）。 */
+    private fun statusBarVisibleNow(): Boolean = try {
+        val insets = root?.rootWindowInsets
+        when {
+            insets == null -> false
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                insets.isVisible(android.view.WindowInsets.Type.statusBars())
+            else -> @Suppress("DEPRECATION") insets.systemWindowInsetTop > 0
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * 全屏抑制期间保证隐藏窗口在：切层/撤销拆窗后 root 没了，
+     * render 若先判抑制直接返回，窗口永不重建、insets 永不
+     * 回调，退出全屏岛也恢复不了（死锁）。抑制时仍建窗
+     * 藏着收 insets 并主动请求派发，状态栏回来即解除。
+     */
+    private fun ensureSuppressionWindow(context: Context) {
+        if (!fullscreenSuppressed) return
+        if (root?.isAttachedToWindow == true) {
+            root?.visibility = View.GONE
+            return
+        }
+        if (!canShow(context)) return
+        if (ensureWindow(context)) {
+            root?.visibility = View.GONE
+            root?.requestApplyInsets()
+        }
+    }
+
     private fun isSuppressed(context: Context): Boolean {
         if (fullscreenSuppressed) {
-            val statusBarBack = try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    root?.rootWindowInsets
-                        ?.isVisible(android.view.WindowInsets.Type.statusBars()) == true
-                } else {
-                    false
-                }
-            } catch (e: Exception) {
-                false
-            }
-            if (statusBarBack) {
+            // 窗口不在就先建隐藏窗收 insets，不拿缺失判据
+            // 维持抑制空转。
+            ensureSuppressionWindow(context)
+            if (statusBarVisibleNow()) {
                 fullscreenSuppressed = false
                 seenStatusBarVisible = true
                 cancelSuppressionRecheck()
@@ -1781,6 +1884,10 @@ object IslandController {
             try {
                 if (!fullscreenSuppressed) return@Runnable
                 if (state.showing == null && previewEvent == null) return@Runnable
+                // 复查先保证隐藏窗在并请求 insets 派发，
+                // 判据与 render 同源但窗口缺失时不再空转。
+                ensureSuppressionWindow(context)
+                root?.requestApplyInsets()
                 val preview = previewEvent
                 if (preview != null) {
                     render(context, expanded = true, eventOverride = preview)
@@ -1879,8 +1986,9 @@ object IslandController {
      */
     private fun scheduleWatchdog(context: Context) {
         if (watchdogRunnable != null) return
+        // 纯音乐常驻也要看门狗：会话停了回调漏掉时靠它收残留。
         val needsWatch = state.current != null || previewEvent != null ||
-            state.charging != null ||
+            state.music != null || state.charging != null ||
             "charging-transient" in state.queuedKeys()
         if (!needsWatch) return
         lateinit var r: Runnable
@@ -1893,10 +2001,15 @@ object IslandController {
             scheduleWatchdog(context)
         }
         watchdogRunnable = r
-        // 只有充电常驻时放宽到 5 秒查一次电量真值，
-        // 常驻几小时也不频繁唤醒；其余 1 秒对账。
-        val residentOnly = state.current == null && previewEvent == null
-        handler.postDelayed(r, if (residentOnly) 5_000L else 1_000L)
+        // 轮询降档：当前条/预览 1 秒对账；音乐常驻 5 秒查
+        // 会话；只有充电常驻 15 秒查电量真值（拔电广播是
+        // 主路，看门狗只是兜底），常驻几小时不频繁唤醒。
+        val delay = when {
+            state.current != null || previewEvent != null -> 1_000L
+            state.music != null -> 5_000L
+            else -> 15_000L
+        }
+        handler.postDelayed(r, delay)
     }
 
     private fun watchdogTick(context: Context) {
@@ -1933,6 +2046,31 @@ object IslandController {
             }
         }
         if (state.pruneQueue(t)) renderBubble(resize = true)
+        // 纯音乐常驻兜底（5 秒节流）：主动查会话对账，
+        // provider 不可用时看已注册控制器的实时播放状态，
+        // 已暂停/停止/销毁就清残留，不等回调。
+        if (state.music != null && t - lastMusicWatchdogAt >= 5_000L) {
+            lastMusicWatchdogAt = t
+            if (!pullMediaSessions(context)) {
+                val playback = try {
+                    mediaController?.playbackState?.state
+                } catch (e: Exception) {
+                    null
+                }
+                if (playback != null &&
+                    IslandLogic.isEndedPlaybackState(playback)
+                ) {
+                    albumBitmap = null
+                    musicSessionToken = null
+                    state.clearMusic()
+                    if (previewEvent == null) {
+                        val showing = state.showing
+                        if (showing == null) hide()
+                        else render(context, expanded = expandedOf(showing))
+                    }
+                }
+            }
+        }
         // 来电活跃名单对账（4 秒节流，名单查无即收）。
         syncTrackedCallsFromState()
         if (trackedCallKeys.isNotEmpty() &&
@@ -2229,6 +2367,7 @@ object IslandController {
 
         var downX = 0f
         var downY = 0f
+        var downAtMs = 0L
         var lastX = 0f
         var lastY = 0f
         island.setOnTouchListener { _, ev ->
@@ -2236,6 +2375,7 @@ object IslandController {
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.rawX
                     downY = ev.rawY
+                    downAtMs = ev.eventTime
                     lastX = ev.rawX
                     lastY = ev.rawY
                     true
@@ -2262,6 +2402,8 @@ object IslandController {
                     val action = IslandLogic.touchAction(
                         (endX - downX) / density,
                         (endY - downY) / density,
+                        // 长按时长判定：按住超 500ms 松手不算点按。
+                        durationMs = ev.eventTime - downAtMs,
                     )
                     when (action) {
                         // 上滑必收：预览/常驻/来电/抑制残留
@@ -2430,11 +2572,13 @@ object IslandController {
 
     private fun dismissShown(context: Context, forceCurrent: Boolean = false) {
         try {
-            if (previewEvent != null && !forceCurrent) {
+            // 预览上滑只关预览（boss 定版）：不连没露面的
+            // 真实通知/来电一起收并抑制；预览最长几秒，
+            // 关掉后真实条正常露面计时。
+            if (previewEvent != null) {
                 endPreview(context)
                 return
             }
-            if (previewEvent != null) cancelPreview()
             cancelDismissTimer()
             val next = if (state.current != null) state.dismissCurrent(now())
                 else state.dismissResident()
@@ -2580,6 +2724,9 @@ object IslandController {
         // 解锁/转屏/insets/复查触发重新 render。
         if (isSuppressed(context)) {
             waveView?.stop()
+            // 全屏抑制时建隐藏窗收 insets（见 ensureSuppressionWindow），
+            // 锁屏/横屏不建窗，恢复条件后由事件触发 render。
+            ensureSuppressionWindow(context)
             root?.visibility = View.GONE
             if (fullscreenSuppressed) scheduleSuppressionRecheck(context)
             return
@@ -2796,6 +2943,15 @@ object IslandController {
                 waveView?.stop()
                 root?.visibility = View.GONE
             } catch (e: Exception) {
+                // render 持续抛异常时旧视图藏不掉会永驻：
+                // 异常兜底强制藏窗并清签名，下次 render 重画。
+                try {
+                    cancelAnimations()
+                    waveView?.stop()
+                    lastRenderSignature = null
+                    root?.visibility = View.GONE
+                } catch (e2: Exception) {
+                }
             }
         }
     }
