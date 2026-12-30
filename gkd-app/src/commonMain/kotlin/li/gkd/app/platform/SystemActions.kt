@@ -9,3 +9,6 @@ expect fun requestPackageInstall(file: File): PlatformResult<Unit>
 expect fun openExternalUri(uri: String): PlatformResult<Unit>
 
 expect fun writeClipboardText(text: String)
+
+/** 校验下载包：包名对、版本号有效、有签名；本应用还要与已装签名一致。 */
+expect fun verifyDownloadedApk(file: File, expectedPackage: String): Boolean
