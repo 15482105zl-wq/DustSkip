@@ -189,20 +189,23 @@ actual fun importQuietBackup(text: String): BackupSectionResult {
 
 actual fun exportIslandBackup(): String? =
     runCatching {
-        val p = app.getSharedPreferences(
-            "dust_island", android.content.Context.MODE_PRIVATE,
-        )
         val json = JSONObject()
         // 只导出已知设置键，类型与导入白名单一一对应。
-        islandBooleanKeys.forEach { key ->
-            if (p.contains(key)) json.put(key, p.getBoolean(key, false))
-        }
-        islandIntKeys.forEach { key ->
-            if (p.contains(key)) json.put(key, p.getInt(key, 0))
-        }
-        if (p.contains("customQuip")) {
-            json.put("customQuip", p.getString("customQuip", ""))
-        }
+        // 默认值也导出：源机没拨过的开关在备份里是明确的关，
+        // 导入机才能恢复成关，而不是缺席保留现状。
+        val ip = com.dustan.skipread.island.IslandPrefs
+        json.put("enabled", ip.enabled(app))
+        json.put("chargingResident", ip.chargingResident(app))
+        json.put("a11yOverlay", ip.a11yOverlay(app))
+        json.put("mascotAnimation", ip.mascotAnimation(app))
+        json.put("offsetYBaseMigrated", true)
+        json.put("offsetYDefaultMigrated", true)
+        json.put("offsetX", ip.offsetXDp(app))
+        json.put("offsetY", ip.offsetYDp(app))
+        json.put("sizeLevel", ip.sizeLevel(app))
+        json.put("widthAdjust", ip.widthAdjustDp(app))
+        json.put("mascot", ip.mascot(app))
+        json.put("customQuip", ip.customQuip(app))
         // 自定义形象图随备份走（Base64）：不带的话恢复后选了
         // 自定义却没图、形象不显示。选图时已降采样转 PNG，
         // 正常远小于上限；超上限不带，避免备份文件被撑爆。
@@ -219,6 +222,9 @@ actual fun exportIslandBackup(): String? =
     }.onFailure { LogUtils.d("export island backup failed", it) }.getOrNull()
 
 private const val MAX_BACKUP_IMAGE_BYTES = 4L * 1024 * 1024
+
+private fun islandBooleanDefault(key: String): Boolean =
+    key == "mascotAnimation" || key == "offsetYBaseMigrated"
 
 private val islandBooleanKeys = listOf(
     "enabled",
@@ -249,16 +255,24 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
         // 设置页读偏好时崩；错类型/未知键丢弃并报部分恢复。
         // 数值夹到界面能产生的范围。
         islandBooleanKeys.forEach { key ->
-            if (!json.has(key) || json.isNull(key)) return@forEach
+            if (!json.has(key) || json.isNull(key)) {
+                // 缺席=源机默认值，恢复默认值不保留现状。
+                editor.putBoolean(key, islandBooleanDefault(key))
+                return@forEach
+            }
             val value = json.opt(key)
             if (value is Boolean) editor.putBoolean(key, value)
-            else partial = true
+            else { partial = true; editor.putBoolean(key, islandBooleanDefault(key)) }
         }
         islandIntKeys.forEach { key ->
-            if (!json.has(key) || json.isNull(key)) return@forEach
+            if (!json.has(key) || json.isNull(key)) {
+                editor.putInt(key, 0)
+                return@forEach
+            }
             val value = (json.opt(key) as? Number)?.toInt()
             if (value == null) {
                 partial = true
+                editor.putInt(key, 0)
                 return@forEach
             }
             val clamped = when (key) {
@@ -283,7 +297,9 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
         if (json.has("customQuip") && !json.isNull("customQuip")) {
             val quip = json.opt("customQuip") as? String
             if (quip != null) editor.putString("customQuip", quip.take(20))
-            else partial = true
+            else { partial = true; editor.putString("customQuip", "") }
+        } else {
+            editor.putString("customQuip", "")
         }
         val knownKeys = islandBooleanKeys.toSet() + islandIntKeys +
             setOf("customQuip", "customMascotImageBase64")
@@ -315,8 +331,8 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
                 val target = java.io.File(
                     app.filesDir, "island_mascot_custom.img",
                 )
-                val temp = java.io.File(
-                    app.filesDir, "island_mascot_custom.tmp",
+                val temp = java.io.File.createTempFile(
+                    "island_mascot_custom-", ".tmp", app.filesDir,
                 )
                 temp.writeBytes(bytes)
                 if (!temp.renameTo(target)) {
@@ -326,12 +342,19 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             } else {
                 partial = true
             }
+        } else {
+            // 源机没自定义图：删掉本机旧图，恢复后不残留。
+            runCatching {
+                java.io.File(app.filesDir, "island_mascot_custom.img").delete()
+            }
         }
         editor.apply()
         // 导入后按新设置对账：关岛必须拆窗（只 ensureStarted
         // 关岛时直接返回、旧窗还留着），开岛立即对账常驻，
         // 形象按新设置/新图重画。
         IslandController.onEnabledChanged(app)
+        // 充电常驻导入关：正插电也要立刻收起，不能等拔电。
+        IslandController.onChargingResidentChanged(app)
         IslandController.onMascotSettingsChanged(app)
         if (partial) BackupSectionResult.Partial else BackupSectionResult.Restored
     }.onFailure { LogUtils.d("import island backup failed, skipped", it) }
