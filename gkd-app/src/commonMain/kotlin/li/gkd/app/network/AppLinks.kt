@@ -108,13 +108,9 @@ object AppLinks {
             name.contains("x86") || name.contains("i686") -> "x86"
             else -> null
         }
-        fun compatible(tag: String?): Boolean = when (tag) {
-            null -> true
-            // 64 位机能跑同族 32 位包，反之不行。
-            "armeabi-v7a" -> "armeabi-v7a" in abis || "arm64-v8a" in abis
-            "x86" -> "x86" in abis || "x86_64" in abis
-            else -> tag in abis
-        }
+        // 只认架构表里真有的：64 位-only 手机（表里只有 arm64-v8a）
+        // 装不上 32 位包，不能因为同族就放宽算兼容。
+        fun compatible(tag: String?): Boolean = tag == null || tag in abis
         val usable = urls.filter { url ->
             val name = url.substringAfterLast('/').lowercase()
             !name.contains("debug") && !name.contains("unsigned") &&
@@ -127,9 +123,7 @@ object AppLinks {
             val tag = abiTag(name)
             value += when {
                 // 本机偏好架构精确命中，越靠前分越高。
-                tag != null && tag in abis -> 100 - abis.indexOf(tag) * 10
-                // 同族 32 位兼容包。
-                tag != null -> 50
+                tag != null -> 100 - abis.indexOf(tag) * 10
                 name.contains("universal") -> 40
                 // 无架构标记的通用包（咱们四款多是这种）。
                 else -> 30
