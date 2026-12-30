@@ -89,13 +89,12 @@ object AppLinks {
      * 第一个：排除 debug/unsigned，优先文件名带仓库名、arm64
      * 或无架构标记（通用包）的。
      */
-    fun pickApkAsset(urls: List<String>, repoName: String): String? {
+    fun pickApkAsset(urls: List<String>, repoName: String, arch: String = System.getProperty("os.arch")?.lowercase().orEmpty()): String? {
         val candidates = urls.filter { url ->
             val name = url.substringAfterLast('/').lowercase()
             !name.contains("debug") && !name.contains("unsigned")
         }
         if (candidates.isEmpty()) return null
-        val arch = System.getProperty("os.arch")?.lowercase().orEmpty()
         val isArm64 = arch.contains("aarch64") || arch.contains("arm64")
         val isX86 = arch.contains("x86") || arch.contains("amd64")
         fun compatible(name: String): Boolean = when {
