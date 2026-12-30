@@ -297,6 +297,52 @@ object IslandLogic {
         else -> wasSuppressed
     }
 
+    // 常驻形象（boss 定可选、默认关）：闲时趴在小胶囊上，
+    // 有通知/来电/音乐/充电常驻内容时让位，走了再趴回来。
+    const val MASCOT_OFF = 0
+    const val MASCOT_BOY = 1
+    const val MASCOT_WALLER_B = 2
+    const val MASCOT_CAT = 3
+    const val MASCOT_PEACH = 4
+    const val MASCOT_DEFAULT = MASCOT_OFF
+    const val MASCOT_ANIMATION_DEFAULT = true
+
+    fun clampMascot(mascot: Int): Int = mascot.coerceIn(MASCOT_OFF, MASCOT_PEACH)
+
+    /**
+     * 闲置形象此刻该不该显示：岛开着、选了形象、无当前/常驻
+     * 内容、无预览、未被抑制（锁屏/横屏/全屏）、本轮未上滑
+     * 收起，全部成立才显示。形象关时恒 false，闲时无窗，
+     * 与没有形象功能时行为完全一致。
+     */
+    fun shouldShowIdleMascot(
+        islandEnabled: Boolean,
+        mascot: Int,
+        hasShowing: Boolean,
+        hasPreview: Boolean,
+        suppressed: Boolean,
+        dismissedThisRound: Boolean,
+    ): Boolean = islandEnabled && clampMascot(mascot) != MASCOT_OFF &&
+        !hasShowing && !hasPreview && !suppressed && !dismissedThisRound
+
+    /**
+     * 看门狗轮询档位：当前条/预览 1 秒，音乐常驻 5 秒，
+     * 只有充电常驻/排队弹一下 15 秒；什么都不在返回 null
+     * 自停。闲置形象不进看门狗，趴着不唤醒对账。
+     * 新当前条/预览进来时档位变小，调用方据此把已排的
+     * 慢档计时提前重排，不等慢档到点才对账。
+     */
+    fun watchdogDelayMs(
+        hasCurrentOrPreview: Boolean,
+        hasMusic: Boolean,
+        hasCharging: Boolean,
+    ): Long? = when {
+        hasCurrentOrPreview -> 1_000L
+        hasMusic -> 5_000L
+        hasCharging -> 15_000L
+        else -> null
+    }
+
     /**
      * 插电弹一下去重门：Manifest 电源广播与动态电量广播两路都保留
      * （进程被杀靠 Manifest 拉起），同一次插电只弹一次，
