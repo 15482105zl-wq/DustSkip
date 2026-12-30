@@ -7,8 +7,22 @@ object IslandPrefs {
     private fun prefs(context: Context) =
         context.getSharedPreferences("dust_island", Context.MODE_PRIVATE)
 
+    // 旧毒数据自愈：类型写坏的键读时删掉回默认值，不崩页。
+    private fun safeBoolean(context: Context, key: String, def: Boolean): Boolean =
+        try { prefs(context).getBoolean(key, def) } catch (e: ClassCastException) {
+            prefs(context).edit().remove(key).apply(); def
+        }
+    private fun safeInt(context: Context, key: String, def: Int): Int =
+        try { prefs(context).getInt(key, def) } catch (e: ClassCastException) {
+            prefs(context).edit().remove(key).apply(); def
+        }
+    private fun safeString(context: Context, key: String): String =
+        try { prefs(context).getString(key, "").orEmpty() } catch (e: ClassCastException) {
+            prefs(context).edit().remove(key).apply(); ""
+        }
+
     fun enabled(context: Context): Boolean =
-        prefs(context).getBoolean("enabled", false)
+        safeBoolean(context, "enabled", false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("enabled", enabled).apply()
@@ -16,7 +30,7 @@ object IslandPrefs {
 
     /** 充电时一直显示（默认关=插电弹一下收回）。 */
     fun chargingResident(context: Context): Boolean =
-        prefs(context).getBoolean("chargingResident", false)
+        safeBoolean(context, "chargingResident", false)
 
     fun setChargingResident(context: Context, resident: Boolean) {
         prefs(context).edit().putBoolean("chargingResident", resident).apply()
@@ -34,16 +48,16 @@ object IslandPrefs {
     const val BASE_OFFSET_Y_DP = 24
 
     fun offsetXDp(context: Context): Int =
-        IslandLogic.clampOffsetX(prefs(context).getInt("offsetX", 0))
+        IslandLogic.clampOffsetX(safeInt(context, "offsetX", 0))
 
     /** 设置页显示的上下微调值（相对新基准，0=默认位置）。 */
     fun offsetYDp(context: Context): Int {
         val p = prefs(context)
-        if (!p.getBoolean("offsetYBaseMigrated", false)) {
-            val stored = p.getInt("offsetY", 0)
+        if (!safeBoolean(context, "offsetYBaseMigrated", false)) {
+            val stored = safeInt(context, "offsetY", 0)
             val display = when {
                 // 中间版已自动迁移过：存储是绝对值，换算显示保持位置
-                p.getBoolean("offsetYDefaultMigrated", false) ->
+                safeBoolean(context, "offsetYDefaultMigrated", false) ->
                     stored - BASE_OFFSET_Y_DP
                 stored == 0 || stored == BASE_OFFSET_Y_DP -> 0
                 else -> stored - BASE_OFFSET_Y_DP
@@ -56,7 +70,7 @@ object IslandPrefs {
                 .apply()
             return clamped
         }
-        return IslandLogic.clampOffsetY(p.getInt("offsetY", 0))
+        return IslandLogic.clampOffsetY(safeInt(context, "offsetY", 0))
     }
 
     fun setOffset(context: Context, xDp: Int, yDp: Int) {
@@ -69,7 +83,7 @@ object IslandPrefs {
 
     /** 岛大小档位：0 默认 / 1 大 / 2 超大。 */
     fun sizeLevel(context: Context): Int =
-        prefs(context).getInt("sizeLevel", 0).coerceIn(0, 2)
+        safeInt(context, "sizeLevel", 0).coerceIn(0, 2)
 
     fun setSizeLevel(context: Context, level: Int) {
         prefs(context).edit().putInt("sizeLevel", level.coerceIn(0, 2)).apply()
@@ -77,11 +91,11 @@ object IslandPrefs {
 
     /** 左右加宽微调（dp，默认 0）：正数两边放长、负数两边放窄。 */
     fun widthAdjustDp(context: Context): Int =
-        IslandLogic.clampWidthAdjust(prefs(context).getInt("widthAdjust", 0))
+        IslandLogic.clampWidthAdjust(safeInt(context, "widthAdjust", 0))
 
     /** 无障碍悬浮窗（默认关）：开了岛走无障碍层，能盖住微信等横幅。 */
     fun a11yOverlay(context: Context): Boolean =
-        prefs(context).getBoolean("a11yOverlay", false)
+        safeBoolean(context, "a11yOverlay", false)
 
     fun setA11yOverlay(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("a11yOverlay", enabled).apply()
@@ -90,7 +104,7 @@ object IslandPrefs {
     /** 常驻形象：0 关（默认）/ 1 小男孩 / 2 Waller B / 3 小猫 / 4 桃子。 */
     fun mascot(context: Context): Int =
         IslandLogic.clampMascot(
-            prefs(context).getInt("mascot", IslandLogic.MASCOT_DEFAULT),
+            safeInt(context, "mascot", IslandLogic.MASCOT_DEFAULT),
         )
 
     fun setMascot(context: Context, mascot: Int) {
@@ -101,9 +115,7 @@ object IslandPrefs {
 
     /** 形象动画（默认开）：轻微呼吸缩放加上下浮动，关了静止。 */
     fun mascotAnimation(context: Context): Boolean =
-        prefs(context).getBoolean(
-            "mascotAnimation", IslandLogic.MASCOT_ANIMATION_DEFAULT,
-        )
+safeBoolean(context, "mascotAnimation", IslandLogic.MASCOT_ANIMATION_DEFAULT)
 
     fun setMascotAnimation(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("mascotAnimation", enabled).apply()
@@ -111,7 +123,7 @@ object IslandPrefs {
 
     /** 自定义形象调侃词，空=默认。 */
     fun customQuip(context: Context): String =
-        prefs(context).getString("customQuip", "").orEmpty()
+        safeString(context, "customQuip")
 
     fun setCustomQuip(context: Context, quip: String) {
         prefs(context).edit().putString("customQuip", quip.take(20)).apply()
