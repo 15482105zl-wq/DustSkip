@@ -1753,6 +1753,10 @@
     <string name="island_width_title">左右加宽</string>
     <string name="island_width_subtitle">点加号两边放长、点减号两边放窄，立刻生效</string>
     <string name="island_width_label">宽窄</string>
+    <string name="island_a11y_title">无障碍</string>
+    <string name="island_a11y_overlay_title">无障碍悬浮窗</string>
+    <string name="island_a11y_overlay_subtitle">打开后岛走无障碍层，能盖住微信等横幅；关着走普通悬浮窗</string>
+    <string name="island_a11y_overlay_need_subtitle">无障碍还没开，先去开启无障碍，岛才能走无障碍层盖横幅</string>
     <string name="island_charging_title">充电时一直显示</string>
     <string name="island_charging_subtitle">打开后充电期间岛常住显示电量；关着时插电弹一下就收回</string>
     <string name="island_notes_title">说明</string>
