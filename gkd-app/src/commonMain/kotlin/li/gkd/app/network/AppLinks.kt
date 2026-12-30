@@ -1,5 +1,8 @@
 package li.gkd.app.network
 
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+
 object AppLinks {
     const val Home = "https://gkd.li"
     const val OfficialSite = "https://dustan.lovable.app"
@@ -51,6 +54,21 @@ object AppLinks {
         val path = url.removePrefix("https://$host")
         return (listOf(host) + hosts.filter { it != host }).map { "https://$it$path" }
     }
+
+    /**
+     * 开源弹窗下载直连：查仓库最新 Release 的 APK 直链，
+     * 不跳发布页。查不到返回 null。
+     */
+    suspend fun latestApkDownloadUrl(repository: String): String? =
+        runCatching {
+            val repo = repository.removePrefix("https://github.com/")
+            val text = NetworkClients.client
+                .get("https://api.github.com/repos/$repo/releases/latest") {
+                    expectSuccess = true
+                }.bodyAsText()
+            Regex(""""browser_download_url"\s*:\s*"([^"]+\.apk)"""")
+                .find(text)?.groupValues?.get(1)
+        }.getOrNull()
 
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"
