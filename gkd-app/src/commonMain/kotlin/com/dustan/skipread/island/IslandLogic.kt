@@ -285,12 +285,62 @@ object IslandLogic {
         animatorsEnabled: Boolean,
     ): Boolean = speaking && !powerSave && animatorsEnabled
 
-    /** 形象呼吸该不该跑：动画开关开、非省电、系统动画开着。 */
+    /**
+     * 常驻形象动画该不该跑：只看动画开关与省电。
+     * 手动帧按时钟算相位，不受系统动画时长比例影响，
+     * 系统动画关着也必须动；声波/弹出仍跟系统（见
+     * shouldStartWave 与宽度动画门控）。
+     */
     fun shouldStartMascotAnimation(
         animationEnabled: Boolean,
         powerSave: Boolean,
-        animatorsEnabled: Boolean,
-    ): Boolean = animationEnabled && !powerSave && animatorsEnabled
+    ): Boolean = animationEnabled && !powerSave
+
+    /** 手动帧间隔（ms）：约 30fps，够顺不空转。 */
+    const val MASCOT_FRAME_INTERVAL_MS = 33L
+
+    /** 形象动画单程周期（ms）：0 到峰值，往返一个整周期翻倍。 */
+    const val MASCOT_ANIMATION_PERIOD_MS = 850L
+
+    /**
+     * 手动帧相位：按已流逝时间算 0..1 往返相位（先加速
+     * 后减速，与旧系统动画同曲线同幅度）。负时间按 0，
+     * 整周期回到起点，半周期到峰值。
+     */
+    fun mascotFramePhase(elapsedMs: Long): Float {
+        val cycle = MASCOT_ANIMATION_PERIOD_MS * 2
+        val t = ((elapsedMs % cycle) + cycle) % cycle
+        val x = if (t <= MASCOT_ANIMATION_PERIOD_MS) {
+            t.toFloat() / MASCOT_ANIMATION_PERIOD_MS
+        } else {
+            (cycle - t).toFloat() / MASCOT_ANIMATION_PERIOD_MS
+        }
+        return (kotlin.math.cos((x + 1f) * kotlin.math.PI).toFloat() / 2f) + 0.5f
+    }
+
+    /**
+     * 形象动画没动起来的原因（日志用）：按优先级返回
+     * 第一个成立的停帧原因，全不成立返回 null 表示该动。
+     * 系统动画比例只记录不拦形象动画，故不在判定内。
+     */
+    fun mascotAnimationBlockReason(
+        islandEnabled: Boolean,
+        animationEnabled: Boolean,
+        powerSave: Boolean,
+        suppressed: Boolean,
+        attached: Boolean,
+        visible: Boolean,
+        idleShowing: Boolean,
+    ): String? = when {
+        !islandEnabled -> "island-off"
+        !animationEnabled -> "switch-off"
+        powerSave -> "power-save"
+        suppressed -> "suppressed"
+        !attached -> "window-not-attached"
+        !visible -> "mascot-not-visible"
+        !idleShowing -> "not-idle"
+        else -> null
+    }
 
     /**
      * 胶囊上方顶部预留（dp）：只有 Waller B 完整趴在胶囊

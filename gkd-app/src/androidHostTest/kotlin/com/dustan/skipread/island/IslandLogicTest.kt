@@ -1135,11 +1135,65 @@ class IslandLogicTest {
         assertFalse(IslandLogic.shouldStartWave(true, true, true))
         assertFalse(IslandLogic.shouldStartWave(true, false, false))
         assertFalse(IslandLogic.shouldStartWave(false, false, true))
-        // 呼吸：开关开、非省电、系统动画开才跑
-        assertTrue(IslandLogic.shouldStartMascotAnimation(true, false, true))
-        assertFalse(IslandLogic.shouldStartMascotAnimation(true, true, true))
-        assertFalse(IslandLogic.shouldStartMascotAnimation(true, false, false))
-        assertFalse(IslandLogic.shouldStartMascotAnimation(false, false, true))
+        // 形象手动帧：只看开关与省电，系统动画比例不拦
+        // （声波上面仍要求系统动画开，两者口径不同）。
+        assertTrue(IslandLogic.shouldStartMascotAnimation(true, false))
+        assertFalse(IslandLogic.shouldStartMascotAnimation(true, true))
+        assertFalse(IslandLogic.shouldStartMascotAnimation(false, false))
+    }
+
+    @Test
+    fun mascotFramePhaseByElapsedTime() {
+        // 起点 0、半周期峰值 1、整周期回 0，往返对称。
+        assertEquals(0f, IslandLogic.mascotFramePhase(0), 0.001f)
+        assertEquals(1f, IslandLogic.mascotFramePhase(850), 0.001f)
+        assertEquals(0f, IslandLogic.mascotFramePhase(1700), 0.001f)
+        assertEquals(
+            IslandLogic.mascotFramePhase(425),
+            IslandLogic.mascotFramePhase(1275),
+            0.001f,
+        )
+        assertEquals(0.5f, IslandLogic.mascotFramePhase(425), 0.001f)
+        // 负时间与超周期都落回同一相位，不越界。
+        assertEquals(
+            IslandLogic.mascotFramePhase(425),
+            IslandLogic.mascotFramePhase(425 - 1700),
+            0.001f,
+        )
+        assertEquals(
+            IslandLogic.mascotFramePhase(425),
+            IslandLogic.mascotFramePhase(425 + 1700 * 10),
+            0.001f,
+        )
+        // 约 30fps。
+        assertEquals(33L, IslandLogic.MASCOT_FRAME_INTERVAL_MS)
+    }
+
+    @Test
+    fun mascotAnimationBlockReasons() {
+        fun reason(
+            island: Boolean = true,
+            switch: Boolean = true,
+            save: Boolean = false,
+            suppressed: Boolean = false,
+            attached: Boolean = true,
+            visible: Boolean = true,
+            idle: Boolean = true,
+        ) = IslandLogic.mascotAnimationBlockReason(
+            island, switch, save, suppressed, attached, visible, idle,
+        )
+        // 全满足该动（系统动画比例不在判定内，关着也动）。
+        assertEquals(null, reason())
+        assertEquals("island-off", reason(island = false))
+        assertEquals("switch-off", reason(switch = false))
+        assertEquals("power-save", reason(save = true))
+        assertEquals("suppressed", reason(suppressed = true))
+        assertEquals("window-not-attached", reason(attached = false))
+        assertEquals("mascot-not-visible", reason(visible = false))
+        assertEquals("not-idle", reason(idle = false))
+        // 优先级：关岛先于省电，省电先于抑制。
+        assertEquals("island-off", reason(island = false, save = true))
+        assertEquals("power-save", reason(save = true, suppressed = true))
     }
 
     @Test

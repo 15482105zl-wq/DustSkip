@@ -1798,7 +1798,7 @@
     <string name="island_mascot_custom_failed">Could not use that image (too large or unreadable). Pick another one</string>
     <string name="island_mascot_picker_failed">Could not open the image picker. Check your gallery or files app and try again</string>
     <string name="island_mascot_animation_title">Mascot animation</string>
-    <string name="island_mascot_animation_subtitle">Bounces and sways clearly when on, still when off</string>
+    <string name="island_mascot_animation_subtitle">Bounces and sways clearly when on, still when off; pauses in power saver and resumes when it turns off</string>
     <string name="island_notes_title">Notes</string>
     <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in full-screen video or games it stays out of the way. Tap the island to open the app; reading keeps going (stop it with volume keys or a shake). Swipe up to dismiss. Charging and music residents can also be swiped away: charging returns after replugging, music on the next track or after pause and play. The resident mascot is off by default; once picked it rests on the island when idle, tap it to return here, swipe up to tuck it away until the next notification or a settings change</string>
     <string name="update_test_build">Test build</string>

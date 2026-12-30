@@ -25,6 +25,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.view.Gravity
@@ -55,6 +57,7 @@ import kotlin.math.sin
  * 锁屏或转横屏主动收起，解锁或转回竖屏恢复。
  */
 object IslandController {
+    private const val TAG = "DustIsland"
     private val handler = Handler(Looper.getMainLooper())
     private val state = IslandLogic.State()
     private var windowManager: WindowManager? = null
@@ -68,7 +71,8 @@ object IslandController {
     private var muteView: TextView? = null
     // 常驻形象（默认关）：闲时趴在小胶囊下沿偏右探头，内容来让位。
     private var mascotView: ImageView? = null
-    private var mascotAnimator: ValueAnimator? = null
+    // 手动帧循环（约 30fps）：同一时间只一条，停帧即移除回调。
+    private var mascotFrameRunnable: Runnable? = null
     // 呼吸启动代次：启动推迟到窗口附着后，期间停动画/重画
     // 递增作废迟到的启动，不让旧启动抢占新状态。
     private var mascotAnimationGeneration = 0
@@ -1707,9 +1711,11 @@ object IslandController {
                                         false
                                     }
                                     if (save) {
+                                        Log.i(TAG, "power save on: mascot animation paused")
                                         stopMascotAnimation()
                                         waveView?.stop()
                                     } else if (idleMascotShowing) {
+                                        Log.i(TAG, "power save off: mascot animation resumes")
                                         renderIdleMascot(c)
                                     } else {
                                         // 关省电恢复声波：音乐/通知
@@ -2350,22 +2356,26 @@ object IslandController {
             animationRecoveryPending = false
             try {
                 val ctx = appContext ?: return@postDelayed
+                // 形象手动帧不受系统动画比例影响：没在跑就补启动，
+                // 不等系统动画打开。声波仍跟系统，关着继续等。
                 val mascotWanted = idleMascotShowing &&
-                    mascotAnimator == null &&
+                    mascotFrameRunnable == null &&
                     IslandPrefs.mascotAnimation(ctx) &&
                     !powerSaveMode(ctx)
                 val waveWanted = root?.visibility == View.VISIBLE &&
                     waveView?.visibility == View.VISIBLE &&
                     waveView?.isRunning() != true &&
                     !powerSaveMode(ctx)
-                if (!mascotWanted && !waveWanted) return@postDelayed
-                if (!animationsEnabled()) {
-                    scheduleAnimationRecovery()
-                    return@postDelayed
-                }
                 if (mascotWanted) renderIdleMascot(ctx)
-                if (waveWanted) waveView?.start()
+                if (waveWanted) {
+                    if (animationsEnabled()) {
+                        waveView?.start()
+                    } else {
+                        scheduleAnimationRecovery()
+                    }
+                }
             } catch (e: Exception) {
+                Log.w(TAG, "animation recovery failed", e)
             }
         }, 2000)
     }
@@ -3417,16 +3427,107 @@ object IslandController {
             dismissedThisRound = mascotDismissedThisRound,
         )
 
-    /** 停形象呼吸动画并复位位移/缩放，作废待附着启动。 */
+    /** 停形象手动帧并复位位移/旋转/缩放，作废待附着启动。 */
     private fun stopMascotAnimation() {
         mascotAnimationGeneration++
-        mascotAnimator?.cancel()
-        mascotAnimator = null
+        mascotFrameRunnable?.let { handler.removeCallbacks(it) }
+        mascotFrameRunnable = null
         mascotView?.translationY = 0f
         mascotView?.translationX = 0f
         mascotView?.rotation = 0f
         mascotView?.scaleX = 1f
         mascotView?.scaleY = 1f
+    }
+
+    /** 系统动画时长比例（只记日志排查，不拦形象手动帧）。 */
+    private fun animatorDurationScale(context: Context): Float = try {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+    } catch (e: Exception) {
+        Log.w(TAG, "read animator duration scale failed", e)
+        -1f
+    }
+
+    /** 抑制实查（不触发建窗副作用）：全屏/锁屏/熄屏/横屏。 */
+    private fun suppressedNow(context: Context): Boolean =
+        fullscreenSuppressed || isLocked(context) ||
+            isScreenOff(context) || isLandscape(context)
+
+    /**
+     * 启动常驻形象手动帧：约 30fps 按时间差算相位，
+     * 系统动画比例关着也动。同一时间只一条循环（已有
+     * 循环直接返回）；每帧复核停帧条件（关岛/关开关/
+     * 省电/全屏横屏锁屏抑制/窗口摘除/内容顶替），
+     * 任一成立停帧复位并记日志原因。
+     */
+    private fun startMascotFrameLoop(
+        context: Context,
+        mascot: ImageView,
+        liftPx: Float,
+        swayPx: Float,
+        generation: Int,
+    ) {
+        if (mascotFrameRunnable != null) return
+        val startedAt = SystemClock.uptimeMillis()
+        lateinit var frame: Runnable
+        frame = Runnable {
+            try {
+                if (generation != mascotAnimationGeneration ||
+                    mascotFrameRunnable !== frame
+                ) {
+                    return@Runnable
+                }
+                val reason = IslandLogic.mascotAnimationBlockReason(
+                    islandEnabled = canShow(context),
+                    animationEnabled = IslandPrefs.mascotAnimation(context),
+                    powerSave = powerSaveMode(context),
+                    suppressed = suppressedNow(context),
+                    attached = mascot.isAttachedToWindow &&
+                        mascotView === mascot,
+                    visible = mascot.visibility == View.VISIBLE,
+                    idleShowing = idleMascotShowing,
+                )
+                if (reason != null) {
+                    Log.i(
+                        TAG,
+                        "mascot animation stopped: reason=" + reason +
+                            " animatorScale=" +
+                            animatorDurationScale(context),
+                    )
+                    stopMascotAnimation()
+                    return@Runnable
+                }
+                val v = IslandLogic.mascotFramePhase(
+                    SystemClock.uptimeMillis() - startedAt,
+                )
+                // 幅度定版：上下弹跳 14dp、左右摇摆、
+                // 倾斜正负 7 度、缩放 16%。
+                mascot.translationY = liftPx * v
+                mascot.translationX = swayPx * (v - 0.5f) * 2f
+                mascot.rotation = -7f + 14f * v
+                val sc = 1f + 0.16f * v
+                mascot.scaleX = sc
+                mascot.scaleY = sc
+                handler.postDelayed(
+                    frame,
+                    IslandLogic.MASCOT_FRAME_INTERVAL_MS,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "mascot frame failed", e)
+                stopMascotAnimation()
+                if (idleMascotShowing) scheduleAnimationRecovery()
+            }
+        }
+        mascotFrameRunnable = frame
+        handler.post(frame)
+        Log.i(
+            TAG,
+            "mascot animation started: animatorScale=" +
+                animatorDurationScale(context),
+        )
     }
 
     /**
@@ -3684,16 +3785,13 @@ object IslandController {
         if (IslandLogic.shouldStartMascotAnimation(
                 IslandPrefs.mascotAnimation(ctx),
                 powerSaveMode(ctx),
-                animationsEnabled(),
             )
         ) {
-            // 呼吸启动推迟到窗口附着后：ensureWindow 刚
-            // addView 时 isAttachedToWindow 还可能为 false，
-            // 立刻 start 首帧回调命中未附着防护自停，恢复
-            // 只在系统动画关闭时触发，动画永久停（真机实证）。
+            // 手动帧启动推迟到窗口附着后：ensureWindow 刚
+            // addView 时 isAttachedToWindow 还可能为 false。
             // View.post 未附着时排队、附着后才执行；执行前
             // 按代次与全部条件复核，期间停动画/重画/关开关
-            // /省电/系统动画关都不启动。
+            // /省电/抑制都不启动。系统动画比例不拦手动帧。
             val liftPx = dp(ctx, 14).toFloat() * scale
             val swayPx = dp(ctx, 8).toFloat() * scale
             val generation = ++mascotAnimationGeneration
@@ -3702,76 +3800,34 @@ object IslandController {
                     if (generation != mascotAnimationGeneration) {
                         return@post
                     }
-                    if (mascotView !== mascot ||
-                        !mascot.isAttachedToWindow ||
-                        mascot.visibility != View.VISIBLE ||
-                        !idleMascotShowing ||
-                        mascotAnimator != null
-                    ) {
-                        if (idleMascotShowing &&
-                            mascotAnimator == null
-                        ) {
-                            scheduleAnimationRecovery()
-                        }
-                        return@post
-                    }
-                    if (!IslandLogic.shouldStartMascotAnimation(
-                            IslandPrefs.mascotAnimation(ctx),
-                            powerSaveMode(ctx),
-                            animationsEnabled(),
+                    val reason = IslandLogic.mascotAnimationBlockReason(
+                        islandEnabled = canShow(ctx),
+                        animationEnabled = IslandPrefs.mascotAnimation(ctx),
+                        powerSave = powerSaveMode(ctx),
+                        suppressed = suppressedNow(ctx),
+                        attached = mascot.isAttachedToWindow &&
+                            mascotView === mascot,
+                        visible = mascot.visibility == View.VISIBLE,
+                        idleShowing = idleMascotShowing,
+                    )
+                    if (reason != null) {
+                        Log.i(
+                            TAG,
+                            "mascot animation not started: reason=" +
+                                reason + " animatorScale=" +
+                                animatorDurationScale(ctx),
                         )
-                    ) {
-                        if (IslandPrefs.mascotAnimation(ctx) &&
-                            !powerSaveMode(ctx) &&
-                            !animationsEnabled()
+                        if (idleMascotShowing &&
+                            mascotFrameRunnable == null &&
+                            reason == "window-not-attached"
                         ) {
                             scheduleAnimationRecovery()
                         }
                         return@post
                     }
-                    val breathing = ValueAnimator.ofFloat(0f, 1f)
-                    mascotAnimator = breathing
-                    breathing.duration = 850
-                    breathing.repeatCount = ValueAnimator.INFINITE
-                    breathing.repeatMode = ValueAnimator.REVERSE
-                    breathing.interpolator =
-                        android.view.animation
-                            .AccelerateDecelerateInterpolator()
-                    breathing.addUpdateListener { anim ->
-                        if (mascotAnimator !== breathing ||
-                            mascotView !== mascot
-                        ) {
-                            anim.cancel()
-                            return@addUpdateListener
-                        }
-                        if (!mascot.isAttachedToWindow) {
-                            // 真摘窗由 detach 监听停动画；这里
-                            // 不自停，避免附着时序误杀后永不恢复。
-                            return@addUpdateListener
-                        }
-                        if (mascot.visibility != View.VISIBLE ||
-                            !idleMascotShowing ||
-                            !animationsEnabled()
-                        ) {
-                            val animationsOff = !animationsEnabled()
-                            stopMascotAnimation()
-                            if (animationsOff && idleMascotShowing) {
-                                scheduleAnimationRecovery()
-                            }
-                            return@addUpdateListener
-                        }
-                        val v = anim.animatedValue as Float
-                        // 幅度做大看得见：上下弹跳 14dp、左右
-                        // 摇摆、倾斜正负 7 度、缩放 16%。
-                        mascot.translationY = liftPx * v
-                        mascot.translationX = swayPx * (v - 0.5f) * 2f
-                        mascot.rotation = -7f + 14f * v
-                        val sc = 1f + 0.16f * v
-                        mascot.scaleX = sc
-                        mascot.scaleY = sc
-                    }
-                    breathing.start()
+                    startMascotFrameLoop(ctx, mascot, liftPx, swayPx, generation)
                 } catch (e: Exception) {
+                    Log.w(TAG, "mascot animation start failed", e)
                     scheduleAnimationRecovery()
                 }
             }
@@ -3779,11 +3835,21 @@ object IslandController {
             // 复查，动画没起来就重画补启动，不永久静止；
             // 已起来时巡检直接放行不打扰。
             scheduleAnimationRecovery()
-        } else if (IslandPrefs.mascotAnimation(ctx) &&
-            !powerSaveMode(ctx) && !animationsEnabled()
-        ) {
-            // 只因系统动画关着没启动：等用户打开后自恢复。
-            scheduleAnimationRecovery()
+        } else {
+            // 没启动记清原因：开关关/省电，日志可查。
+            Log.i(
+                TAG,
+                "mascot animation not started: reason=" +
+                    IslandLogic.mascotAnimationBlockReason(
+                        islandEnabled = canShow(ctx),
+                        animationEnabled = IslandPrefs.mascotAnimation(ctx),
+                        powerSave = powerSaveMode(ctx),
+                        suppressed = suppressedNow(ctx),
+                        attached = mascot.isAttachedToWindow,
+                        visible = mascot.visibility == View.VISIBLE,
+                        idleShowing = idleMascotShowing,
+                    ) + " animatorScale=" + animatorDurationScale(ctx),
+            )
         }
     }
 
