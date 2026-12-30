@@ -299,6 +299,42 @@ object IslandLogic {
     /** 手动帧间隔（ms）：约 30fps，够顺不空转。 */
     const val MASCOT_FRAME_INTERVAL_MS = 33L
 
+    /**
+     * 帧循环兜底实查间隔（帧数）：每帧只看本地标志，
+     * 系统实查（悬浮窗权限/省电/锁屏/熄屏/横屏/偏好）
+     * 降到约 1 秒一次（30 帧乘 33ms），不每帧 binder 查询。
+     */
+    const val MASCOT_FALLBACK_EVERY_FRAMES = 30
+
+    /** 第 frameCount 帧是否到兜底实查点（从 1 数）。 */
+    fun mascotFallbackDue(frameCount: Int): Boolean =
+        frameCount > 0 && frameCount % MASCOT_FALLBACK_EVERY_FRAMES == 0
+
+    /**
+     * 每帧本地停帧判定：只看本地状态（代次、开关缓存、
+     * 抑制标志、窗口附着与可见、闲置显示），不做任何
+     * 系统服务查询。返回第一个成立的停帧原因，全不成立
+     * 返回 null。熄屏/锁屏/省电/横屏/全屏/关岛/关开关
+     * 靠广播与回调即时停帧并更新本地标志，漏掉的由
+     * 约 1 秒一次的兜底实查补停。
+     */
+    fun mascotLocalBlockReason(
+        generationCurrent: Boolean,
+        animationEnabledCache: Boolean,
+        suppressedCache: Boolean,
+        attached: Boolean,
+        visible: Boolean,
+        idleShowing: Boolean,
+    ): String? = when {
+        !generationCurrent -> "stale-generation"
+        !animationEnabledCache -> "switch-off"
+        suppressedCache -> "suppressed"
+        !attached -> "window-not-attached"
+        !visible -> "mascot-not-visible"
+        !idleShowing -> "not-idle"
+        else -> null
+    }
+
     /** 形象动画单程周期（ms）：0 到峰值，往返一个整周期翻倍。 */
     const val MASCOT_ANIMATION_PERIOD_MS = 850L
 

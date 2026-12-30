@@ -1197,6 +1197,47 @@ class IslandLogicTest {
     }
 
     @Test
+    fun mascotLocalBlockReasonsAndFallbackCadence() {
+        fun local(
+            generation: Boolean = true,
+            switchCache: Boolean = true,
+            suppressedCache: Boolean = false,
+            attached: Boolean = true,
+            visible: Boolean = true,
+            idle: Boolean = true,
+        ) = IslandLogic.mascotLocalBlockReason(
+            generation, switchCache, suppressedCache,
+            attached, visible, idle,
+        )
+        // 本地标志全满足该动，每帧不查系统。
+        assertEquals(null, local())
+        assertEquals("stale-generation", local(generation = false))
+        assertEquals("switch-off", local(switchCache = false))
+        assertEquals("suppressed", local(suppressedCache = true))
+        assertEquals("window-not-attached", local(attached = false))
+        assertEquals("mascot-not-visible", local(visible = false))
+        assertEquals("not-idle", local(idle = false))
+        // 优先级：代次先于开关，开关先于抑制。
+        assertEquals(
+            "stale-generation",
+            local(generation = false, switchCache = false),
+        )
+        assertEquals(
+            "switch-off",
+            local(switchCache = false, suppressedCache = true),
+        )
+        // 兜底实查约 1 秒一次：30 帧乘 33ms，只在整点触发。
+        assertEquals(30, IslandLogic.MASCOT_FALLBACK_EVERY_FRAMES)
+        assertFalse(IslandLogic.mascotFallbackDue(0))
+        assertFalse(IslandLogic.mascotFallbackDue(1))
+        assertFalse(IslandLogic.mascotFallbackDue(29))
+        assertTrue(IslandLogic.mascotFallbackDue(30))
+        assertFalse(IslandLogic.mascotFallbackDue(31))
+        assertTrue(IslandLogic.mascotFallbackDue(60))
+        assertFalse(IslandLogic.mascotFallbackDue(-30))
+    }
+
+    @Test
     fun topReserveKeepsCapsuleConstantAtNegativeOffset() {
         // 只有 Waller B 有顶部预留，随大小档位缩放
         assertEquals(

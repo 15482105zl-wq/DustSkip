@@ -73,6 +73,12 @@ object IslandController {
     private var mascotView: ImageView? = null
     // 手动帧循环（约 30fps）：同一时间只一条，停帧即移除回调。
     private var mascotFrameRunnable: Runnable? = null
+    // 每帧只看的本地标志：动画开关缓存与抑制标志，靠设置
+    // 回调/广播/insets 回调即时更新，不每帧读偏好查系统。
+    private var mascotAnimationEnabledCache = false
+    private var mascotSuppressedCache = false
+    // 手动帧相位起点：重画重启循环不重置，相位连续不跳变。
+    private var mascotAnimationStartedAt = 0L
     // 呼吸启动代次：启动推迟到窗口附着后，期间停动画/重画
     // 递增作废迟到的启动，不让旧启动抢占新状态。
     private var mascotAnimationGeneration = 0
@@ -1740,6 +1746,7 @@ object IslandController {
                                     }
                                 }
                                 Intent.ACTION_SCREEN_OFF -> {
+                                    mascotSuppressedCache = true
                                     // 息屏先对账清到期条与无电充电条，
                                     // 再藏画面；未到期计时照常推进。
                                     state.pruneExpiredOnWake(now())
@@ -1760,6 +1767,8 @@ object IslandController {
                                     // 一并清掉再画，不把卡死条原样
                                     // 恢复显示。Handler 计时在深睡
                                     // 时按 uptime 暂停，只靠它不够。
+                                    mascotSuppressedCache =
+                                        suppressedNow(c)
                                     refreshBattery(c, plugTransition = false)
                                     expireDueBeforeShow(c)
                                     reconcileCallEntries(c, force = true)
@@ -2004,8 +2013,11 @@ object IslandController {
                 cancelSuppressionRecheck()
             }
         }
-        return fullscreenSuppressed || isLocked(context) ||
+        val suppressed = fullscreenSuppressed || isLocked(context) ||
             isScreenOff(context) || isLandscape(context)
+        // 同步本地抑制标志，帧循环每帧只看它不查系统。
+        mascotSuppressedCache = suppressed
+        return suppressed
     }
 
     private fun cancelSuppressionRecheck() {
@@ -2702,6 +2714,8 @@ object IslandController {
                 )
                 if (suppress != fullscreenSuppressed) {
                     fullscreenSuppressed = suppress
+                    // 本地抑制标志即时同步，帧循环下一帧就停。
+                    mascotSuppressedCache = suppress
                     handler.post {
                         try {
                             if (suppress) {
@@ -3364,6 +3378,10 @@ object IslandController {
     fun onMascotSettingsChanged(context: Context) {
         handler.post {
             try {
+                // 开关缓存即时同步：关动画下一帧就停，
+                // 不等兜底实查读偏好。
+                mascotAnimationEnabledCache =
+                    IslandPrefs.mascotAnimation(context)
                 mascotDismissedThisRound = false
                 if (previewEvent != null || state.showing != null) {
                     // 内容显示中不抢画面，但顶部预留按新形象
@@ -3459,9 +3477,13 @@ object IslandController {
     /**
      * 启动常驻形象手动帧：约 30fps 按时间差算相位，
      * 系统动画比例关着也动。同一时间只一条循环（已有
-     * 循环直接返回）；每帧复核停帧条件（关岛/关开关/
-     * 省电/全屏横屏锁屏抑制/窗口摘除/内容顶替），
-     * 任一成立停帧复位并记日志原因。
+     * 循环直接返回）。每帧只看本地状态（代次、开关
+     * 缓存、抑制标志、窗口附着与可见、闲置显示），
+     * 不做系统服务查询；熄屏/锁屏/省电/横屏/全屏/
+     * 关岛/关开关靠广播与回调即时停帧并更新本地标志，
+     * 恢复靠同一批回调重画重启。约 1 秒一次的兜底
+     * 实查在同一条循环内计数触发（含悬浮窗权限），
+     * 停帧即随循环一并取消，不出现第二条循环。
      */
     private fun startMascotFrameLoop(
         context: Context,
@@ -3471,25 +3493,50 @@ object IslandController {
         generation: Int,
     ) {
         if (mascotFrameRunnable != null) return
-        val startedAt = SystemClock.uptimeMillis()
+        if (mascotAnimationStartedAt == 0L) {
+            mascotAnimationStartedAt = SystemClock.uptimeMillis()
+        }
+        val startedAt = mascotAnimationStartedAt
+        var frameCount = 0
         lateinit var frame: Runnable
         frame = Runnable {
             try {
-                if (generation != mascotAnimationGeneration ||
-                    mascotFrameRunnable !== frame
-                ) {
+                if (mascotFrameRunnable !== frame) {
                     return@Runnable
                 }
-                val reason = IslandLogic.mascotAnimationBlockReason(
-                    islandEnabled = canShow(context),
-                    animationEnabled = IslandPrefs.mascotAnimation(context),
-                    powerSave = powerSaveMode(context),
-                    suppressed = suppressedNow(context),
+                frameCount++
+                var reason = IslandLogic.mascotLocalBlockReason(
+                    generationCurrent =
+                        generation == mascotAnimationGeneration,
+                    animationEnabledCache = mascotAnimationEnabledCache,
+                    suppressedCache = mascotSuppressedCache,
                     attached = mascot.isAttachedToWindow &&
                         mascotView === mascot,
                     visible = mascot.visibility == View.VISIBLE,
                     idleShowing = idleMascotShowing,
                 )
+                if (reason == null &&
+                    IslandLogic.mascotFallbackDue(frameCount)
+                ) {
+                    // 计数清零，长期常驻不溢出。
+                    frameCount = 0
+                    // 兜底实查（约 1 秒一次）：广播/回调
+                    // 漏掉的关岛/撤权限/省电/抑制在这里
+                    // 补停，并把本地标志对齐实查结果。
+                    mascotAnimationEnabledCache =
+                        IslandPrefs.mascotAnimation(context)
+                    mascotSuppressedCache = suppressedNow(context)
+                    reason = IslandLogic.mascotAnimationBlockReason(
+                        islandEnabled = canShow(context),
+                        animationEnabled = mascotAnimationEnabledCache,
+                        powerSave = powerSaveMode(context),
+                        suppressed = mascotSuppressedCache,
+                        attached = mascot.isAttachedToWindow &&
+                            mascotView === mascot,
+                        visible = mascot.visibility == View.VISIBLE,
+                        idleShowing = idleMascotShowing,
+                    )
+                }
                 if (reason != null) {
                     Log.i(
                         TAG,
@@ -3680,6 +3727,10 @@ object IslandController {
         }
         if (!ensureWindow(context)) return
         val ctx = appContext ?: context.applicationContext
+        // 本地标志对齐本次实查：抑制已由 isSuppressed
+        // 同步，开关缓存这里同步，帧循环每帧只看它们。
+        mascotAnimationEnabledCache = IslandPrefs.mascotAnimation(ctx)
+        mascotSuppressedCache = false
         val kind = IslandPrefs.mascot(ctx)
         val bitmap = mascotBitmapFor(ctx, kind)
         if (bitmap == null) {
