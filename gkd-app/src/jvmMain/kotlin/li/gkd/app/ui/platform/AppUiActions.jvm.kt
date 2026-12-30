@@ -121,3 +121,7 @@ actual fun setIslandWidthAdjust(adjustDp: Int) {}
 actual fun observeIslandA11yOverlay(): StateFlow<Boolean> = MutableStateFlow(false)
 actual fun setIslandA11yOverlay(enabled: Boolean) {}
 actual fun observeIslandA11yRunning(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun observeIslandMascot(): StateFlow<Int> = MutableStateFlow(0)
+actual fun setIslandMascot(mascot: Int) {}
+actual fun observeIslandMascotAnimation(): StateFlow<Boolean> = MutableStateFlow(true)
+actual fun setIslandMascotAnimation(enabled: Boolean) {}
