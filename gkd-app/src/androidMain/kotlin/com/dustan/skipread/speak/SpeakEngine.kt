@@ -82,6 +82,8 @@ object SpeakEngine {
         val text: String,
         val dedupeHash: Int?,
         val isCallAnnouncement: Boolean = false,
+        /** 来源通知 key，岛点按按 key 停朗读用；试听等无来源为 null。 */
+        val notificationKey: String? = null,
         val onResult: (Outcome) -> Unit
     ) {
         /** Already spoken once more after a pre-start failure. */
@@ -174,6 +176,7 @@ object SpeakEngine {
         text: String,
         dedupeHash: Int? = null,
         isCallAnnouncement: Boolean = false,
+        notificationKey: String? = null,
         onResult: (Outcome) -> Unit = {}
     ) {
         if (text.isBlank()) {
@@ -196,7 +199,7 @@ object SpeakEngine {
             if (item != null && !item.isCallAnnouncement) {
                 finishCurrent(Outcome.STOPPED, stopEngine = true)
             }
-            queue.addFirst(Item(text, dedupeHash, true, onResult))
+            queue.addFirst(Item(text, dedupeHash, true, notificationKey, onResult))
         } else {
             // Bound the queue so a notification flood cannot build up
             // an endless backlog; the oldest waiting item is
@@ -204,7 +207,7 @@ object SpeakEngine {
             while (queue.size >= MAX_QUEUE) {
                 queue.removeFirst().onResult(Outcome.STOPPED)
             }
-            queue.addLast(Item(text, dedupeHash, false, onResult))
+            queue.addLast(Item(text, dedupeHash, false, notificationKey, onResult))
         }
         // Speaking from the moment something is queued, including
         // while a fresh engine is still initialising, so the circle
@@ -247,6 +250,31 @@ object SpeakEngine {
         // Queue behind it keeps the same engine; an empty queue
         // shuts it down inside speakNext.
         speakNext()
+        return true
+    }
+
+    /** 正在念的那条来源通知 key；没在念或无来源返回 null。 */
+    @Synchronized
+    fun currentNotificationKey(): String? = current?.notificationKey
+
+    /**
+     * 只停来源 key 对得上的那条：正在念的对上就停它，
+     * 引擎重建间隙排队头对上就摘掉排队头。对不上返回 false，
+     * 绝不停正在念的别条（岛显示 A 念 B 时点岛不停 B）。
+     */
+    @Synchronized
+    fun stopCurrentFor(notificationKey: String): Boolean {
+        val item = current
+        if (item != null) {
+            if (item.notificationKey != notificationKey) return false
+            finishCurrent(Outcome.STOPPED, stopEngine = true)
+            speakNext()
+            return true
+        }
+        val head = queue.firstOrNull() ?: return false
+        if (head.notificationKey != notificationKey) return false
+        queue.removeFirst().onResult(Outcome.STOPPED)
+        if (queue.isEmpty()) shutdownEngineIfIdle()
         return true
     }
 
