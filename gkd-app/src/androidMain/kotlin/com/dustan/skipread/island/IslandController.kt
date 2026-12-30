@@ -71,6 +71,12 @@ object IslandController {
     private var mascotAnimator: ValueAnimator? = null
     private var mascotBitmap: Bitmap? = null
     private var mascotBitmapKind: Int = IslandLogic.MASCOT_OFF
+    // 自定义图缓存戳（文件修改时间+大小）：只按 kind 命中会让
+    // 第二次选图仍显示旧图，换图后戳变了必须重新解码。
+    private var mascotBitmapStamp: Long = 0L
+    // 系统动画关了又开的恢复巡检（呼吸/声波），见
+    // scheduleAnimationRecovery。
+    private var animationRecoveryPending = false
     // 待回收旧形象图队列：连续切形象时多张旧图都排队回收，
     // 单槽会被后一张覆盖漏掉前一张不回收。
     private val pendingRecycleBitmaps = mutableListOf<Bitmap>()
@@ -2328,6 +2334,39 @@ object IslandController {
         true
     }
 
+    /**
+     * 系统动画被关时呼吸/声波停下静态显示；用户再打开系统动画
+     * 没有广播通知，不巡检就一直静态到下一条内容。这里低频
+     * 复查：还想动但动画关着就继续等，打开了立刻补启动，
+     * 不想动了（收起/关岛/省电）就停巡检，不空转。
+     */
+    private fun scheduleAnimationRecovery() {
+        if (animationRecoveryPending) return
+        animationRecoveryPending = true
+        handler.postDelayed({
+            animationRecoveryPending = false
+            try {
+                val ctx = appContext ?: return@postDelayed
+                val mascotWanted = idleMascotShowing &&
+                    mascotAnimator == null &&
+                    IslandPrefs.mascotAnimation(ctx) &&
+                    !powerSaveMode(ctx)
+                val waveWanted = root?.visibility == View.VISIBLE &&
+                    waveView?.visibility == View.VISIBLE &&
+                    waveView?.isRunning() != true &&
+                    !powerSaveMode(ctx)
+                if (!mascotWanted && !waveWanted) return@postDelayed
+                if (!animationsEnabled()) {
+                    scheduleAnimationRecovery()
+                    return@postDelayed
+                }
+                if (mascotWanted) renderIdleMascot(ctx)
+                if (waveWanted) waveView?.start()
+            } catch (e: Exception) {
+            }
+        }, 2000)
+    }
+
     /** 顶部预留 px：按所选形象与大小档位算，恒定不随状态增减。 */
     private fun computeTopReservePx(context: Context): Int = dp(
         context,
@@ -3145,6 +3184,12 @@ object IslandController {
             waveView?.start()
         } else {
             waveView?.stop()
+            if (speaking && !powerSaveMode(ctx) &&
+                !animationsEnabled()
+            ) {
+                // 只因系统动画关着没启动：打开后自恢复。
+                scheduleAnimationRecovery()
+            }
         }
         if (!chargingEvent) {
             muteView?.visibility =
@@ -3388,11 +3433,29 @@ object IslandController {
         pendingRecycleBitmaps.clear()
         mascotBitmap = null
         mascotBitmapKind = IslandLogic.MASCOT_OFF
+        mascotBitmapStamp = 0L
     }
 
     private fun mascotBitmapFor(context: Context, kind: Int): Bitmap? {
+        // 自定义图先算文件戳：换过图（修改时间/大小变了）缓存
+        // 作废重新解码；内置形象戳恒 0。
+        val customFile = if (kind == IslandLogic.MASCOT_CUSTOM) {
+            java.io.File(
+                context.applicationContext.filesDir,
+                "island_mascot_custom.img",
+            )
+        } else {
+            null
+        }
+        val stamp = if (customFile != null && customFile.exists()) {
+            customFile.lastModified() * 31 + customFile.length()
+        } else {
+            0L
+        }
         // 解码失败不缓存，下次显示重试；成功才命中缓存。
-        if (kind == mascotBitmapKind && mascotBitmap != null) {
+        if (kind == mascotBitmapKind && mascotBitmap != null &&
+            stamp == mascotBitmapStamp
+        ) {
             return mascotBitmap
         }
         val name = when (kind) {
@@ -3405,13 +3468,29 @@ object IslandController {
         }
         val decoded = try {
             if (kind == IslandLogic.MASCOT_CUSTOM) {
-                // 自定义形象存本地文件，完整显示。
-                val file = java.io.File(
-                    context.applicationContext.filesDir,
-                    "island_mascot_custom.img",
-                )
-                if (file.exists()) BitmapFactory.decodeFile(file.path)
-                else null
+                // 自定义形象存本地文件；选图时已降采样，这里再
+                // 按尺寸兜底降采样，旧版存的大图也不整图解码。
+                val file = customFile
+                if (file == null || !file.exists()) {
+                    null
+                } else {
+                    val bounds = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                    }
+                    BitmapFactory.decodeFile(file.path, bounds)
+                    var sample = 1
+                    while (max(bounds.outWidth, bounds.outHeight) /
+                        (sample * 2) >= 512
+                    ) {
+                        sample *= 2
+                    }
+                    BitmapFactory.decodeFile(
+                        file.path,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                        },
+                    )
+                }
             } else {
                 context.applicationContext.assets.open(
                     "composeResources/li.gkd.app.resources/drawable/$name",
@@ -3428,6 +3507,7 @@ object IslandController {
         val old = mascotBitmap
         mascotBitmap = bitmap
         mascotBitmapKind = kind
+        mascotBitmapStamp = stamp
         // 旧图先不回收：mascotView 可能还引用它，提前返回
         // 路径会留已回收图；renderIdle 换上新图后再回收。
         // 多张旧图排队，连续切形象不漏回收任何一张。
@@ -3583,7 +3663,11 @@ object IslandController {
                     !idleMascotShowing ||
                     !animationsEnabled()
                 ) {
+                    val animationsOff = !animationsEnabled()
                     stopMascotAnimation()
+                    if (animationsOff && idleMascotShowing) {
+                        scheduleAnimationRecovery()
+                    }
                     return@addUpdateListener
                 }
                 val v = anim.animatedValue as Float
@@ -3593,6 +3677,11 @@ object IslandController {
                 mascot.scaleY = sc
             }
             breathing.start()
+        } else if (IslandPrefs.mascotAnimation(ctx) &&
+            !powerSaveMode(ctx) && !animationsEnabled()
+        ) {
+            // 只因系统动画关着没启动：等用户打开后自恢复。
+            scheduleAnimationRecovery()
         }
     }
 
@@ -3922,6 +4011,8 @@ object IslandController {
         private var animator: ValueAnimator? = null
         private var phase = 0f
 
+        fun isRunning(): Boolean = animator?.isRunning == true
+
         fun start() {
             if (animator?.isRunning == true) return
             // 系统动画关着不启动无限动画空转，静态显示。
@@ -3935,8 +4026,15 @@ object IslandController {
                 if (animator !== waveAnim ||
                     !ValueAnimator.areAnimatorsEnabled()
                 ) {
+                    val animationsOff =
+                        !ValueAnimator.areAnimatorsEnabled()
                     it.cancel()
                     if (animator === waveAnim) animator = null
+                    if (animationsOff &&
+                        visibility == View.VISIBLE
+                    ) {
+                        scheduleAnimationRecovery()
+                    }
                     return@addUpdateListener
                 }
                 phase = it.animatedValue as Float
