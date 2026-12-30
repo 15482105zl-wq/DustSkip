@@ -457,7 +457,7 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                                     .open_source_apps_downloading,
                                                 (downloadProgress * 100)
                                                     .toInt().toString(),
-                                            )
+                                            ) + "%"
                                         loadingApp == app.name ->
                                             stringResource(
                                                 Res.string
