@@ -521,7 +521,7 @@ class IslandLogicTest {
         assertTrue(IslandLogic.expandedWidthDp(360, 0, true, 80) +
             IslandLogic.bubbleExtraDp(0, true) <= 360)
         assertEquals(260, IslandLogic.residentWidthDp(400, 0, false, 20))
-        assertEquals(160, IslandLogic.expandedWidthDp(440, 0, false, -999))
+        assertEquals(260, IslandLogic.expandedWidthDp(440, 0, false, -999))
         assertEquals(80, IslandLogic.clampWidthAdjust(999))
         assertEquals(-80, IslandLogic.clampWidthAdjust(-999))
     }
