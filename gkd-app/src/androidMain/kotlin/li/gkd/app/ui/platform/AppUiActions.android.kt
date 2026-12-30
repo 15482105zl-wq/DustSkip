@@ -468,10 +468,38 @@ actual fun setIslandCustomQuip(quip: String) {
 actual fun pickIslandCustomMascot() {
     val generation = islandCustomPickGeneration.incrementAndGet()
     appScope.launch {
-        val uri = runCatching {
-            MainViewModel.requireCurrent()
-                .androidState.activityResults.pickImage()
-        }.getOrNull() ?: return@launch
+        // 系统相册选择器打不开（无相册应用/被系统拦）时回退
+        // 文件选择器；两条路都失败明说，不静默像没反应。
+        // 用户自己取消（返回空）不提示。
+        val requests = runCatching {
+            MainViewModel.requireCurrent().androidState.activityResults
+        }.getOrNull()
+        if (requests == null) {
+            ToastUtils.show(
+                Res.string.island_mascot_custom_failed.getSync(),
+            )
+            return@launch
+        }
+        val picked = runCatching { requests.pickImage() }
+        val uri = if (picked.isSuccess) {
+            picked.getOrNull() ?: return@launch
+        } else {
+            val fallback = runCatching {
+                requests.openDocument("image/*")
+            }
+            if (fallback.isFailure) {
+                if (generation ==
+                    islandCustomPickGeneration.get()
+                ) {
+                    ToastUtils.show(
+                        Res.string.island_mascot_custom_failed
+                            .getSync(),
+                    )
+                }
+                return@launch
+            }
+            fallback.getOrNull() ?: return@launch
+        }
         // 读图/解码/写盘全在后台线程：主线程整读大图会卡界面，
         // 无上限整读还会内存溢出。流式限读 8MB，超了立刻停；
         // 解码先看尺寸再降采样到 512px 内（岛上只显示几十 dp），

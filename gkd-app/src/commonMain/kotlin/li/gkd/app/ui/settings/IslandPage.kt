@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
@@ -387,13 +388,21 @@ fun IslandPage() {
                         Modifier.fillMaxWidth()
                             .padding(horizontal = 18.dp, vertical = 11.dp),
                     ) {
-                        TextButton(onClick = { pickIslandCustomMascot() }) {
+                        // 大按钮整行可点：小文字按钮点不中像没反应。
+                        Button(
+                            onClick = { pickIslandCustomMascot() },
+                            modifier = Modifier.fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
                             Text(
                                 stringResource(
                                     Res.string.island_mascot_custom_pick,
                                 ) + if (mascot == 5) " ✓" else "",
+                                style = MaterialTheme.typography.bodyLarge,
                             )
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
                         OutlinedTextField(
                             value = customQuip,
                             onValueChange = { setIslandCustomQuip(it) },

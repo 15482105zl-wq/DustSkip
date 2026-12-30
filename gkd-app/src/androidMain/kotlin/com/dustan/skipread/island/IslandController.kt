@@ -3415,6 +3415,8 @@ object IslandController {
         mascotAnimator?.cancel()
         mascotAnimator = null
         mascotView?.translationY = 0f
+        mascotView?.translationX = 0f
+        mascotView?.rotation = 0f
         mascotView?.scaleX = 1f
         mascotView?.scaleY = 1f
     }
@@ -3600,7 +3602,7 @@ object IslandController {
         // 底部预留呼吸位移+缩放，动画不裁切形象底部。
         root?.clipToPadding = false
         root?.clipChildren = false
-        root?.setPadding(0, 0, 0, sdp(12))
+        root?.setPadding(0, 0, 0, sdp(22))
         val island = islandView ?: return
         iconView?.visibility = View.GONE
         // 黑框里写形象对应调侃词，闲时显示。
@@ -3669,7 +3671,8 @@ object IslandController {
             // View.post 未附着时排队、附着后才执行；执行前
             // 按代次与全部条件复核，期间停动画/重画/关开关
             // /省电/系统动画关都不启动。
-            val liftPx = dp(ctx, 6).toFloat()
+            val liftPx = dp(ctx, 14).toFloat() * scale
+            val swayPx = dp(ctx, 8).toFloat() * scale
             val generation = ++mascotAnimationGeneration
             mascot.post {
                 try {
@@ -3682,6 +3685,11 @@ object IslandController {
                         !idleMascotShowing ||
                         mascotAnimator != null
                     ) {
+                        if (idleMascotShowing &&
+                            mascotAnimator == null
+                        ) {
+                            scheduleAnimationRecovery()
+                        }
                         return@post
                     }
                     if (!IslandLogic.shouldStartMascotAnimation(
@@ -3700,7 +3708,7 @@ object IslandController {
                     }
                     val breathing = ValueAnimator.ofFloat(0f, 1f)
                     mascotAnimator = breathing
-                    breathing.duration = 1600
+                    breathing.duration = 850
                     breathing.repeatCount = ValueAnimator.INFINITE
                     breathing.repeatMode = ValueAnimator.REVERSE
                     breathing.interpolator =
@@ -3730,15 +3738,24 @@ object IslandController {
                             return@addUpdateListener
                         }
                         val v = anim.animatedValue as Float
+                        // 幅度做大看得见：上下弹跳 14dp、左右
+                        // 摇摆、倾斜正负 7 度、缩放 16%。
                         mascot.translationY = liftPx * v
-                        val sc = 1f + 0.07f * v
+                        mascot.translationX = swayPx * (v - 0.5f) * 2f
+                        mascot.rotation = -7f + 14f * v
+                        val sc = 1f + 0.16f * v
                         mascot.scaleX = sc
                         mascot.scaleY = sc
                     }
                     breathing.start()
                 } catch (e: Exception) {
+                    scheduleAnimationRecovery()
                 }
             }
+            // 兜底巡检：post 被重画作废/没执行时 2 秒后
+            // 复查，动画没起来就重画补启动，不永久静止；
+            // 已起来时巡检直接放行不打扰。
+            scheduleAnimationRecovery()
         } else if (IslandPrefs.mascotAnimation(ctx) &&
             !powerSaveMode(ctx) && !animationsEnabled()
         ) {
