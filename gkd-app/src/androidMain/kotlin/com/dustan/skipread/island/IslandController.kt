@@ -71,15 +71,21 @@ object IslandController {
     private var mascotAnimator: ValueAnimator? = null
     private var mascotBitmap: Bitmap? = null
     private var mascotBitmapKind: Int = IslandLogic.MASCOT_OFF
-    private var pendingRecycleBitmap: Bitmap? = null
+    // 待回收旧形象图队列：连续切形象时多张旧图都排队回收，
+    // 单槽会被后一张覆盖漏掉前一张不回收。
+    private val pendingRecycleBitmaps = mutableListOf<Bitmap>()
+    // 实际显示中的形象（触摸区按它判定，不按偏好：
+    // 设置刚改、画面还没换的一帧不误判触摸范围）。
+    private var displayedMascotKind: Int = IslandLogic.MASCOT_OFF
     // 上滑收起本轮标记：下一条通知或开关/形象设置变化恢复。
     private var mascotDismissedThisRound = false
     // 闲置形象正显示：render 据此先清闲置布局再画真实内容。
     // render 据此先清闲置布局再画真实内容。
     private var idleMascotShowing = false
-    // Waller B 完整趴胶囊上方时窗口向上预留的高度（px）：
-    // positionWindow 据此把窗口上移，胶囊屏幕位置不变。
-    private var idleTopReservePx = 0
+    // 胶囊上方顶部预留（px）：按所选形象恒定（Waller B
+    // 才有），闲置/内容/预览都保留，内容来走胶囊不跳位，
+    // 负偏移时窗口顶钳 0、胶囊落在预留高度，头不裁。
+    private var topReservePx = 0
     private var params: WindowManager.LayoutParams? = null
     private var appContext: Context? = null
     private var dismissRunnable: Runnable? = null
@@ -1348,15 +1354,22 @@ object IslandController {
         musicSessionActivity = controller.sessionActivity
         // 音乐刷新不恢复上滑收起的形象：同歌刷新/专辑图迟到
         // 都走 UNCHANGED，只有真新歌上岛/入队才恢复。
+        // 元数据空白→填上是同歌补全（key 变了会走 IMMEDIATE/
+        // QUEUED 更新显示），不算新歌，不清除形象收起标记；
+        // 手动收起的音乐补全在 State 里走 UNCHANGED 不复活，
+        // 看门狗对账送入同样不绕过。
+        val prevMusic = state.music
+        val metadataCompletion = prevMusic != null &&
+            IslandLogic.isMusicMetadataCompletion(prevMusic, event)
         val beforeQueued = state.queuedCount
         when (state.offer(event, now())) {
             IslandLogic.OfferResult.IMMEDIATE -> {
-                mascotDismissedThisRound = false
+                if (!metadataCompletion) mascotDismissedThisRound = false
                 if (albumChanged || newAlbum == null) albumBitmap = newAlbum
                 if (previewEvent == null) render(context, expanded = false)
             }
             IslandLogic.OfferResult.QUEUED -> {
-                mascotDismissedThisRound = false
+                if (!metadataCompletion) mascotDismissedThisRound = false
                 // 通知盖着音乐时只更新底态与专辑图，不抢画面。
                 if (albumChanged) albumBitmap = newAlbum
                 if (state.queuedCount != beforeQueued) renderBubble(resize = true)
@@ -1689,6 +1702,26 @@ object IslandController {
                                         waveView?.stop()
                                     } else if (idleMascotShowing) {
                                         renderIdleMascot(c)
+                                    } else {
+                                        // 关省电恢复声波：音乐/通知
+                                        // 显示中声波别静态到下一首。
+                                        val shown = previewEvent
+                                            ?: state.showing
+                                        val speaking = shown != null &&
+                                            (shown.willSpeak ||
+                                                shown.kind ==
+                                                IslandLogic.Kind.MUSIC)
+                                        if (IslandLogic.shouldStartWave(
+                                                speaking,
+                                                powerSave = false,
+                                                animatorsEnabled =
+                                                    animationsEnabled(),
+                                            ) &&
+                                            waveView?.visibility ==
+                                            View.VISIBLE
+                                        ) {
+                                            waveView?.start()
+                                        }
                                     }
                                 }
                                 Intent.ACTION_SCREEN_OFF -> {
@@ -2276,6 +2309,102 @@ object IslandController {
     private fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
 
+    /** 省电模式实查（查不到按非省电，不误停动画）。 */
+    private fun powerSaveMode(context: Context): Boolean = try {
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .isPowerSaveMode
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * 系统动画是否开着：用户在开发者选项/无障碍里关掉动画
+     * （animator duration scale=0）时无限动画会空转耗电，
+     * 呼吸/声波/宽度动画一律不启动，直接落到终态。
+     */
+    private fun animationsEnabled(): Boolean = try {
+        ValueAnimator.areAnimatorsEnabled()
+    } catch (e: Exception) {
+        true
+    }
+
+    /** 顶部预留 px：按所选形象与大小档位算，恒定不随状态增减。 */
+    private fun computeTopReservePx(context: Context): Int = dp(
+        context,
+        IslandLogic.mascotTopReserveDp(
+            IslandPrefs.mascot(context),
+            IslandPrefs.sizeLevel(context),
+        ),
+    )
+
+    /**
+     * 同步顶部预留到胶囊/小泡上边距：预留变了才改布局，
+     * 宽度动画每帧调 positionWindow 不反复触发重排。
+     * 胶囊在窗口内恒下移预留高度，窗口顶恒上移同样高度，
+     * 内容来走胶囊屏幕位置不变。
+     */
+    private fun applyTopReserve(context: Context) {
+        val reserve = computeTopReservePx(context)
+        topReservePx = reserve
+        val island = islandView
+        val islandLp = island?.layoutParams as? FrameLayout.LayoutParams
+        if (island != null && islandLp != null &&
+            islandLp.topMargin != reserve
+        ) {
+            islandLp.topMargin = reserve
+            island.layoutParams = islandLp
+        }
+        val bubble = bubbleView
+        val bubbleLp = bubble?.layoutParams as? FrameLayout.LayoutParams
+        if (bubble != null && bubbleLp != null &&
+            bubbleLp.topMargin != reserve
+        ) {
+            bubbleLp.topMargin = reserve
+            bubble.layoutParams = bubbleLp
+        }
+    }
+
+    /**
+     * 岛宽动画：系统动画关着时直接落目标宽不空转；
+     * 动画回调校验岛身还是当前窗口的，旧窗动画不串新窗。
+     */
+    private fun animateIslandWidth(
+        context: Context,
+        island: LinearLayout,
+        startWidth: Int,
+        targetWidth: Int,
+        durationMs: Long,
+        screenWidth: Int,
+    ) {
+        if (!animationsEnabled() || startWidth <= 0 ||
+            startWidth == targetWidth
+        ) {
+            island.layoutParams = island.layoutParams.apply {
+                width = targetWidth
+            }
+            island.requestLayout()
+            positionWindow(context, screenWidth)
+            return
+        }
+        lateinit var anim: ValueAnimator
+        anim = ValueAnimator.ofInt(startWidth, targetWidth).apply {
+            duration = durationMs
+            interpolator = OvershootInterpolator(1.1f)
+            addUpdateListener { a ->
+                if (widthAnimator !== anim || islandView !== island) {
+                    a.cancel()
+                    return@addUpdateListener
+                }
+                val w = a.animatedValue as Int
+                island.layoutParams = island.layoutParams.apply { width = w }
+                positionWindow(context, screenWidth)
+                island.requestLayout()
+            }
+            start()
+        }
+        widthAnimator = anim
+    }
+
     /** 挖孔中心 x（像素）；无挖孔返回屏幕中心。 */
     private fun cutoutCenterX(context: Context, screenWidth: Int): Int {
         try {
@@ -2405,7 +2534,9 @@ object IslandController {
                 object : View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(v: View) {}
                     override fun onViewDetachedFromWindow(v: View) {
-                        stopMascotAnimation()
+                        // 只停自己窗口的呼吸：切层重建后旧窗
+                        // detach 迟到，不误杀新窗口的呼吸动画。
+                        if (mascotView === v) stopMascotAnimation()
                     }
                 },
             )
@@ -2441,18 +2572,22 @@ object IslandController {
                     x >= islandV.left && x < islandV.right &&
                     y >= islandV.top && y < islandV.bottom
                 // 点形象与点岛同一套手势：点按回岛页、上滑收起。
-                // 形象触摸区缩小到主体中部，不挡下拉/点按周边：
-                // 横向只取中间 60%，纵向只取胶囊下沿以下部分。
+                // 触摸区按实际显示的形象判定，不按偏好（设置
+                // 刚改画面未换的一帧不误判）；Waller B 头在
+                // 左端，横向左界放宽到 0 不切头，其余取中间段。
                 val inMascot = mascotV != null &&
                     mascotV.visibility == View.VISIBLE && run {
                         val w = mascotV.right - mascotV.left
                         val h = mascotV.bottom - mascotV.top
-                        x >= mascotV.left + w * 0.2f &&
+                        x >= mascotV.left + w *
+                            IslandLogic.mascotTouchLeftFraction(
+                                displayedMascotKind,
+                            ) &&
                             x < mascotV.right - w * 0.2f &&
-                            y >= mascotV.top + (if (
-                                IslandPrefs.mascot(ctx) ==
-                                IslandLogic.MASCOT_WALLER_B
-                            ) 0f else h * 0.27f) &&
+                            y >= mascotV.top + h *
+                            IslandLogic.mascotTouchTopFraction(
+                                displayedMascotKind,
+                            ) &&
                             y < mascotV.bottom
                     }
                 val inBubble = bubbleV != null &&
@@ -2609,6 +2744,17 @@ object IslandController {
         island.setOnTouchListener(islandTouch)
         mascot.setOnTouchListener(islandTouch)
 
+        // 顶部预留按所选形象恒定：建窗即把胶囊/小泡下移
+        // 预留高度，窗口顶相应上移，胶囊位置与闲置时一致。
+        topReservePx = computeTopReservePx(context)
+        (island.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.topMargin = topReservePx
+            island.layoutParams = it
+        }
+        (bubble.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.topMargin = topReservePx
+            bubble.layoutParams = it
+        }
         val type = desiredType
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -2622,7 +2768,10 @@ object IslandController {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = max(0, dp(ctx, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(ctx)))
+            y = IslandLogic.windowTopPx(
+                dp(ctx, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(ctx)),
+                topReservePx,
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -2855,6 +3004,10 @@ object IslandController {
         event.title, event.body, event.willSpeak.toString(),
         expanded.toString(), IslandPrefs.sizeLevel(context).toString(),
         IslandPrefs.widthAdjustDp(context).toString(),
+        // 省电/系统动画状态进签名：开关变化后同内容重画
+        // 不走快路，声波该停停、该恢复恢复。
+        powerSaveMode(context).toString(),
+        animationsEnabled().toString(),
     ).joinToString("|")
 
     private fun updateIcon(context: Context, event: IslandLogic.Event) {
@@ -2898,7 +3051,7 @@ object IslandController {
         // 真实内容来了形象让位：无条件清闲置布局（上滑收起/
         // 息屏/全屏抑制/hide 只置 false 的残留也一并清），
         // 强制整岛重画，不走签名快路把残留布局带进内容。
-        val hadIdleLayout = idleMascotShowing || idleTopReservePx != 0 ||
+        val hadIdleLayout = idleMascotShowing ||
             (root?.paddingBottom ?: 0) != 0
         clearIdleMascotLayout()
         if (hadIdleLayout) lastRenderSignature = null
@@ -2920,18 +3073,10 @@ object IslandController {
             val startWidth = island.layoutParams?.width?.takeIf { it > 0 }
                 ?: island.width
             if (startWidth > 0 && startWidth != targetWidth) {
-                val screenWidth = ctx.resources.displayMetrics.widthPixels
-                widthAnimator = ValueAnimator.ofInt(startWidth, targetWidth).apply {
-                    duration = 300
-                    interpolator = OvershootInterpolator(1.1f)
-                    addUpdateListener { anim ->
-                        val w = anim.animatedValue as Int
-                        island.layoutParams = island.layoutParams.apply { width = w }
-                        positionWindow(ctx, screenWidth)
-                        island.requestLayout()
-                    }
-                    start()
-                }
+                animateIslandWidth(
+                    ctx, island, startWidth, targetWidth, 300,
+                    ctx.resources.displayMetrics.widthPixels,
+                )
             }
             displayGeneration++
             renderBubble()
@@ -2991,14 +3136,16 @@ object IslandController {
         }
         val speaking = event.willSpeak || event.kind == IslandLogic.Kind.MUSIC
         waveView?.visibility = if (speaking) View.VISIBLE else View.GONE
-        // 省电模式声波静态不跑动画，与形象呼吸同口径。
-        val powerSave = try {
-            (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .isPowerSaveMode
-        } catch (e: Exception) {
-            false
+        // 省电/系统动画关时声波静态，与形象呼吸同口径；
+        // 关省电由广播补启动，签名含省电状态兜底重画。
+        if (IslandLogic.shouldStartWave(
+                speaking, powerSaveMode(ctx), animationsEnabled(),
+            )
+        ) {
+            waveView?.start()
+        } else {
+            waveView?.stop()
         }
-        if (speaking && !powerSave) waveView?.start() else waveView?.stop()
         if (!chargingEvent) {
             muteView?.visibility =
                 if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
@@ -3018,6 +3165,9 @@ object IslandController {
         bubbleView?.layoutParams =
             FrameLayout.LayoutParams(sdp(30), sdp(30), Gravity.TOP or Gravity.END)
         bubbleView?.textSize = 12f * scale
+        // 顶部预留恒定：内容态胶囊/小泡同样下移预留高度，
+        // 与闲置形象态胶囊位置一致，不跳位。
+        applyTopReserve(ctx)
         // 小泡独立占位：岛宽先扣掉小泡位，展开宽随档位、窄屏钳制，
         // 充电弹一下与常住同宽（expandedOf 已判）。
         val targetWidth = targetWidthPx(ctx, expanded)
@@ -3026,26 +3176,22 @@ object IslandController {
         // 内容晚浮现：先形状弹簧展开，内容延迟淡入。
         // 动画与淡入回调都保存，render/hide/destroy/抑制时统一取消。
         island.alpha = 1f
-        titleView?.alpha = 0f
-        bodyView?.alpha = 0f
         val startWidth = if (island.width > 0) island.width else dp(ctx, 120)
-        widthAnimator = ValueAnimator.ofInt(startWidth, targetWidth).apply {
-            duration = 420
-            interpolator = OvershootInterpolator(1.1f)
-            addUpdateListener { anim ->
-                val w = anim.animatedValue as Int
-                island.layoutParams = island.layoutParams.apply { width = w }
-                positionWindow(ctx, screenWidth)
-                island.requestLayout()
+        animateIslandWidth(ctx, island, startWidth, targetWidth, 420, screenWidth)
+        if (animationsEnabled()) {
+            titleView?.alpha = 0f
+            bodyView?.alpha = 0f
+            val fade = Runnable {
+                titleView?.animate()?.alpha(1f)?.setDuration(180)?.start()
+                bodyView?.animate()?.alpha(1f)?.setDuration(180)?.start()
             }
-            start()
+            fadeRunnable = fade
+            handler.postDelayed(fade, 140)
+        } else {
+            // 系统动画关：内容直接可见，不等淡入回调。
+            titleView?.alpha = 1f
+            bodyView?.alpha = 1f
         }
-        val fade = Runnable {
-            titleView?.animate()?.alpha(1f)?.setDuration(180)?.start()
-            bodyView?.animate()?.alpha(1f)?.setDuration(180)?.start()
-        }
-        fadeRunnable = fade
-        handler.postDelayed(fade, 140)
         root?.visibility = View.VISIBLE
         displayGeneration++
         renderBubble()
@@ -3071,10 +3217,13 @@ object IslandController {
             0,
             min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2),
         )
-        lp.y = max(
-            0,
-            dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context)) -
-                if (idleMascotShowing) idleTopReservePx else 0,
+        // 顶部预留恒定参与定位（不分闲置/内容）：负偏移时
+        // 窗口顶钳 0、胶囊落在预留高度，两种状态同位置，
+        // 形象头不被屏幕顶裁掉。
+        applyTopReserve(context)
+        lp.y = IslandLogic.windowTopPx(
+            dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context)),
+            topReservePx,
         )
         try {
             windowManager?.updateViewLayout(root, lp)
@@ -3151,6 +3300,16 @@ object IslandController {
             try {
                 mascotDismissedThisRound = false
                 if (previewEvent != null || state.showing != null) {
+                    // 内容显示中不抢画面，但顶部预留按新形象
+                    // 同步：内容走了胶囊位置与新形象一致，
+                    // 不留旧预留跳位。
+                    applyTopReserve(context)
+                    root?.let {
+                        positionWindow(
+                            context,
+                            context.resources.displayMetrics.widthPixels,
+                        )
+                    }
                     return@post
                 }
                 if (idleMascotWanted(context)) {
@@ -3189,19 +3348,29 @@ object IslandController {
         mascotView?.scaleY = 1f
     }
 
-    /** 清闲置布局：藏形象、岛身高度/上边距复位给真实内容。 */
+    /**
+     * 清闲置布局：藏形象、岛身高度复位给真实内容。
+     * 顶部预留不清：按所选形象恒定，内容态胶囊与闲置态
+     * 同位置；上边距同步为预留高度而非 0。
+     */
     private fun clearIdleMascotLayout() {
         stopMascotAnimation()
         idleMascotShowing = false
-        idleTopReservePx = 0
+        displayedMascotKind = IslandLogic.MASCOT_OFF
         root?.setPadding(0, 0, 0, 0)
         mascotView?.visibility = View.GONE
         val island = islandView ?: return
         val lp = island.layoutParams as? FrameLayout.LayoutParams
             ?: return
         lp.height = FrameLayout.LayoutParams.WRAP_CONTENT
-        lp.topMargin = 0
         island.layoutParams = lp
+        val ctx = appContext
+        if (ctx != null) {
+            applyTopReserve(ctx)
+        } else {
+            lp.topMargin = topReservePx
+            island.layoutParams = lp
+        }
     }
 
     /**
@@ -3213,8 +3382,10 @@ object IslandController {
         stopMascotAnimation()
         mascotView?.setImageBitmap(null)
         mascotBitmap?.let { if (!it.isRecycled) it.recycle() }
-        pendingRecycleBitmap?.let { if (!it.isRecycled) it.recycle() }
-        pendingRecycleBitmap = null
+        pendingRecycleBitmaps.forEach {
+            if (!it.isRecycled) it.recycle()
+        }
+        pendingRecycleBitmaps.clear()
         mascotBitmap = null
         mascotBitmapKind = IslandLogic.MASCOT_OFF
     }
@@ -3248,7 +3419,12 @@ object IslandController {
         mascotBitmapKind = kind
         // 旧图先不回收：mascotView 可能还引用它，提前返回
         // 路径会留已回收图；renderIdle 换上新图后再回收。
-        if (old != null && old !== bitmap) pendingRecycleBitmap = old
+        // 多张旧图排队，连续切形象不漏回收任何一张。
+        if (old != null && old !== bitmap &&
+            pendingRecycleBitmaps.none { it === old }
+        ) {
+            pendingRecycleBitmaps.add(old)
+        }
         return bitmap
     }
 
@@ -3299,14 +3475,11 @@ object IslandController {
             sdp(if (wallerB) 176 else 132),
             mascotWidth + sdp(if (wallerB) 64 else 56),
         ).coerceAtMost(screenWidth - dp(ctx, 24))
-        // 胶囊上方预留：形象底贴胶囊底，露出胶囊上方的部分
-        // 靠窗口上移容纳，胶囊屏幕位置不变。
-        val topReserve = if (wallerB) {
-            max(0, mascotHeight - sdp(30))
-        } else {
-            0
-        }
-        idleTopReservePx = topReserve
+        // 胶囊上方预留：按所选形象恒定（与内容态同一份），
+        // 形象底贴胶囊底，露出胶囊上方的部分靠窗口上移
+        // 容纳，胶囊屏幕位置不变、负偏移头不裁。
+        val topReserve = computeTopReservePx(ctx)
+        topReservePx = topReserve
         // 底部预留呼吸位移+缩放，动画不裁切形象底部。
         root?.clipToPadding = false
         root?.clipChildren = false
@@ -3328,10 +3501,12 @@ object IslandController {
         ).apply { topMargin = topReserve }
         val mascot = mascotView ?: return
         mascot.setImageBitmap(bitmap)
-        pendingRecycleBitmap?.let {
+        displayedMascotKind = kind
+        // 换上新图后回收队列里全部旧图，一张不漏。
+        pendingRecycleBitmaps.forEach {
             if (it !== bitmap && !it.isRecycled) it.recycle()
         }
-        pendingRecycleBitmap = null
+        pendingRecycleBitmaps.clear()
         mascot.layoutParams = FrameLayout.LayoutParams(
             mascotWidth,
             mascotHeight,
@@ -3358,26 +3533,35 @@ object IslandController {
         root?.visibility = View.VISIBLE
         displayGeneration++
         positionWindow(ctx, screenWidth)
-        val powerSave = try {
-            (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .isPowerSaveMode
-        } catch (e: Exception) {
-            false
-        }
-        if (IslandPrefs.mascotAnimation(ctx) && !powerSave) {
-            // 轻微呼吸：向下探头浮动加缩放，开关关则静态。
+        if (IslandLogic.shouldStartMascotAnimation(
+                IslandPrefs.mascotAnimation(ctx),
+                powerSaveMode(ctx),
+                animationsEnabled(),
+            )
+        ) {
+            // 轻微呼吸：向下探头浮动加缩放，开关关/省电/
+            // 系统动画关则静态，不空转。
             val liftPx = dp(ctx, 3).toFloat()
-            mascotAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            lateinit var breathing: ValueAnimator
+            breathing = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 1600
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
                 interpolator =
                     android.view.animation.AccelerateDecelerateInterpolator()
                 addUpdateListener { anim ->
-                    // detach/隐藏/让位后动画自停，不空转。
+                    // 旧窗口/旧动画迟到只停自己，不误杀新
+                    // 窗口的呼吸；detach/隐藏/让位后自停。
+                    if (mascotAnimator !== breathing ||
+                        mascotView !== mascot
+                    ) {
+                        anim.cancel()
+                        return@addUpdateListener
+                    }
                     if (!mascot.isAttachedToWindow ||
                         mascot.visibility != View.VISIBLE ||
-                        !idleMascotShowing
+                        !idleMascotShowing ||
+                        !animationsEnabled()
                     ) {
                         stopMascotAnimation()
                         return@addUpdateListener
@@ -3390,6 +3574,7 @@ object IslandController {
                 }
                 start()
             }
+            mascotAnimator = breathing
         }
     }
 
@@ -3435,11 +3620,17 @@ object IslandController {
                 root?.visibility = View.GONE
             } catch (e: Exception) {
                 // render 持续抛异常时旧视图藏不掉会永驻：
-                // 异常兜底强制藏窗并清签名，下次 render 重画。
+                // 异常兜底与正常 hide 同一套清理（动画/声波/
+                // 闲置布局/签名），不留形象布局残留挤下一条
+                // 内容；藏窗放最后单独兜，清理再抛也藏得掉。
                 try {
                     cancelAnimations()
                     waveView?.stop()
+                    clearIdleMascotLayout()
                     lastRenderSignature = null
+                } catch (e2: Exception) {
+                }
+                try {
                     root?.visibility = View.GONE
                 } catch (e2: Exception) {
                 }
@@ -3460,7 +3651,8 @@ object IslandController {
         muteView = null
         mascotView = null
         idleMascotShowing = false
-        idleTopReservePx = 0
+        displayedMascotKind = IslandLogic.MASCOT_OFF
+        topReservePx = 0
         params = null
         lastRenderSignature = null
         currentWindowType = null
@@ -3714,15 +3906,26 @@ object IslandController {
 
         fun start() {
             if (animator?.isRunning == true) return
-            animator = ValueAnimator.ofFloat(0f, (Math.PI * 2).toFloat()).apply {
+            // 系统动画关着不启动无限动画空转，静态显示。
+            if (!ValueAnimator.areAnimatorsEnabled()) return
+            lateinit var waveAnim: ValueAnimator
+            waveAnim = ValueAnimator.ofFloat(0f, (Math.PI * 2).toFloat()).apply {
                 duration = 900
                 repeatCount = ValueAnimator.INFINITE
                 addUpdateListener {
+                    if (animator !== waveAnim ||
+                        !ValueAnimator.areAnimatorsEnabled()
+                    ) {
+                        it.cancel()
+                        if (animator === waveAnim) animator = null
+                        return@addUpdateListener
+                    }
                     phase = it.animatedValue as Float
                     invalidate()
                 }
                 start()
             }
+            animator = waveAnim
         }
 
         fun stop() {
