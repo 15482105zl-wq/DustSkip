@@ -35,6 +35,16 @@ class SpeakService : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var rebindAttempts = 0
+
+    /** 本实例连上时领到的代次；断开/重连都换新代次，
+     *  旧代次排的岛通知/重绑回调到点直接作废不执行。 */
+    @Volatile
+    private var epoch = 0
+
+    /** sbn.key 兜底与岛事件 key 同一份（见 SpeakEngine.notificationKeyOf）。 */
+    private fun sbnKey(sbn: StatusBarNotification): String =
+        SpeakEngine.notificationKeyOf(sbn.key, sbn.packageName, sbn.id)
+
     private var activeSessionsListener:
         MediaSessionManager.OnActiveSessionsChangedListener? = null
 
@@ -45,11 +55,33 @@ class SpeakService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        // 快速重连代次：这次连上换新代次，上一轮断开排的
+        // 岛清理/重绑回调到点发现代次对不上，直接作废，
+        // 不会把刚重连好的岛又清掉、也不会再触发一次重绑。
+        val myEpoch = nextListenerEpoch()
+        epoch = myEpoch
         // 岛媒体会话提供者与主动监听：正听歌时开岛/授权/重连
         // 都能主动查到在播会话，不等下一条通知。隔离失败。
         runCatching {
             IslandController.mediaSessionsProvider = { activeMediaSessions() }
+            IslandController.activeNotificationsProvider = {
+                runCatching {
+                    activeNotifications?.map { sbn ->
+                        val n = sbn.notification
+                        val (t, b) = if (n != null) extractText(n) else "" to ""
+                        IslandController.ActiveNotificationSeed(
+                            sbnKey(sbn),
+                            IslandController.notificationFingerprint(
+                                sbn.packageName ?: "", t, b,
+                                Logic.isCallCategory(n?.category)
+                            )
+                        )
+                    }
+                }.getOrNull()
+            }
+            mediaProviderOwner = this
             registerActiveSessionsListener()
+            IslandController.ensureStarted(this)
         }
         rebindAttempts = 0
         isConnected = true
@@ -57,8 +89,11 @@ class SpeakService : NotificationListenerService() {
         // their keys cannot block a later announcement.
         var activeKeys: Set<String>? = null
         runCatching {
+            // 活跃名单 key 同样走兜底：岛事件 key 是兜底过的，
+            // 名单里留 null 会把还活着的条目误判成已划掉删掉，
+            // 重连对账种子化已见也对不上号。
             activeKeys = activeNotifications
-                ?.map { it.key }?.toSet() ?: emptySet()
+                ?.map { sbnKey(it) }?.toSet() ?: emptySet()
             // Prune-and-replace under the same lock as every other
             // announcedCallKeys access, so a notification posted or
             // removed concurrently cannot be lost or resurrected.
@@ -71,12 +106,14 @@ class SpeakService : NotificationListenerService() {
                 announcedCallKeys.putAll(pruned)
             }
         }
-        // 岛重连对账：断开期间划掉/结束的旧条目不弹，
-        // 充电/媒体按真实状态重查（岛关着时内部直接返回）。
-        runCatching {
-            IslandController.onListenerReconnected(
-                this, activeKeys, activeMediaSessions(),
-            )
+        // 岛重连对账：断开期间划掉/结束的旧条目不弹，仍活跃的
+        // 通知种子化已见（repost 不重复弹），充电/媒体按真实
+        // 状态重查（岛关着时内部直接返回）。带代次排队：
+        // 还没执行就又断开/重连了，这份旧对账作废不执行，
+        // 只认最新一轮的活跃名单。
+        val sessions = runCatching { activeMediaSessions() }.getOrNull()
+        postIslandIfCurrent(myEpoch) {
+            IslandController.onListenerReconnected(this, activeKeys, sessions)
         }
         _isRunning.value = true
         // Own housekeeping, isolated: legacy checked-apps import and
@@ -89,14 +126,28 @@ class SpeakService : NotificationListenerService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        if (isConnected) {
-            runCatching { IslandController.onListenerDisconnected(this) }
-        }
         unregisterActiveSessionsListener()
-        IslandController.mediaSessionsProvider = null
-        if (instance === this) instance = null
-        isConnected = false
-        _isRunning.value = false
+        // 旧实例迟到销毁（新实例已连上）：全局状态全是新实例的，
+        // 不清岛、不清提供者、不改连接标记，只退自己的监听。
+        if (instance === this || instance == null) {
+            if (isConnected) {
+                // 换新代次再排清理：销毁前排的旧对账作废，
+                // 这份清理是最新代次，照常执行。
+                val myEpoch = nextListenerEpoch()
+                epoch = myEpoch
+                postIslandIfCurrent(myEpoch) {
+                    IslandController.onListenerDisconnected(this)
+                }
+            }
+            if (mediaProviderOwner === this) {
+                IslandController.mediaSessionsProvider = null
+                IslandController.activeNotificationsProvider = null
+                mediaProviderOwner = null
+            }
+            if (instance === this) instance = null
+            isConnected = false
+            _isRunning.value = false
+        }
         super.onDestroy()
     }
 
@@ -140,10 +191,23 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        // 岛先清理旧条目（当前/排队/音乐），重连对账不弹旧的。
-        runCatching { IslandController.onListenerDisconnected(this) }
         unregisterActiveSessionsListener()
-        IslandController.mediaSessionsProvider = null
+        // 旧实例的断开迟到（新实例已连上）：全局状态是新实例的，
+        // 不清岛、不换代次、不排重绑，只退自己的监听。
+        if (instance !== this && instance != null) return
+        // 换新代次：断开前排的重连对账作废；这份岛清理带新代次
+        // 排队，快速重连后到点发现代次已变就作废不执行，
+        // 改由重连对账按活跃名单收拾旧条目，不误清新状态。
+        val myEpoch = nextListenerEpoch()
+        epoch = myEpoch
+        postIslandIfCurrent(myEpoch) {
+            IslandController.onListenerDisconnected(this)
+        }
+        if (mediaProviderOwner === this) {
+            IslandController.mediaSessionsProvider = null
+            IslandController.activeNotificationsProvider = null
+            mediaProviderOwner = null
+        }
         isConnected = false
         // Nothing announced before the disconnect may block a call
         // after the rebind.
@@ -157,6 +221,9 @@ class SpeakService : NotificationListenerService() {
         val delay = REBIND_BASE_DELAY_MS * rebindAttempts
         val appContext = applicationContext
         handler.postDelayed({
+            // 已快速重连上：这份旧重绑作废，别把好好的连接
+            // 再打断重绑一轮。
+            if (epoch != myEpoch || isConnected) return@postDelayed
             try {
                 requestRebind(ComponentName(appContext, SpeakService::class.java))
             } catch (e: Exception) {
@@ -202,7 +269,7 @@ class SpeakService : NotificationListenerService() {
         val alreadyAnnounced = isCallNotification &&
             synchronized(announcedCallKeys) {
                 Logic.isCallAnnounced(
-                    announcedCallKeys, sbn.key,
+                    announcedCallKeys, sbnKey(sbn),
                     System.currentTimeMillis()
                 )
             }
@@ -338,7 +405,8 @@ class SpeakService : NotificationListenerService() {
         // Dust 岛转发（各走各的）：内容与 willSpeak 用上面同一份
         // 提取与判定。try/catch 隔离，岛异常绝不影响朗读。
         runCatching {
-            if (islandOn) {
+            // 断开后迟到的旧回调不转发给岛（朗读路径不变）。
+            if (islandOn && isConnected && instance === this) {
                 IslandController.onNotification(
                     this, sbn,
                     title = title,
@@ -376,7 +444,7 @@ class SpeakService : NotificationListenerService() {
         val speech = if (isCallNotification) {
             // Announce who is calling, once, whatever the read mode.
             synchronized(announcedCallKeys) {
-                announcedCallKeys[sbn.key] = System.currentTimeMillis()
+                announcedCallKeys[sbnKey(sbn)] = System.currentTimeMillis()
             }
             Logic.composeCallSpeech(appLabel, title, body)
         } else {
@@ -401,7 +469,7 @@ class SpeakService : NotificationListenerService() {
             dedupeHash = hash,
             isCallAnnouncement = isCallNotification,
             // 岛点按按通知 key 停朗读，显示与朗读对得上才停。
-            notificationKey = sbn.key,
+            notificationKey = sbnKey(sbn),
         ) { outcome ->
             when (outcome) {
                 SpeakEngine.Outcome.DONE -> {
@@ -435,7 +503,7 @@ class SpeakService : NotificationListenerService() {
         }
         return try {
             activeNotifications?.any { other ->
-                other.key != sbn.key &&
+                sbnKey(other) != sbnKey(sbn) &&
                     other.packageName == sbn.packageName &&
                     other.groupKey == sbn.groupKey &&
                     (other.notification.flags and
@@ -530,7 +598,10 @@ class SpeakService : NotificationListenerService() {
         val listener =
             MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
                 runCatching {
-                    if (IslandController.canShow(this)) {
+                    // 旧实例/断开后排队的会话回调不转发。
+                    if (isConnected && instance === this &&
+                        IslandController.canShow(this)
+                    ) {
                         IslandController.onMediaSessions(
                             this, controllers ?: emptyList(),
                         )
@@ -556,6 +627,8 @@ class SpeakService : NotificationListenerService() {
 
     /** 听歌常驻：活跃媒体会话转发给岛，隔离失败。 */
     private fun forwardMediaSessions() {
+        // 断开/旧实例迟到回调不转发，免得把重连对账的媒体状态覆盖回去。
+        if (!isConnected || instance !== this) return
         if (!IslandController.canShow(this)) return
         runCatching {
             activeMediaSessions()?.let {
@@ -568,14 +641,15 @@ class SpeakService : NotificationListenerService() {
         // 移除一律转发给岛按 key 删（岛关着时内部零成本返回；
         // 权限撤销期间也要清抑制/已见，恢复后不弹旧条目）。
         runCatching {
-            sbn?.key?.let { IslandController.onNotificationRemoved(this, it) }
+            // key 为 null 也要转发兜底 key，岛上那条才删得掉。
+            sbn?.let { IslandController.onNotificationRemoved(this, sbnKey(it)) }
             forwardMediaSessions()
         }
         // The call is over (answered, rejected or missed); a later
         // call reusing this key may announce again.
         if (sbn != null) {
             synchronized(announcedCallKeys) {
-                announcedCallKeys.remove(sbn.key)
+                announcedCallKeys.remove(sbnKey(sbn))
             }
         }
     }
@@ -597,6 +671,35 @@ class SpeakService : NotificationListenerService() {
 
         private const val MAX_REBIND_ATTEMPTS = 5
         private const val REBIND_BASE_DELAY_MS = 2_000L
+
+        /**
+         * 监听代次：每次连上/断开/销毁都递增。岛的断开清理与
+         * 重连对账都带当时代次排到主线程，执行前校验仍是最新
+         * 代次才真正通知岛——快速断开重连时旧 post 作废，
+         * 不清新状态、不拿旧活跃名单对账。控制器暂无带代次
+         * API，先在 Speak 侧校验。
+         */
+        @Volatile
+        private var listenerEpoch = 0
+
+        @Synchronized
+        private fun nextListenerEpoch(): Int = ++listenerEpoch
+
+        /** 媒体会话提供者的主人实例，旧实例销毁不误清新实例的。 */
+        @Volatile
+        private var mediaProviderOwner: SpeakService? = null
+
+        private val islandHandler = Handler(Looper.getMainLooper())
+
+        private fun postIslandIfCurrent(
+            capturedEpoch: Int,
+            action: () -> Unit,
+        ) {
+            islandHandler.post {
+                if (capturedEpoch != listenerEpoch) return@post
+                runCatching { action() }
+            }
+        }
 
         /** Whether the system currently has this listener bound. */
         @Volatile
