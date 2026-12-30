@@ -125,3 +125,7 @@ actual fun observeIslandMascot(): StateFlow<Int> = MutableStateFlow(0)
 actual fun setIslandMascot(mascot: Int) {}
 actual fun observeIslandMascotAnimation(): StateFlow<Boolean> = MutableStateFlow(true)
 actual fun setIslandMascotAnimation(enabled: Boolean) {}
+
+actual fun pickIslandCustomMascot() {}
+actual fun observeIslandCustomQuip(): StateFlow<String> = MutableStateFlow("")
+actual fun setIslandCustomQuip(quip: String) {}

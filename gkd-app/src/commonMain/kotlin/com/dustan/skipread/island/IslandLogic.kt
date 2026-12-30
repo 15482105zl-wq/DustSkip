@@ -373,10 +373,11 @@ object IslandLogic {
     const val MASCOT_WALLER_B = 2
     const val MASCOT_CAT = 3
     const val MASCOT_PEACH = 4
+    const val MASCOT_CUSTOM = 5
     const val MASCOT_DEFAULT = MASCOT_OFF
     const val MASCOT_ANIMATION_DEFAULT = true
 
-    fun clampMascot(mascot: Int): Int = mascot.coerceIn(MASCOT_OFF, MASCOT_PEACH)
+    fun clampMascot(mascot: Int): Int = mascot.coerceIn(MASCOT_OFF, MASCOT_CUSTOM)
 
     /**
      * 闲置形象此刻该不该显示：岛开着、选了形象、无当前/常驻

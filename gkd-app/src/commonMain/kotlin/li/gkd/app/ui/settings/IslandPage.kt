@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,7 +64,10 @@ import li.gkd.app.ui.platform.observeIslandA11yOverlay
 import li.gkd.app.ui.platform.observeIslandA11yRunning
 import li.gkd.app.ui.platform.observeIslandChargingResident
 import li.gkd.app.ui.platform.observeIslandEnabled
+import li.gkd.app.ui.platform.observeIslandCustomQuip
 import li.gkd.app.ui.platform.observeIslandMascot
+import li.gkd.app.ui.platform.pickIslandCustomMascot
+import li.gkd.app.ui.platform.setIslandCustomQuip
 import li.gkd.app.ui.platform.observeIslandMascotAnimation
 import li.gkd.app.ui.platform.observeIslandOffset
 import li.gkd.app.ui.platform.observeIslandSize
@@ -103,6 +107,7 @@ fun IslandPage() {
     val a11yOverlay by observeIslandA11yOverlay().collectAsStateWithLifecycle()
     val a11yRunning by observeIslandA11yRunning().collectAsStateWithLifecycle()
     val mascot by observeIslandMascot().collectAsStateWithLifecycle()
+    val customQuip by observeIslandCustomQuip().collectAsStateWithLifecycle()
     val mascotAnimation by observeIslandMascotAnimation()
         .collectAsStateWithLifecycle()
     // 窗口可用：普通悬浮窗授权，或无障碍层开关开且无障碍在跑。
@@ -377,6 +382,31 @@ fun IslandPage() {
                                 }
                             }
                         }
+                    }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 11.dp),
+                    ) {
+                        TextButton(onClick = { pickIslandCustomMascot() }) {
+                            Text(
+                                stringResource(
+                                    Res.string.island_mascot_custom_pick,
+                                ) + if (mascot == 5) " ✓" else "",
+                            )
+                        }
+                        OutlinedTextField(
+                            value = customQuip,
+                            onValueChange = { setIslandCustomQuip(it) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        Res.string.island_mascot_custom_quip,
+                                    ),
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     GkUnifiedDivider()
                     GkUnifiedSwitchRow(

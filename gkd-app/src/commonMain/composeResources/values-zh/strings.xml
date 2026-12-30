@@ -1774,6 +1774,9 @@
     <string name="island_mascot_waller_b">Waller B</string>
     <string name="island_mascot_cat">小猫</string>
     <string name="island_mascot_peach">桃子</string>
+    <string name="island_mascot_custom">自定义</string>
+    <string name="island_mascot_custom_pick">选自己的头像/图片</string>
+    <string name="island_mascot_custom_quip">调侃词（空=默认）</string>
     <string name="island_mascot_animation_title">形象动画</string>
     <string name="island_mascot_animation_subtitle">打开后形象轻轻呼吸浮动，关掉保持静止</string>
     <string name="island_notes_title">说明</string>

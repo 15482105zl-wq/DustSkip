@@ -1780,6 +1780,9 @@
     <string name="island_mascot_waller_b">Waller B</string>
     <string name="island_mascot_cat">Kitten</string>
     <string name="island_mascot_peach">Peach</string>
+    <string name="island_mascot_custom">Custom</string>
+    <string name="island_mascot_custom_pick">Pick your avatar/image</string>
+    <string name="island_mascot_custom_quip">Quip (empty = default)</string>
     <string name="island_mascot_animation_title">Mascot animation</string>
     <string name="island_mascot_animation_subtitle">Gentle breathing float when on, still when off</string>
     <string name="island_notes_title">Notes</string>

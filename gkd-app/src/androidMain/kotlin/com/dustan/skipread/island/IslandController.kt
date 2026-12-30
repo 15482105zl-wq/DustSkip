@@ -3400,12 +3400,23 @@ object IslandController {
             IslandLogic.MASCOT_WALLER_B -> "island_mascot_waller_b.webp"
             IslandLogic.MASCOT_CAT -> "island_mascot_cat.webp"
             IslandLogic.MASCOT_PEACH -> "island_mascot_peach.webp"
+            IslandLogic.MASCOT_CUSTOM -> ""
             else -> return null
         }
         val decoded = try {
-            context.applicationContext.assets.open(
-                "composeResources/li.gkd.app.resources/drawable/$name",
-            ).use { BitmapFactory.decodeStream(it) }
+            if (kind == IslandLogic.MASCOT_CUSTOM) {
+                // 自定义形象存本地文件，完整显示。
+                val file = java.io.File(
+                    context.applicationContext.filesDir,
+                    "island_mascot_custom.img",
+                )
+                if (file.exists()) BitmapFactory.decodeFile(file.path)
+                else null
+            } else {
+                context.applicationContext.assets.open(
+                    "composeResources/li.gkd.app.resources/drawable/$name",
+                ).use { BitmapFactory.decodeStream(it) }
+            }
         } catch (e: Exception) {
             null
         }
@@ -3493,6 +3504,8 @@ object IslandController {
             IslandLogic.MASCOT_WALLER_B -> "趴一会儿，别吵我"
             IslandLogic.MASCOT_CAT -> "喵，消息我盯着"
             IslandLogic.MASCOT_PEACH -> "桃子熟了，甜得很"
+            IslandLogic.MASCOT_CUSTOM ->
+                IslandPrefs.customQuip(ctx).ifBlank { "这我，帅吧" }
             else -> ""
         }
         titleView?.textSize = 13f * scale

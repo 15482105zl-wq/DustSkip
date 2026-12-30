@@ -109,6 +109,14 @@ object IslandPrefs {
         prefs(context).edit().putBoolean("mascotAnimation", enabled).apply()
     }
 
+    /** 自定义形象调侃词，空=默认。 */
+    fun customQuip(context: Context): String =
+        prefs(context).getString("customQuip", "").orEmpty()
+
+    fun setCustomQuip(context: Context, quip: String) {
+        prefs(context).edit().putString("customQuip", quip.take(20)).apply()
+    }
+
     fun setWidthAdjustDp(context: Context, adjustDp: Int) {
         prefs(context).edit()
             .putInt("widthAdjust", IslandLogic.clampWidthAdjust(adjustDp))

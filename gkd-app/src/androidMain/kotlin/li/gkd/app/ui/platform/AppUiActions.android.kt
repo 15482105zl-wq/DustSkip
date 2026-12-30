@@ -26,6 +26,8 @@ import com.dustan.skipread.island.IslandLogic
 import com.dustan.skipread.island.IslandPrefs
 import li.gkd.app.app
 import li.gkd.app.appScope
+import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.androidState
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.permission.PermissionStates
 import li.gkd.app.platform.PlatformResult
@@ -434,5 +436,36 @@ actual fun openIslandOverlaySettings() {
             android.net.Uri.parse("package:" + app.packageName),
         ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         app.startActivity(intent)
+    }
+}
+
+private val islandCustomQuipFlow by lazy {
+    MutableStateFlow(IslandPrefs.customQuip(app))
+}
+
+actual fun observeIslandCustomQuip(): StateFlow<String> {
+    islandCustomQuipFlow.value = IslandPrefs.customQuip(app)
+    return islandCustomQuipFlow
+}
+
+actual fun setIslandCustomQuip(quip: String) {
+    IslandPrefs.setCustomQuip(app, quip)
+    islandCustomQuipFlow.value = IslandPrefs.customQuip(app)
+    runCatching { IslandController.onMascotSettingsChanged(app) }
+}
+
+actual fun pickIslandCustomMascot() {
+    appScope.launch {
+        runCatching {
+            val uri = MainViewModel.requireCurrent()
+                .androidState.activityResults.pickImage() ?: return@launch
+            val bytes = app.contentResolver.openInputStream(uri)
+                ?.use { it.readBytes() } ?: return@launch
+            // 存本地，完整显示；限制大小防大图撑爆。
+            if (bytes.size > 8 * 1024 * 1024) return@launch
+            java.io.File(app.filesDir, "island_mascot_custom.img")
+                .writeBytes(bytes)
+            setIslandMascot(IslandLogic.MASCOT_CUSTOM)
+        }
     }
 }
