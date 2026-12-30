@@ -380,6 +380,23 @@ object IslandLogic {
     fun clampMascot(mascot: Int): Int = mascot.coerceIn(MASCOT_OFF, MASCOT_CUSTOM)
 
     /**
+     * 闲置黑框调侃词：用户填了自定义词就所有形象都用它，
+     * 没填（空白）才用各形象默认词。形象关不显示词。
+     */
+    fun mascotQuip(mascot: Int, customQuip: String): String {
+        val kind = clampMascot(mascot)
+        if (kind == MASCOT_OFF) return ""
+        if (customQuip.isNotBlank()) return customQuip
+        return when (kind) {
+            MASCOT_BOY -> "光头也挡不住我帅"
+            MASCOT_WALLER_B -> "趴一会儿，别吵我"
+            MASCOT_CAT -> "喵，消息我盯着"
+            MASCOT_PEACH -> "桃子熟了，甜得很"
+            else -> "这我，帅吧"
+        }
+    }
+
+    /**
      * 闲置形象此刻该不该显示：岛开着、选了形象、无当前/常驻
      * 内容、无预览、未被抑制（锁屏/横屏/全屏）、本轮未上滑
      * 收起，全部成立才显示。形象关时恒 false，闲时无窗，
