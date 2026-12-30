@@ -69,6 +69,9 @@ object IslandController {
     // 常驻形象（默认关）：闲时趴在小胶囊下沿偏右探头，内容来让位。
     private var mascotView: ImageView? = null
     private var mascotAnimator: ValueAnimator? = null
+    // 呼吸启动代次：启动推迟到窗口附着后，期间停动画/重画
+    // 递增作废迟到的启动，不让旧启动抢占新状态。
+    private var mascotAnimationGeneration = 0
     private var mascotBitmap: Bitmap? = null
     private var mascotBitmapKind: Int = IslandLogic.MASCOT_OFF
     // 自定义图缓存戳（文件修改时间+大小）：只按 kind 命中会让
@@ -3369,6 +3372,28 @@ object IslandController {
     }
 
     /**
+     * 调侃词变化：闲置形象正显示时只换黑框文字立刻上屏，
+     * 不整幅重画、不重启呼吸动画；没显示时不做事，下次
+     * renderIdleMascot 读新词。
+     */
+    fun onMascotQuipChanged(context: Context) {
+        handler.post {
+            try {
+                if (!idleMascotShowing) return@post
+                if (previewEvent != null || state.showing != null) {
+                    return@post
+                }
+                val ctx = appContext ?: context.applicationContext
+                titleView?.text = IslandLogic.mascotQuip(
+                    displayedMascotKind,
+                    IslandPrefs.customQuip(ctx),
+                )
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    /**
      * 闲置形象想不想显示（不含抑制判定）：岛开且有窗口权限、
      * 选了形象、无真实内容/预览、本轮未上滑收起。
      * 抑制（锁屏/横屏/全屏）在 renderIdleMascot 里判，
@@ -3384,8 +3409,9 @@ object IslandController {
             dismissedThisRound = mascotDismissedThisRound,
         )
 
-    /** 停形象呼吸动画并复位位移/缩放。 */
+    /** 停形象呼吸动画并复位位移/缩放，作废待附着启动。 */
     private fun stopMascotAnimation() {
+        mascotAnimationGeneration++
         mascotAnimator?.cancel()
         mascotAnimator = null
         mascotView?.translationY = 0f
@@ -3579,15 +3605,10 @@ object IslandController {
         iconView?.visibility = View.GONE
         // 黑框里写形象对应调侃词，闲时显示。
         titleView?.visibility = View.VISIBLE
-        titleView?.text = when (kind) {
-            IslandLogic.MASCOT_BOY -> "光头也挡不住我帅"
-            IslandLogic.MASCOT_WALLER_B -> "趴一会儿，别吵我"
-            IslandLogic.MASCOT_CAT -> "喵，消息我盯着"
-            IslandLogic.MASCOT_PEACH -> "桃子熟了，甜得很"
-            IslandLogic.MASCOT_CUSTOM ->
-                IslandPrefs.customQuip(ctx).ifBlank { "这我，帅吧" }
-            else -> ""
-        }
+        titleView?.text = IslandLogic.mascotQuip(
+            kind,
+            IslandPrefs.customQuip(ctx),
+        )
         titleView?.textSize = 13f * scale
         bodyView?.visibility = View.GONE
         waveView?.visibility = View.GONE
@@ -3641,42 +3662,83 @@ object IslandController {
                 animationsEnabled(),
             )
         ) {
-            // 轻微呼吸：向下探头浮动加缩放，开关关/省电/
-            // 系统动画关则静态，不空转。
+            // 呼吸启动推迟到窗口附着后：ensureWindow 刚
+            // addView 时 isAttachedToWindow 还可能为 false，
+            // 立刻 start 首帧回调命中未附着防护自停，恢复
+            // 只在系统动画关闭时触发，动画永久停（真机实证）。
+            // View.post 未附着时排队、附着后才执行；执行前
+            // 按代次与全部条件复核，期间停动画/重画/关开关
+            // /省电/系统动画关都不启动。
             val liftPx = dp(ctx, 6).toFloat()
-            val breathing = ValueAnimator.ofFloat(0f, 1f)
-            mascotAnimator = breathing
-            breathing.duration = 1600
-            breathing.repeatCount = ValueAnimator.INFINITE
-            breathing.repeatMode = ValueAnimator.REVERSE
-            breathing.interpolator =
-                android.view.animation.AccelerateDecelerateInterpolator()
-            breathing.addUpdateListener { anim ->
-                if (mascotAnimator !== breathing ||
-                    mascotView !== mascot
-                ) {
-                    anim.cancel()
-                    return@addUpdateListener
-                }
-                if (!mascot.isAttachedToWindow ||
-                    mascot.visibility != View.VISIBLE ||
-                    !idleMascotShowing ||
-                    !animationsEnabled()
-                ) {
-                    val animationsOff = !animationsEnabled()
-                    stopMascotAnimation()
-                    if (animationsOff && idleMascotShowing) {
-                        scheduleAnimationRecovery()
+            val generation = ++mascotAnimationGeneration
+            mascot.post {
+                try {
+                    if (generation != mascotAnimationGeneration) {
+                        return@post
                     }
-                    return@addUpdateListener
+                    if (mascotView !== mascot ||
+                        !mascot.isAttachedToWindow ||
+                        mascot.visibility != View.VISIBLE ||
+                        !idleMascotShowing ||
+                        mascotAnimator != null
+                    ) {
+                        return@post
+                    }
+                    if (!IslandLogic.shouldStartMascotAnimation(
+                            IslandPrefs.mascotAnimation(ctx),
+                            powerSaveMode(ctx),
+                            animationsEnabled(),
+                        )
+                    ) {
+                        if (IslandPrefs.mascotAnimation(ctx) &&
+                            !powerSaveMode(ctx) &&
+                            !animationsEnabled()
+                        ) {
+                            scheduleAnimationRecovery()
+                        }
+                        return@post
+                    }
+                    val breathing = ValueAnimator.ofFloat(0f, 1f)
+                    mascotAnimator = breathing
+                    breathing.duration = 1600
+                    breathing.repeatCount = ValueAnimator.INFINITE
+                    breathing.repeatMode = ValueAnimator.REVERSE
+                    breathing.interpolator =
+                        android.view.animation
+                            .AccelerateDecelerateInterpolator()
+                    breathing.addUpdateListener { anim ->
+                        if (mascotAnimator !== breathing ||
+                            mascotView !== mascot
+                        ) {
+                            anim.cancel()
+                            return@addUpdateListener
+                        }
+                        if (!mascot.isAttachedToWindow) {
+                            // 真摘窗由 detach 监听停动画；这里
+                            // 不自停，避免附着时序误杀后永不恢复。
+                            return@addUpdateListener
+                        }
+                        if (mascot.visibility != View.VISIBLE ||
+                            !idleMascotShowing ||
+                            !animationsEnabled()
+                        ) {
+                            val animationsOff = !animationsEnabled()
+                            stopMascotAnimation()
+                            if (animationsOff && idleMascotShowing) {
+                                scheduleAnimationRecovery()
+                            }
+                            return@addUpdateListener
+                        }
+                        val v = anim.animatedValue as Float
+                        mascot.translationY = liftPx * v
+                        val sc = 1f + 0.07f * v
+                        mascot.scaleX = sc
+                        mascot.scaleY = sc
+                    }
+                    breathing.start()
+                } catch (e: Exception) {
                 }
-                val v = anim.animatedValue as Float
-                mascot.translationY = liftPx * v
-                val sc = 1f + 0.07f * v
-                mascot.scaleX = sc
-                mascot.scaleY = sc
             }
-            breathing.start()
         } else if (IslandPrefs.mascotAnimation(ctx) &&
             !powerSaveMode(ctx) && !animationsEnabled()
         ) {
