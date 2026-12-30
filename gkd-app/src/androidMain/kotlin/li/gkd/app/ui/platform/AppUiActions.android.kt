@@ -496,19 +496,56 @@ actual fun pickIslandCustomMascot() {
                 ) {
                     sample *= 2
                 }
-                val bitmap = android.graphics.BitmapFactory
+                val decoded = android.graphics.BitmapFactory
                     .decodeByteArray(
                         bytes, 0, bytes.size,
                         android.graphics.BitmapFactory.Options().apply {
                             inSampleSize = sample
                         },
                     ) ?: return@runCatching false
+                // EXIF 方向：竖拍照片按方向摆正，不横躺。
+                val bitmap = runCatching {
+                    val exif = android.media.ExifInterface(
+                        java.io.ByteArrayInputStream(bytes),
+                    )
+                    val orientation = exif.getAttributeInt(
+                        android.media.ExifInterface.TAG_ORIENTATION,
+                        android.media.ExifInterface.ORIENTATION_NORMAL,
+                    )
+                    val matrix = android.graphics.Matrix()
+                    when (orientation) {
+                        android.media.ExifInterface.ORIENTATION_ROTATE_90 ->
+                            matrix.postRotate(90f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_180 ->
+                            matrix.postRotate(180f)
+                        android.media.ExifInterface.ORIENTATION_ROTATE_270 ->
+                            matrix.postRotate(270f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL ->
+                            matrix.postScale(-1f, 1f)
+                        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL ->
+                            matrix.postScale(1f, -1f)
+                        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
+                            matrix.postRotate(90f); matrix.postScale(-1f, 1f)
+                        }
+                        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
+                            matrix.postRotate(270f); matrix.postScale(-1f, 1f)
+                        }
+                        else -> return@runCatching decoded
+                    }
+                    val rotated = android.graphics.Bitmap.createBitmap(
+                        decoded, 0, 0, decoded.width, decoded.height,
+                        matrix, true,
+                    )
+                    if (rotated !== decoded) decoded.recycle()
+                    rotated
+                }.getOrDefault(decoded)
                 try {
                     val target = java.io.File(
                         app.filesDir, "island_mascot_custom.img",
                     )
-                    val temp = java.io.File(
-                        app.filesDir, "island_mascot_custom.tmp",
+                    // 并发选图各用各的临时文件，不共用 tmp 互相踩。
+                    val temp = java.io.File.createTempFile(
+                        "island_mascot_custom-", ".tmp", app.filesDir,
                     )
                     val written = temp.outputStream().use { out ->
                         bitmap.compress(
