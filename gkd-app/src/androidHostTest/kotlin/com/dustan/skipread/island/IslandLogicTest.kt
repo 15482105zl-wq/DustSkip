@@ -515,6 +515,15 @@ class IslandLogicTest {
         assertTrue(IslandLogic.isExpanded(event("a")))
         assertTrue(IslandLogic.isExpanded(event("call", IslandLogic.Kind.CALL)))
         assertFalse(IslandLogic.isExpanded(event("music:x", IslandLogic.Kind.MUSIC)))
+        // 左右加宽：加号放长、减号放窄，与档位并存，钳制不超屏不低于下限
+        assertEquals(320, IslandLogic.expandedWidthDp(440, 0, false, -20))
+        assertEquals(360, IslandLogic.expandedWidthDp(440, 0, false, 20))
+        assertTrue(IslandLogic.expandedWidthDp(360, 0, true, 80) +
+            IslandLogic.bubbleExtraDp(0, true) <= 360)
+        assertEquals(260, IslandLogic.residentWidthDp(400, 0, false, 20))
+        assertEquals(160, IslandLogic.expandedWidthDp(440, 0, false, -999))
+        assertEquals(80, IslandLogic.clampWidthAdjust(999))
+        assertEquals(-80, IslandLogic.clampWidthAdjust(-999))
     }
 
     @Test
