@@ -1,6 +1,8 @@
 package li.gkd.app.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,6 +63,8 @@ import li.gkd.app.ui.platform.observeIslandA11yOverlay
 import li.gkd.app.ui.platform.observeIslandA11yRunning
 import li.gkd.app.ui.platform.observeIslandChargingResident
 import li.gkd.app.ui.platform.observeIslandEnabled
+import li.gkd.app.ui.platform.observeIslandMascot
+import li.gkd.app.ui.platform.observeIslandMascotAnimation
 import li.gkd.app.ui.platform.observeIslandOffset
 import li.gkd.app.ui.platform.observeIslandSize
 import li.gkd.app.ui.platform.observeIslandWidthAdjust
@@ -69,11 +74,14 @@ import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.setIslandA11yOverlay
 import li.gkd.app.ui.platform.setIslandChargingResident
 import li.gkd.app.ui.platform.setIslandEnabled
+import li.gkd.app.ui.platform.setIslandMascot
+import li.gkd.app.ui.platform.setIslandMascotAnimation
 import li.gkd.app.ui.platform.setIslandOffset
 import li.gkd.app.ui.platform.setIslandSize
 import li.gkd.app.ui.platform.setIslandWidthAdjust
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.util.ToastUtils
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -94,6 +102,9 @@ fun IslandPage() {
     val overlayGranted = islandOverlayGranted()
     val a11yOverlay by observeIslandA11yOverlay().collectAsStateWithLifecycle()
     val a11yRunning by observeIslandA11yRunning().collectAsStateWithLifecycle()
+    val mascot by observeIslandMascot().collectAsStateWithLifecycle()
+    val mascotAnimation by observeIslandMascotAnimation()
+        .collectAsStateWithLifecycle()
     // 窗口可用：普通悬浮窗授权，或无障碍层开关开且无障碍在跑。
     val windowGranted = overlayGranted || (a11yOverlay && a11yRunning)
     val listenerEnabled = notificationListenerEnabled()
@@ -258,6 +269,125 @@ fun IslandPage() {
                             // 无障碍没开时打开开关：提示去开无障碍。
                             if (checked && !a11yRunning) openA11ySettings()
                         },
+                    )
+                    GkUnifiedDivider()
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.island_mascot_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(
+                                Res.string.island_mascot_subtitle,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // 关/小男孩/Waller B/小猫/桃子，默认关。
+                            val options = listOf(
+                                Triple(0, Res.string.island_mascot_off, null),
+                                Triple(
+                                    1, Res.string.island_mascot_boy,
+                                    Res.drawable.island_mascot_boy,
+                                ),
+                                Triple(
+                                    2, Res.string.island_mascot_waller_b,
+                                    Res.drawable.island_mascot_waller_b,
+                                ),
+                                Triple(
+                                    3, Res.string.island_mascot_cat,
+                                    Res.drawable.island_mascot_cat,
+                                ),
+                                Triple(
+                                    4, Res.string.island_mascot_peach,
+                                    Res.drawable.island_mascot_peach,
+                                ),
+                            )
+                            options.forEach { (value, label, drawable) ->
+                                val selected = mascot == value
+                                Column(
+                                    modifier = Modifier.weight(1f)
+                                        .background(
+                                            if (selected) {
+                                                MaterialTheme.colorScheme
+                                                    .primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme
+                                                    .surfaceVariant
+                                            },
+                                            RoundedCornerShape(16.dp),
+                                        )
+                                        .border(
+                                            width = if (selected) 2.dp else 0.dp,
+                                            color = MaterialTheme.colorScheme
+                                                .primary,
+                                            shape = RoundedCornerShape(16.dp),
+                                        )
+                                        .clickable { setIslandMascot(value) }
+                                        .padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Box(
+                                        modifier = Modifier.height(44.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (drawable != null) {
+                                            Image(
+                                                painter = painterResource(drawable),
+                                                contentDescription =
+                                                    stringResource(label),
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
+                                                    .padding(horizontal = 4.dp),
+                                            )
+                                        } else {
+                                            Text(
+                                                text = stringResource(label),
+                                                style = MaterialTheme
+                                                    .typography.bodyLarge,
+                                                color = MaterialTheme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(label),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme
+                                                .onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme
+                                                .onSurfaceVariant
+                                        },
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    GkUnifiedDivider()
+                    GkUnifiedSwitchRow(
+                        title = stringResource(
+                            Res.string.island_mascot_animation_title,
+                        ),
+                        subtitle = stringResource(
+                            Res.string.island_mascot_animation_subtitle,
+                        ),
+                        checked = mascotAnimation,
+                        onCheckedChange = { setIslandMascotAnimation(it) },
                     )
                     GkUnifiedDivider()
                     Column(
