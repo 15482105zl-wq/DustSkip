@@ -961,7 +961,7 @@ class IslandLogicTest {
         assertEquals(IslandLogic.MASCOT_OFF, IslandLogic.MASCOT_DEFAULT)
         assertTrue(IslandLogic.MASCOT_ANIMATION_DEFAULT)
         assertEquals(0, IslandLogic.clampMascot(-1))
-        assertEquals(4, IslandLogic.clampMascot(99))
+        assertEquals(5, IslandLogic.clampMascot(99))
         assertEquals(2, IslandLogic.clampMascot(IslandLogic.MASCOT_WALLER_B))
     }
 
