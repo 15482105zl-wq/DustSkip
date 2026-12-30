@@ -2,6 +2,7 @@ package li.gkd.app.network
 
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 
 object AppLinks {
     const val Home = "https://gkd.li"
@@ -62,11 +63,44 @@ object AppLinks {
     suspend fun latestApkDownloadUrl(repository: String): String? =
         runCatching {
             val repo = repository.removePrefix("https://github.com/")
-            val text = NetworkClients.client
-.get("https://api.github.com/repos/$repo/releases/latest").bodyAsText()
-            Regex(""""browser_download_url"\s*:\s*"([^"]+\.apk)"""")
-                .find(text)?.groupValues?.get(1)
+            val response = NetworkClients.client
+                .get("https://api.github.com/repos/$repo/releases/latest")
+            // 限流/无 Release 时明确失败，交调用方提示并回退
+            // 发布页，不把错误响应静默吞掉。
+            if (!response.status.isSuccess()) return@runCatching null
+            val text = response.bodyAsText()
+            val urls = Regex(
+                """"browser_download_url"\s*:\s*"([^"]+\.apk)"""",
+            ).findAll(text).map { it.groupValues[1] }.toList()
+            pickApkAsset(urls, repo.substringAfterLast('/'))
         }.getOrNull()
+
+    /**
+     * 一次 Release 可能挂多个 apk（分架构/debug/未签名），不能取
+     * 第一个：排除 debug/unsigned，优先文件名带仓库名、arm64
+     * 或无架构标记（通用包）的。
+     */
+    fun pickApkAsset(urls: List<String>, repoName: String): String? {
+        val candidates = urls.filter { url ->
+            val name = url.substringAfterLast('/').lowercase()
+            !name.contains("debug") && !name.contains("unsigned")
+        }
+        if (candidates.isEmpty()) return null
+        fun score(url: String): Int {
+            val name = url.substringAfterLast('/').lowercase()
+            var value = 0
+            if (name.contains(repoName.lowercase())) value += 4
+            when {
+                name.contains("arm64") || name.contains("aarch64") ->
+                    value += 3
+                name.contains("universal") -> value += 2
+                !name.contains("x86") && !name.contains("armeabi") &&
+                    !name.contains("arm-v7") -> value += 1
+            }
+            return value
+        }
+        return candidates.maxByOrNull(::score)
+    }
 
     fun revision(commitId: String, tagName: String?) =
         "$Repository/" + if (tagName != null) "tree/$tagName" else "commit/$commitId"
