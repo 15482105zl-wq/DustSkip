@@ -76,6 +76,9 @@ object IslandController {
     // 闲置形象正显示：render 据此先清闲置布局再画真实内容。
     // render 据此先清闲置布局再画真实内容。
     private var idleMascotShowing = false
+    // Waller B 完整趴胶囊上方时窗口向上预留的高度（px）：
+    // positionWindow 据此把窗口上移，胶囊屏幕位置不变。
+    private var idleTopReservePx = 0
     private var params: WindowManager.LayoutParams? = null
     private var appContext: Context? = null
     private var dismissRunnable: Runnable? = null
@@ -1341,14 +1344,17 @@ object IslandController {
         }
         musicSessionToken = controller.sessionToken
         musicSessionActivity = controller.sessionActivity
-        mascotDismissedThisRound = false
+        // 音乐刷新不恢复上滑收起的形象：同歌刷新/专辑图迟到
+        // 都走 UNCHANGED，只有真新歌上岛/入队才恢复。
         val beforeQueued = state.queuedCount
         when (state.offer(event, now())) {
             IslandLogic.OfferResult.IMMEDIATE -> {
+                mascotDismissedThisRound = false
                 if (albumChanged || newAlbum == null) albumBitmap = newAlbum
                 if (previewEvent == null) render(context, expanded = false)
             }
             IslandLogic.OfferResult.QUEUED -> {
+                mascotDismissedThisRound = false
                 // 通知盖着音乐时只更新底态与专辑图，不抢画面。
                 if (albumChanged) albumBitmap = newAlbum
                 if (state.queuedCount != beforeQueued) renderBubble(resize = true)
@@ -1669,6 +1675,20 @@ object IslandController {
                             }
                             checkPermissionAtEntry(c)
                             when (intent.action) {
+                                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                                    val save = try {
+                                        (c.getSystemService(
+                                            Context.POWER_SERVICE,
+                                        ) as PowerManager).isPowerSaveMode
+                                    } catch (e: Exception) {
+                                        false
+                                    }
+                                    if (save) {
+                                        stopMascotAnimation()
+                                    } else if (idleMascotShowing) {
+                                        renderIdleMascot(c)
+                                    }
+                                }
                                 Intent.ACTION_SCREEN_OFF -> {
                                     // 息屏先对账清到期条与无电充电条，
                                     // 再藏画面；未到期计时照常推进。
@@ -1724,6 +1744,9 @@ object IslandController {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+                // 省电模式开关感知：开省电立刻停形象呼吸，
+                // 关省电闲置形象恢复动画，不等下次重画。
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             }
             ctx.registerReceiver(receiver, filter)
             screenReceiver = receiver
@@ -3033,7 +3056,8 @@ object IslandController {
             0,
             min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2),
         )
-        lp.y = dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context))
+        lp.y = dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context)) -
+            if (idleMascotShowing) idleTopReservePx else 0
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
@@ -3151,6 +3175,8 @@ object IslandController {
     private fun clearIdleMascotLayout() {
         stopMascotAnimation()
         idleMascotShowing = false
+        idleTopReservePx = 0
+        root?.setPadding(0, 0, 0, 0)
         mascotView?.visibility = View.GONE
         val island = islandView ?: return
         val lp = island.layoutParams as? FrameLayout.LayoutParams
@@ -3242,14 +3268,27 @@ object IslandController {
         val scale = IslandLogic.sizeScale(IslandPrefs.sizeLevel(ctx))
         islandScale = scale
         fun sdp(value: Int): Int = (dp(ctx, value) * scale).toInt()
-        val mascotHeight = sdp(
-            if (kind == IslandLogic.MASCOT_WALLER_B) 40 else 44,
-        )
+        val wallerB = kind == IslandLogic.MASCOT_WALLER_B
+        // Waller B 放大突出、完整趴在胶囊上方（头在左避开
+        // 正中摄像头，下半身不被胶囊切掉）；其余形象趴下沿。
+        val mascotHeight = sdp(if (wallerB) 52 else 44)
         val mascotWidth = (mascotHeight * bitmap.width / bitmap.height)
-            .coerceAtMost(sdp(124))
+            .coerceAtMost(sdp(if (wallerB) 140 else 124))
         val screenWidth = ctx.resources.displayMetrics.widthPixels
-        val islandWidth = max(sdp(132), mascotWidth + sdp(56))
-            .coerceAtMost(screenWidth - dp(ctx, 24))
+        val islandWidth = max(
+            sdp(if (wallerB) 176 else 132),
+            mascotWidth + sdp(if (wallerB) 64 else 56),
+        ).coerceAtMost(screenWidth - dp(ctx, 24))
+        // 胶囊上方预留：形象底贴胶囊底，露出胶囊上方的部分
+        // 靠窗口上移容纳，胶囊屏幕位置不变。
+        val topReserve = if (wallerB) {
+            max(0, mascotHeight - sdp(30))
+        } else {
+            0
+        }
+        idleTopReservePx = topReserve
+        // 底部预留呼吸位移+缩放，动画不裁切形象底部。
+        root?.setPadding(0, 0, 0, sdp(7))
         val island = islandView ?: return
         iconView?.visibility = View.GONE
         titleView?.visibility = View.GONE
@@ -3264,18 +3303,28 @@ object IslandController {
             islandWidth,
             sdp(34),
             Gravity.TOP or Gravity.START,
-)
+        ).apply { topMargin = topReserve }
         val mascot = mascotView ?: return
         mascot.setImageBitmap(bitmap)
         mascot.layoutParams = FrameLayout.LayoutParams(
             mascotWidth,
             mascotHeight,
-            Gravity.TOP or Gravity.END,
+            if (wallerB) {
+                Gravity.TOP or Gravity.START
+            } else {
+                Gravity.TOP or Gravity.END
+            },
         ).apply {
-            // 形象趴胶囊下沿偏右探头：上截与胶囊下沿重叠，
-            // 主体在胶囊下方，避开正中上方摄像头。
-            topMargin = sdp(34) - sdp(12)
-            rightMargin = sdp(18)
+            if (wallerB) {
+                // 完整趴胶囊上方偏左：头在左远离摄像头，
+                // 身体完整显示不被胶囊切，下沿与胶囊重叠。
+                topMargin = topReserve + sdp(34) - mascotHeight + sdp(4)
+                leftMargin = sdp(10)
+            } else {
+                // 其余形象趴胶囊下沿偏右探头，避开摄像头。
+                topMargin = sdp(34) - sdp(12)
+                rightMargin = sdp(18)
+            }
         }
         mascot.visibility = View.VISIBLE
         idleMascotShowing = true
