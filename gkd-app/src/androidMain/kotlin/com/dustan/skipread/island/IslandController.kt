@@ -35,6 +35,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.dustan.skipread.speak.SpeakEngine
+import li.gkd.app.service.A11yService
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -92,6 +93,8 @@ object IslandController {
     private var previewDismissRunnable: Runnable? = null
     // 悬浮窗权限被撤销标记：撤销期间清状态，恢复后对账充电/媒体。
     private var permissionRevoked = false
+    /** 当前窗口层级类型，切无障碍/普通悬浮窗时据此重建窗口。 */
+    private var currentWindowType: Int? = null
     private var queuePruneRunnable: Runnable? = null
     // 上次渲染签名：内容没变不整岛重画，只调宽度/小泡，防闪烁。
     private var lastRenderSignature: String? = null
@@ -139,7 +142,7 @@ object IslandController {
         handler.post {
             try {
                 if (!IslandPrefs.enabled(context)) return@post
-                if (Settings.canDrawOverlays(context)) {
+                if (hasWindowPermission(context)) {
                     val wasRevoked = permissionRevoked
                     permissionRevoked = false
                     ensureReceivers(context)
@@ -159,7 +162,7 @@ object IslandController {
     /** 入口权限检查：撤销清状态，恢复排对账（排在后续 offer 之前）。 */
     fun checkPermissionAtEntry(context: Context) {
         if (!IslandPrefs.enabled(context)) return
-        if (!Settings.canDrawOverlays(context)) {
+        if (!hasWindowPermission(context)) {
             if (!permissionRevoked) {
                 handler.post {
                     try {
@@ -350,8 +353,48 @@ object IslandController {
         }
     }
 
+    /** 是否走无障碍层：开关开且无障碍服务正在运行。 */
+    private fun useA11yLayer(context: Context): Boolean =
+        IslandPrefs.a11yOverlay(context) && A11yService.instance != null
+
+    /** 窗口权限：普通悬浮窗授权，或无障碍层可用，二者有一即可。 */
+    private fun hasWindowPermission(context: Context): Boolean =
+        Settings.canDrawOverlays(context) || useA11yLayer(context)
+
     fun canShow(context: Context): Boolean =
-        IslandPrefs.enabled(context) && Settings.canDrawOverlays(context)
+        IslandPrefs.enabled(context) && hasWindowPermission(context)
+
+    /** 无障碍悬浮窗开关变化：拆旧窗口按新层级重建，正显示的接着显示。 */
+    fun onA11yOverlayChanged(context: Context) {
+        handler.post {
+            try {
+                val preview = previewEvent
+                destroyWindow()
+                if (!IslandPrefs.enabled(context)) return@post
+                ensureReceivers(context)
+                if (canShow(context)) {
+                    permissionRevoked = false
+                    when {
+                        preview != null -> {
+                            previewEvent = preview
+                            render(context, expanded = true, eventOverride = preview)
+                            val r = Runnable { endPreview(context) }
+                            previewDismissRunnable = r
+                            handler.postDelayed(r, IslandLogic.SHOW_MS)
+                        }
+                        state.showing != null -> {
+                            render(context, expanded = expandedOf(state.showing))
+                            state.current?.let { scheduleDismiss(context, it) }
+                        }
+                        else -> reconcileResidents(context)
+                    }
+                } else {
+                    checkPermissionAtEntry(context)
+                }
+            } catch (e: Exception) {
+            }
+        }
+    }
 
     /**
      * SpeakService 转发：标题/正文/应用名/willSpeak 都由朗读那份
@@ -650,7 +693,7 @@ object IslandController {
      * 开关关着也能试位置（需悬浮窗权限），试完销毁窗口。
      */
     fun preview(context: Context, title: String, body: String): Boolean {
-        if (!Settings.canDrawOverlays(context)) return false
+        if (!hasWindowPermission(context)) return false
         // 授权刚恢复先对账，常驻该显示的先显示，试弹不假成功。
         if (permissionRevoked && IslandPrefs.enabled(context)) {
             try {
@@ -765,7 +808,7 @@ object IslandController {
                     unregisterReceivers()
                     unregisterMediaCallback()
                     destroyWindow()
-                } else if (!Settings.canDrawOverlays(context)) {
+                } else if (!hasWindowPermission(context)) {
                     // 开了但没悬浮窗权限：接收器先注册记充电状态，
                     // 授权恢复时对账立即生效。
                     ensureReceivers(context)
@@ -1179,14 +1222,25 @@ object IslandController {
     }
 
     private fun ensureWindow(context: Context): Boolean {
+        val desiredType = if (useA11yLayer(context)) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
         val existing = root
         if (existing != null) {
-            if (existing.isAttachedToWindow) return true
+            if (existing.isAttachedToWindow &&
+                currentWindowType == desiredType
+            ) return true
+            if (existing.isAttachedToWindow) destroyWindow()
             // 窗口已被系统摘掉（权限撤销等）：清引用重建，
             // 不拿脱离窗口的旧 View 假装还在显示。
             clearWindowRefs()
         }
-        if (!Settings.canDrawOverlays(context)) {
+        if (!hasWindowPermission(context)) {
             if (IslandPrefs.enabled(context)) {
                 handler.post {
                     try {
@@ -1197,8 +1251,14 @@ object IslandController {
             }
             return false
         }
-        val ctx = context.applicationContext
-        appContext = ctx
+        // 无障碍层窗口必须用无障碍服务作上下文添加，否则系统拒收；
+        // 普通悬浮窗用应用上下文。
+        val ctx: Context = if (useA11yLayer(context)) {
+            A11yService.instance ?: context.applicationContext
+        } else {
+            context.applicationContext
+        }
+        appContext = context.applicationContext
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
@@ -1384,12 +1444,7 @@ object IslandController {
             }
         }
 
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val type = desiredType
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1409,7 +1464,22 @@ object IslandController {
             }
         }
         return try {
-            wm.addView(frame, lp)
+            try {
+                wm.addView(frame, lp)
+            } catch (e: Exception) {
+                // 无障碍层添加失败且普通悬浮窗可用：退回普通层，不让岛消失。
+                if (type != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY ||
+                    !Settings.canDrawOverlays(context)
+                ) throw e
+                lp.type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WindowManager.LayoutParams.TYPE_PHONE
+                }
+                wm.addView(frame, lp)
+            }
+            currentWindowType = lp.type
             root = frame
             islandView = island
             bubbleView = bubble
@@ -1744,6 +1814,7 @@ object IslandController {
         muteView = null
         params = null
         lastRenderSignature = null
+        currentWindowType = null
     }
 
     private fun destroyWindow() {
