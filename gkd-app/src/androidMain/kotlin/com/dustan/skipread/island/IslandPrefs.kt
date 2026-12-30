@@ -87,6 +87,28 @@ object IslandPrefs {
         prefs(context).edit().putBoolean("a11yOverlay", enabled).apply()
     }
 
+    /** 常驻形象：0 关（默认）/ 1 小男孩 / 2 Waller B / 3 小猫 / 4 桃子。 */
+    fun mascot(context: Context): Int =
+        IslandLogic.clampMascot(
+            prefs(context).getInt("mascot", IslandLogic.MASCOT_DEFAULT),
+        )
+
+    fun setMascot(context: Context, mascot: Int) {
+        prefs(context).edit()
+            .putInt("mascot", IslandLogic.clampMascot(mascot))
+            .apply()
+    }
+
+    /** 形象动画（默认开）：轻微呼吸缩放加上下浮动，关了静止。 */
+    fun mascotAnimation(context: Context): Boolean =
+        prefs(context).getBoolean(
+            "mascotAnimation", IslandLogic.MASCOT_ANIMATION_DEFAULT,
+        )
+
+    fun setMascotAnimation(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("mascotAnimation", enabled).apply()
+    }
+
     fun setWidthAdjustDp(context: Context, adjustDp: Int) {
         prefs(context).edit()
             .putInt("widthAdjust", IslandLogic.clampWidthAdjust(adjustDp))
