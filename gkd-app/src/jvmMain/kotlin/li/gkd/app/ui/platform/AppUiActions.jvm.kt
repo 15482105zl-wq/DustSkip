@@ -118,3 +118,6 @@ actual fun observeIslandSize(): StateFlow<Int> = MutableStateFlow(0)
 actual fun setIslandSize(level: Int) {}
 actual fun observeIslandWidthAdjust(): StateFlow<Int> = MutableStateFlow(0)
 actual fun setIslandWidthAdjust(adjustDp: Int) {}
+actual fun observeIslandA11yOverlay(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun setIslandA11yOverlay(enabled: Boolean) {}
+actual fun observeIslandA11yRunning(): StateFlow<Boolean> = MutableStateFlow(false)
