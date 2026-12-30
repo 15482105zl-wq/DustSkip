@@ -4,6 +4,10 @@ object AppLinks {
     const val Home = "https://gkd.li"
     const val OfficialSite = "https://dustan.lovable.app"
     const val Repository = "https://github.com/15482105zl-wq/DustSkip"
+    // 我们的开源应用（设置页弹窗）：下载走各仓库 Releases。
+    const val DustOraRepository = "https://github.com/15482105zl-wq/DustOra"
+    const val DustGoRepository = "https://github.com/15482105zl-wq/DustGo"
+    const val DustSpeakRepository = "https://github.com/15482105zl-wq/DustSpeak"
     const val Issues = "https://github.com/15482105zl-wq/DustSkip/issues"
     const val Github = "https://github.com"
     const val PrivilegeRepository = "$Github/priv-kit/priv-kit"
