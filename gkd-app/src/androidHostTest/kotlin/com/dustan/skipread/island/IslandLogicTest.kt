@@ -371,8 +371,8 @@ class IslandLogicTest {
             IslandLogic.OfferResult.DROPPED,
             s.offer(event("a", at = 3000), 3000),
         )
-        // 过了已见 TTL 再来算新消息
-        assertTrue(immediate(s.offer(event("a", at = 62001), 62001)))
+        // 已见滑动续期：3000 那次抑制续到 63000，过了才算新消息
+        assertTrue(immediate(s.offer(event("a", at = 63001), 63001)))
         // 通知被划掉后同 key repost 同样去重
         val s2 = IslandLogic.State()
         s2.offer(event("x", at = 1000), 1000)
