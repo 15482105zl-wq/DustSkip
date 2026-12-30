@@ -68,10 +68,7 @@ import li.gkd.app.ui.platform.observeIslandCustomQuip
 import li.gkd.app.ui.platform.observeIslandMascot
 import li.gkd.app.ui.platform.pickIslandCustomMascot
 import li.gkd.app.ui.platform.setIslandCustomQuip
-import li.gkd.app.ui.platform.observeIslandCustomQuip
-import li.gkd.app.ui.platform.observeIslandMascot
-import li.gkd.app.ui.platform.pickIslandCustomMascot
-import li.gkd.app.ui.platform.setIslandCustomQuipAnimation
+import li.gkd.app.ui.platform.observeIslandMascotAnimation
 import li.gkd.app.ui.platform.observeIslandOffset
 import li.gkd.app.ui.platform.observeIslandSize
 import li.gkd.app.ui.platform.observeIslandWidthAdjust
