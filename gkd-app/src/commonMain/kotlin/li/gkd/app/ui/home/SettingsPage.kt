@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import li.gkd.app.META
 import li.gkd.app.ui.component.glassDividerColor
 import li.gkd.app.ui.component.glassSurface
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -280,6 +282,7 @@ private data class OpenSourceApp(
  */
 @Composable
 private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
     val apps = listOf(
         OpenSourceApp(
             name = "DustOra",
@@ -327,9 +330,17 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                         Row {
                             TextButton(
                                 onClick = {
-                                    SystemActionFeedback.openExternal(
-                                        app.repository + "/releases",
-                                    )
+                                    // 下载直连最新安装包，不跳发布页。
+                                    scope.launch {
+                                        val url = AppLinks
+                                            .latestApkDownloadUrl(
+                                                app.repository,
+                                            )
+                                        if (url != null) {
+                                            SystemActionFeedback
+                                                .openExternal(url)
+                                        }
+                                    }
                                 },
                             ) {
                                 Text(
