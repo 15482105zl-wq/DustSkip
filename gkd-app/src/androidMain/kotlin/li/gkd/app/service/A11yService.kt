@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.dustan.skipread.island.IslandController
 import com.google.android.accessibility.selecttospeak.SelectToSpeakService
 import com.google.android.accessibility.selecttospeak.SelectToSpeakServicePrivileged
 import kotlin.coroutines.resume
@@ -155,6 +156,12 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
             if (ownsState) {
                 instanceFlow.value = null
                 isRunning.value = false
+                // 通知岛无障碍层没了：instance 已清，岛切回普通
+                // 悬浮窗或收起。已被新实例接替（ownsState 为假）
+                // 时不通知，免得把新实例的无障碍层误报成断开。
+                runCatching {
+                    IslandController.onAccessibilityChanged(this, false)
+                }
             }
             CompanionServiceController.update()
             KeepAliveOverlayCoordinator.releaseAccessibilityAfterHandoff(
@@ -242,6 +249,9 @@ abstract class A11yService : AccessibilityService(), AndroidAutomationSession {
         connected = true
         instanceFlow.value = this
         isRunning.value = true
+        // 通知岛无障碍层可用了：instance 已就位，岛可切到
+        // 无障碍层显示/对账常驻。隔离失败，不拖无障碍本身。
+        runCatching { IslandController.onAccessibilityChanged(this, true) }
         updateEnableAutomator(true)
         // 成功连上并稳定存活 60 秒，清掉被系统关闭状态。
         scope.launch {
