@@ -32,14 +32,28 @@ object IslandLogic {
     /** 普通条显示时长；来电不设自灭计时，靠通知移除/挂断收。 */
     const val SHOW_MS = 4500L
 
-    /** 排队上限（不含当前条）：超了丢最旧的普通条，来电不被普通条挤掉。 */
+    /**
+     * 排队上限（不含当前条）：普通条进满队丢最旧普通条；
+     * 来电抢占满队时被抢当前条回队保住，淘汰最旧排队条
+     * （非回队条）；队列全是来电时新来电丢最旧来电。
+     */
     const val MAX_QUEUE = 5
 
-    /** 排队超过这个时长还没轮到就丢，不弹旧消息。 */
+    /** 普通条排队超过这个时长还没轮到就丢，不弹旧消息；来电豁免。 */
     const val QUEUE_TTL_MS = 30_000L
 
-    /** 同 key 消失/被收起后短时间内 repost 不重复弹。 */
+    /**
+     * 同 key 同内容消失/被收起后短时间内 repost 不重复弹；
+     * 内容变了放行。活跃种子化的已见不过期，靠移除/对账清。
+     */
     const val SEEN_TTL_MS = 60_000L
+
+    /**
+     * 手动收起来电的抑制时长：每次同 key 来电更新都续期（滑动），
+     * 通话中不重弹；移除事件漏了时，更新停了满这个时长自动解除，
+     * 不挡下一通同 key 来电。挂断移除仍立即清。
+     */
+    const val CALL_SUPPRESS_TTL_MS = 300_000L
 
     /** 同 key 高频更新续命上限：重置计时次数与总显示时长双封顶，防饿死排队条。 */
     const val MAX_RENEWALS = 3
@@ -115,6 +129,22 @@ object IslandLogic {
     /** 左右加宽微调范围（dp）：点加号两边放长、减号两边放窄，与大小档位并存。 */
     fun clampWidthAdjust(adjustDp: Int): Int = adjustDp.coerceIn(-80, 80)
 
+    /**
+     * 宽度钳制：上限 = 屏宽 - 边距 - 小泡位，下限取
+     * min(下限, 上限)，极窄屏下限不覆盖上限，
+     * 岛先缩到 0 也不裁小泡（屏宽够放小泡时岛+小泡不超屏）。
+     */
+    private fun clampedWidthDp(
+        desired: Int,
+        screenWidthDp: Int,
+        margin: Int,
+        bubbleDp: Int,
+        floorDp: Int,
+    ): Int {
+        val cap = (screenWidthDp - margin - bubbleDp).coerceAtLeast(0)
+        return min(desired, cap).coerceAtLeast(min(floorDp, cap))
+    }
+
     fun expandedWidthDp(
         screenWidthDp: Int,
         level: Int,
@@ -127,8 +157,9 @@ object IslandLogic {
             2 -> 8
             else -> 24
         }
-        return min(desired, screenWidthDp - margin - bubbleExtraDp(level, hasBubble))
-            .coerceAtLeast(160)
+        return clampedWidthDp(
+            desired, screenWidthDp, margin, bubbleExtraDp(level, hasBubble), 160,
+        )
     }
 
     /** 常住（听歌/充电，含充电弹一下）宽（dp），口径与展开一致。 */
@@ -144,8 +175,9 @@ object IslandLogic {
             2 -> 48
             else -> 80
         }
-        return min(desired, screenWidthDp - margin - bubbleExtraDp(level, hasBubble))
-            .coerceAtLeast(140)
+        return clampedWidthDp(
+            desired, screenWidthDp, margin, bubbleExtraDp(level, hasBubble), 140,
+        )
     }
 
     /** 展开态判定：来电/通知展开；充电弹一下与常住同宽，不展开。 */
@@ -271,10 +303,12 @@ object IslandLogic {
         private val queue = mutableListOf<Queued>()
         // 手动上滑收起的常驻本轮不再冒：听歌等下一首/暂停再播，充电等拔电再插。
         private val suppressedResidents = mutableSetOf<String>()
-        // 手动收起的来电本通不再冒，通知移除（挂断）才清，防 ongoing 更新重弹。
-        private val suppressedCallKeys = mutableSetOf<String>()
-        // 已见去重：普通通知消失/被收起后短时 repost 不重复弹。
-        private val seenAt = mutableMapOf<String, Long>()
+        // 手动收起的来电本通不再冒：挂断移除立即清，另带滑动 TTL 兜底。
+        private val suppressedCallAt = mutableMapOf<String, Long>()
+        // 已见去重：存内容指纹（事件快照），同 key 同内容才抑制，内容变放行；
+        // activeSeeded 是恢复时种子化的仍活跃条，不过期，移除/对账时清。
+        private class Seen(val event: Event, val at: Long, val activeSeeded: Boolean)
+        private val seen = mutableMapOf<String, Seen>()
         private var nextSeq = 0L
         private var currentSeq = 0L
         private var currentStartedAt = 0L
@@ -291,6 +325,33 @@ object IslandLogic {
             current?.key == key || queue.any { it.event.key == key }
 
         fun queuedKeys(): List<String> = queue.map { it.event.key }
+
+        /**
+         * 恢复/重连时种子化仍活跃的普通通知为已见：同 key 同内容
+         * repost 不弹、内容变了放行，且不过期（活跃期间一直有效）。
+         * 控制器在通知移除时调 clearSeenActive(key) 清，或靠
+         * removeByKey / retainKeys 对账清。来电/常驻/充电弹一下不种子化。
+         */
+        fun seedSeenActive(events: Iterable<Event>) {
+            for (event in events) {
+                if (event.kind == Kind.NOTIFICATION &&
+                    event.key != "charging-transient"
+                ) {
+                    seen[event.key] = Seen(event, event.at, activeSeeded = true)
+                }
+            }
+        }
+
+        /**
+         * 清掉一条活跃种子化已见（通知移除时调），返回有没有清掉。
+         * 只清种子化的，不动消失/收起后记的普通已见去重。
+         */
+        fun clearSeenActive(key: String): Boolean {
+            val entry = seen[key] ?: return false
+            if (!entry.activeSeeded) return false
+            seen.remove(key)
+            return true
+        }
 
         /** 当前条还剩多久自灭；来电/无当前条返回 null（不设计时）。 */
         fun dismissDelayMs(now: Long): Long? {
@@ -312,24 +373,35 @@ object IslandLogic {
             currentDeadlineAt = now + SHOW_MS
         }
 
-        /** 下一条排队条的过期时刻，调用方据此排清理计时。 */
+        /** 下一条排队普通条的过期时刻，调用方据此排清理计时；来电豁免 TTL。 */
         fun nextQueueExpiryAt(): Long? =
-            queue.filter { it.enqueuedAt > 0L }
+            queue.filter { it.event.kind != Kind.CALL && it.enqueuedAt > 0L }
                 .minOfOrNull { it.enqueuedAt + QUEUE_TTL_MS }
 
-        /** 丢掉排队超 TTL 的条，返回有没有变化。 */
+        /** 丢掉排队超 TTL 的普通条（来电豁免），返回有没有变化。 */
         fun pruneQueue(now: Long): Boolean {
             if (now <= 0L) return false
             val before = queue.size
             queue.removeAll {
-                it.enqueuedAt > 0L && now - it.enqueuedAt >= QUEUE_TTL_MS
+                it.event.kind != Kind.CALL &&
+                    it.enqueuedAt > 0L && now - it.enqueuedAt >= QUEUE_TTL_MS
             }
             return queue.size != before
         }
 
         private fun pruneSeen(now: Long) {
             if (now <= 0L) return
-            seenAt.entries.removeAll { now - it.value >= SEEN_TTL_MS }
+            // 活跃种子化已见不过期，只清普通已见。
+            seen.entries.removeAll {
+                !it.value.activeSeeded && now - it.value.at >= SEEN_TTL_MS
+            }
+        }
+
+        private fun pruneSuppressedCalls(now: Long) {
+            if (now <= 0L) return
+            suppressedCallAt.entries.removeAll {
+                now - it.value >= CALL_SUPPRESS_TTL_MS
+            }
         }
 
         private fun setCurrent(event: Event, now: Long, seq: Long) {
@@ -353,22 +425,31 @@ object IslandLogic {
             if (idx < 0) queue.add(item) else queue.add(idx, item)
         }
 
-        /** 队列超上限丢最旧普通条；全是来电才丢最旧来电。 */
-        private fun enforceCap() {
+        /**
+         * 队列超上限淘汰：抢占回队时传 protectedSeq，被抢当前条保住，
+         * 淘汰最旧排队条（非回队条，哪怕它是最旧来电）；
+         * 否则丢最旧普通条，全是来电才丢最旧来电
+         * （新来电进全来电满队即丢最旧来电，新条序号最大不会自淘汰）。
+         */
+        private fun enforceCap(protectedSeq: Long? = null) {
             while (queue.size > MAX_QUEUE) {
-                val ordinary = queue
-                    .filter { it.event.kind == Kind.NOTIFICATION }
-                    .minByOrNull { it.seq }
-                val victim = ordinary ?: queue.minByOrNull { it.seq } ?: return
+                val victim = if (protectedSeq != null) {
+                    queue.filter { it.seq != protectedSeq }.minByOrNull { it.seq }
+                } else {
+                    queue.filter { it.event.kind == Kind.NOTIFICATION }
+                        .minByOrNull { it.seq }
+                        ?: queue.minByOrNull { it.seq }
+                } ?: return
                 queue.remove(victim)
             }
         }
 
         private fun markDismissed(event: Event, now: Long) {
             when {
-                event.kind == Kind.CALL -> suppressedCallKeys.add(event.key)
+                event.kind == Kind.CALL -> suppressedCallAt[event.key] = now
                 event.kind == Kind.NOTIFICATION &&
-                    event.key != "charging-transient" -> seenAt[event.key] = now
+                    event.key != "charging-transient" ->
+                    seen[event.key] = Seen(event, now, activeSeeded = false)
                 else -> Unit
             }
         }
@@ -390,14 +471,17 @@ object IslandLogic {
          * dismissDelayMs 设计时，来电不计时），QUEUED 排队
          * （只更新小泡，绝不设计时，顶上来时才计时），
          * UNCHANGED 同 key 同内容或被手动抑制，不重画不重置计时，
-         * DROPPED 已见去重/手动收起来电/队列满是来电，不弹。
-         * 同 key 内容变了替换原条，不重复排队；来电同 key 已在
-         * 显示/排队时一律 UNCHANGED，通话计时文字变化不重弹。
+         * DROPPED 已见同内容去重/手动收起来电/普通条进全来电满队，不弹。
+         * 同 key 内容变了替换原条，不重复排队；同 key 普通→来电升级
+         * 按来电处理（当前条清 deadline，排队条抢占当前普通条）；
+         * 来电同 key 已在显示/排队时一律 UNCHANGED，通话计时不重弹。
+         * 已见去重比内容指纹：同 key 内容变了放行，同内容 60 秒内抑制。
          * 同 key 更新续命有次数与总时长封顶，封顶后只换内容不延时。
          */
         fun offer(event: Event, now: Long = event.at): OfferResult {
             pruneQueue(now)
             pruneSeen(now)
+            pruneSuppressedCalls(now)
             if (event.kind == Kind.MUSIC) {
                 if (event.key in suppressedResidents) return OfferResult.UNCHANGED
                 val old = music
@@ -416,11 +500,21 @@ object IslandLogic {
                     OfferResult.QUEUED
                 }
             }
-            if (event.kind == Kind.CALL && event.key in suppressedCallKeys) {
+            if (event.kind == Kind.CALL && event.key in suppressedCallAt) {
+                // 滑动续期：通话更新一直来就不解除，停了才按 TTL 过期。
+                if (now > 0L) suppressedCallAt[event.key] = now
                 return OfferResult.DROPPED
             }
             val cur = current
             if (cur != null && cur.key == event.key) {
+                if (cur.kind != Kind.CALL && event.kind == Kind.CALL) {
+                    // 同 key 普通→来电升级：替换并清 deadline，按来电处理。
+                    current = event
+                    currentStartedAt = now
+                    currentRenewals = 0
+                    currentDeadlineAt = null
+                    return OfferResult.IMMEDIATE
+                }
                 if (event.kind == Kind.CALL || sameContent(cur, event)) {
                     return OfferResult.UNCHANGED
                 }
@@ -444,36 +538,71 @@ object IslandLogic {
             val queuedIdx = queue.indexOfFirst { it.event.key == event.key }
             if (queuedIdx >= 0) {
                 val old = queue[queuedIdx]
+                if (old.event.kind != Kind.CALL && event.kind == Kind.CALL) {
+                    // 排队条普通→来电升级：按来电处理，抢占当前普通条
+                    // （被抢条回队保住）；当前已是来电则排到普通条前面，
+                    // 且此后豁免排队 TTL。序号不变，同级先后不乱。
+                    queue.removeAt(queuedIdx)
+                    val curNow = current
+                    if (curNow == null) {
+                        setCurrent(event, now, old.seq)
+                        return OfferResult.IMMEDIATE
+                    }
+                    if (priority(event.kind) > priority(curNow.kind)) {
+                        val protectedSeq = currentSeq
+                        insertQueued(curNow, now, protectedSeq)
+                        setCurrent(event, now, old.seq)
+                        enforceCap(protectedSeq)
+                        return OfferResult.IMMEDIATE
+                    }
+                    insertQueued(event, old.enqueuedAt, old.seq)
+                    return OfferResult.QUEUED
+                }
                 if (event.kind == Kind.CALL || sameContent(old.event, event)) {
                     return OfferResult.UNCHANGED
+                }
+                if (old.event.kind != event.kind) {
+                    // 类型变了（来电→普通）按新优先级重排，TTL 起点不变。
+                    queue.removeAt(queuedIdx)
+                    insertQueued(event, old.enqueuedAt, old.seq)
+                    return OfferResult.QUEUED
                 }
                 // 换内容不续排队 TTL、不改先后，防高频更新饿死别人。
                 queue[queuedIdx] = Queued(event, old.enqueuedAt, old.seq)
                 return OfferResult.QUEUED
             }
             if (event.kind == Kind.NOTIFICATION &&
-                event.key != "charging-transient" &&
-                event.key in seenAt
+                event.key != "charging-transient"
             ) {
-                return OfferResult.DROPPED
+                val seenEntry = seen[event.key]
+                // 比内容指纹：同内容才抑制，内容变了放行。
+                // 放行时不先清已见，显示后消失/移除会覆盖成新指纹；
+                // 若这次因满队被丢，旧指纹留着，下次 repost 还能再试。
+                if (seenEntry != null && sameContent(seenEntry.event, event)) {
+                    return OfferResult.DROPPED
+                }
             }
             if (cur == null) {
                 setCurrent(event, now, nextSeq++)
                 return OfferResult.IMMEDIATE
             }
             if (priority(event.kind) > priority(cur.kind)) {
-                // 来电抢占普通通知：被抢的按优先级回队，不丢。
-                insertQueued(cur, now, currentSeq)
+                // 来电抢占普通通知：被抢的按优先级回队且保住，
+                // 满队时淘汰最旧排队条（非回队条）。
+                val protectedSeq = currentSeq
+                insertQueued(cur, now, protectedSeq)
                 setCurrent(event, now, nextSeq++)
-                enforceCap()
+                enforceCap(protectedSeq)
                 return OfferResult.IMMEDIATE
             }
-            if (queue.size >= MAX_QUEUE &&
+            if (event.kind == Kind.NOTIFICATION &&
+                queue.size >= MAX_QUEUE &&
                 queue.none { it.event.kind == Kind.NOTIFICATION }
             ) {
                 // 队列全是来电，普通条挤不进去，直接丢。
                 return OfferResult.DROPPED
             }
+            // 新来电进全来电满队不丢新条：入队后淘汰最旧来电。
             insertQueued(event, now, nextSeq++)
             enforceCap()
             return OfferResult.QUEUED
@@ -490,13 +619,15 @@ object IslandLogic {
          * 通知被移除（用户划掉/应用撤销）时按 key 删岛：
          * 当前条被删则下一条顶上（调用方重置计时），
          * 排队条被删只刷新小泡。常驻（音乐/充电）不归这里管。
-         * 手动收起的来电靠这里清抑制（挂断后下一通同 key 能再弹）。
+         * 手动收起的来电靠这里清抑制（挂断后下一通同 key 能再弹）；
+         * 不在岛上的活跃种子化已见也靠这里在移除时清。
          */
         fun removeByKey(key: String, now: Long = 0L): RemoveResult {
             pruneQueue(now)
-            if (suppressedCallKeys.remove(key) &&
-                current?.key != key && queue.none { it.event.key == key }
-            ) {
+            pruneSuppressedCalls(now)
+            suppressedCallAt.remove(key)
+            if (current?.key != key && queue.none { it.event.key == key }) {
+                clearSeenActive(key)
                 return RemoveResult.NONE
             }
             if (current?.key == key) {
@@ -504,7 +635,7 @@ object IslandLogic {
                 if (old != null && old.kind == Kind.NOTIFICATION &&
                     old.key != "charging-transient"
                 ) {
-                    seenAt[old.key] = now
+                    seen[old.key] = Seen(old, now, activeSeeded = false)
                 }
                 promote(now)
                 return RemoveResult.CURRENT
@@ -515,7 +646,7 @@ object IslandLogic {
                 if (old.kind == Kind.NOTIFICATION &&
                     old.key != "charging-transient"
                 ) {
-                    seenAt[old.key] = now
+                    seen[old.key] = Seen(old, now, activeSeeded = false)
                 }
                 return RemoveResult.QUEUED
             }
@@ -533,11 +664,16 @@ object IslandLogic {
         /**
          * 重连对账：当前/排队里不在活跃通知名单的条目是断开期间
          * 已划掉/已结束的，删掉不弹；充电弹一下是本地条，保留。
-         * 当前条被删则下一条顶上。手动收起的来电只保留仍活跃的。
+         * 当前条被删则下一条顶上。手动收起的来电只保留仍活跃的；
+         * 活跃种子化已见只保留仍活跃的（已移除的清掉），普通已见不动。
          */
         fun retainKeys(activeKeys: Set<String>, now: Long = 0L): RemoveResult {
             pruneQueue(now)
-            suppressedCallKeys.retainAll(activeKeys)
+            pruneSuppressedCalls(now)
+            suppressedCallAt.keys.retainAll(activeKeys)
+            seen.entries.removeAll {
+                it.value.activeSeeded && it.key !in activeKeys
+            }
             val cur = current
             val currentStale = cur != null &&
                 (cur.kind == Kind.CALL || cur.kind == Kind.NOTIFICATION) &&
@@ -607,8 +743,8 @@ object IslandLogic {
             charging = null
             queue.clear()
             suppressedResidents.clear()
-            suppressedCallKeys.clear()
-            seenAt.clear()
+            suppressedCallAt.clear()
+            seen.clear()
             currentDeadlineAt = null
             currentRenewals = 0
         }
