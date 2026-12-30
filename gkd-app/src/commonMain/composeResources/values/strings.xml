@@ -1150,7 +1150,6 @@
     <string name="open_source_apps">Our open-source apps</string>
     <string name="open_source_apps_hint">Tap for details and downloads</string>
     <string name="open_source_apps_download">Download</string>
-    <string name="open_source_apps_download_formal">Formal release</string>
     <string name="open_source_apps_download_loading">Finding download…</string>
     <string name="open_source_apps_downloading">Downloading %1$s</string>
     <string name="open_source_apps_downloaded">Downloaded, tap Install to continue</string>
@@ -1163,7 +1162,6 @@
     <string name="open_source_apps_install_invalid">This package is damaged or does not match, download it again</string>
     <string name="open_source_app_dustora_desc">Local voice input: hold to speak and turn speech into text with offline recognition, so your voice never leaves the phone; automatic punctuation, smart tidy-up of spoken words, and AI rewriting. arm64 devices only. Free and open source</string>
     <string name="open_source_app_dustgo_desc">Google framework helper: one tap checks which of the three Google components is missing or installed wrong, guides you step by step, and verifies the result; Huawei HarmonyOS gets a GBox / GSpace option. Free and open source</string>
-    <string name="open_source_app_dustskip_desc">This app. Four features: automatic ad skipping, notification reading, call Do Not Disturb, and carrier component silencing (selected brands); plus Dust Island for notifications, calls, music and charging, off by default. Call Do Not Disturb and carrier silencing need Shizuku and Android 13+, off by default. Pick either this notification reading or DustSpeak, not both. Free and open source</string>
     <string name="open_source_app_dustspeak_desc">Notification reader: reads notifications aloud, only from apps you pick, so you do not need to look at your phone while driving or busy; recent notification history stays on the device. Pick either this or DustSkip notification reading, not both. Free and open source</string>
     <string name="update_found_title">New version available</string>
     <string name="update_never_prompt">Don\'t remind again</string>

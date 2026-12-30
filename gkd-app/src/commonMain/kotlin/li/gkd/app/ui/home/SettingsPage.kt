@@ -322,13 +322,6 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
             packageName = "com.dustan.go",
         ),
         OpenSourceApp(
-            name = "DustSkip",
-            description = Res.string.open_source_app_dustskip_desc,
-            repository = AppLinks.Repository,
-            packageName = "com.dustan.skipread",
-            downloadLabel = Res.string.open_source_apps_download_formal,
-        ),
-        OpenSourceApp(
             name = "DustSpeak",
             description = Res.string.open_source_app_dustspeak_desc,
             repository = AppLinks.DustSpeakRepository,

@@ -1144,7 +1144,6 @@
     <string name="open_source_apps">我们的开源应用</string>
     <string name="open_source_apps_hint">点击查看介绍与下载</string>
     <string name="open_source_apps_download">下载安装包</string>
-    <string name="open_source_apps_download_formal">正式版下载</string>
     <string name="open_source_apps_download_loading">正在查找下载…</string>
     <string name="open_source_apps_downloading">正在下载 %1$s</string>
     <string name="open_source_apps_downloaded">下载完成，点「安装」继续</string>
@@ -1157,7 +1156,6 @@
     <string name="open_source_apps_install_invalid">安装包损坏或对不上，请重新下载</string>
     <string name="open_source_app_dustora_desc">本地语音输入法：按住说话转文字，离线识别，语音不出手机；自动加标点、智能整理口语，还有 AI 改写。仅支持 arm64 机型。开源免费</string>
     <string name="open_source_app_dustgo_desc">谷歌框架助手：一键检测谷歌三件套缺哪个、装得对不对，一步步引导安装，装完自检打勾；华为鸿蒙有 GBox / GSpace 方案。开源免费</string>
-    <string name="open_source_app_dustskip_desc">本应用。四项功能：自动跳广告、通知朗读、来电免打扰、运营商组件静默（支持部分品牌）；外加 Dust 岛，通知、来电、听歌、充电都能上岛显示，岛默认关闭。来电免打扰与运营商静默需要 Shizuku、安卓 13 以上，默认关闭。通知朗读与 DustSpeak 二选一，不要两个同时开。开源免费</string>
     <string name="open_source_app_dustspeak_desc">通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。与 DustSkip 的通知朗读二选一，不要两个同时开。开源免费</string>
     <string name="update_found_title">发现新版本</string>
     <string name="update_never_prompt">不再提示</string>
