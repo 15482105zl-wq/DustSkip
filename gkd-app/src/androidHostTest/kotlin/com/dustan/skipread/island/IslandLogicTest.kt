@@ -999,7 +999,6 @@ class IslandLogicTest {
             val need = 25.5 * IslandLogic.sizeScale(level)
             assertTrue(
                 IslandLogic.mascotSideReserveDp(level) >= need,
-                "level $level reserve too small",
             )
         }
         assertEquals(28, IslandLogic.mascotSideReserveDp(0))
