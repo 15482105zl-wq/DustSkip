@@ -88,4 +88,21 @@ class UpdateClientFetchLatestTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun pickApkAssetSkipsDebugAndPrefersRepoArm64() {
+        // 开源弹窗下载挑包：不取第一个，debug/未签名排除，
+        // 优先带仓库名的 arm64 正式包。
+        val urls = listOf(
+            "https://x/app-x86_64.apk",
+            "https://x/dustora-debug.apk",
+            "https://x/dustora-arm64-v8a.apk",
+            "https://x/other.apk",
+        )
+        assertEquals(
+            "https://x/dustora-arm64-v8a.apk",
+            AppLinks.pickApkAsset(urls, "DustOra"),
+        )
+        assertEquals(null, AppLinks.pickApkAsset(emptyList(), "DustOra"))
+    }
 }
