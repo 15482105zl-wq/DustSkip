@@ -61,7 +61,7 @@ object AppLinks {
      * 不跳发布页。查不到返回 null。
      */
     /** 最新 Release 的安装包直链与大小（大小供下载进度/校验）。 */
-    data class ApkAsset(val url: String, val size: Long)
+    data class ApkAsset(val url: String, val size: Long, val sha256: String? = null)
 
     suspend fun latestApkAsset(repository: String): ApkAsset? =
         runCatching {
@@ -73,9 +73,10 @@ object AppLinks {
             if (!response.status.isSuccess()) return@runCatching null
             val text = response.bodyAsText()
             val assets = Regex(
-                """"size"\s*:\s*(\d+)[^}]*?"browser_download_url"\s*:\s*"([^"]+\.apk)"""",
+                """"size"\s*:\s*(\d+)(?:[^}]*?"digest"\s*:\s*"sha256:([0-9a-fA-F]+)")?[^}]*?"browser_download_url"\s*:\s*"([^"]+\.apk)"""",
             ).findAll(text).map {
-                ApkAsset(it.groupValues[2], it.groupValues[1].toLong())
+                ApkAsset(it.groupValues[3], it.groupValues[1].toLong(),
+                    it.groupValues[2].lowercase().takeIf { d -> d.isNotEmpty() })
             }.toList()
             val picked = pickApkAsset(
                 assets.map { it.url }, repo.substringAfterLast('/'),
@@ -94,6 +95,20 @@ object AppLinks {
             !name.contains("debug") && !name.contains("unsigned")
         }
         if (candidates.isEmpty()) return null
+        val arch = System.getProperty("os.arch")?.lowercase().orEmpty()
+        val isArm64 = arch.contains("aarch64") || arch.contains("arm64")
+        val isX86 = arch.contains("x86") || arch.contains("amd64")
+        fun compatible(name: String): Boolean = when {
+            name.contains("arm64") || name.contains("aarch64") -> isArm64
+            name.contains("x86") -> isX86
+            name.contains("armeabi") || name.contains("arm-v7") ||
+                name.contains("arm32") -> !isX86
+            else -> true
+        }
+        val usable = candidates.filter {
+            compatible(it.substringAfterLast('/').lowercase())
+        }
+        if (usable.isEmpty()) return null
         fun score(url: String): Int {
             val name = url.substringAfterLast('/').lowercase()
             var value = 0
@@ -107,7 +122,7 @@ object AppLinks {
             }
             return value
         }
-        return candidates.maxByOrNull(::score)
+        return usable.maxByOrNull(::score)
     }
 
     fun revision(commitId: String, tagName: String?) =
