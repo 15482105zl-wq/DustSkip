@@ -374,6 +374,24 @@ actual fun setIslandWidthAdjust(adjustDp: Int) {
     runCatching { IslandController.onSizeChanged(app) }
 }
 
+private val islandA11yOverlayFlow by lazy {
+    MutableStateFlow(IslandPrefs.a11yOverlay(app))
+}
+
+actual fun observeIslandA11yOverlay(): StateFlow<Boolean> {
+    islandA11yOverlayFlow.value = IslandPrefs.a11yOverlay(app)
+    return islandA11yOverlayFlow
+}
+
+actual fun setIslandA11yOverlay(enabled: Boolean) {
+    IslandPrefs.setA11yOverlay(app, enabled)
+    islandA11yOverlayFlow.value = enabled
+    runCatching { IslandController.onA11yOverlayChanged(app) }
+}
+
+actual fun observeIslandA11yRunning(): StateFlow<Boolean> =
+    li.gkd.app.service.A11yService.isRunning
+
 actual fun openIslandOverlaySettings() {
     runCatching {
         val intent = android.content.Intent(
