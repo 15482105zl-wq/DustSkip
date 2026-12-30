@@ -74,4 +74,14 @@ object IslandPrefs {
     fun setSizeLevel(context: Context, level: Int) {
         prefs(context).edit().putInt("sizeLevel", level.coerceIn(0, 2)).apply()
     }
+
+    /** 左右加宽微调（dp，默认 0）：正数两边放长、负数两边放窄。 */
+    fun widthAdjustDp(context: Context): Int =
+        IslandLogic.clampWidthAdjust(prefs(context).getInt("widthAdjust", 0))
+
+    fun setWidthAdjustDp(context: Context, adjustDp: Int) {
+        prefs(context).edit()
+            .putInt("widthAdjust", IslandLogic.clampWidthAdjust(adjustDp))
+            .apply()
+    }
 }
