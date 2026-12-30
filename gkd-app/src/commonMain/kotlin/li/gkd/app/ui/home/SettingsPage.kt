@@ -16,6 +16,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import li.gkd.app.META
 import li.gkd.app.ui.component.glassDividerColor
@@ -273,48 +275,71 @@ private data class OpenSourceApp(
     val name: String,
     val description: StringResource,
     val repository: String,
+    val packageName: String,
     val downloadLabel: StringResource = Res.string.open_source_apps_download,
 )
 
-/**
- * 我们的开源应用弹窗：四款应用详细介绍，下载走各仓库
- * Releases、源码走仓库主页，均用浏览器打开。
- */
 @Composable
 private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    // 应用内下载状态：正在下载的应用名+进度（连点防重复）、
-    // 已下载待安装的应用名、失败的应用名。下载不跳浏览器，
-    // 完成引导安装；失败提示并回退发布页。
     var loadingApp by remember { mutableStateOf<String?>(null) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var downloadedApp by remember { mutableStateOf<String?>(null) }
+    var downloadedFile by remember {
+        mutableStateOf<java.io.File?>(null)
+    }
     var failedApp by remember { mutableStateOf<String?>(null) }
+    var downloadJob by remember {
+        mutableStateOf<kotlinx.coroutines.Job?>(null)
+    }
+    // 关弹窗取消查找/下载，迟到结果不再跳浏览器/拉安装。
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { downloadJob?.cancel() }
+    }
     val apps = listOf(
         OpenSourceApp(
             name = "DustOra",
             description = Res.string.open_source_app_dustora_desc,
             repository = AppLinks.DustOraRepository,
+            packageName = "com.dustan.dustora",
         ),
         OpenSourceApp(
             name = "DustGo",
             description = Res.string.open_source_app_dustgo_desc,
             repository = AppLinks.DustGoRepository,
+            packageName = "com.dustan.go",
         ),
         OpenSourceApp(
             name = "DustSkip",
             description = Res.string.open_source_app_dustskip_desc,
             repository = AppLinks.Repository,
+            packageName = "com.dustan.skipread",
             downloadLabel = Res.string.open_source_apps_download_formal,
         ),
         OpenSourceApp(
             name = "DustSpeak",
             description = Res.string.open_source_app_dustspeak_desc,
             repository = AppLinks.DustSpeakRepository,
+            packageName = "com.dustan.speak",
         ),
     )
+    fun install(app: OpenSourceApp, file: java.io.File) {
+        val result = runCatching {
+            li.gkd.app.platform.requestPackageInstall(file)
+        }.getOrNull()
+        if (result !is li.gkd.app.platform.PlatformResult.Success) {
+            // 安装拉起失败不静默：提示并回退发布页。
+            failedApp = app.name
+            SystemActionFeedback.openExternal(
+                app.repository + "/releases/latest",
+            )
+        }
+    }
     GkAlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            downloadJob?.cancel()
+            onDismiss()
+        },
         title = { Text(stringResource(Res.string.open_source_apps)) },
         text = {
             Column(
@@ -341,109 +366,86 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                     if (loadingApp != null) {
                                         return@TextButton
                                     }
-                                    // 已下载：直接引导系统安装。
                                     if (downloadedApp == app.name) {
-                                        val file = li.gkd.app.storage
-                                            .appStorage().sharedCache
-                                            .resolve(
-                                                "opensource-" +
-                                                    app.name + ".apk",
-                                            )
-                                        runCatching {
-                                            li.gkd.app.platform
-                                                .requestPackageInstall(
-                                                    file,
-                                                )
-                                        }.onFailure {
-                                            failedApp = app.name
-                                            SystemActionFeedback
-                                                .openExternal(
-                                                    app.repository +
-                                                        "/releases/latest",
-                                                )
-                                        }
+                                        downloadedFile?.let { install(app, it) }
                                         return@TextButton
                                     }
-                                    // 应用内下载最新安装包带进度，
-                                    // 不跳浏览器；连点只下一次；
-                                    // 失败提示并回退发布页。
                                     loadingApp = app.name
                                     downloadProgress = 0f
                                     failedApp = null
-                                    scope.launch {
+                                    downloadJob = scope.launch {
                                         var success = false
-                                        val file = li.gkd.app.storage
+                                        // 每次下载独立文件，重开弹窗
+                                        // 旧任务删不到新文件。
+                                        val dir = li.gkd.app.storage
                                             .appStorage().sharedCache
-                                            .resolve(
-                                                "opensource-" +
-                                                    app.name + ".apk",
-                                            )
+                                        dir.mkdirs()
+                                        val file = java.io.File.createTempFile(
+                                            "opensource-" + app.name + "-",
+                                            ".apk", dir,
+                                        )
                                         try {
                                             val asset = AppLinks
-                                                .latestApkAsset(
-                                                    app.repository,
-                                                )
+                                                .latestApkAsset(app.repository)
+                                            ensureActive()
                                             if (asset == null) {
                                                 failedApp = app.name
-                                                SystemActionFeedback
-                                                    .openExternal(
-                                                        app.repository +
-                                                            "/releases/latest",
-                                                    )
+                                                SystemActionFeedback.openExternal(
+                                                    app.repository +
+                                                        "/releases/latest",
+                                                )
                                             } else {
-                                                kotlinx.coroutines
-                                                    .withContext(
-                                                        kotlinx.coroutines
-                                                            .Dispatchers.IO,
-                                                    ) {
-                                                        file.parentFile
-                                                            ?.mkdirs()
-                                                        li.gkd.app.network
-                                                            .UpdateClient
-                                                            .downloadAny(
-                                                                listOf(
-                                                                    asset.url,
-                                                                ),
+                                                kotlinx.coroutines.withContext(
+                                                    kotlinx.coroutines.Dispatchers.IO,
+                                                ) {
+                                                    li.gkd.app.network.UpdateClient
+                                                        .downloadAny(
+                                                            listOf(asset.url),
+                                                            file,
+                                                            asset.size,
+                                                            asset.sha256,
+                                                        ) { value ->
+                                                            downloadProgress =
+                                                                value.coerceIn(0f, 1f)
+                                                        }
+                                                    if (!li.gkd.app.platform
+                                                            .verifyDownloadedApk(
                                                                 file,
-                                                                asset.size,
-                                                            ) { value ->
-                                                                downloadProgress =
-                                                                    value.coerceIn(
-                                                                        0f, 1f,
-                                                                    )
-                                                            }
+                                                                app.packageName,
+                                                            )
+                                                    ) {
+                                                        throw IllegalStateException(
+                                                            "apk verify failed",
+                                                        )
                                                     }
+                                                }
+                                                ensureActive()
                                                 success = true
                                                 downloadedApp = app.name
-                                                // 下载完直接引导安装；
-                                                // 取消后按钮变「安装」
-                                                // 可再点。
-                                                runCatching {
-                                                    li.gkd.app.platform
-                                                        .requestPackageInstall(
-                                                            file,
-                                                        )
-                                                }
+                                                downloadedFile = file
+                                                install(app, file)
                                             }
                                         } catch (
                                             e: kotlinx.coroutines
                                                 .CancellationException
                                         ) {
+                                            // 取消/关弹窗：不跳浏览器。
                                             throw e
                                         } catch (e: Exception) {
-                                            failedApp = app.name
-                                            SystemActionFeedback
-                                                .openExternal(
+                                            if (isActive) {
+                                                failedApp = app.name
+                                                SystemActionFeedback.openExternal(
                                                     app.repository +
                                                         "/releases/latest",
                                                 )
+                                            }
                                         } finally {
                                             if (!success) {
-                                                runCatching {
-                                                    file.delete()
-                                                }
+                                                runCatching { file.delete() }
                                             }
-                                            loadingApp = null
+                                            if (loadingApp == app.name) {
+                                                loadingApp = null
+                                            }
                                         }
                                     }
                                 },
@@ -473,6 +475,13 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                         )
                                     },
                                 )
+                            }
+                            if (loadingApp == app.name) {
+                                TextButton(
+                                    onClick = { downloadJob?.cancel() },
+                                ) {
+                                    Text(stringResource(Res.string.action_cancel))
+                                }
                             }
                             TextButton(
                                 onClick = {
@@ -519,7 +528,12 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    downloadJob?.cancel()
+                    onDismiss()
+                },
+            ) {
                 Text(stringResource(Res.string.action_close))
             }
         },
