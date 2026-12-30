@@ -37,3 +37,8 @@ Copyright 2018 Ruel Cedeno, released under the Creative Commons Attribution 4.0 
 - 仓库：https://github.com/Foxlape/GhostMode
 - 许可证：Apache-2.0，全文见 licenses/LICENSE-Apache-2.0.txt
 - 说明：来电免打扰的实现参考并移植了 GhostMode 的部分代码，已修改
+
+## Dust 岛常驻形象图
+
+- 文件：`island_mascot_boy.webp`、`island_mascot_waller_b.webp`、`island_mascot_cat.webp`、`island_mascot_peach.webp`
+- 来源：由项目维护者提供（boss 定版形象，弟弟 Waller B 交付图片），随 DustSkip 一同分发
