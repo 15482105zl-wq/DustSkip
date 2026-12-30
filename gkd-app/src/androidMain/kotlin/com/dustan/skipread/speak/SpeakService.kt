@@ -76,6 +76,11 @@ class SpeakService : NotificationListenerService() {
                                 Logic.isCallCategory(n?.category)
                             ),
                             isCall = Logic.isCallCategory(n?.category),
+                            packageName = sbn.packageName ?: "",
+                            appLabel = appLabel(sbn.packageName ?: ""),
+                            title = t,
+                            body = b,
+                            contentIntent = n?.contentIntent,
                         )
                     }
                 }.getOrNull()
@@ -109,6 +114,11 @@ class SpeakService : NotificationListenerService() {
                             Logic.isCallCategory(n?.category)
                         ),
                         isCall = Logic.isCallCategory(n?.category),
+                        packageName = sbn.packageName ?: "",
+                        appLabel = appLabel(sbn.packageName ?: ""),
+                        title = t,
+                        body = b,
+                        contentIntent = n?.contentIntent,
                     )
                 }
             }
@@ -158,7 +168,7 @@ class SpeakService : NotificationListenerService() {
                 val myEpoch = nextListenerEpoch()
                 epoch = myEpoch
                 postIslandIfCurrent(myEpoch) {
-                    IslandController.onListenerDisconnected(this)
+                    IslandController.onListenerDisconnected(applicationContext)
                 }
             }
             if (mediaProviderOwner === this) {
@@ -223,7 +233,7 @@ class SpeakService : NotificationListenerService() {
         val myEpoch = nextListenerEpoch()
         epoch = myEpoch
         postIslandIfCurrent(myEpoch) {
-            IslandController.onListenerDisconnected(this)
+            IslandController.onListenerDisconnected(applicationContext)
         }
         if (mediaProviderOwner === this) {
             IslandController.mediaSessionsProvider = null
