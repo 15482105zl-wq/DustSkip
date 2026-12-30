@@ -56,13 +56,17 @@ import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.islandSupported
 import li.gkd.app.ui.platform.islandPreview
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeIslandA11yOverlay
+import li.gkd.app.ui.platform.observeIslandA11yRunning
 import li.gkd.app.ui.platform.observeIslandChargingResident
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandOffset
 import li.gkd.app.ui.platform.observeIslandSize
 import li.gkd.app.ui.platform.observeIslandWidthAdjust
+import li.gkd.app.ui.platform.openA11ySettings
 import li.gkd.app.ui.platform.openIslandOverlaySettings
 import li.gkd.app.ui.platform.openNotificationListenerSettings
+import li.gkd.app.ui.platform.setIslandA11yOverlay
 import li.gkd.app.ui.platform.setIslandChargingResident
 import li.gkd.app.ui.platform.setIslandEnabled
 import li.gkd.app.ui.platform.setIslandOffset
@@ -88,6 +92,10 @@ fun IslandPage() {
     val islandSize by observeIslandSize().collectAsStateWithLifecycle()
     val islandWidthAdjust by observeIslandWidthAdjust().collectAsStateWithLifecycle()
     val overlayGranted = islandOverlayGranted()
+    val a11yOverlay by observeIslandA11yOverlay().collectAsStateWithLifecycle()
+    val a11yRunning by observeIslandA11yRunning().collectAsStateWithLifecycle()
+    // 窗口可用：普通悬浮窗授权，或无障碍层开关开且无障碍在跑。
+    val windowGranted = overlayGranted || (a11yOverlay && a11yRunning)
     val listenerEnabled = notificationListenerEnabled()
     if (!islandSupported()) {
         // Desktop 仅为开发宿主：岛整页禁用，只说明仅安卓可用。
@@ -162,13 +170,13 @@ fun IslandPage() {
                         when {
                             // 开了但没悬浮窗权限：圆圈如实显示还差权限，
                             // 点圆圈关岛，授权走下面悬浮窗权限行。
-                            enabled && !overlayGranted ->
+                            enabled && !windowGranted ->
                                 Res.string.island_status_need_overlay
                             enabled -> Res.string.circle_on
                             else -> Res.string.circle_off
                         },
                     ),
-                    active = enabled && overlayGranted,
+                    active = enabled && windowGranted,
                     circleSize = circleSize,
                     compact = compact,
                     onClick = {
@@ -180,14 +188,14 @@ fun IslandPage() {
                             setIslandEnabled(true)
                             // 关着没权限点开：引导去授权，
                             // 圆圈随即显示还差悬浮窗权限。
-                            if (!overlayGranted) openIslandOverlaySettings()
+                            if (!windowGranted) openIslandOverlaySettings()
                         }
                     },
                 )
                 GkCircleHint(
                     text = stringResource(
                         when {
-                            enabled && !overlayGranted ->
+                            enabled && !windowGranted ->
                                 Res.string.island_need_overlay_subtitle
                             enabled -> Res.string.island_on_subtitle
                             else -> Res.string.island_off_subtitle
@@ -202,7 +210,7 @@ fun IslandPage() {
                         else Res.string.go_enable
                     ) + if (overlayGranted) "" else " \u203a",
                     granted = overlayGranted,
-                    onClick = { if (!overlayGranted) openIslandOverlaySettings() },
+                    onClick = { if (!windowGranted) openIslandOverlaySettings() },
                 )
                 GkPermissionPillRow(
                     title = stringResource(Res.string.island_listener_title),
@@ -222,7 +230,33 @@ fun IslandPage() {
                         }
                     },
                 )
+                GkPermissionPillRow(
+                    title = stringResource(Res.string.island_a11y_title),
+                    status = stringResource(
+                        if (a11yRunning) Res.string.permission_done
+                        else Res.string.go_enable
+                    ) + if (a11yRunning) "" else " \u203a",
+                    granted = a11yRunning,
+                    onClick = { if (!a11yRunning) openA11ySettings() },
+                )
                 GkUnifiedCard {
+                    GkUnifiedSwitchRow(
+                        title = stringResource(Res.string.island_a11y_overlay_title),
+                        subtitle = stringResource(
+                            if (a11yRunning) {
+                                Res.string.island_a11y_overlay_subtitle
+                            } else {
+                                Res.string.island_a11y_overlay_need_subtitle
+                            },
+                        ),
+                        checked = a11yOverlay,
+                        onCheckedChange = { checked ->
+                            setIslandA11yOverlay(checked)
+                            // 无障碍没开时打开开关：提示去开无障碍。
+                            if (checked && !a11yRunning) openA11ySettings()
+                        },
+                    )
+                    GkUnifiedDivider()
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
                     ) {
