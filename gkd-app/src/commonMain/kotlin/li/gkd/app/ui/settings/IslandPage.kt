@@ -51,6 +51,7 @@ import li.gkd.app.ui.home.GkUnifiedTitle
 import li.gkd.app.ui.home.glassBackdrop
 import li.gkd.app.ui.home.unifiedCircleSize
 import li.gkd.app.ui.platform.LocalUiHost
+import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.islandSupported
 import li.gkd.app.ui.platform.islandPreview
@@ -77,6 +78,8 @@ import org.jetbrains.compose.resources.stringResource
 fun IslandPage() {
     val mainVm = MainViewModel.requireCurrent()
     val host = LocalUiHost.current
+    // 授权页返回后权限状态立刻刷新，不停在旧状态。
+    RefreshPermissions()
     val enabled by observeIslandEnabled().collectAsStateWithLifecycle()
     val offset by observeIslandOffset().collectAsStateWithLifecycle()
     val chargingResident by observeIslandChargingResident().collectAsStateWithLifecycle()
@@ -155,7 +158,7 @@ fun IslandPage() {
                     text = stringResource(
                         when {
                             // 开了但没悬浮窗权限：圆圈如实显示还差权限，
-                            // 点圆圈直接跳悬浮窗设置授权，不关岛。
+                            // 点圆圈关岛，授权走下面悬浮窗权限行。
                             enabled && !overlayGranted ->
                                 Res.string.island_status_need_overlay
                             enabled -> Res.string.circle_on
@@ -166,10 +169,15 @@ fun IslandPage() {
                     circleSize = circleSize,
                     compact = compact,
                     onClick = {
-                        if (enabled && !overlayGranted) {
-                            openIslandOverlaySettings()
+                        if (enabled) {
+                            // 圆圈无条件可关：没悬浮窗权限也能关，
+                            // 不再只跳设置死循环。授权走下面权限行。
+                            setIslandEnabled(false)
                         } else {
-                            setIslandEnabled(!enabled)
+                            setIslandEnabled(true)
+                            // 关着没权限点开：引导去授权，
+                            // 圆圈随即显示还差悬浮窗权限。
+                            if (!overlayGranted) openIslandOverlaySettings()
                         }
                     },
                 )
