@@ -1761,8 +1761,8 @@
     <string name="island_width_label">Width</string>
     <string name="island_a11y_title">Accessibility</string>
     <string name="island_a11y_overlay_title">Accessibility overlay</string>
-    <string name="island_a11y_overlay_subtitle">On: island uses the accessibility layer and can cover banners like WeChat. Off: normal overlay</string>
-    <string name="island_a11y_overlay_need_subtitle">Accessibility is not on yet. Turn it on first so the island can cover banners</string>
+    <string name="island_a11y_overlay_subtitle">Applies to notification banners from all apps. When on, the Dust island is shown above notification banners so they cannot cover it; accessibility must stay on. When off, notification banners will cover the island</string>
+    <string name="island_a11y_overlay_need_subtitle">Applies to notification banners from all apps. When on, the Dust island is shown above notification banners so they cannot cover it; accessibility is not on yet, please turn it on first. When off, notification banners will cover the island</string>
     <string name="island_charging_title">Stay visible while charging</string>
     <string name="island_charging_subtitle">On: island stays with battery level while charging. Off: pops once when plugged in</string>
     <string name="island_notes_title">Notes</string>
