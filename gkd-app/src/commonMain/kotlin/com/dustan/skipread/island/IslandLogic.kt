@@ -263,6 +263,75 @@ object IslandLogic {
     fun clampOffsetY(yDp: Int): Int = yDp.coerceIn(-44, 80)
 
     /**
+     * 同歌元数据补全判定：同应用，歌名/歌手每项要么旧值
+     * 空白（迟到补上）、要么与新值相同。空白→填上算同一首
+     * 歌补全，不算切歌：手动收起的常驻不复活、闲置形象的
+     * 上滑收起标记不清除。非空→不同非空（任一项）或换
+     * 应用才是真切歌。完全相同也算补全（同歌刷新）。
+     */
+    fun isMusicMetadataCompletion(old: Event, new: Event): Boolean {
+        if (old.kind != Kind.MUSIC || new.kind != Kind.MUSIC) return false
+        if (old.packageName != new.packageName) return false
+        fun fieldCompleted(oldValue: String, newValue: String): Boolean =
+            oldValue.isBlank() || oldValue == newValue
+        return fieldCompleted(old.title, new.title) &&
+            fieldCompleted(old.body, new.body)
+    }
+
+    /** 声波该不该跑：说话/听歌中、非省电、系统动画开着，三者齐。 */
+    fun shouldStartWave(
+        speaking: Boolean,
+        powerSave: Boolean,
+        animatorsEnabled: Boolean,
+    ): Boolean = speaking && !powerSave && animatorsEnabled
+
+    /** 形象呼吸该不该跑：动画开关开、非省电、系统动画开着。 */
+    fun shouldStartMascotAnimation(
+        animationEnabled: Boolean,
+        powerSave: Boolean,
+        animatorsEnabled: Boolean,
+    ): Boolean = animationEnabled && !powerSave && animatorsEnabled
+
+    /**
+     * 胶囊上方顶部预留（dp）：只有 Waller B 完整趴在胶囊
+     * 上方需要预留，其余形象趴下沿不预留。预留按所选形象
+     * 恒定存在（闲置/内容/预览都一样），不随内容来走增减，
+     * 胶囊屏幕位置才恒定、形象头才不被屏幕顶裁掉。
+     */
+    fun mascotTopReserveDp(mascot: Int, level: Int): Int =
+        if (clampMascot(mascot) == MASCOT_WALLER_B) {
+            (22 * sizeScale(level)).toInt()
+        } else {
+            0
+        }
+
+    /**
+     * 窗口顶位置（px）：期望胶囊顶减顶部预留，下限 0。
+     * 负偏移把期望胶囊顶推到屏幕外时窗口顶钳在 0，
+     * 胶囊顶落在预留高度处（见 capsuleTopPx），闲置与
+     * 内容同公式同结果，胶囊不跳位、形象头不裁。
+     */
+    fun windowTopPx(desiredCapsuleTopPx: Int, topReservePx: Int): Int =
+        maxOf(0, desiredCapsuleTopPx - topReservePx)
+
+    /** 胶囊实际顶位置（px）：窗口顶加预留，恒不小于预留。 */
+    fun capsuleTopPx(desiredCapsuleTopPx: Int, topReservePx: Int): Int =
+        windowTopPx(desiredCapsuleTopPx, topReservePx) + topReservePx
+
+    /**
+     * 形象触摸区横向左界（占形象宽比例）：Waller B 头在
+     * 左端，左界放宽到 0 不切头；其余形象取中间段，
+     * 左界 20% 不挡周边下拉。按实际显示的形象判定，
+     * 不按偏好（设置刚改、画面未换的一帧不误判）。
+     */
+    fun mascotTouchLeftFraction(displayedMascot: Int): Float =
+        if (clampMascot(displayedMascot) == MASCOT_WALLER_B) 0f else 0.2f
+
+    /** 形象触摸区纵向上界比例：Waller B 全身可点，其余只取下段。 */
+    fun mascotTouchTopFraction(displayedMascot: Int): Float =
+        if (clampMascot(displayedMascot) == MASCOT_WALLER_B) 0f else 0.27f
+
+    /**
      * 同 key 同内容判定：标题、正文、朗读标记都没变就不重画、
      * 不重置计时。at 时间戳不算内容。
      */
@@ -384,6 +453,10 @@ object IslandLogic {
         private val queue = mutableListOf<Queued>()
         // 手动上滑收起的常驻本轮不再冒：听歌等下一首/暂停再播，充电等拔电再插。
         private val suppressedResidents = mutableSetOf<String>()
+        // 手动收起的音乐快照：元数据空白→填上 key 会变，
+        // 只记 key 认不出是同歌补全，靠快照比歌名/歌手，
+        // 补全不复活、真切歌（非空变不同非空）才解除抑制。
+        private var suppressedMusicEvent: Event? = null
         // 手动收起的来电本通不再冒：挂断移除立即清，另带滑动 TTL 兜底。
         private val suppressedCallAt = mutableMapOf<String, Long>()
         // 已见去重：存内容指纹（事件快照），同 key 同内容才抑制，
@@ -588,7 +661,26 @@ object IslandLogic {
             pruneSeen(now)
             pruneSuppressedCalls(now)
             if (event.kind == Kind.MUSIC) {
-                if (event.key in suppressedResidents) return OfferResult.UNCHANGED
+                val suppressedMusic = suppressedMusicEvent
+                if (suppressedMusic != null) {
+                    if (isMusicMetadataCompletion(suppressedMusic, event)) {
+                        // 同歌元数据补全：更新抑制快照到补全后
+                        // 的歌名/歌手，仍不复活手动收起；之后
+                        // 再变不同非空才是切歌。看门狗对账送入
+                        // 同样走这里，不绕过抑制。
+                        suppressedMusicEvent = event
+                        suppressedResidents.remove(suppressedMusic.key)
+                        suppressedResidents.add(event.key)
+                        return OfferResult.UNCHANGED
+                    }
+                    // 真切歌/换应用：旧抑制失效，新歌正常上岛，
+                    // 旧 key 不留着挡以后切回这首歌。
+                    suppressedMusicEvent = null
+                    suppressedResidents.removeAll { it.startsWith("music:") }
+                }
+                if (event.key in suppressedResidents) {
+                    return OfferResult.UNCHANGED
+                }
                 val old = music
                 if (old != null && sameContent(old, event)) return OfferResult.UNCHANGED
                 music = event
@@ -815,12 +907,20 @@ object IslandLogic {
         fun dismissResident(): Event? {
             val resident = music ?: charging ?: return showing
             suppressedResidents.add(resident.key)
-            if (resident.kind == Kind.MUSIC) music = null else charging = null
+            if (resident.kind == Kind.MUSIC) {
+                // 留快照认元数据补全：空白歌名/歌手迟到填上
+                // key 变了也认得出是同一首，不复活。
+                suppressedMusicEvent = resident
+                music = null
+            } else {
+                charging = null
+            }
             return showing
         }
 
         fun clearMusic() {
             music = null
+            suppressedMusicEvent = null
             suppressedResidents.removeAll { it.startsWith("music:") }
         }
 
@@ -857,6 +957,7 @@ object IslandLogic {
             charging = null
             queue.clear()
             suppressedResidents.clear()
+            suppressedMusicEvent = null
             suppressedCallAt.clear()
             seen.clear()
             currentDeadlineAt = null
