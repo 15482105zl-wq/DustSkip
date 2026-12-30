@@ -28,3 +28,25 @@ actual fun openExternalUri(uri: String): PlatformResult<Unit> {
 actual fun writeClipboardText(text: String) {
     app.clipboardManager.setPrimaryClip(ClipData.newPlainText(app.packageName, text))
 }
+
+actual fun verifyDownloadedApk(file: File, expectedPackage: String): Boolean =
+    runCatching {
+        val pm = app.packageManager
+        val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val info = pm.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: return@runCatching false
+        if (info.packageName != expectedPackage) return@runCatching false
+        @Suppress("DEPRECATION")
+        if (info.versionCode <= 0) return@runCatching false
+        val signers = info.signingInfo?.apkContentsSigners
+        if (signers.isNullOrEmpty()) return@runCatching false
+        if (expectedPackage == app.packageName) {
+            val installed = pm.getPackageInfo(app.packageName, flags)
+                .signingInfo?.apkContentsSigners
+            if (installed.isNullOrEmpty()) return@runCatching false
+            val a = signers.map { it.toByteArray().contentHashCode() }.toSet()
+            val b = installed.map { it.toByteArray().contentHashCode() }.toSet()
+            if (a != b) return@runCatching false
+        }
+        true
+    }.getOrDefault(false)
