@@ -79,6 +79,14 @@ object IslandPrefs {
     fun widthAdjustDp(context: Context): Int =
         IslandLogic.clampWidthAdjust(prefs(context).getInt("widthAdjust", 0))
 
+    /** 无障碍悬浮窗（默认关）：开了岛走无障碍层，能盖住微信等横幅。 */
+    fun a11yOverlay(context: Context): Boolean =
+        prefs(context).getBoolean("a11yOverlay", false)
+
+    fun setA11yOverlay(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("a11yOverlay", enabled).apply()
+    }
+
     fun setWidthAdjustDp(context: Context, adjustDp: Int) {
         prefs(context).edit()
             .putInt("widthAdjust", IslandLogic.clampWidthAdjust(adjustDp))
