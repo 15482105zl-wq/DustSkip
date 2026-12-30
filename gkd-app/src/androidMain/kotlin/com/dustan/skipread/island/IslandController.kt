@@ -2386,23 +2386,23 @@ object IslandController {
             positionWindow(context, screenWidth)
             return
         }
-        lateinit var anim: ValueAnimator
-        anim = ValueAnimator.ofInt(startWidth, targetWidth).apply {
-            duration = durationMs
-            interpolator = OvershootInterpolator(1.1f)
-            addUpdateListener { a ->
-                if (widthAnimator !== anim || islandView !== island) {
-                    a.cancel()
-                    return@addUpdateListener
-                }
-                val w = a.animatedValue as Int
-                island.layoutParams = island.layoutParams.apply { width = w }
-                positionWindow(context, screenWidth)
-                island.requestLayout()
-            }
-            start()
-        }
+        // 先赋值再 start：start 可能同步回调，lateinit 未赋值
+        // 就读 anim 会崩（boss 真机 lateinit anim 未初始化）。
+        val anim = ValueAnimator.ofInt(startWidth, targetWidth)
         widthAnimator = anim
+        anim.duration = durationMs
+        anim.interpolator = OvershootInterpolator(1.1f)
+        anim.addUpdateListener { a ->
+            if (widthAnimator !== anim || islandView !== island) {
+                a.cancel()
+                return@addUpdateListener
+            }
+            val w = a.animatedValue as Int
+            island.layoutParams = island.layoutParams.apply { width = w }
+            positionWindow(context, screenWidth)
+            island.requestLayout()
+        }
+        anim.start()
     }
 
     /** 挖孔中心 x（像素）；无挖孔返回屏幕中心。 */
@@ -3483,10 +3483,19 @@ object IslandController {
         // 底部预留呼吸位移+缩放，动画不裁切形象底部。
         root?.clipToPadding = false
         root?.clipChildren = false
-        root?.setPadding(0, 0, 0, sdp(7))
+        root?.setPadding(0, 0, 0, sdp(12))
         val island = islandView ?: return
         iconView?.visibility = View.GONE
-        titleView?.visibility = View.GONE
+        // 黑框里写形象对应调侃词，闲时显示。
+        titleView?.visibility = View.VISIBLE
+        titleView?.text = when (kind) {
+            IslandLogic.MASCOT_BOY -> "光头也挡不住我帅"
+            IslandLogic.MASCOT_WALLER_B -> "趴一会儿，别吵我"
+            IslandLogic.MASCOT_CAT -> "喵，消息我盯着"
+            IslandLogic.MASCOT_PEACH -> "桃子熟了，甜得很"
+            else -> ""
+        }
+        titleView?.textSize = 13f * scale
         bodyView?.visibility = View.GONE
         waveView?.visibility = View.GONE
         muteView?.visibility = View.GONE
@@ -3541,40 +3550,36 @@ object IslandController {
         ) {
             // 轻微呼吸：向下探头浮动加缩放，开关关/省电/
             // 系统动画关则静态，不空转。
-            val liftPx = dp(ctx, 3).toFloat()
-            lateinit var breathing: ValueAnimator
-            breathing = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1600
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator =
-                    android.view.animation.AccelerateDecelerateInterpolator()
-                addUpdateListener { anim ->
-                    // 旧窗口/旧动画迟到只停自己，不误杀新
-                    // 窗口的呼吸；detach/隐藏/让位后自停。
-                    if (mascotAnimator !== breathing ||
-                        mascotView !== mascot
-                    ) {
-                        anim.cancel()
-                        return@addUpdateListener
-                    }
-                    if (!mascot.isAttachedToWindow ||
-                        mascot.visibility != View.VISIBLE ||
-                        !idleMascotShowing ||
-                        !animationsEnabled()
-                    ) {
-                        stopMascotAnimation()
-                        return@addUpdateListener
-                    }
-                    val v = anim.animatedValue as Float
-                    mascot.translationY = liftPx * v
-                    val s = 1f + 0.03f * v
-                    mascot.scaleX = s
-                    mascot.scaleY = s
-                }
-                start()
-            }
+            val liftPx = dp(ctx, 6).toFloat()
+            val breathing = ValueAnimator.ofFloat(0f, 1f)
             mascotAnimator = breathing
+            breathing.duration = 1600
+            breathing.repeatCount = ValueAnimator.INFINITE
+            breathing.repeatMode = ValueAnimator.REVERSE
+            breathing.interpolator =
+                android.view.animation.AccelerateDecelerateInterpolator()
+            breathing.addUpdateListener { anim ->
+                if (mascotAnimator !== breathing ||
+                    mascotView !== mascot
+                ) {
+                    anim.cancel()
+                    return@addUpdateListener
+                }
+                if (!mascot.isAttachedToWindow ||
+                    mascot.visibility != View.VISIBLE ||
+                    !idleMascotShowing ||
+                    !animationsEnabled()
+                ) {
+                    stopMascotAnimation()
+                    return@addUpdateListener
+                }
+                val v = anim.animatedValue as Float
+                mascot.translationY = liftPx * v
+                val sc = 1f + 0.07f * v
+                mascot.scaleX = sc
+                mascot.scaleY = sc
+            }
+            breathing.start()
         }
     }
 
@@ -3908,24 +3913,23 @@ object IslandController {
             if (animator?.isRunning == true) return
             // 系统动画关着不启动无限动画空转，静态显示。
             if (!ValueAnimator.areAnimatorsEnabled()) return
-            lateinit var waveAnim: ValueAnimator
-            waveAnim = ValueAnimator.ofFloat(0f, (Math.PI * 2).toFloat()).apply {
-                duration = 900
-                repeatCount = ValueAnimator.INFINITE
-                addUpdateListener {
-                    if (animator !== waveAnim ||
-                        !ValueAnimator.areAnimatorsEnabled()
-                    ) {
-                        it.cancel()
-                        if (animator === waveAnim) animator = null
-                        return@addUpdateListener
-                    }
-                    phase = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
+            val waveAnim =
+                ValueAnimator.ofFloat(0f, (Math.PI * 2).toFloat())
             animator = waveAnim
+            waveAnim.duration = 900
+            waveAnim.repeatCount = ValueAnimator.INFINITE
+            waveAnim.addUpdateListener {
+                if (animator !== waveAnim ||
+                    !ValueAnimator.areAnimatorsEnabled()
+                ) {
+                    it.cancel()
+                    if (animator === waveAnim) animator = null
+                    return@addUpdateListener
+                }
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+            waveAnim.start()
         }
 
         fun stop() {
