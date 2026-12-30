@@ -1144,7 +1144,7 @@
     <string name="open_source_apps_download">下载安装包</string>
     <string name="open_source_apps_download_formal">正式版下载</string>
     <string name="open_source_apps_download_loading">正在查找下载…</string>
-    <string name="open_source_apps_downloading">正在下载 %1$s%%</string>
+    <string name="open_source_apps_downloading">正在下载 %1$s</string>
     <string name="open_source_apps_downloaded">下载完成，点「安装」继续</string>
     <string name="open_source_apps_install">安装</string>
     <string name="open_source_apps_download_failed">没找到直达下载（网络或限流），已打开发布页，请在里面选安装包</string>
