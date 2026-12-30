@@ -283,6 +283,10 @@ private data class OpenSourceApp(
 @Composable
 private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
+    // 正在查下载的应用名（连点防重复）与查失败的应用名：
+    // 查不到直达链接不能静默，要提示并回退发布页。
+    var loadingApp by remember { mutableStateOf<String?>(null) }
+    var failedApp by remember { mutableStateOf<String?>(null) }
     val apps = listOf(
         OpenSourceApp(
             name = "DustOra",
@@ -329,23 +333,47 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                         )
                         Row {
                             TextButton(
+                                enabled = loadingApp == null,
                                 onClick = {
-                                    // 下载直连最新安装包，不跳发布页。
+                                    // 下载直连最新安装包，不跳发布页；
+                                    // 连点只查一次，查不到提示并
+                                    // 回退发布页手动选包。
+                                    if (loadingApp != null) {
+                                        return@TextButton
+                                    }
+                                    loadingApp = app.name
+                                    failedApp = null
                                     scope.launch {
-                                        val url = AppLinks
-                                            .latestApkDownloadUrl(
-                                                app.repository,
-                                            )
-                                        if (url != null) {
-                                            SystemActionFeedback
-                                                .openExternal(url)
+                                        try {
+                                            val url = AppLinks
+                                                .latestApkDownloadUrl(
+                                                    app.repository,
+                                                )
+                                            if (url != null) {
+                                                SystemActionFeedback
+                                                    .openExternal(url)
+                                            } else {
+                                                failedApp = app.name
+                                                SystemActionFeedback
+                                                    .openExternal(
+                                                        app.repository +
+                                                            "/releases/latest",
+                                                    )
+                                            }
+                                        } finally {
+                                            loadingApp = null
                                         }
                                     }
                                 },
                             ) {
                                 Text(
                                     stringResource(
-                                        app.downloadLabel,
+                                        if (loadingApp == app.name) {
+                                            Res.string
+                                                .open_source_apps_download_loading
+                                        } else {
+                                            app.downloadLabel
+                                        },
                                     ),
                                 )
                             }
@@ -358,6 +386,16 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                             ) {
                                 Text(stringResource(Res.string.source_code))
                             }
+                        }
+                        if (failedApp == app.name) {
+                            Text(
+                                text = stringResource(
+                                    Res.string
+                                        .open_source_apps_download_failed,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
                         }
                     }
                 }
