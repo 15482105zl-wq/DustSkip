@@ -456,16 +456,82 @@ actual fun setIslandCustomQuip(quip: String) {
 
 actual fun pickIslandCustomMascot() {
     appScope.launch {
-        runCatching {
-            val uri = MainViewModel.requireCurrent()
-                .androidState.activityResults.pickImage() ?: return@launch
-            val bytes = app.contentResolver.openInputStream(uri)
-                ?.use { it.readBytes() } ?: return@launch
-            // 存本地，完整显示；限制大小防大图撑爆。
-            if (bytes.size > 8 * 1024 * 1024) return@launch
-            java.io.File(app.filesDir, "island_mascot_custom.img")
-                .writeBytes(bytes)
+        val uri = runCatching {
+            MainViewModel.requireCurrent()
+                .androidState.activityResults.pickImage()
+        }.getOrNull() ?: return@launch
+        // 读图/解码/写盘全在后台线程：主线程整读大图会卡界面，
+        // 无上限整读还会内存溢出。流式限读 8MB，超了立刻停；
+        // 解码先看尺寸再降采样到 512px 内（岛上只显示几十 dp），
+        // 转存 PNG 保透明。任一步失败都提示且不切换形象，
+        // 设置页不打勾、不留半成品文件。
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                val limit = 8 * 1024 * 1024
+                val bytes = app.contentResolver.openInputStream(uri)
+                    ?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (out.size() + read > limit) {
+                                return@use null
+                            }
+                            out.write(buffer, 0, read)
+                        }
+                        out.toByteArray()
+                    } ?: return@runCatching false
+                val bounds = android.graphics.BitmapFactory.Options()
+                    .apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size, bounds,
+                )
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    return@runCatching false
+                }
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) /
+                    (sample * 2) >= 512
+                ) {
+                    sample *= 2
+                }
+                val bitmap = android.graphics.BitmapFactory
+                    .decodeByteArray(
+                        bytes, 0, bytes.size,
+                        android.graphics.BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                        },
+                    ) ?: return@runCatching false
+                try {
+                    val target = java.io.File(
+                        app.filesDir, "island_mascot_custom.img",
+                    )
+                    val temp = java.io.File(
+                        app.filesDir, "island_mascot_custom.tmp",
+                    )
+                    val written = temp.outputStream().use { out ->
+                        bitmap.compress(
+                            android.graphics.Bitmap.CompressFormat.PNG,
+                            100, out,
+                        )
+                    }
+                    if (!written || !temp.renameTo(target)) {
+                        temp.delete()
+                        return@runCatching false
+                    }
+                    true
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
+            }.getOrDefault(false)
+        }
+        if (saved) {
             setIslandMascot(IslandLogic.MASCOT_CUSTOM)
+        } else {
+            ToastUtils.show(
+                Res.string.island_mascot_custom_failed.getSync(),
+            )
         }
     }
 }
