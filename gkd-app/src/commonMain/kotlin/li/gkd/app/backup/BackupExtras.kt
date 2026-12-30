@@ -33,4 +33,8 @@ expect fun importCallDndBackup(text: String): BackupSectionResult
 
 expect fun exportQuietBackup(): String?
 
+expect fun exportIslandBackup(): String?
+
+expect fun importIslandBackup(text: String): BackupSectionResult
+
 expect fun importQuietBackup(text: String): BackupSectionResult
