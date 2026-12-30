@@ -396,6 +396,37 @@ actual fun setIslandA11yOverlay(enabled: Boolean) {
 actual fun observeIslandA11yRunning(): StateFlow<Boolean> =
     li.gkd.app.service.A11yService.isRunning
 
+private val islandMascotFlow by lazy {
+    MutableStateFlow(IslandPrefs.mascot(app))
+}
+
+actual fun observeIslandMascot(): StateFlow<Int> {
+    islandMascotFlow.value = IslandPrefs.mascot(app)
+    return islandMascotFlow
+}
+
+actual fun setIslandMascot(mascot: Int) {
+    val clamped = IslandLogic.clampMascot(mascot)
+    IslandPrefs.setMascot(app, clamped)
+    islandMascotFlow.value = clamped
+    runCatching { IslandController.onMascotSettingsChanged(app) }
+}
+
+private val islandMascotAnimationFlow by lazy {
+    MutableStateFlow(IslandPrefs.mascotAnimation(app))
+}
+
+actual fun observeIslandMascotAnimation(): StateFlow<Boolean> {
+    islandMascotAnimationFlow.value = IslandPrefs.mascotAnimation(app)
+    return islandMascotAnimationFlow
+}
+
+actual fun setIslandMascotAnimation(enabled: Boolean) {
+    IslandPrefs.setMascotAnimation(app, enabled)
+    islandMascotAnimationFlow.value = enabled
+    runCatching { IslandController.onMascotSettingsChanged(app) }
+}
+
 actual fun openIslandOverlaySettings() {
     runCatching {
         val intent = android.content.Intent(
