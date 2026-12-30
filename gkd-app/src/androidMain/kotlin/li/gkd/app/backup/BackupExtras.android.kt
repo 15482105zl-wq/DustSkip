@@ -189,30 +189,150 @@ actual fun importQuietBackup(text: String): BackupSectionResult {
 
 actual fun exportIslandBackup(): String? =
     runCatching {
-        val p = app.getSharedPreferences("dust_island", android.content.Context.MODE_PRIVATE)
+        val p = app.getSharedPreferences(
+            "dust_island", android.content.Context.MODE_PRIVATE,
+        )
         val json = JSONObject()
-        p.all.forEach { (k, v) -> json.put(k, v) }
+        // 只导出已知设置键，类型与导入白名单一一对应。
+        islandBooleanKeys.forEach { key ->
+            if (p.contains(key)) json.put(key, p.getBoolean(key, false))
+        }
+        islandIntKeys.forEach { key ->
+            if (p.contains(key)) json.put(key, p.getInt(key, 0))
+        }
+        if (p.contains("customQuip")) {
+            json.put("customQuip", p.getString("customQuip", ""))
+        }
+        // 自定义形象图随备份走（Base64）：不带的话恢复后选了
+        // 自定义却没图、形象不显示。选图时已降采样转 PNG，
+        // 正常远小于上限；超上限不带，避免备份文件被撑爆。
+        val image = java.io.File(app.filesDir, "island_mascot_custom.img")
+        if (image.exists() && image.length() in 1..MAX_BACKUP_IMAGE_BYTES) {
+            json.put(
+                "customMascotImageBase64",
+                android.util.Base64.encodeToString(
+                    image.readBytes(), android.util.Base64.NO_WRAP,
+                ),
+            )
+        }
         json.toString()
     }.onFailure { LogUtils.d("export island backup failed", it) }.getOrNull()
+
+private const val MAX_BACKUP_IMAGE_BYTES = 4L * 1024 * 1024
+
+private val islandBooleanKeys = listOf(
+    "enabled",
+    "chargingResident",
+    "a11yOverlay",
+    "mascotAnimation",
+    "offsetYBaseMigrated",
+    "offsetYDefaultMigrated",
+)
+
+private val islandIntKeys = listOf(
+    "offsetX",
+    "offsetY",
+    "sizeLevel",
+    "widthAdjust",
+    "mascot",
+)
 
 actual fun importIslandBackup(text: String): BackupSectionResult =
     runCatching {
         val json = JSONObject(text)
-        val p = app.getSharedPreferences("dust_island", android.content.Context.MODE_PRIVATE)
+        val p = app.getSharedPreferences(
+            "dust_island", android.content.Context.MODE_PRIVATE,
+        )
         val editor = p.edit()
         var partial = false
+        // 类型安全解析：只认已知键且类型必须对，写坏类型会让
+        // 设置页读偏好时崩；错类型/未知键丢弃并报部分恢复。
+        // 数值夹到界面能产生的范围。
+        islandBooleanKeys.forEach { key ->
+            if (!json.has(key) || json.isNull(key)) return@forEach
+            val value = json.opt(key)
+            if (value is Boolean) editor.putBoolean(key, value)
+            else partial = true
+        }
+        islandIntKeys.forEach { key ->
+            if (!json.has(key) || json.isNull(key)) return@forEach
+            val value = (json.opt(key) as? Number)?.toInt()
+            if (value == null) {
+                partial = true
+                return@forEach
+            }
+            val clamped = when (key) {
+                "offsetX" ->
+                    com.dustan.skipread.island.IslandLogic
+                        .clampOffsetX(value)
+                "offsetY" ->
+                    com.dustan.skipread.island.IslandLogic
+                        .clampOffsetY(value)
+                "widthAdjust" ->
+                    com.dustan.skipread.island.IslandLogic
+                        .clampWidthAdjust(value)
+                "sizeLevel" -> value.coerceIn(0, 2)
+                "mascot" ->
+                    com.dustan.skipread.island.IslandLogic
+                        .clampMascot(value)
+                else -> value
+            }
+            if (clamped != value) partial = true
+            editor.putInt(key, clamped)
+        }
+        if (json.has("customQuip") && !json.isNull("customQuip")) {
+            val quip = json.opt("customQuip") as? String
+            if (quip != null) editor.putString("customQuip", quip.take(20))
+            else partial = true
+        }
+        val knownKeys = islandBooleanKeys.toSet() + islandIntKeys +
+            setOf("customQuip", "customMascotImageBase64")
         json.keys().forEach { key ->
-            when (val v = json.opt(key)) {
-                is Boolean -> editor.putBoolean(key, v)
-                is Int -> editor.putInt(key, v)
-                is Long -> editor.putLong(key, v)
-                is Double -> editor.putFloat(key, v.toFloat())
-                is String -> editor.putString(key, v)
-                else -> partial = true
+            if (key !in knownKeys) partial = true
+        }
+        // 自定义图：解码校验是真图才落盘，坏数据不覆盖现有图。
+        if (json.has("customMascotImageBase64") &&
+            !json.isNull("customMascotImageBase64")
+        ) {
+            val encoded = json.opt("customMascotImageBase64") as? String
+            val bytes = encoded?.let {
+                runCatching {
+                    android.util.Base64.decode(
+                        it, android.util.Base64.NO_WRAP,
+                    )
+                }.getOrNull()
+            }
+            val bounds = android.graphics.BitmapFactory.Options()
+                .apply { inJustDecodeBounds = true }
+            if (bytes != null && bytes.size <= MAX_BACKUP_IMAGE_BYTES) {
+                android.graphics.BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size, bounds,
+                )
+            }
+            if (bytes != null && bounds.outWidth > 0 &&
+                bounds.outHeight > 0
+            ) {
+                val target = java.io.File(
+                    app.filesDir, "island_mascot_custom.img",
+                )
+                val temp = java.io.File(
+                    app.filesDir, "island_mascot_custom.tmp",
+                )
+                temp.writeBytes(bytes)
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                    partial = true
+                }
+            } else {
+                partial = true
             }
         }
         editor.apply()
-        IslandController.ensureStarted(app)
+        // 导入后按新设置对账：关岛必须拆窗（只 ensureStarted
+        // 关岛时直接返回、旧窗还留着），开岛立即对账常驻，
+        // 形象按新设置/新图重画。
+        IslandController.onEnabledChanged(app)
+        IslandController.onMascotSettingsChanged(app)
         if (partial) BackupSectionResult.Partial else BackupSectionResult.Restored
     }.onFailure { LogUtils.d("import island backup failed, skipped", it) }
         .getOrElse { BackupSectionResult.Failed }
