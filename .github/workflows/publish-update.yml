@@ -9,8 +9,9 @@ name: publish-update
 # dustskip.apk 在分支根目录，走 jsDelivr @mirror 分发），再更新
 # main 上的 update/index.json（downloadUrl、mirrorDownloadUrl、
 # fileSize、版本号、追加 versionLogs）提交到 main，并清 jsDelivr
-# 缓存。main 上的 update/dustskip.apk 是旧镜像，保留不动、不再
-# 更新；先推 mirror 再提交 index，index 永远不指向不存在的包。
+# 缓存。main 上旧的 update/dustskip.apk 已于 1.7.14 删除（无代码
+# 引用，下载只走 Release 直链与 mirror 分支）；先推 mirror 再
+# 提交 index，index 永远不指向不存在的包。
 
 on:
   workflow_dispatch:
@@ -132,8 +133,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          # 只提交 index.json；main 上的 update/dustskip.apk 是旧
-          # 镜像，保留本版不动，下一版起不再更新。
+          # 只提交 index.json。
           git add update/index.json
           git commit -m "update/index.json 升到 ${TAG}（${version_name}）"
           git push origin main
