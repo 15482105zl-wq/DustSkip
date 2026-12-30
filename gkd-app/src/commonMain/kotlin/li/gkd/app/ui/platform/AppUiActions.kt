@@ -116,3 +116,9 @@ expect fun observeIslandA11yOverlay(): StateFlow<Boolean>
 expect fun setIslandA11yOverlay(enabled: Boolean)
 /** 无障碍服务是否正在运行（岛页权限行状态）。 */
 expect fun observeIslandA11yRunning(): StateFlow<Boolean>
+/** 常驻形象：0 关（默认）/ 1 小男孩 / 2 Waller B / 3 小猫 / 4 桃子。 */
+expect fun observeIslandMascot(): StateFlow<Int>
+expect fun setIslandMascot(mascot: Int)
+/** 形象动画开关（默认开）：呼吸浮动，关了静止。 */
+expect fun observeIslandMascotAnimation(): StateFlow<Boolean>
+expect fun setIslandMascotAnimation(enabled: Boolean)
