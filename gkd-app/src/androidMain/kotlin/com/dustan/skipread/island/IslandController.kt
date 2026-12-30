@@ -66,14 +66,14 @@ object IslandController {
     private var bodyView: TextView? = null
     private var waveView: WaveView? = null
     private var muteView: TextView? = null
-    // 常驻形象（默认关）：闲时趴在小胶囊上，内容来让位。
+    // 常驻形象（默认关）：闲时趴在小胶囊下沿偏右探头，内容来让位。
     private var mascotView: ImageView? = null
     private var mascotAnimator: ValueAnimator? = null
     private var mascotBitmap: Bitmap? = null
     private var mascotBitmapKind: Int = IslandLogic.MASCOT_OFF
     // 上滑收起本轮标记：下一条通知或开关/形象设置变化恢复。
     private var mascotDismissedThisRound = false
-    // 闲置形象正显示：positionWindow 据此上移窗口，
+    // 闲置形象正显示：render 据此先清闲置布局再画真实内容。
     // render 据此先清闲置布局再画真实内容。
     private var idleMascotShowing = false
     private var params: WindowManager.LayoutParams? = null
@@ -234,9 +234,6 @@ object IslandController {
 
     private const val ALBUM_MAX_PX = 96
 
-    // 闲置形象窗口上移量（dp）：形象在胶囊上方，
-    // 胶囊只比常态位置略低，不整窗下掉。
-    private const val IDLE_WINDOW_LIFT_DP = 18
 
     private fun now(): Long = System.currentTimeMillis()
 
@@ -2351,7 +2348,7 @@ object IslandController {
             }
             visibility = View.GONE
         }
-        // 常驻形象：闲时趴在胶囊上方，默认隐藏；
+        // 常驻形象：闲时趴在胶囊下沿偏右探头，默认隐藏；
         // 窗口只包住胶囊加形象，不挡大面积触摸。
         val mascot = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -2419,13 +2416,14 @@ object IslandController {
             bubble,
             FrameLayout.LayoutParams(dp(ctx, 30), dp(ctx, 30), Gravity.TOP or Gravity.END)
         )
-        // 形象在岛身之上居中趴着（闲时才显示，尺寸 renderIdle 定）。
+        // 形象在岛身下沿偏右探头（闲时才显示，尺寸 renderIdle 定），
+        // 避开正中上方摄像头。
         frame.addView(
             mascot,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+                Gravity.TOP or Gravity.END,
             )
         )
 
@@ -2997,11 +2995,6 @@ object IslandController {
             min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2),
         )
         lp.y = dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context))
-        if (idleMascotShowing) {
-            // 闲置窗口上移：形象占上方，胶囊只比常态略低，
-            // 不整窗掉到状态栏下面一大截。
-            lp.y = max(0, lp.y - dp(context, IDLE_WINDOW_LIFT_DP))
-        }
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
@@ -3155,7 +3148,7 @@ object IslandController {
     }
 
     /**
-     * 闲置形象：小胶囊加形象趴在上面。窗口常驻只改可见性，
+     * 闲置形象：小胶囊加形象趴在下沿偏右探头。窗口常驻只改可见性，
      * 不反复 add/remove 触发系统上层显示提醒；窗口只包住
      * 胶囊加形象，触摸不挡大面积。锁屏/横屏/全屏抑制时
      * 不显示，全屏靠复查链等抑制解除后趴回来。
@@ -3212,17 +3205,19 @@ object IslandController {
             islandWidth,
             sdp(34),
             Gravity.TOP or Gravity.START,
-        ).apply {
-            // 形象趴在胶囊上沿，下半截与胶囊重叠。
-            topMargin = mascotHeight - sdp(12)
-        }
+)
         val mascot = mascotView ?: return
         mascot.setImageBitmap(bitmap)
         mascot.layoutParams = FrameLayout.LayoutParams(
             mascotWidth,
             mascotHeight,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-        )
+            Gravity.TOP or Gravity.END,
+        ).apply {
+            // 形象趴胶囊下沿偏右探头：上截与胶囊下沿重叠，
+            // 主体在胶囊下方，避开正中上方摄像头。
+            topMargin = sdp(34) - sdp(12)
+            rightMargin = sdp(18)
+        }
         mascot.visibility = View.VISIBLE
         idleMascotShowing = true
         lastRenderSignature = null
@@ -3230,7 +3225,7 @@ object IslandController {
         displayGeneration++
         positionWindow(ctx, screenWidth)
         if (IslandPrefs.mascotAnimation(ctx)) {
-            // 轻微呼吸：上下浮动加缩放，开关关则静态。
+            // 轻微呼吸：向下探头浮动加缩放，开关关则静态。
             val liftPx = dp(ctx, 3).toFloat()
             mascotAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 1600
@@ -3240,7 +3235,7 @@ object IslandController {
                     android.view.animation.AccelerateDecelerateInterpolator()
                 addUpdateListener { anim ->
                     val v = anim.animatedValue as Float
-                    mascot.translationY = -liftPx * v
+                    mascot.translationY = liftPx * v
                     val s = 1f + 0.03f * v
                     mascot.scaleX = s
                     mascot.scaleY = s
