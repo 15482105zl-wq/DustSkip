@@ -108,3 +108,6 @@ expect fun setIslandChargingResident(resident: Boolean)
 /** 岛大小档位：0 默认 / 1 大 / 2 超大。 */
 expect fun observeIslandSize(): StateFlow<Int>
 expect fun setIslandSize(level: Int)
+/** 岛左右加宽微调（dp）：正数两边放长、负数两边放窄，与大小档位并存。 */
+expect fun observeIslandWidthAdjust(): StateFlow<Int>
+expect fun setIslandWidthAdjust(adjustDp: Int)
