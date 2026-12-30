@@ -37,7 +37,18 @@ object UpdateClient {
      * 取舍：慢于宽限的边缘若恰好有更新的清单，这次可能先按旧清单判，
      * 下次检查或手动再查能拿到；全失败才抛最后一个错误。
      */
+    /** fetchLatest 结果：partialFailure 表示已知有地址查失败，
+     *  成功的那份不能证明已是最新。 */
+    data class FetchLatestResult(
+        val url: String,
+        val version: NewVersion,
+        val partialFailure: Boolean,
+    )
+
     suspend fun fetchLatest(urls: List<String>): Pair<String, NewVersion> =
+        fetchLatestDetailed(urls).let { it.url to it.version }
+
+    suspend fun fetchLatestDetailed(urls: List<String>): FetchLatestResult =
         coroutineScope {
             val results = Channel<Pair<String, Any>>(urls.size)
             val jobs = urls.map { url ->
@@ -77,7 +88,16 @@ object UpdateClient {
                         collect(results.receive())
                     }
                 }
-                successes.maxBy { it.second.versionCode }
+                // 测试清单 versionCode 与正式相同、靠 testCode 分新旧，
+                // 两者一起比，免得慢边缘的旧测试清单被选中。
+                val best = successes.maxWith(
+                    compareBy({ it.second.versionCode }, { it.second.testCode })
+                )
+                FetchLatestResult(
+                    url = best.first,
+                    version = best.second,
+                    partialFailure = lastError != null,
+                )
             } finally {
                 jobs.forEach { it.cancel() }
             }

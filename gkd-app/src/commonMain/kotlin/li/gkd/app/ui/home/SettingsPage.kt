@@ -19,13 +19,18 @@ import androidx.compose.ui.unit.sp
 import li.gkd.app.META
 import li.gkd.app.ui.component.glassDividerColor
 import li.gkd.app.ui.component.glassSurface
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,10 +40,12 @@ import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkRotatingLoadingIcon
 import li.gkd.app.ui.component.GkSettingItem
+import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTextMenu
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
@@ -52,10 +59,12 @@ import li.gkd.app.ui.settings.InterfaceSettingsViewModel
 import li.gkd.app.ui.update.UpdateCheckState
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemPadding
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 设置页一张卡四项：主题、语言、检查更新、关于；官方网站在最下方银色胶囊。
+ * 设置页一张卡四项：主题、语言、检查更新、关于；最下方银色胶囊
+ * 依次是我们的开源应用（弹窗介绍四款应用）、官方网站。
  * 工作模式不在这里，从首页胶囊进；跳广告高级从跳广告页右上角进，
  * 备份恢复和导出日志在关于页。
  */
@@ -73,6 +82,7 @@ fun settingsPage(
         mainVm.updateStatus?.checkStateFlow?.collectAsStateWithLifecycle()?.value
             ?: UpdateCheckState.Unknown
     val scroll = rememberColumnScrollState()
+    var showOpenSourceApps by remember { mutableStateOf(false) }
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Settings, scroll::resetScrollAndAwait)
     return ScaffoldExt(
         BottomNavItem.Settings,
@@ -122,14 +132,14 @@ fun settingsPage(
                             option = DarkThemeOption.objects.findOption(selectedTheme),
                             onOptionChange = { interfaceVm.setTheme(it.value) },
                         )
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkUnifiedDivider()
                         GkTextMenu(
                             title = stringResource(Res.string.settings_language),
                             subtitle = stringResource(Res.string.settings_language_subtitle),
                             option = LanguageOption.objects.findOption(selectedLanguage),
                             onOptionChange = { interfaceVm.setLanguage(it.value) },
                         )
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkUnifiedDivider()
                         if (mainVm.updateStatus != null) {
                             Row(
                                 modifier =
@@ -147,7 +157,9 @@ fun settingsPage(
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
                                     Text(
-                                        text =
+                                        text = (if (META.isTestBuild) {
+                                            stringResource(Res.string.update_test_build) + " · "
+                                        } else "") +
                                             when (val state = updateCheckState) {
                                                 UpdateCheckState.Checking ->
                                                     stringResource(Res.string.update_status_checking)
@@ -173,7 +185,7 @@ fun settingsPage(
                                 GkRotatingLoadingIcon(loading = checkingUpdate)
                             }
                         }
-                        HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = glassDividerColor)
+                        GkUnifiedDivider()
                         GkSettingItem(
                             title = stringResource(Res.string.about_title),
                             subtitle = stringResource(Res.string.about_subtitle),
@@ -206,6 +218,27 @@ fun settingsPage(
                                 Modifier.glassSurface(
                                         androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
                                     )
+                                    .clickable { showOpenSourceApps = true }
+                                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.open_source_apps),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(Res.string.open_source_apps_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        Box(
+                            modifier =
+                                Modifier.glassSurface(
+                                        androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                                    )
                                     .clickable {
                                         SystemActionFeedback.openExternal(AppLinks.OfficialSite)
                                     }
@@ -226,6 +259,102 @@ fun settingsPage(
                     }
                     GkPageBottomSpace()
                 }
+            }
+            if (showOpenSourceApps) {
+                OpenSourceAppsDialog(onDismiss = { showOpenSourceApps = false })
+            }
+        },
+    )
+}
+
+private data class OpenSourceApp(
+    val name: String,
+    val description: StringResource,
+    val repository: String,
+    val downloadLabel: StringResource = Res.string.open_source_apps_download,
+)
+
+/**
+ * 我们的开源应用弹窗：四款应用详细介绍，下载走各仓库
+ * Releases、源码走仓库主页，均用浏览器打开。
+ */
+@Composable
+private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
+    val apps = listOf(
+        OpenSourceApp(
+            name = "DustOra",
+            description = Res.string.open_source_app_dustora_desc,
+            repository = AppLinks.DustOraRepository,
+        ),
+        OpenSourceApp(
+            name = "DustGo",
+            description = Res.string.open_source_app_dustgo_desc,
+            repository = AppLinks.DustGoRepository,
+        ),
+        OpenSourceApp(
+            name = "DustSkip",
+            description = Res.string.open_source_app_dustskip_desc,
+            repository = AppLinks.Repository,
+            downloadLabel = Res.string.open_source_apps_download_formal,
+        ),
+        OpenSourceApp(
+            name = "DustSpeak",
+            description = Res.string.open_source_app_dustspeak_desc,
+            repository = AppLinks.DustSpeakRepository,
+        ),
+    )
+    GkAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.open_source_apps)) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                apps.forEach { app ->
+                    Column {
+                        Text(
+                            text = app.name,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(app.description),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    SystemActionFeedback.openExternal(
+                                        app.repository + "/releases",
+                                    )
+                                },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        app.downloadLabel,
+                                    ),
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    SystemActionFeedback.openExternal(
+                                        app.repository,
+                                    )
+                                },
+                            ) {
+                                Text(stringResource(Res.string.source_code))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.action_close))
             }
         },
     )

@@ -1,5 +1,6 @@
 package li.gkd.app.backup
 
+import com.dustan.skipread.island.IslandController
 import com.dustan.skipread.quiet.CarrierQuietController
 import com.dustan.skipread.speak.NotificationSwitch
 import com.dustan.skipread.speak.Prefs
@@ -185,3 +186,33 @@ actual fun importQuietBackup(text: String): BackupSectionResult {
         LogUtils.d("import carrier quiet backup failed, skipped", it)
     }.getOrElse { BackupSectionResult.Failed }
 }
+
+actual fun exportIslandBackup(): String? =
+    runCatching {
+        val p = app.getSharedPreferences("dust_island", android.content.Context.MODE_PRIVATE)
+        val json = JSONObject()
+        p.all.forEach { (k, v) -> json.put(k, v) }
+        json.toString()
+    }.onFailure { LogUtils.d("export island backup failed", it) }.getOrNull()
+
+actual fun importIslandBackup(text: String): BackupSectionResult =
+    runCatching {
+        val json = JSONObject(text)
+        val p = app.getSharedPreferences("dust_island", android.content.Context.MODE_PRIVATE)
+        val editor = p.edit()
+        var partial = false
+        json.keys().forEach { key ->
+            when (val v = json.opt(key)) {
+                is Boolean -> editor.putBoolean(key, v)
+                is Int -> editor.putInt(key, v)
+                is Long -> editor.putLong(key, v)
+                is Double -> editor.putFloat(key, v.toFloat())
+                is String -> editor.putString(key, v)
+                else -> partial = true
+            }
+        }
+        editor.apply()
+        IslandController.ensureStarted(app)
+        if (partial) BackupSectionResult.Partial else BackupSectionResult.Restored
+    }.onFailure { LogUtils.d("import island backup failed, skipped", it) }
+        .getOrElse { BackupSectionResult.Failed }

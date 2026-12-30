@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +65,13 @@ import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkScaffold
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
+import li.gkd.app.ui.home.GkBottomPillButton
+import li.gkd.app.ui.home.GkCircleHint
+import li.gkd.app.ui.home.GkStatusCircle
+import li.gkd.app.ui.home.GkUnifiedCard
+import li.gkd.app.ui.home.GkUnifiedDivider
+import li.gkd.app.ui.home.GkUnifiedTitle
+import li.gkd.app.ui.home.unifiedCircleSize
 import li.gkd.app.ui.home.glassBackdrop
 import li.gkd.app.ui.home.homeCardBorder
 import li.gkd.app.ui.home.homeCardColors
@@ -165,261 +173,170 @@ fun CallDndPage() {
                         onClick = mainVm.navigator::pop,
                     )
                 },
-                title = { Text(text = stringResource(Res.string.call_dnd_title)) },
+                title = { GkUnifiedTitle(stringResource(Res.string.call_dnd_title)) },
             )
         },
     ) { contentPadding ->
-        Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .then(Modifier.glassBackdrop())
-                    .padding(contentPadding)
-                    .verticalScroll(rememberScrollState()),
+        BoxWithConstraints(
+            Modifier.fillMaxSize()
+                .then(Modifier.glassBackdrop())
+                .padding(contentPadding)
+                .padding(horizontal = 16.dp),
         ) {
-            // 状态大卡：标题、副标题、大圆按钮、Shizuku 状态胶囊都在一张卡里。
+        val circleSize = unifiedCircleSize(maxWidth, maxHeight)
+        val compact = maxHeight < 680.dp
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // 大圆圈与朗读页同大小同样式：只显示状态，开关在大卡行、紧急恢复在底部按钮。
             val isOn = snapshot.state == CallDndFeatureState.On
             val isPending = snapshot.state == CallDndFeatureState.PendingRestore
             val buttonEnabled =
                 !busy && snapshot.state != CallDndFeatureState.Unsupported
-            Card(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = itemHorizontalPadding)
-                        .padding(top = 16.dp),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text =
-                            stringResource(
-                                when {
-                                    isOn -> Res.string.call_dnd_status_on
-                                    isPending -> Res.string.call_dnd_status_pending
-                                    else -> Res.string.call_dnd_status_off
-                                },
-                            ),
-                        style = MaterialTheme.typography.headlineMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (isOn) {
-                        Text(
-                            text = stringResource(Res.string.call_dnd_status_on_caller_line),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+            GkStatusCircle(
+                text = stringResource(
+                    when {
+                        isOn -> Res.string.circle_on
+                        isPending -> Res.string.call_dnd_status_pending
+                        else -> Res.string.circle_off
+                    },
+                ),
+                active = isOn,
+                circleSize = circleSize,
+                compact = compact,
+                enabled = buttonEnabled && !isPending,
+                onClick = { vm.onToggleClick(::showMessage) },
+                content = if (busy) {
+                    {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp),
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                     }
-                    Text(
-                        text =
-                            stringResource(
-                                when {
-                                    isOn -> Res.string.call_dnd_status_on_subtitle
-                                    isPending -> Res.string.call_dnd_status_pending_subtitle
-                                    else -> Res.string.call_dnd_status_off_subtitle
-                                },
-                            ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    if (isPending) {
-                        // 待还原：不显示大圆按钮，只给一个实心大按钮紧急还原。
-                        Button(
-                            onClick = { vm.restore(::showMessage) },
-                            enabled = buttonEnabled,
-                            modifier = Modifier.fillMaxWidth().height(56.dp),
-                            colors =
-                                androidx.compose.material3.ButtonDefaults.buttonColors(
-                                    containerColor = EmergencyRed,
-                                    contentColor = Color.White,
-                                ),
+                } else {
+                    null
+                },
+            )
+            GkCircleHint(
+                text = stringResource(
+                    when {
+                        isOn -> Res.string.call_dnd_status_on_subtitle
+                        isPending -> Res.string.call_dnd_status_pending_subtitle
+                        else -> Res.string.call_dnd_status_off_subtitle
+                    },
+                ),
+            )
+            if (isOn) {
+                GkCircleHint(
+                    text = stringResource(Res.string.call_dnd_status_on_caller_line),
+                )
+                GkCircleHint(text = autoOffLine(snapshot, nowMillis))
+            }
+            if (busy) {
+                GkCircleHint(text = stringResource(Res.string.call_dnd_working))
+            }
+            // Shizuku 状态胶囊：沿用现有的四种状态文案和按钮。
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp))
+                        .background(homeCardColors.containerColor)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            RoundedCornerShape(999.dp),
+                        )
+                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 状态文字用 weight(fill=false)：按钮先按固有宽度量，
+                // 文字只占剩余宽度并自动换行，不会把按钮挤成竖排撑高胶囊。
+                Text(
+                    text = stringResource(Res.string.call_dnd_shizuku_status_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = shizukuStatusText(status),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                when (status) {
+                    CallDndShizukuStatus.NotInstalled,
+                    CallDndShizukuStatus.TooOld ->
+                        TextButton(
+                            onClick = {
+                                SystemActionFeedback.openExternal(SHIZUKU_DOWNLOAD_URL)
+                            },
                         ) {
                             Text(
                                 text =
                                     stringResource(
-                                        if (busy) Res.string.call_dnd_restoring
-                                        else Res.string.call_dnd_emergency_restore,
+                                        Res.string.call_dnd_download_shizuku
                                     ),
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                    } else {
-                        // 大圆按钮只放开关图标，文字放在圆圈下面一行，不折行。
-                        val buttonDescription =
-                            stringResource(
-                                if (isOn) Res.string.call_dnd_turn_off_desc
-                                else Res.string.call_dnd_turn_on_desc,
-                            )
-                        val green = MaterialTheme.colorScheme.primary
-                        Box(
-                            modifier =
-                                Modifier.size(120.dp)
-                                    .alpha(if (buttonEnabled) 1f else 0.5f)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isOn) green else green.copy(alpha = 0.15f),
-                                    )
-                                    .border(width = 2.dp, color = green, shape = CircleShape)
-                                    .clickable(enabled = buttonEnabled) {
-                                        vm.onToggleClick(::showMessage)
-                                    }
-                                    .semantics { contentDescription = buttonDescription },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    color =
-                                        if (isOn) MaterialTheme.colorScheme.onPrimary
-                                        else green,
-                                    modifier = Modifier.size(40.dp),
-                                )
-                            } else {
-                                GkIcon(
-                                    imageVector =
-                                        if (isOn) GkIcons.ToggleOn else GkIcons.ToggleOff,
-                                    tint =
-                                        if (isOn) MaterialTheme.colorScheme.onPrimary
-                                        else green,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = buttonDescription,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
-                        if (busy) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                    CallDndShizukuStatus.NotRunning ->
+                        TextButton(onClick = ::openShizukuOrToast) {
                             Text(
-                                text = stringResource(Res.string.call_dnd_working),
-                                style = MaterialTheme.typography.bodyLarge,
+                                text =
+                                    stringResource(
+                                        Res.string.call_dnd_open_shizuku
+                                    ),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                        if (isOn) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                    CallDndShizukuStatus.NotAuthorized -> {
+                        TextButton(onClick = ::requestAuthorization) {
                             Text(
-                                text = autoOffLine(snapshot, nowMillis),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
+                                text =
+                                    stringResource(Res.string.call_dnd_authorize),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        // 被拒后手动出口：打开 Shizuku 在里面允许，
+                        // 不在去授权上循环。
+                        TextButton(onClick = ::openShizukuOrToast) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        Res.string.call_dnd_open_shizuku
+                                    ),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
-                    // Shizuku 状态胶囊：沿用现有的四种状态文案和按钮。
-                    Row(
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(24.dp))
-                                .background(
-                                    glassFillColor,
-                                )
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(24.dp),
-                                )
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        // 状态文字用 weight(fill=false)：按钮先按固有宽度量，
-                        // 文字只占剩余宽度并自动换行，不会把按钮挤成竖排撑高胶囊。
-                        Text(
-                            text = shizukuStatusText(status),
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        when (status) {
-                            CallDndShizukuStatus.NotInstalled,
-                            CallDndShizukuStatus.TooOld ->
-                                TextButton(
-                                    onClick = {
-                                        SystemActionFeedback.openExternal(SHIZUKU_DOWNLOAD_URL)
-                                    },
-                                ) {
-                                    Text(
-                                        text =
-                                            stringResource(
-                                                Res.string.call_dnd_download_shizuku
-                                            ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            CallDndShizukuStatus.NotRunning ->
-                                TextButton(onClick = ::openShizukuOrToast) {
-                                    Text(
-                                        text =
-                                            stringResource(
-                                                Res.string.call_dnd_open_shizuku
-                                            ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            CallDndShizukuStatus.NotAuthorized -> {
-                                TextButton(onClick = ::requestAuthorization) {
-                                    Text(
-                                        text =
-                                            stringResource(Res.string.call_dnd_authorize),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                                // 被拒后手动出口：打开 Shizuku 在里面允许，
-                                // 不在去授权上循环。
-                                TextButton(onClick = ::openShizukuOrToast) {
-                                    Text(
-                                        text =
-                                            stringResource(
-                                                Res.string.call_dnd_open_shizuku
-                                            ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                            // 已就绪只在状态文字里说一次，不再重复一个。
-                            CallDndShizukuStatus.Ready -> Unit
-                            CallDndShizukuStatus.Unsupported -> Unit
-                        }
-                    }
-                    if (status == CallDndShizukuStatus.NotInstalled) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(Res.string.call_dnd_shizuku_download_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    if (status == CallDndShizukuStatus.NotAuthorized) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(Res.string.calldnd_shizuku_manual_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                    // 已就绪只在状态文字里说一次，不再重复一个。
+                    CallDndShizukuStatus.Ready -> Unit
+                    CallDndShizukuStatus.Unsupported -> Unit
                 }
             }
-
+            if (status == CallDndShizukuStatus.NotInstalled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(Res.string.call_dnd_shizuku_download_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (status == CallDndShizukuStatus.NotAuthorized) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(Res.string.calldnd_shizuku_manual_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             // 拦截哪张卡：只有一张卡（或取不到卡槽信息）时不显示；
             // 开启/待还原期间锁定，显示开启时记录的卡槽。
             val simSlotsShown =
@@ -457,8 +374,7 @@ fun CallDndPage() {
                 }
                 Row(
                     modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding),
+                        Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     for (option in CallDndSimSelection.entries) {
@@ -489,7 +405,7 @@ fun CallDndPage() {
                 modifier = Modifier.itemPadding(),
             )
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 for (option in CallDndAutoOff.entries) {
@@ -529,13 +445,7 @@ fun CallDndPage() {
 
             // 这个功能能做什么卡片：每条前面一个绿色对勾。
             Spacer(modifier = Modifier.height(16.dp))
-            Card(
-                modifier =
-                    Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
+            GkUnifiedCard {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -573,13 +483,7 @@ fun CallDndPage() {
 
             // 使用前请注意卡片。
             Spacer(modifier = Modifier.height(12.dp))
-            Card(
-                modifier =
-                    Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
+            GkUnifiedCard {
                 Column(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -597,39 +501,15 @@ fun CallDndPage() {
                 }
             }
 
-            // 紧急还原：整行醒目按钮，关闭和开启都显示，待还原不显示。
+            // 紧急恢复：底部胶囊大按钮（红），关闭和开启都显示，待还原不显示。
             if (!isPending) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = itemHorizontalPadding)
-                            .height(60.dp)
-                            .alpha(if (busy) 0.5f else 1f)
-                            .glassSurface(
-                                shape = RoundedCornerShape(18.dp),
-                                fill = EmergencyRed,
-                                borderBrush =
-                                    androidx.compose.ui.graphics.SolidColor(EmergencyRed),
-                            )
-                            .clickable(enabled = !busy) { vm.restore(::showMessage) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    GkIcon(
-                        imageVector = GkIcons.Autorenew,
-                        tint = Color.White,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(
-                        text = stringResource(Res.string.call_dnd_emergency_restore_link),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                    )
-                }
+                GkBottomPillButton(
+                    text = stringResource(Res.string.call_dnd_emergency_restore_link),
+                    enabled = !busy,
+                    containerColor = EmergencyRed,
+                    contentColor = Color.White,
+                    onClick = { vm.restore(::showMessage) },
+                )
             }
 
             // 日志：默认折叠，左边标题，右边复制日志和展开，展开后限高内部滚动。
@@ -698,6 +578,7 @@ fun CallDndPage() {
             }
 
             GkPageBottomSpace()
+        }
         }
     }
 

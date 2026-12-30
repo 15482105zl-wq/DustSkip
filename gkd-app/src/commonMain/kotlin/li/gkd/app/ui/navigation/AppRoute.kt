@@ -93,6 +93,22 @@ data class ActionLogRoute(
 
 @Serializable data object CarrierQuietRoute : AppRoute
 
+@Serializable data object IslandRoute : AppRoute
+
+/** 跳广告独立页：首页五行第一行点进，不再是底部标签。 */
+@Serializable data object SkipAdsRoute : AppRoute
+
+/** 通知朗读独立页：首页五行第二行点进，不再是底部标签。 */
+@Serializable data object SpeakRoute : AppRoute
+
+/** 朗读自己的权限引导（通知使用权+电池），与跳广告权限分开。 */
+@Serializable
+data object SpeakPermissionSetupRoute : AppRoute {
+    override val transition
+        get() = RouteTransition.Editor
+}
+
+
 
 @Serializable data object MatchDebugRoute : AppRoute
 

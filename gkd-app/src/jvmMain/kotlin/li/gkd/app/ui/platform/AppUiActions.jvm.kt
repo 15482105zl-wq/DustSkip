@@ -103,3 +103,25 @@ actual fun setPrivilegedA11yEnabled(enabled: Boolean) {
 }
 actual fun requestSpeakRebindManual() {}
 
+
+actual fun islandSupported(): Boolean = false
+actual fun observeIslandEnabled(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun setIslandEnabled(enabled: Boolean) {}
+@Composable actual fun islandOverlayGranted(): Boolean = false
+actual fun openIslandOverlaySettings() {}
+actual fun observeIslandOffset(): StateFlow<Pair<Int, Int>> = MutableStateFlow(0 to 0)
+actual fun setIslandOffset(xDp: Int, yDp: Int) {}
+actual fun islandPreview(title: String, body: String): Boolean = false
+actual fun observeIslandChargingResident(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun setIslandChargingResident(resident: Boolean) {}
+actual fun observeIslandSize(): StateFlow<Int> = MutableStateFlow(0)
+actual fun setIslandSize(level: Int) {}
+actual fun observeIslandWidthAdjust(): StateFlow<Int> = MutableStateFlow(0)
+actual fun setIslandWidthAdjust(adjustDp: Int) {}
+actual fun observeIslandA11yOverlay(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun setIslandA11yOverlay(enabled: Boolean) {}
+actual fun observeIslandA11yRunning(): StateFlow<Boolean> = MutableStateFlow(false)
+actual fun observeIslandMascot(): StateFlow<Int> = MutableStateFlow(0)
+actual fun setIslandMascot(mascot: Int) {}
+actual fun observeIslandMascotAnimation(): StateFlow<Boolean> = MutableStateFlow(true)
+actual fun setIslandMascotAnimation(enabled: Boolean) {}

@@ -1,7 +1,6 @@
 package li.gkd.app.ui.home
 
 import androidx.compose.ui.unit.sp
-import li.gkd.app.ui.component.glassDividerColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -95,6 +94,7 @@ import li.gkd.app.ui.component.rememberPinnedListScrollState
 import li.gkd.app.ui.component.rememberReorderSession
 import li.gkd.app.ui.component.rememberRuleControlEnvironment
 import li.gkd.app.ui.image.GkAppIcon
+import li.gkd.app.ui.navigation.ActionLogRoute
 import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.navigation.SubsAppGroupListRoute
 import li.gkd.app.ui.navigation.SubsAppListRoute
@@ -140,6 +140,9 @@ fun subsManagePage(
     val subsUpdateState by SubscriptionRepository.updateState.collectAsStateWithLifecycle()
     val subsUpdateStates by SubscriptionRepository.updateStates.collectAsStateWithLifecycle()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
+    // 跳过记录实时次数：action_log 数据库流，跳一次立刻涨。
+    val todayCount by vm.todayCountState.collectAsStateWithLifecycle()
+    val platform = dashboardPlatformState()
 
     val refreshSub: (Long) -> Unit = { id ->
         vm.scope.launchUi {
@@ -279,6 +282,12 @@ fun subsManagePage(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = dialogFillColor.copy(alpha = 0.94f),
                     ),
+                navigationIcon = {
+                    li.gkd.app.ui.component.GkIconButton(
+                        imageVector = GkIcons.ArrowBack,
+                        onClick = mainVm.navigator::pop,
+                    )
+                },
                 title = {
                         Text(
                             text = BottomNavItem.SkipAds.label,
@@ -386,6 +395,64 @@ fun subsManagePage(
                     .fillMaxSize()
                     .then(Modifier.glassBackdrop()),
         ) {
+            // 大圆圈与朗读页同大小同样式：圆内跳广告状态，只显示不带开关。
+            item("skip-circle") {
+                BoxWithConstraints(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val circleWidth = maxWidth
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        GkStatusCircle(
+                            text = stringResource(
+                                if (platform.serviceEnabled && store.enableMatch) {
+                                    Res.string.circle_on
+                                } else {
+                                    Res.string.circle_off
+                                },
+                            ),
+                            active = platform.serviceEnabled && store.enableMatch,
+                            circleSize = unifiedCircleSize(circleWidth, 1000.dp),
+                            compact = false,
+                            onClick = {
+                                // 点圆圈开关跳广告匹配；服务没开先提示去开权限/工作模式。
+                                if (platform.serviceEnabled) {
+                                    vm.toggleMatching()
+                                } else {
+                                    ToastUtils.show(
+                                        Res.string.skip_circle_hint_off.getSync(),
+                                    )
+                                }
+                            },
+                        )
+                        // 圆圈下面是记录入口：实时今日跳过次数，点进跳过记录。
+                        GkCircleHint(
+                            text = stringResource(
+                                Res.string.skip_record_entry,
+                                ((todayCount as? Loadable.Ready)?.value ?: 0).toString(),
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    mainVm.navigator.navigate(ActionLogRoute())
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+            // 权限与工作模式一行在卡片上面（首页挪来），再订阅与规则。
+            item("skip-permissions") {
+                Column {
+                    Spacer(Modifier.height(16.dp))
+                    SkipAdsPermissionHeader(vm)
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
             item("matching-banner") { GkMatchingBanner(store.enableMatch, vm::enableMatching) }
             item("subs-update-status") {
                 val statusText =
@@ -742,6 +809,16 @@ fun subsManagePage(
                     }
                 }
             }
+            item("skip-bottom-update") {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(16.dp))
+                    GkBottomPillButton(
+                        text = stringResource(Res.string.skip_bottom_update),
+                        enabled = enabledItem != null && !refreshing,
+                        onClick = { enabledItem?.let { refreshSub(it.id) } },
+                    )
+                }
+            }
             gkPageBottomSpace()
         }
     }
@@ -768,16 +845,16 @@ private fun SubsRow(
     Card(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = itemHorizontalPadding, vertical = 4.dp)
+                .padding(horizontal = itemHorizontalPadding, vertical = 3.dp)
                 .then(dragModifier),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = homeCardColors,
         border = homeCardBorder,
         onClick = onSelect,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -805,8 +882,7 @@ private fun SubsRow(
                     )
                 }
             }
-            HorizontalDivider(color = glassDividerColor)
-            // 底部行：状态文字完整显示不截省略号，立即更新/编辑/删除空间不够时换到下一行。
+            // 底部行：状态与操作同一行，卡片只留主要内容。
             val subsFailed =
                 raw != null &&
                     (refreshError != null ||
@@ -883,54 +959,46 @@ private fun SubsRow(
                 TextButton(
                     onClick = onRefresh,
                     enabled = !refreshing,
-                    modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                 ) {
-                    Text(text = stringResource(Res.string.subs_update_now))
+                    Text(
+                        text = stringResource(Res.string.subs_update_now),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 // 链接能改：667 也能改，后备链不动；没链接的订阅没有编辑入口。
                 if (item.updateUrl != null) {
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
-                        modifier = Modifier.height(32.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(24.dp),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                     ) {
-                        Text(text = stringResource(Res.string.action_edit))
+                        Text(
+                            text = stringResource(Res.string.action_edit),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
                 TextButton(
                     onClick = onDelete,
-                    modifier = Modifier.height(32.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = stringResource(Res.string.action_delete),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth < 440.dp) {
-                    Column(Modifier.fillMaxWidth()) {
-                        statusLine(Modifier.fillMaxWidth())
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            editDeleteButtons()
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        statusLine(Modifier.weight(1f))
-                        editDeleteButtons()
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                statusLine(Modifier.weight(1f))
+                editDeleteButtons()
             }
             if (raw == null && loadError != null) {
                 Row(
@@ -941,7 +1009,7 @@ private fun SubsRow(
                     TextButton(
                         onClick = onRefresh,
                         enabled = !refreshing,
-                        modifier = Modifier.height(32.dp),
+                        modifier = Modifier.height(28.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     ) {
                         Text(text = stringResource(Res.string.action_retry))

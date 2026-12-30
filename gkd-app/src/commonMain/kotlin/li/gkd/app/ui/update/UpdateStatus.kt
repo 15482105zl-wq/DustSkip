@@ -102,6 +102,23 @@ class UpdateStatus(
             ?.let { Json.decodeFromString<Set<Int>>(it) }
             .orEmpty()
 
+    // 测试清单比 test 序号、正式清单比 versionCode，分开比不混：
+    // 忽略/稍后键测试版用 900000+testCode，正式版用 versionCode，
+    // 两套键不撞。测试构建同时查两份清单，正式构建绝不读测试清单。
+    private val currentEffectiveCode: Int
+        get() = if (META.isTestBuild) 900_000 + META.testCode else META.versionCode
+
+    private fun effectiveCode(version: li.gkd.app.network.NewVersion): Int =
+        if (version.testCode > 0) 900_000 + version.testCode else version.versionCode
+
+    /** 这份清单是不是比当前装的更新：按清单种类分开比。 */
+    private fun isNewer(version: li.gkd.app.network.NewVersion): Boolean =
+        if (version.testCode > 0) {
+            META.isTestBuild && version.testCode > META.testCode
+        } else {
+            version.versionCode > META.versionCode
+        }
+
     // 稍后提示：versionCode -> 到期时间（毫秒），到期前自动检查不弹这个版本
     private fun readSnoozed(): Map<Int, Long> =
         runCatching {
@@ -127,7 +144,12 @@ class UpdateStatus(
         if (lastCheckTime <= 0L) return true
         val snoozeExpiredAfterLastCheck =
             snoozed.any { (code, until) ->
-                code > META.versionCode && until in (lastCheckTime + 1)..now
+                val newerKey = if (code > 900_000) {
+                    code > currentEffectiveCode
+                } else {
+                    code > META.versionCode
+                }
+                newerKey && until in (lastCheckTime + 1)..now
             }
         if (snoozeExpiredAfterLastCheck) return true
         val cal = Calendar.getInstance()
@@ -170,33 +192,112 @@ class UpdateStatus(
                     }
                     return@launch
                 }
-                val (url, result) =
-                    withContext(Dispatchers.IO) { UpdateClient.fetchLatest(AppLinks.StableUpdateUrls) }
+                // 测试构建同时查测试清单和正式清单：正式版 versionCode
+                // 超过当前就提示装正式版（下载正式包），否则才看测试版。
+                // 正式构建只查正式清单，绝不读测试清单。
+                // 一路查失败不拖垮另一路：另一路有新版照常提示；
+                // 另一路说没新版不能证明已是最新，按失败/未知处理。
+                val fetched = withContext(Dispatchers.IO) {
+                    if (META.isTestBuild) {
+                        suspend fun fetchOrNull(
+                            urls: List<String>,
+                        ): Result<UpdateClient.FetchLatestResult> = try {
+                            Result.success(UpdateClient.fetchLatestDetailed(urls))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        }
+                        val test = fetchOrNull(AppLinks.TestUpdateUrls)
+                        val stable = fetchOrNull(AppLinks.StableUpdateUrls)
+                        if (test.isFailure && stable.isFailure) {
+                            throw test.exceptionOrNull()
+                                ?: stable.exceptionOrNull()
+                                ?: IllegalStateException("update check failed")
+                        }
+                        val partialError = when {
+                            test.isFailure -> test.exceptionOrNull()
+                            stable.isFailure -> stable.exceptionOrNull()
+                            test.getOrNull()?.partialFailure == true ||
+                                stable.getOrNull()?.partialFailure == true ->
+                                IllegalStateException(
+                                    "update check partially failed",
+                                )
+                            else -> null
+                        }
+                        Triple(
+                            test.getOrNull()?.let { it.url to it.version },
+                            stable.getOrNull()?.let { it.url to it.version },
+                            partialError,
+                        )
+                    } else {
+                        val stable =
+                            UpdateClient.fetchLatestDetailed(
+                                AppLinks.StableUpdateUrls,
+                            )
+                        Triple(
+                            null,
+                            stable.url to stable.version,
+                            if (stable.partialFailure) {
+                                IllegalStateException(
+                                    "update check partially failed",
+                                )
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                val (testFetched, stableFetched, partialError) = fetched
+                // 正式版优先，但正式版被忽略/稍后时不连带挡测试版提示：
+                // 先挑能弹的新版，都不能弹才退回第一个新版只报状态。
+                fun promptable(version: NewVersion): Boolean =
+                    manual || (effectiveCode(version) !in ignored &&
+                        System.currentTimeMillis() >=
+                        (snoozed[effectiveCode(version)] ?: 0L))
+                val newerCandidates =
+                    listOfNotNull(stableFetched, testFetched)
+                        .filter { isNewer(it.second) }
+                val chosen = newerCandidates.firstOrNull { promptable(it.second) }
+                    ?: newerCandidates.firstOrNull()
+                    ?: testFetched ?: stableFetched
+                    ?: throw IllegalStateException("update check failed")
+                val (url, result) = chosen
+                if (!isNewer(result) && partialError != null) {
+                    // 一路失败、另一路没新版：不能报已是最新，
+                    // 也不记检查时间，下次切回前台重试。
+                    logNetworkFailure(
+                        "Update check partially failed",
+                        partialError as? Exception
+                            ?: IllegalStateException(partialError),
+                    )
+                    checkStateFlow.value = UpdateCheckState.Failed
+                    if (manual) ToastUtils.show(partialError.displayMessage())
+                    return@launch
+                }
                 if (!manual) {
                     // 查成功才记时间；断网没查成不记，下次切回前台重试。
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
                     withContext(Dispatchers.IO) { writeLastCheckTime(now) }
                 }
                 checkStateFlow.value =
-                    if (result.versionCode <= META.versionCode) UpdateCheckState.Latest
+                    if (!isNewer(result)) UpdateCheckState.Latest
                     else UpdateCheckState.Available(result.versionName)
-                if (result.versionCode <= META.versionCode) {
+                if (!isNewer(result)) {
                     if (manual) {
-                        // 只显示清单里与当前版本号对齐的那条说明；
-                        // 没有对齐条目就只显示版本号，不拿别的版本说明串版
+                        // 只显示清单里与当前版本对齐的那条说明：测试版按
+                        // currentEffectiveCode（900000+test 序号）对，
+                        // 正式版按 versionCode 对；没有对齐条目就只显示
+                        // 版本号，不拿别的版本说明串版。
                         currentVersionDesc.value =
-                            result.versionLogs.firstOrNull { it.code == META.versionCode }?.desc
-                                ?: ""
+                            result.versionLogs
+                                .firstOrNull { it.code == currentEffectiveCode }
+                                ?.desc ?: ""
                     }
-                } else if (manual || result.versionCode !in ignored) {
-                    val snoozeUntil = snoozed[result.versionCode] ?: 0L
-                    if (!manual && System.currentTimeMillis() < snoozeUntil) {
-                        // 稍后未到期不弹；到期后下一次切回前台补查直接弹
-                    } else {
-                        versionUrl = url
-                        manualBackupSaved = false
-                        newVersion.value = result
-                    }
+                } else if (promptable(result)) {
+                    versionUrl = url
+                    manualBackupSaved = false
+                    newVersion.value = result
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -260,7 +361,7 @@ class UpdateStatus(
             try {
                 ignoreMutex.withLock {
                     withContext(Dispatchers.IO) {
-                        val next = readIgnored() + version.versionCode
+                        val next = readIgnored() + effectiveCode(version)
                         storage.writeAtomically(
                             "ignore_version_list.json",
                             Json.encodeToString(next),
@@ -286,8 +387,11 @@ class UpdateStatus(
                 ignoreMutex.withLock {
                     withContext(Dispatchers.IO) {
                         val next =
-                            readSnoozed().filterKeys { it > META.versionCode } +
-                                (version.versionCode to
+                            readSnoozed().filterKeys { code ->
+                                if (code > 900_000) code > currentEffectiveCode
+                                else code > META.versionCode
+                            } +
+                                (effectiveCode(version) to
                                     System.currentTimeMillis() + 86_400_000L)
                         storage.writeAtomically(
                             "update_snooze.json",
@@ -371,9 +475,13 @@ class UpdateStatus(
         val capability by
             installCapability.collectAsStateWithLifecycle(PackageInstallCapability.Checking)
         val versionDesc = version?.let { value ->
+            // 说明条目按清单种类过滤：测试清单 code 是 900000+序号，
+            // 正式清单 code 是 versionCode，分开比不混。
+            val logThreshold =
+                if (value.testCode > 0) currentEffectiveCode else META.versionCode
             val logs =
                 value.versionLogs
-                    .filter { it.code > META.versionCode }
+                    .filter { it.code > logThreshold }
                     .sortedByDescending { it.code }
             when {
                 logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }

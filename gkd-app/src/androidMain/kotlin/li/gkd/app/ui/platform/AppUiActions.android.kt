@@ -21,6 +21,9 @@ import com.dustan.skipread.speak.Prefs
 import com.dustan.skipread.speak.SpeakEngine
 import com.dustan.skipread.speak.SpeakService
 import com.dustan.skipread.speak.SpeakState
+import com.dustan.skipread.island.IslandController
+import com.dustan.skipread.island.IslandLogic
+import com.dustan.skipread.island.IslandPrefs
 import li.gkd.app.app
 import li.gkd.app.appScope
 import li.gkd.app.logging.LogUtils
@@ -147,10 +150,23 @@ actual fun RefreshPermissions() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // 打开/切回应用对账一次岛：过期卡死条、拔电漏
+            // 广播的充电条、常驻状态按此刻真实状态清/恢复，
+            // 不等下一条通知。ensureStarted 内部幂等。
+            runCatching { IslandController.ensureStarted(app) }
             withContext(Dispatchers.IO) {
                 while (isActive) {
                     PermissionStates.refreshAll()
                     NotificationListenerState.refresh()
+                    // 悬浮窗权限翻转（授权/撤销）立刻刷新岛页状态，
+                    // 并让岛对账：授权后充电常住/听歌常驻立即生效。
+                    val granted = android.provider.Settings.canDrawOverlays(app)
+                    if (islandOverlayFlow.value != granted) {
+                        islandOverlayFlow.value = granted
+                        runCatching {
+                            IslandController.onPermissionMaybeChanged(app)
+                        }
+                    }
                     delay(1000)
                 }
             }
@@ -263,3 +279,160 @@ actual fun requestSpeakRebindManual() {
 }
 
 actual fun dynamicColorAvailable() = AndroidTarget.S
+
+private val islandEnabledFlow by lazy {
+    MutableStateFlow(IslandPrefs.enabled(app))
+}
+
+actual fun islandSupported(): Boolean = true
+
+actual fun observeIslandEnabled(): StateFlow<Boolean> {
+    islandEnabledFlow.value = IslandPrefs.enabled(app)
+    return islandEnabledFlow
+}
+
+actual fun setIslandEnabled(enabled: Boolean) {
+    IslandPrefs.setEnabled(app, enabled)
+    islandEnabledFlow.value = enabled
+    runCatching { IslandController.onEnabledChanged(app) }
+}
+
+private val islandOverlayFlow by lazy {
+    MutableStateFlow(android.provider.Settings.canDrawOverlays(app))
+}
+
+@Composable
+actual fun islandOverlayGranted(): Boolean {
+    // 每次组合先对一次真实值，授权页返回重组即是新状态；
+    // RefreshPermissions 轮询翻转时 flow 推送也会触发重组。
+    islandOverlayFlow.value = android.provider.Settings.canDrawOverlays(app)
+    val granted by islandOverlayFlow.collectAsStateWithLifecycle()
+    return granted
+}
+
+private val islandOffsetFlow by lazy {
+    MutableStateFlow(IslandPrefs.offsetXDp(app) to IslandPrefs.offsetYDp(app))
+}
+
+actual fun observeIslandOffset(): StateFlow<Pair<Int, Int>> {
+    islandOffsetFlow.value = IslandPrefs.offsetXDp(app) to IslandPrefs.offsetYDp(app)
+    return islandOffsetFlow
+}
+
+actual fun setIslandOffset(xDp: Int, yDp: Int) {
+    val x = xDp.coerceIn(-60, 60)
+    val y = yDp.coerceIn(-44, 80)
+    IslandPrefs.setOffset(app, x, y)
+    islandOffsetFlow.value = x to y
+    runCatching { IslandController.onOffsetChanged(app) }
+}
+
+actual fun islandPreview(title: String, body: String): Boolean =
+    runCatching { IslandController.preview(app, title, body) }.getOrDefault(false)
+
+private val islandChargingFlow by lazy {
+    MutableStateFlow(IslandPrefs.chargingResident(app))
+}
+
+actual fun observeIslandChargingResident(): StateFlow<Boolean> {
+    islandChargingFlow.value = IslandPrefs.chargingResident(app)
+    return islandChargingFlow
+}
+
+actual fun setIslandChargingResident(resident: Boolean) {
+    IslandPrefs.setChargingResident(app, resident)
+    islandChargingFlow.value = resident
+    runCatching { IslandController.onChargingResidentChanged(app) }
+}
+
+private val islandSizeFlow by lazy {
+    MutableStateFlow(IslandPrefs.sizeLevel(app))
+}
+
+actual fun observeIslandSize(): StateFlow<Int> {
+    islandSizeFlow.value = IslandPrefs.sizeLevel(app)
+    return islandSizeFlow
+}
+
+actual fun setIslandSize(level: Int) {
+    val clamped = level.coerceIn(0, 2)
+    IslandPrefs.setSizeLevel(app, clamped)
+    islandSizeFlow.value = clamped
+    runCatching { IslandController.onSizeChanged(app) }
+}
+
+private val islandWidthAdjustFlow by lazy {
+    MutableStateFlow(IslandPrefs.widthAdjustDp(app))
+}
+
+actual fun observeIslandWidthAdjust(): StateFlow<Int> {
+    islandWidthAdjustFlow.value = IslandPrefs.widthAdjustDp(app)
+    return islandWidthAdjustFlow
+}
+
+actual fun setIslandWidthAdjust(adjustDp: Int) {
+    val clamped = IslandLogic.clampWidthAdjust(adjustDp)
+    IslandPrefs.setWidthAdjustDp(app, clamped)
+    islandWidthAdjustFlow.value = clamped
+    // 正显示立刻按新宽重画（与改大小档位同一路）。
+    runCatching { IslandController.onSizeChanged(app) }
+}
+
+private val islandA11yOverlayFlow by lazy {
+    MutableStateFlow(IslandPrefs.a11yOverlay(app))
+}
+
+actual fun observeIslandA11yOverlay(): StateFlow<Boolean> {
+    islandA11yOverlayFlow.value = IslandPrefs.a11yOverlay(app)
+    return islandA11yOverlayFlow
+}
+
+actual fun setIslandA11yOverlay(enabled: Boolean) {
+    IslandPrefs.setA11yOverlay(app, enabled)
+    islandA11yOverlayFlow.value = enabled
+    runCatching { IslandController.onA11yOverlayChanged(app) }
+}
+
+actual fun observeIslandA11yRunning(): StateFlow<Boolean> =
+    li.gkd.app.service.A11yService.isRunning
+
+private val islandMascotFlow by lazy {
+    MutableStateFlow(IslandPrefs.mascot(app))
+}
+
+actual fun observeIslandMascot(): StateFlow<Int> {
+    islandMascotFlow.value = IslandPrefs.mascot(app)
+    return islandMascotFlow
+}
+
+actual fun setIslandMascot(mascot: Int) {
+    val clamped = IslandLogic.clampMascot(mascot)
+    IslandPrefs.setMascot(app, clamped)
+    islandMascotFlow.value = clamped
+    runCatching { IslandController.onMascotSettingsChanged(app) }
+}
+
+private val islandMascotAnimationFlow by lazy {
+    MutableStateFlow(IslandPrefs.mascotAnimation(app))
+}
+
+actual fun observeIslandMascotAnimation(): StateFlow<Boolean> {
+    islandMascotAnimationFlow.value = IslandPrefs.mascotAnimation(app)
+    return islandMascotAnimationFlow
+}
+
+actual fun setIslandMascotAnimation(enabled: Boolean) {
+    IslandPrefs.setMascotAnimation(app, enabled)
+    islandMascotAnimationFlow.value = enabled
+    runCatching { IslandController.onMascotSettingsChanged(app) }
+}
+
+actual fun openIslandOverlaySettings() {
+    runCatching {
+        val intent = android.content.Intent(
+            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            android.net.Uri.parse("package:" + app.packageName),
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        app.startActivity(intent)
+    }
+}

@@ -1,0 +1,1195 @@
+package com.dustan.skipread.island
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class IslandLogicTest {
+
+    private fun event(
+        key: String,
+        kind: IslandLogic.Kind = IslandLogic.Kind.NOTIFICATION,
+        willSpeak: Boolean = false,
+        title: String = "t",
+        body: String = "b",
+        at: Long = 0L,
+    ) = IslandLogic.Event(key, "pkg.$key", key, title, body, willSpeak, kind, at)
+
+    private fun immediate(result: IslandLogic.OfferResult) =
+        result == IslandLogic.OfferResult.IMMEDIATE
+
+    @Test
+    fun filterOnlyNewAlerts() {
+        fun show(
+            ongoing: Boolean = false,
+            summary: Boolean = false,
+            progress: Boolean = false,
+            category: String? = "msg",
+            own: Boolean = false,
+            content: Boolean = true,
+        ) = IslandLogic.shouldShow(ongoing, summary, progress, category, own, content)
+
+        assertTrue(show())
+        assertFalse(show(ongoing = true)) // 音乐条/保活常驻
+        assertFalse(show(summary = true))
+        assertFalse(show(progress = true)) // 下载进度
+        assertFalse(show(category = "transport"))
+        assertFalse(show(own = true))
+        assertFalse(show(content = false))
+        // 来电豁免 ongoing：很多拨号器响铃即 ongoing，也要弹；
+        // 同 key 去重在 State 里防通话计时更新重弹
+        assertTrue(show(category = "call"))
+        assertTrue(show(ongoing = true, category = "call"))
+    }
+
+    @Test
+    fun queueAndBubbleCount() {
+        val s = IslandLogic.State()
+        assertTrue(immediate(s.offer(event("a"))))
+        // 排队返回 QUEUED：调用方只刷新小泡、不设计时，顶上来才计时
+        assertEquals(IslandLogic.OfferResult.QUEUED, s.offer(event("b")))
+        assertEquals(IslandLogic.OfferResult.QUEUED, s.offer(event("c")))
+        assertEquals(2, s.queuedCount)
+        assertEquals("b", s.dismissCurrent()?.key)
+        assertEquals(1, s.queuedCount)
+        assertEquals("c", s.dismissCurrent()?.key)
+        assertNull(s.dismissCurrent())
+    }
+
+    @Test
+    fun sameKeyUpdateDoesNotDuplicate() {
+        val s = IslandLogic.State()
+        s.offer(event("a"))
+        s.offer(event("b"))
+        // 同 key 同内容重发：不重画不重置计时
+        assertEquals(IslandLogic.OfferResult.UNCHANGED, s.offer(event("b")))
+        assertEquals(1, s.queuedCount)
+        assertEquals(IslandLogic.OfferResult.UNCHANGED, s.offer(event("a")))
+        assertEquals(1, s.queuedCount)
+        // 同 key 内容变了：当前条立即更新，排队条只换内容仍排队
+        assertTrue(immediate(s.offer(event("a", title = "t2"))))
+        assertEquals("t2", s.current?.title)
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("b", body = "b2")),
+        )
+        assertEquals(1, s.queuedCount)
+        // willSpeak 变了也算内容变了
+        assertTrue(immediate(s.offer(event("a", title = "t2", willSpeak = true))))
+    }
+
+    @Test
+    fun callSameKeyDoesNotReshow() {
+        val s = IslandLogic.State()
+        assertTrue(immediate(s.offer(event("call", IslandLogic.Kind.CALL))))
+        // 通话计时文字变化同 key 重发：不重弹不重置计时
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            s.offer(event("call", IslandLogic.Kind.CALL, body = "00:12")),
+        )
+        assertEquals("b", s.current?.body)
+    }
+
+    @Test
+    fun removeByKeyCurrentQueuedAndMissing() {
+        val s = IslandLogic.State()
+        s.offer(event("a"))
+        s.offer(event("b"))
+        s.offer(event("c"))
+        // 删排队条：只少一条小泡，当前不变
+        assertEquals(IslandLogic.RemoveResult.QUEUED, s.removeByKey("b"))
+        assertEquals("a", s.current?.key)
+        assertEquals(1, s.queuedCount)
+        // 删当前条：下一条顶上
+        assertEquals(IslandLogic.RemoveResult.CURRENT, s.removeByKey("a"))
+        assertEquals("c", s.current?.key)
+        assertEquals(0, s.queuedCount)
+        // 删不存在的 key：无事发生
+        assertEquals(IslandLogic.RemoveResult.NONE, s.removeByKey("nope"))
+        // 删光当前条回常驻/收起
+        s.offer(event("music:x", IslandLogic.Kind.MUSIC))
+        assertEquals(IslandLogic.RemoveResult.CURRENT, s.removeByKey("c"))
+        assertEquals("music:x", s.showing?.key)
+    }
+
+    @Test
+    fun removeQueuedChargingTransientOnUnplug() {
+        val s = IslandLogic.State()
+        s.offer(event("a"))
+        // 充电弹一下排在通知后面，拔电按 key 删掉，不再顶上来
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("charging-transient")),
+        )
+        assertEquals(
+            IslandLogic.RemoveResult.QUEUED,
+            s.removeByKey("charging-transient"),
+        )
+        assertNull(s.dismissCurrent())
+    }
+
+    @Test
+    fun chargingPopGateDedupesTwoBroadcasts() {
+        val gate = IslandLogic.ChargingPopGate()
+        // 不是插电过渡不弹
+        assertFalse(gate.tryPop(false))
+        // 第一次插电弹，两路广播第二路被去重
+        assertTrue(gate.tryPop(true))
+        assertFalse(gate.tryPop(true))
+        // 拔电清标记，下次插电再弹
+        gate.onUnplugged()
+        assertTrue(gate.tryPop(true))
+        assertFalse(gate.tryPop(true))
+    }
+
+    @Test
+    fun musicAndChargingSameContentUnchanged() {
+        val s = IslandLogic.State()
+        assertTrue(immediate(s.offer(event("charging", IslandLogic.Kind.CHARGING, body = "93%"))))
+        // 电量没变的 BATTERY_CHANGED 不重画
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            s.offer(event("charging", IslandLogic.Kind.CHARGING, body = "93%")),
+        )
+        // 电量变了才更新
+        assertTrue(immediate(s.offer(event("charging", IslandLogic.Kind.CHARGING, body = "94%"))))
+
+        val m = IslandLogic.State()
+        assertTrue(immediate(m.offer(event("music:pkg:song:artist:id1", IslandLogic.Kind.MUSIC))))
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            m.offer(event("music:pkg:song:artist:id1", IslandLogic.Kind.MUSIC)),
+        )
+        // 同名歌不同歌手/mediaId 是不同 key，要换
+        assertTrue(immediate(m.offer(event("music:pkg:song:other:id2", IslandLogic.Kind.MUSIC))))
+    }
+
+    @Test
+    fun callPreemptsNotificationAndMusicIsBase() {
+        val s = IslandLogic.State()
+        assertTrue(immediate(s.offer(event("music", IslandLogic.Kind.MUSIC))))
+        assertEquals("music", s.showing?.key)
+        assertTrue(immediate(s.offer(event("a"))))
+        assertEquals("a", s.showing?.key)
+        assertTrue(immediate(s.offer(event("call", IslandLogic.Kind.CALL))))
+        assertEquals("call", s.showing?.key)
+        // 被抢的 a 回队首，通话结束顶上来，之后回音乐
+        assertEquals("a", s.dismissCurrent()?.key)
+        assertEquals("music", s.dismissCurrent()?.key)
+        s.clearMusic()
+        assertNull(s.showing)
+    }
+
+    @Test
+    fun priorityOrder() {
+        assertTrue(
+            IslandLogic.priority(IslandLogic.Kind.CALL) >
+                IslandLogic.priority(IslandLogic.Kind.NOTIFICATION)
+        )
+        assertTrue(
+            IslandLogic.priority(IslandLogic.Kind.NOTIFICATION) >
+                IslandLogic.priority(IslandLogic.Kind.MUSIC)
+        )
+    }
+
+    @Test
+    fun chargingResidentBelowNotificationAndMusic() {
+        val s = IslandLogic.State()
+        assertTrue(immediate(s.offer(event("charging", IslandLogic.Kind.CHARGING))))
+        assertEquals("charging", s.showing?.key)
+        // 通知盖过充电常驻，完了回充电
+        assertTrue(immediate(s.offer(event("a"))))
+        assertEquals("a", s.showing?.key)
+        assertEquals("charging", s.dismissCurrent()?.key)
+        // 听歌盖过充电，暂停后回充电
+        assertTrue(immediate(s.offer(event("music:x", IslandLogic.Kind.MUSIC))))
+        assertEquals("music:x", s.showing?.key)
+        s.clearMusic()
+        assertEquals("charging", s.showing?.key)
+        // 拔电收起
+        s.clearCharging()
+        assertNull(s.showing)
+    }
+
+    @Test
+    fun manualDismissResidentSuppressesThisRound() {
+        val s = IslandLogic.State()
+        s.offer(event("charging", IslandLogic.Kind.CHARGING))
+        assertNull(s.dismissResident())
+        // 本轮充电更新不再冒，拔电再插才再显示
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            s.offer(event("charging", IslandLogic.Kind.CHARGING)),
+        )
+        assertNull(s.showing)
+        s.clearCharging()
+        assertTrue(immediate(s.offer(event("charging", IslandLogic.Kind.CHARGING))))
+
+        val m = IslandLogic.State()
+        m.offer(event("music:song1", IslandLogic.Kind.MUSIC))
+        assertNull(m.dismissResident())
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            m.offer(event("music:song1", IslandLogic.Kind.MUSIC)),
+        )
+        // 下一首 key 变了再显示
+        assertTrue(immediate(m.offer(event("music:song2", IslandLogic.Kind.MUSIC))))
+        // 暂停再播：clearMusic 清抑制
+        m.dismissResident()
+        m.clearMusic()
+        assertTrue(immediate(m.offer(event("music:song2", IslandLogic.Kind.MUSIC))))
+    }
+
+    @Test
+    fun sizeScaleLevels() {
+        assertTrue(IslandLogic.sizeScale(0) == 1f)
+        assertTrue(IslandLogic.sizeScale(1) > 1f)
+        assertTrue(IslandLogic.sizeScale(2) > IslandLogic.sizeScale(1))
+        assertTrue(IslandLogic.sizeScale(99) == 1f)
+    }
+
+    @Test
+    fun offsetClampSameRangeForWriteAndMigration() {
+        assertEquals(-60, IslandLogic.clampOffsetX(-999))
+        assertEquals(60, IslandLogic.clampOffsetX(999))
+        assertEquals(0, IslandLogic.clampOffsetX(0))
+        assertEquals(-44, IslandLogic.clampOffsetY(-999))
+        assertEquals(80, IslandLogic.clampOffsetY(999))
+        assertEquals(24, IslandLogic.clampOffsetY(24))
+    }
+
+    @Test
+    fun fullscreenSuppressOnlyAfterStatusBarSeen() {
+        // 见过状态栏、现在藏了：全屏，抑制
+        assertTrue(IslandLogic.fullscreenSuppress(true, false, false))
+        // 状态栏回来：解除
+        assertFalse(IslandLogic.fullscreenSuppress(true, true, true))
+        // 从没见过状态栏可见（insets 一直 0 的机型）：不误杀
+        assertFalse(IslandLogic.fullscreenSuppress(false, false, false))
+        // 已抑制且仍没见过可见：保持抑制
+        assertTrue(IslandLogic.fullscreenSuppress(false, false, true))
+    }
+
+    @Test
+    fun systemOverlayReminderNeverShows() {
+        assertTrue(
+            IslandLogic.isSystemOverlayReminder(
+                "android",
+                "\u201cDustSkip\u201d \u6b63\u5728\u5176\u4ed6\u5e94\u7528\u7684\u4e0a\u5c42\u663e\u793a",
+                "",
+            ),
+        )
+        assertTrue(
+            IslandLogic.isSystemOverlayReminder(
+                "com.android.systemui", "DustSkip is displaying over other apps", "",
+            ),
+        )
+        // 普通应用消息哪怕提到上层显示也不误杀
+        assertFalse(
+            IslandLogic.isSystemOverlayReminder(
+                "com.tencent.mm", "\u4e0a\u5c42\u663e\u793a", "",
+            ),
+        )
+        assertFalse(
+            IslandLogic.isSystemOverlayReminder("android", "\u5145\u7535\u5b8c\u6210", ""),
+        )
+    }
+
+    @Test
+    fun queuePriorityInsertionCallFirst() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        s.offer(event("c", at = 1000), 1000)
+        // 来电抢占当前条，被抢的按优先级回队首
+        assertTrue(immediate(s.offer(event("call1", IslandLogic.Kind.CALL, at = 2000), 2000)))
+        assertEquals(listOf("a", "b", "c"), s.queuedKeys())
+        // 第二通来电排在普通条前面
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("call2", IslandLogic.Kind.CALL, at = 3000), 3000),
+        )
+        assertEquals(listOf("call2", "a", "b", "c"), s.queuedKeys())
+        assertEquals("call2", s.dismissCurrent(4000)?.key)
+        assertEquals("a", s.dismissCurrent(5000)?.key)
+    }
+
+    @Test
+    fun queueCapDropsOldestOrdinary() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        for (key in listOf("b", "c", "d", "e", "f", "g")) {
+            s.offer(event(key, at = 1000), 1000)
+        }
+        // 上限 5 条，最旧的 b 被丢
+        assertEquals(5, s.queuedCount)
+        assertEquals(listOf("c", "d", "e", "f", "g"), s.queuedKeys())
+    }
+
+    @Test
+    fun queueFullOfCallsDropsOrdinary() {
+        val s = IslandLogic.State()
+        s.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        for (i in 2..6) {
+            s.offer(event("call$i", IslandLogic.Kind.CALL, at = 1000), 1000)
+        }
+        assertEquals(5, s.queuedCount)
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", at = 2000), 2000),
+        )
+        assertEquals(5, s.queuedCount)
+    }
+
+    @Test
+    fun queueTtlExpiresStaleEntries() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        s.offer(event("c", at = 2000), 2000)
+        assertEquals(31000L, s.nextQueueExpiryAt())
+        // b 排队满 30 秒过期，c 还没
+        assertTrue(s.pruneQueue(31000))
+        assertEquals(listOf("c"), s.queuedKeys())
+        assertEquals("c", s.dismissCurrent(31000)?.key)
+        // 过期条顶不上来：dismiss 时先清过期
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 1000), 1000)
+        s2.offer(event("b", at = 1000), 1000)
+        assertNull(s2.dismissCurrent(100000))
+    }
+
+    @Test
+    fun seenDedupeAfterDismissAndRemove() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // 同 key 短时 repost 不重复弹
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", at = 3000), 3000),
+        )
+        // 已见滑动续期：3000 那次抑制续到 63000，过了才算新消息
+        assertTrue(immediate(s.offer(event("a", at = 63001), 63001)))
+        // 通知被划掉后同 key repost 同样去重
+        val s2 = IslandLogic.State()
+        s2.offer(event("x", at = 1000), 1000)
+        s2.offer(event("y", at = 1000), 1000)
+        assertEquals(IslandLogic.RemoveResult.QUEUED, s2.removeByKey("y", 2000))
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s2.offer(event("y", at = 3000), 3000),
+        )
+        // 充电弹一下不记已见，下次插电照常弹
+        val s3 = IslandLogic.State()
+        s3.offer(event("charging-transient", at = 1000), 1000)
+        s3.dismissCurrent(2000)
+        assertTrue(immediate(s3.offer(event("charging-transient", at = 3000), 3000)))
+    }
+
+    @Test
+    fun manualDismissCallSuppressesUntilRemoved() {
+        val s = IslandLogic.State()
+        s.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
+        // 来电不按普通时长自灭，只剩 10 分钟硬上限兜底
+        assertEquals(
+            IslandLogic.CALL_MAX_CURRENT_MS - 1000L,
+            s.dismissDelayMs(2000),
+        )
+        assertEquals(0L, s.dismissDelayMs(999999))
+        s.dismissCurrent(2000)
+        // 手动收起后 ongoing 更新不重弹
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("call", IslandLogic.Kind.CALL, body = "00:12", at = 3000), 3000),
+        )
+        // 挂断移除清抑制，下一通同 key 能再弹
+        assertEquals(IslandLogic.RemoveResult.NONE, s.removeByKey("call", 4000))
+        assertTrue(immediate(s.offer(event("call", IslandLogic.Kind.CALL, at = 5000), 5000)))
+    }
+
+    @Test
+    fun renewalCapCountAndTotalDuration() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 0), 0)
+        assertEquals(4500L, s.dismissDelayMs(0))
+        // 高频更新：续命次数封顶后不再延时
+        s.offer(event("a", title = "t2", at = 1000), 1000)
+        s.offer(event("a", title = "t3", at = 2000), 2000)
+        s.offer(event("a", title = "t4", at = 3000), 3000)
+        assertEquals(3, s.currentRenewals)
+        assertEquals(4500L, s.dismissDelayMs(3000))
+        s.offer(event("a", title = "t5", at = 4000), 4000)
+        assertEquals(3, s.currentRenewals)
+        assertEquals(3500L, s.dismissDelayMs(4000))
+        // 总时长封顶：续命再多次也不超过 3 倍显示时长
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 0), 0)
+        s2.offer(event("a", title = "t2", at = 4000), 4000)
+        s2.offer(event("a", title = "t3", at = 8000), 8000)
+        s2.offer(event("a", title = "t4", at = 12000), 12000)
+        assertEquals(1500L, s2.dismissDelayMs(12000))
+        s2.offer(event("a", title = "t5", at = 13000), 13000)
+        assertEquals(500L, s2.dismissDelayMs(13000))
+    }
+
+    @Test
+    fun retainKeysPrunesStaleOnReconnect() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        s.offer(event("c", at = 1000), 1000)
+        s.offer(event("charging-transient", at = 1000), 1000)
+        // a、c 断开期间已划掉，b 还在，充电弹一下是本地条保留
+        assertEquals(
+            IslandLogic.RemoveResult.CURRENT,
+            s.retainKeys(setOf("b"), 2000),
+        )
+        assertEquals("b", s.current?.key)
+        assertEquals(listOf("charging-transient"), s.queuedKeys())
+    }
+
+    @Test
+    fun disconnectClearMarksSeen() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        s.clearTransientForDisconnect(2000)
+        assertNull(s.showing)
+        // 重连后旧条目 repost 不重复弹
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", at = 3000), 3000),
+        )
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("b", at = 3000), 3000),
+        )
+    }
+
+    @Test
+    fun removeQueuedTransientOnly() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("charging-transient", at = 1000), 1000)
+        assertTrue(s.removeQueuedByKey("charging-transient"))
+        assertEquals(0, s.queuedCount)
+        assertFalse(s.removeQueuedByKey("a"))
+        assertEquals("a", s.current?.key)
+    }
+
+    @Test
+    fun restartCurrentTimerAfterPreview() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // b 在预览期间顶上来，预览结束才露面，计时重新算
+        s.restartCurrentTimer(10000)
+        assertEquals(4500L, s.dismissDelayMs(10000))
+    }
+
+    @Test
+    fun islandWidthsBubbleAndSizeLevels() {
+        // 360dp 窄屏：展开默认 336，有小泡缩到 300，岛+小泡不超屏
+        assertEquals(336, IslandLogic.expandedWidthDp(360, 0, false))
+        assertEquals(300, IslandLogic.expandedWidthDp(360, 0, true))
+        assertTrue(
+            IslandLogic.expandedWidthDp(360, 0, true) +
+                IslandLogic.bubbleExtraDp(0, true) <= 360,
+        )
+        // 大/超大档展开随档位变宽，窄屏钳制不超屏
+        assertTrue(IslandLogic.expandedWidthDp(360, 1, false) > 336)
+        assertTrue(
+            IslandLogic.expandedWidthDp(360, 2, false) >
+                IslandLogic.expandedWidthDp(360, 1, false),
+        )
+        assertTrue(IslandLogic.expandedWidthDp(360, 2, true) +
+            IslandLogic.bubbleExtraDp(2, true) <= 360)
+        // 常住宽随档位，充电弹一下与常住同宽不展开
+        assertEquals(240, IslandLogic.residentWidthDp(360, 0, false))
+        assertTrue(IslandLogic.residentWidthDp(360, 1, false) > 240)
+        assertTrue(
+            IslandLogic.residentWidthDp(360, 2, false) >
+                IslandLogic.residentWidthDp(360, 1, false),
+        )
+        assertFalse(IslandLogic.isExpanded(event("charging-transient")))
+        assertTrue(IslandLogic.isExpanded(event("a")))
+        assertTrue(IslandLogic.isExpanded(event("call", IslandLogic.Kind.CALL)))
+        assertFalse(IslandLogic.isExpanded(event("music:x", IslandLogic.Kind.MUSIC)))
+        // 左右加宽：加号放长、减号放窄，与档位并存，钳制不超屏不低于下限
+        assertEquals(320, IslandLogic.expandedWidthDp(440, 0, false, -20))
+        assertEquals(360, IslandLogic.expandedWidthDp(440, 0, false, 20))
+        assertTrue(IslandLogic.expandedWidthDp(360, 0, true, 80) +
+            IslandLogic.bubbleExtraDp(0, true) <= 360)
+        assertEquals(260, IslandLogic.residentWidthDp(400, 0, false, 20))
+        assertEquals(260, IslandLogic.expandedWidthDp(440, 0, false, -999))
+        assertEquals(80, IslandLogic.clampWidthAdjust(999))
+        assertEquals(-80, IslandLogic.clampWidthAdjust(-999))
+    }
+
+    @Test
+    fun touchDirectionClassification() {
+        assertEquals(IslandLogic.TouchAction.TAP, IslandLogic.touchAction(2f, -3f))
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(5f, -40f),
+        )
+        // 上滑放宽：16dp 起、斜上滑横向不超过上滑两倍也收
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(0f, -16f),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(50f, -30f),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(-30f, -20f),
+        )
+        // 横滑/下滑/横向占绝对主导不误触
+        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(60f, -5f))
+        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(0f, 40f))
+        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(60f, -20f))
+        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(0f, -15f))
+        // 长按不算点按：按住超 500ms 松手不回应用；上滑不受时长影响
+        assertEquals(
+            IslandLogic.TouchAction.IGNORE,
+            IslandLogic.touchAction(2f, -3f, durationMs = 600L),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.TAP,
+            IslandLogic.touchAction(2f, -3f, durationMs = 300L),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(0f, -40f, durationMs = 900L),
+        )
+    }
+
+    @Test
+    fun seenSlidingRenewalBlocksRevival() {
+        val s = IslandLogic.State()
+        s.offer(event("a", title = "t1", at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // 50 秒后同内容更新被抑制并滑动续期
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", title = "t1", at = 52_000), 52_000),
+        )
+        // 距首次已见超 60 秒，但距上次续期只有 50 秒，仍抑制不复活
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", title = "t1", at = 102_000), 102_000),
+        )
+        // 内容变了放行
+        assertTrue(
+            immediate(s.offer(event("a", title = "t2", at = 103_000), 103_000)),
+        )
+    }
+
+    @Test
+    fun fullQueueCallPreemptPreservesReturnedEvictsOldestQueued() {
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        for (key in listOf("b", "c", "d", "e", "f")) {
+            s.offer(event(key, at = 1000), 1000)
+        }
+        assertEquals(5, s.queuedCount)
+        // 满队来电抢占：被抢的 a 回队保住，淘汰最旧排队条 b（非回队条）
+        assertTrue(
+            immediate(s.offer(event("call", IslandLogic.Kind.CALL, at = 2000), 2000)),
+        )
+        assertEquals("call", s.current?.key)
+        assertEquals(listOf("a", "c", "d", "e", "f"), s.queuedKeys())
+        assertEquals("a", s.dismissCurrent(3000)?.key)
+    }
+
+    @Test
+    fun allCallQueueNewCallDropsOldestCall() {
+        val s = IslandLogic.State()
+        s.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        for (i in 2..6) {
+            s.offer(event("call$i", IslandLogic.Kind.CALL, at = 1000), 1000)
+        }
+        assertEquals(5, s.queuedCount)
+        // 全来电满队新来电不丢新条，丢最旧来电 call2
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("call7", IslandLogic.Kind.CALL, at = 2000), 2000),
+        )
+        assertEquals(5, s.queuedCount)
+        assertEquals(
+            listOf("call3", "call4", "call5", "call6", "call7"),
+            s.queuedKeys(),
+        )
+        assertEquals("call1", s.current?.key)
+    }
+
+    @Test
+    fun seenDedupeComparesContentFingerprint() {
+        val s = IslandLogic.State()
+        s.offer(event("a", title = "t1", at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // 同 key 同内容 60 秒内抑制
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", title = "t1", at = 3000), 3000),
+        )
+        // 同 key 内容变了放行，不等 TTL
+        assertTrue(immediate(s.offer(event("a", title = "t2", at = 4000), 4000)))
+        assertEquals("t2", s.current?.title)
+        s.dismissCurrent(5000)
+        // 新指纹同内容抑制，正文变了再放行
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", title = "t2", at = 6000), 6000),
+        )
+        assertTrue(
+            immediate(s.offer(event("a", title = "t2", body = "b2", at = 7000), 7000)),
+        )
+    }
+
+    @Test
+    fun seenFingerprintIgnoresWillSpeak() {
+        val s = IslandLogic.State()
+        s.offer(event("a", willSpeak = false, at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // 同内容只是朗读标记变了：已见抑制，不重弹
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", willSpeak = true, at = 3000), 3000),
+        )
+        // 内容真变了放行
+        assertTrue(
+            immediate(
+                s.offer(event("a", title = "t2", willSpeak = true, at = 4000), 4000),
+            ),
+        )
+    }
+
+    @Test
+    fun currentHardLifetimeCapAndExpire() {
+        // 普通条：deadline 到期强制收，下一条顶上重新计时
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        assertFalse(s.isCurrentExpired(5499))
+        assertTrue(s.isCurrentExpired(5500))
+        assertTrue(s.expireCurrentIfDue(60_000))
+        // b 排队超 TTL 已被清，不弹旧消息，队列不堵
+        assertNull(s.current)
+        assertEquals(0, s.queuedCount)
+        assertFalse(s.expireCurrentIfDue(61_000))
+
+        // 续命也超不过 15 秒硬上限
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 0), 0)
+        s2.offer(event("a", title = "t2", at = 4000), 4000)
+        s2.offer(event("a", title = "t3", at = 8000), 8000)
+        s2.offer(event("a", title = "t4", at = 12000), 12000)
+        assertEquals(1500L, s2.dismissDelayMs(12000))
+        assertTrue(s2.isCurrentExpired(15_000))
+
+        // 来电：10 分钟硬上限前不收，到上限强制收且同 key
+        // 更新走抑制不复活，挂断移除后下一通能弹
+        val s3 = IslandLogic.State()
+        s3.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
+        assertFalse(s3.expireCurrentIfDue(1000 + IslandLogic.CALL_MAX_CURRENT_MS - 1))
+        assertTrue(s3.expireCurrentIfDue(1000 + IslandLogic.CALL_MAX_CURRENT_MS))
+        assertNull(s3.current)
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s3.offer(
+                event("call", IslandLogic.Kind.CALL, body = "10:00", at = 700_000),
+                700_000,
+            ),
+        )
+        s3.removeByKey("call", 701_000)
+        assertTrue(
+            immediate(
+                s3.offer(event("call", IslandLogic.Kind.CALL, at = 702_000), 702_000),
+            ),
+        )
+    }
+
+    @Test
+    fun wakePruneClearsExpiredCurrentAndQueue() {
+        // 解锁对账：当前条过期收掉，排队未过期条顶上重新计时，
+        // 排队过期条清掉
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("old", at = 1000), 1000)
+        s.offer(event("fresh", at = 26_000), 26_000)
+        assertTrue(s.pruneExpiredOnWake(32_000))
+        assertEquals("fresh", s.current?.key)
+        assertEquals(4500L, s.dismissDelayMs(32_000))
+        assertEquals(0, s.queuedCount)
+
+        // 来电当前条未到硬上限不清，排队来电不清
+        val s2 = IslandLogic.State()
+        s2.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s2.offer(event("call2", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s2.offer(event("b", at = 1000), 1000)
+        assertTrue(s2.pruneExpiredOnWake(100_000))
+        assertEquals("call1", s2.current?.key)
+        assertEquals(listOf("call2"), s2.queuedKeys())
+        assertFalse(s2.pruneExpiredOnWake(101_000))
+    }
+
+    @Test
+    fun evictedAndPrunedDoNotResurrect() {
+        // 满队淘汰最旧排队条 b：同内容更新不复活，内容变放行排队
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        for (key in listOf("b", "c", "d", "e", "f")) {
+            s.offer(event(key, at = 1000), 1000)
+        }
+        s.offer(event("g", at = 2000), 2000)
+        assertEquals(listOf("c", "d", "e", "f", "g"), s.queuedKeys())
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("b", at = 3000), 3000),
+        )
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("b", title = "t2", at = 4000), 4000),
+        )
+
+        // 排队 TTL 过期清掉的同内容不复活
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 1000), 1000)
+        s2.offer(event("b", at = 1000), 1000)
+        assertTrue(s2.pruneQueue(32_000))
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s2.offer(event("b", at = 33_000), 33_000),
+        )
+
+        // 全来电满队淘汰最旧来电：同 key 更新走抑制不复活
+        val s3 = IslandLogic.State()
+        s3.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        for (i in 2..6) {
+            s3.offer(event("call$i", IslandLogic.Kind.CALL, at = 1000), 1000)
+        }
+        s3.offer(event("call7", IslandLogic.Kind.CALL, at = 2000), 2000)
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s3.offer(event("call2", IslandLogic.Kind.CALL, at = 3000), 3000),
+        )
+    }
+
+    @Test
+    fun clearChargingAllOnUnplug() {
+        // 常驻 + 当前弹一下：拔电一并清，下一条顶上
+        val s = IslandLogic.State()
+        s.offer(event("charging", IslandLogic.Kind.CHARGING, at = 1000), 1000)
+        s.offer(event("charging-transient", at = 1000), 1000)
+        s.offer(event("a", at = 1000), 1000)
+        assertEquals(
+            IslandLogic.RemoveResult.CURRENT,
+            s.clearChargingAll(2000),
+        )
+        assertNull(s.charging)
+        assertEquals("a", s.current?.key)
+
+        // 常驻 + 排队弹一下：拔电清排队，当前条不动
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 1000), 1000)
+        s2.offer(event("charging", IslandLogic.Kind.CHARGING, at = 1000), 1000)
+        s2.offer(event("charging-transient", at = 1000), 1000)
+        assertEquals(
+            IslandLogic.RemoveResult.QUEUED,
+            s2.clearChargingAll(2000),
+        )
+        assertNull(s2.charging)
+        assertEquals("a", s2.current?.key)
+        assertEquals(0, s2.queuedCount)
+        // 下次插电照常弹，不记抑制
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s2.offer(event("charging-transient", at = 3000), 3000),
+        )
+    }
+
+    @Test
+    fun queuedCallExemptFromQueueTtl() {
+        val s = IslandLogic.State()
+        s.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s.offer(event("call2", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        // 过期时刻只算普通条 b，来电 call2 不计
+        assertEquals(31000L, s.nextQueueExpiryAt())
+        assertTrue(s.pruneQueue(100000))
+        assertEquals(listOf("call2"), s.queuedKeys())
+        assertNull(s.nextQueueExpiryAt())
+        assertFalse(s.pruneQueue(1_000_000))
+        // 排再久来电也顶得上来
+        assertEquals("call2", s.dismissCurrent(1_000_000)?.key)
+    }
+
+    @Test
+    fun sameKeyOrdinaryUpgradesToCall() {
+        // 当前条升级：替换、清 deadline，按来电硬上限
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 0), 0)
+        assertEquals(4500L, s.dismissDelayMs(0))
+        assertTrue(
+            immediate(
+                s.offer(event("a", IslandLogic.Kind.CALL, title = "来电", at = 1000), 1000),
+            ),
+        )
+        assertEquals(IslandLogic.Kind.CALL, s.current?.kind)
+        assertEquals(IslandLogic.Kind.CALL, s.kindOfKey("a"))
+        assertEquals(0L, s.dismissDelayMs(999999))
+        // 升级后同 key 来电更新仍不重弹
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            s.offer(event("a", IslandLogic.Kind.CALL, body = "00:12", at = 2000), 2000),
+        )
+
+        // 排队条升级：抢占当前普通条，被抢条回队
+        val s2 = IslandLogic.State()
+        s2.offer(event("x", at = 1000), 1000)
+        s2.offer(event("a", at = 1000), 1000)
+        s2.offer(event("b", at = 1000), 1000)
+        assertTrue(
+            immediate(s2.offer(event("a", IslandLogic.Kind.CALL, at = 2000), 2000)),
+        )
+        assertEquals("a", s2.current?.key)
+        assertEquals(IslandLogic.Kind.CALL, s2.current?.kind)
+        assertEquals(0L, s2.dismissDelayMs(999999))
+        assertEquals(listOf("x", "b"), s2.queuedKeys())
+        assertEquals("x", s2.dismissCurrent(3000)?.key)
+
+        // 当前已是来电时排队条升级：排到普通条前面，豁免 TTL
+        val s3 = IslandLogic.State()
+        s3.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s3.offer(event("a", at = 1000), 1000)
+        s3.offer(event("b", at = 1000), 1000)
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s3.offer(event("a", IslandLogic.Kind.CALL, at = 2000), 2000),
+        )
+        assertEquals(listOf("a", "b"), s3.queuedKeys())
+        assertTrue(s3.pruneQueue(100000))
+        assertEquals(listOf("a"), s3.queuedKeys())
+        assertEquals("a", s3.dismissCurrent(100000)?.key)
+        assertEquals(0L, s3.dismissDelayMs(999999))
+    }
+
+    @Test
+    fun suppressedCallKeysExpireWithSlidingTtl() {
+        val s = IslandLogic.State()
+        s.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s.dismissCurrent(2000)
+        val ttl = IslandLogic.CALL_SUPPRESS_TTL_MS
+        // TTL 内同 key 更新抑制并滑动续期，通话中不重弹
+        val t1 = 2000 + ttl - 1
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("call", IslandLogic.Kind.CALL, body = "00:12", at = t1), t1),
+        )
+        val t2 = t1 + ttl - 1
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("call", IslandLogic.Kind.CALL, body = "05:12", at = t2), t2),
+        )
+        // 更新停了满 TTL（移除事件漏了）自动解除，下一通同 key 能弹
+        val t3 = t2 + ttl
+        assertTrue(
+            immediate(s.offer(event("call", IslandLogic.Kind.CALL, at = t3), t3)),
+        )
+    }
+
+    @Test
+    fun extremeNarrowScreenWidthInvariant() {
+        // 下限不覆盖上限：极窄屏岛缩窄，小泡不裁
+        assertEquals(140, IslandLogic.expandedWidthDp(200, 0, true))
+        assertEquals(84, IslandLogic.residentWidthDp(200, 0, true))
+        assertEquals(60, IslandLogic.expandedWidthDp(120, 0, true))
+        assertEquals(0, IslandLogic.expandedWidthDp(50, 0, true))
+        assertEquals(0, IslandLogic.residentWidthDp(50, 0, true))
+        // 不变量：宽度非负，屏宽够放小泡时岛+小泡不超屏
+        for (screen in listOf(60, 80, 100, 120, 160, 200, 240, 320, 360, 440)) {
+            for (level in 0..2) {
+                for (bubble in listOf(false, true)) {
+                    for (adjust in listOf(-80, 0, 80)) {
+                        val bubbleDp = IslandLogic.bubbleExtraDp(level, bubble)
+                        val expanded =
+                            IslandLogic.expandedWidthDp(screen, level, bubble, adjust)
+                        val resident =
+                            IslandLogic.residentWidthDp(screen, level, bubble, adjust)
+                        assertTrue(expanded >= 0)
+                        assertTrue(resident >= 0)
+                        assertTrue(expanded + bubbleDp <= screen)
+                        assertTrue(resident + bubbleDp <= screen)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun mediaSessionSelectionAndStates() {
+        // 多会话选正在播放且最近更新的
+        assertEquals(
+            2,
+            IslandLogic.selectPlayingIndex(
+                listOf(2, 3, 3),
+                listOf(100L, 200L, 300L),
+            ),
+        )
+        assertEquals(
+            -1,
+            IslandLogic.selectPlayingIndex(listOf(2, 6), listOf(100L, 200L)),
+        )
+        // 缓冲是过渡状态不清抑制，暂停/停止是真结束
+        assertTrue(IslandLogic.isTransientPlaybackState(6))
+        assertFalse(IslandLogic.isTransientPlaybackState(2))
+        assertTrue(IslandLogic.isEndedPlaybackState(2))
+        assertTrue(IslandLogic.isEndedPlaybackState(1))
+        assertFalse(IslandLogic.isEndedPlaybackState(6))
+    }
+
+    @Test
+    fun mascotDefaultOffAndClamp() {
+        // 常驻形象默认关：没选过就是关，闲时无窗与旧版一致
+        assertEquals(IslandLogic.MASCOT_OFF, IslandLogic.MASCOT_DEFAULT)
+        assertTrue(IslandLogic.MASCOT_ANIMATION_DEFAULT)
+        assertEquals(0, IslandLogic.clampMascot(-1))
+        assertEquals(4, IslandLogic.clampMascot(99))
+        assertEquals(2, IslandLogic.clampMascot(IslandLogic.MASCOT_WALLER_B))
+    }
+
+    @Test
+    fun idleMascotVisibilityMatrix() {
+        fun show(
+            enabled: Boolean = true,
+            mascot: Int = IslandLogic.MASCOT_BOY,
+            showing: Boolean = false,
+            preview: Boolean = false,
+            suppressed: Boolean = false,
+            dismissed: Boolean = false,
+        ) = IslandLogic.shouldShowIdleMascot(
+            enabled, mascot, showing, preview, suppressed, dismissed,
+        )
+        // 岛开、选了形象、闲着：趴岛上
+        assertTrue(show())
+        assertTrue(show(mascot = IslandLogic.MASCOT_PEACH))
+        // 形象关恒不显示（默认状态与 test12 闲时无窗一致）
+        assertFalse(show(mascot = IslandLogic.MASCOT_OFF))
+        // 岛关不显示
+        assertFalse(show(enabled = false))
+        // 通知/来电/音乐/充电常驻在时让位，预览在时让位
+        assertFalse(show(showing = true))
+        assertFalse(show(preview = true))
+        // 锁屏/横屏/全屏抑制不显示
+        assertFalse(show(suppressed = true))
+        // 上滑收起本轮不显示，通知或开关变化恢复由控制器清标记
+        assertFalse(show(dismissed = true))
+    }
+
+    private fun musicEvent(
+        title: String,
+        artist: String,
+        pkg: String = "com.music",
+    ) = IslandLogic.Event(
+        key = "music:$pkg:$title:$artist",
+        packageName = pkg,
+        appLabel = "Music",
+        title = title,
+        body = artist,
+        willSpeak = false,
+        kind = IslandLogic.Kind.MUSIC,
+    )
+
+    @Test
+    fun musicMetadataCompletionDoesNotReviveDismissed() {
+        // 歌名/歌手空白时上岛、手动收起，元数据补全 key 变了
+        // 也不复活（看门狗对账送入同一条 offer 路径）。
+        val m = IslandLogic.State()
+        assertTrue(immediate(m.offer(musicEvent("", ""))))
+        assertNull(m.dismissResident())
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            m.offer(musicEvent("Song", "Singer")),
+        )
+        assertNull(m.showing)
+        // 补全后再同内容刷新仍不复活
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            m.offer(musicEvent("Song", "Singer")),
+        )
+        assertNull(m.showing)
+        // 非空变不同非空是真切歌，正常上岛
+        assertTrue(immediate(m.offer(musicEvent("Next", "Singer"))))
+        assertEquals("Next", m.showing?.title)
+    }
+
+    @Test
+    fun musicMetadataPartialCompletionAndTrackChange() {
+        // 只缺歌手：歌手补上算补全；歌名变了算切歌
+        val m = IslandLogic.State()
+        m.offer(musicEvent("Song", ""))
+        m.dismissResident()
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            m.offer(musicEvent("Song", "Singer")),
+        )
+        assertNull(m.showing)
+        assertTrue(immediate(m.offer(musicEvent("Other", "Singer"))))
+
+        // 只缺歌名：歌名补上算补全；歌手变了算切歌
+        val n = IslandLogic.State()
+        n.offer(musicEvent("", "Singer"))
+        n.dismissResident()
+        assertEquals(
+            IslandLogic.OfferResult.UNCHANGED,
+            n.offer(musicEvent("Song", "Singer")),
+        )
+        assertTrue(immediate(n.offer(musicEvent("Song", "Other"))))
+
+        // 换应用哪怕旧的空白也不是补全，新应用正常上岛
+        val o = IslandLogic.State()
+        o.offer(musicEvent("", "", pkg = "com.a"))
+        o.dismissResident()
+        assertTrue(
+            immediate(o.offer(musicEvent("Song", "Singer", pkg = "com.b"))),
+        )
+
+        // 补全判定本身：相同算补全，非空变空白不算补全
+        assertTrue(
+            IslandLogic.isMusicMetadataCompletion(
+                musicEvent("Song", "Singer"),
+                musicEvent("Song", "Singer"),
+            ),
+        )
+        assertFalse(
+            IslandLogic.isMusicMetadataCompletion(
+                musicEvent("Song", "Singer"),
+                musicEvent("", ""),
+            ),
+        )
+        // 显示中的音乐补全判定为真，控制器据此不清除
+        // 闲置形象上滑收起标记（只更新显示内容）。
+        assertTrue(
+            IslandLogic.isMusicMetadataCompletion(
+                musicEvent("", ""),
+                musicEvent("Song", "Singer"),
+            ),
+        )
+    }
+
+    @Test
+    fun waveAndMascotAnimationGates() {
+        // 声波：说话中、非省电、系统动画开，三者齐才跑；
+        // 关省电后 speaking 仍真即可恢复，不等下一首。
+        assertTrue(IslandLogic.shouldStartWave(true, false, true))
+        assertFalse(IslandLogic.shouldStartWave(true, true, true))
+        assertFalse(IslandLogic.shouldStartWave(true, false, false))
+        assertFalse(IslandLogic.shouldStartWave(false, false, true))
+        // 呼吸：开关开、非省电、系统动画开才跑
+        assertTrue(IslandLogic.shouldStartMascotAnimation(true, false, true))
+        assertFalse(IslandLogic.shouldStartMascotAnimation(true, true, true))
+        assertFalse(IslandLogic.shouldStartMascotAnimation(true, false, false))
+        assertFalse(IslandLogic.shouldStartMascotAnimation(false, false, true))
+    }
+
+    @Test
+    fun topReserveKeepsCapsuleConstantAtNegativeOffset() {
+        // 只有 Waller B 有顶部预留，随大小档位缩放
+        assertEquals(
+            22,
+            IslandLogic.mascotTopReserveDp(IslandLogic.MASCOT_WALLER_B, 0),
+        )
+        assertTrue(
+            IslandLogic.mascotTopReserveDp(IslandLogic.MASCOT_WALLER_B, 2) > 22,
+        )
+        assertEquals(
+            0,
+            IslandLogic.mascotTopReserveDp(IslandLogic.MASCOT_BOY, 0),
+        )
+        assertEquals(
+            0,
+            IslandLogic.mascotTopReserveDp(IslandLogic.MASCOT_OFF, 0),
+        )
+        // 负偏移 -44：期望胶囊顶 30-44=-14，窗口顶钳 0，
+        // 胶囊落在预留 22 处；闲置/内容同公式同位置不跳位，
+        // 形象头在窗口内不被屏幕顶裁。
+        assertEquals(0, IslandLogic.windowTopPx(-14, 22))
+        assertEquals(22, IslandLogic.capsuleTopPx(-14, 22))
+        // 偏移 -8：期望 22，窗口顶 0，胶囊正好 22
+        assertEquals(0, IslandLogic.windowTopPx(22, 22))
+        assertEquals(22, IslandLogic.capsuleTopPx(22, 22))
+        // 默认偏移：期望 30，窗口上移预留，胶囊仍在 30
+        assertEquals(8, IslandLogic.windowTopPx(30, 22))
+        assertEquals(30, IslandLogic.capsuleTopPx(30, 22))
+        // 无预留（其余形象/关）：负偏移胶囊钳在屏幕顶 0
+        assertEquals(0, IslandLogic.windowTopPx(-14, 0))
+        assertEquals(0, IslandLogic.capsuleTopPx(-14, 0))
+        assertEquals(30, IslandLogic.capsuleTopPx(30, 0))
+    }
+
+    @Test
+    fun mascotTouchAreaByDisplayedKind() {
+        // Waller B 头在左端：横向左界放宽到 0、纵向全高可点
+        assertTrue(
+            IslandLogic.mascotTouchLeftFraction(
+                IslandLogic.MASCOT_WALLER_B,
+            ) == 0f,
+        )
+        assertTrue(
+            IslandLogic.mascotTouchTopFraction(
+                IslandLogic.MASCOT_WALLER_B,
+            ) == 0f,
+        )
+        // 其余形象取中间段/下段，不挡周边
+        assertTrue(
+            IslandLogic.mascotTouchLeftFraction(
+                IslandLogic.MASCOT_CAT,
+            ) == 0.2f,
+        )
+        assertTrue(
+            IslandLogic.mascotTouchTopFraction(
+                IslandLogic.MASCOT_CAT,
+            ) == 0.27f,
+        )
+    }
+
+    @Test
+    fun watchdogDelayTiers() {
+        // 当前条/预览最快，音乐次之，只有充电最慢，闲置自停
+        assertEquals(
+            1_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = true, hasMusic = true,
+                hasCharging = true,
+            ),
+        )
+        assertEquals(
+            5_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = true,
+                hasCharging = true,
+            ),
+        )
+        assertEquals(
+            15_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = true,
+            ),
+        )
+        // 只有闲置形象时三项全假：看门狗不排，不唤醒对账
+        assertNull(
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = false,
+            ),
+        )
+    }
+}

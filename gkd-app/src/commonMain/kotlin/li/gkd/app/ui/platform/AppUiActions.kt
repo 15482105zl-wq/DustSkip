@@ -87,3 +87,38 @@ expect fun setPrivilegedA11yEnabled(enabled: Boolean)
 expect fun requestSpeakRebindManual()
 
 expect fun dynamicColorAvailable(): Boolean
+
+/** Dust 岛仅安卓可用；Desktop 开发宿主整页禁用并说明。 */
+expect fun islandSupported(): Boolean
+/** Dust 岛独立开关（默认关），与朗读互不影响。 */
+expect fun observeIslandEnabled(): StateFlow<Boolean>
+expect fun setIslandEnabled(enabled: Boolean)
+/** 岛需要的悬浮窗权限是否已开；flow 订阅，授权页返回即刷新。 */
+@Composable expect fun islandOverlayGranted(): Boolean
+/** 打开悬浮窗权限设置页（不强迫，用户自己开）。 */
+expect fun openIslandOverlaySettings()
+/** 挖孔微调 offsetX/offsetY（dp）。 */
+expect fun observeIslandOffset(): StateFlow<Pair<Int, Int>>
+expect fun setIslandOffset(xDp: Int, yDp: Int)
+/** 试弹一下预览岛；无悬浮窗权限或正有真实通知显示时返回 false，不干扰真实通知。 */
+expect fun islandPreview(title: String, body: String): Boolean
+/** 充电时一直显示开关（默认关=插电弹一下）。 */
+expect fun observeIslandChargingResident(): StateFlow<Boolean>
+expect fun setIslandChargingResident(resident: Boolean)
+/** 岛大小档位：0 默认 / 1 大 / 2 超大。 */
+expect fun observeIslandSize(): StateFlow<Int>
+expect fun setIslandSize(level: Int)
+/** 岛左右加宽微调（dp）：正数两边放长、负数两边放窄，与大小档位并存。 */
+expect fun observeIslandWidthAdjust(): StateFlow<Int>
+expect fun setIslandWidthAdjust(adjustDp: Int)
+/** 岛无障碍悬浮窗开关（默认关）：开了走无障碍层盖横幅，关了回普通悬浮窗。 */
+expect fun observeIslandA11yOverlay(): StateFlow<Boolean>
+expect fun setIslandA11yOverlay(enabled: Boolean)
+/** 无障碍服务是否正在运行（岛页权限行状态）。 */
+expect fun observeIslandA11yRunning(): StateFlow<Boolean>
+/** 常驻形象：0 关（默认）/ 1 小男孩 / 2 Waller B / 3 小猫 / 4 桃子。 */
+expect fun observeIslandMascot(): StateFlow<Int>
+expect fun setIslandMascot(mascot: Int)
+/** 形象动画开关（默认开）：呼吸浮动，关了静止。 */
+expect fun observeIslandMascotAnimation(): StateFlow<Boolean>
+expect fun setIslandMascotAnimation(enabled: Boolean)

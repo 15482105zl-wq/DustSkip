@@ -14,3 +14,8 @@ actual fun exportQuietBackup(): String? = null
 
 actual fun importQuietBackup(text: String): BackupSectionResult =
     BackupSectionResult.Failed
+
+actual fun exportIslandBackup(): String? = null
+
+actual fun importIslandBackup(text: String): BackupSectionResult =
+    BackupSectionResult.Failed

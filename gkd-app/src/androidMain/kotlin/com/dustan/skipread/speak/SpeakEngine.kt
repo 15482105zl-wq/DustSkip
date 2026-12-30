@@ -82,6 +82,8 @@ object SpeakEngine {
         val text: String,
         val dedupeHash: Int?,
         val isCallAnnouncement: Boolean = false,
+        /** 来源通知 key，岛点按按 key 停朗读用；试听等无来源为 null。 */
+        val notificationKey: String? = null,
         val onResult: (Outcome) -> Unit
     ) {
         /** Already spoken once more after a pre-start failure. */
@@ -174,6 +176,7 @@ object SpeakEngine {
         text: String,
         dedupeHash: Int? = null,
         isCallAnnouncement: Boolean = false,
+        notificationKey: String? = null,
         onResult: (Outcome) -> Unit = {}
     ) {
         if (text.isBlank()) {
@@ -196,7 +199,7 @@ object SpeakEngine {
             if (item != null && !item.isCallAnnouncement) {
                 finishCurrent(Outcome.STOPPED, stopEngine = true)
             }
-            queue.addFirst(Item(text, dedupeHash, true, onResult))
+            queue.addFirst(Item(text, dedupeHash, true, notificationKey, onResult))
         } else {
             // Bound the queue so a notification flood cannot build up
             // an endless backlog; the oldest waiting item is
@@ -204,7 +207,7 @@ object SpeakEngine {
             while (queue.size >= MAX_QUEUE) {
                 queue.removeFirst().onResult(Outcome.STOPPED)
             }
-            queue.addLast(Item(text, dedupeHash, false, onResult))
+            queue.addLast(Item(text, dedupeHash, false, notificationKey, onResult))
         }
         // Speaking from the moment something is queued, including
         // while a fresh engine is still initialising, so the circle
@@ -228,8 +231,9 @@ object SpeakEngine {
      * Stop only the current utterance; anything queued behind it is
      * spoken next. This is what the circle, volume keys and shake do.
      */
+    /** 真停下了一条（正在念的或排队头）返回 true，没在念返回 false。 */
     @Synchronized
-    fun stopCurrent() {
+    fun stopCurrent(): Boolean {
         if (current == null) {
             // Engine is rebuilding between utterances; nothing is
             // speaking yet, so stop only the item that would speak
@@ -237,14 +241,77 @@ object SpeakEngine {
             // one tap / volume press / shake stops one item, the
             // same as while speaking. An emptied queue shuts the
             // half-built engine down.
-            Logic.popQueueHead(queue)?.onResult(Outcome.STOPPED)
+            val popped = Logic.popQueueHead(queue)
+            popped?.onResult(Outcome.STOPPED)
             if (queue.isEmpty()) shutdownEngineIfIdle()
-            return
+            return popped != null
         }
         finishCurrent(Outcome.STOPPED, stopEngine = true)
         // Queue behind it keeps the same engine; an empty queue
         // shuts it down inside speakNext.
         speakNext()
+        return true
+    }
+
+    /** 正在念的那条来源通知 key；没在念或无来源返回 null。 */
+    @Synchronized
+    fun currentNotificationKey(): String? = current?.notificationKey
+
+    /**
+     * 通知 key 兜底（纯函数，可单测）：sbn.key 为 null 时用
+     * "包名:id"，与岛事件 key 的兜底逐字一致。朗读入队、
+     * 岛转发、移除转发、重连对账活跃名单共用这一份，
+     * 否则 key 为 null 的通知岛上停不掉朗读、划掉也删不掉岛。
+     */
+    fun notificationKeyOf(key: String?, packageName: String?, id: Int): String =
+        key ?: "$packageName:$id"
+
+    /**
+     * 按来源 key 把列表分成对上/没对上两份（纯函数，可单测），
+     * 两份都保持原顺序。stopCurrentFor 扫全队列摘同 key 用它。
+     */
+    fun <T> extractByNotificationKey(
+        items: List<T>,
+        target: String,
+        keyOf: (T) -> String?,
+    ): Pair<List<T>, List<T>> {
+        val matching = mutableListOf<T>()
+        val remaining = mutableListOf<T>()
+        for (item in items) {
+            if (keyOf(item) == target) matching += item else remaining += item
+        }
+        return matching to remaining
+    }
+
+    /**
+     * 停来源 key 对得上的全部：正在念的对上就停它，排队里
+     * 同 key 的不管排在哪一位全部摘掉（同条通知更新重发可能
+     * 排了好几条，只摘念中/队头会漏掉后面同 key 的继续念）。
+     * 一条都没对上返回 false，绝不停正在念的别条
+     * （岛显示 A 念 B 时点岛不停 B）。
+     */
+    @Synchronized
+    fun stopCurrentFor(notificationKey: String): Boolean {
+        val (matching, remaining) = extractByNotificationKey(
+            queue.toList(), notificationKey,
+        ) { it.notificationKey }
+        if (matching.isNotEmpty()) {
+            queue.clear()
+            queue.addAll(remaining)
+        }
+        val currentMatches = current?.notificationKey == notificationKey
+        if (currentMatches) {
+            finishCurrent(Outcome.STOPPED, stopEngine = true)
+        }
+        // 回调放在摘队之后：回调里新排的同 key 不在快照里，
+        // 不会被这次扫掉；回调新排了别的条，下面也不误关引擎。
+        matching.forEach { it.onResult(Outcome.STOPPED) }
+        if (currentMatches) {
+            speakNext()
+        } else if (current == null && queue.isEmpty()) {
+            shutdownEngineIfIdle()
+        }
+        return currentMatches || matching.isNotEmpty()
     }
 
     /**

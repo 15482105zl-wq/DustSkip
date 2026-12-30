@@ -106,6 +106,12 @@ fun speakPage(): ScaffoldExt {
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
                     ),
+                navigationIcon = {
+                    li.gkd.app.ui.component.GkIconButton(
+                        imageVector = GkIcons.ArrowBack,
+                        onClick = mainVm.navigator::pop,
+                    )
+                },
                 title = {
                     Text(
                         text = BottomNavItem.Speak.label,
@@ -139,7 +145,7 @@ fun speakPage(): ScaffoldExt {
                 .padding(padding)
                 .padding(horizontal = 16.dp),
         ) {
-            val circleSize = minOf(maxWidth * 0.46f, maxHeight * 0.24f).coerceIn(104.dp, 176.dp)
+            val circleSize = unifiedCircleSize(maxWidth, maxHeight)
             val compact = maxHeight < 680.dp
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -148,98 +154,62 @@ fun speakPage(): ScaffoldExt {
             ) {
             // 大圆圈：正在念显示停下；没开通知读取显示未开启，
             // 点它去授权页，不偷偷翻总开关。
-            Box(
-                modifier = Modifier.size(circleSize)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
-                    .combinedClickable(
-                        onClickLabel = stringResource(
-                            when {
-                                speaking -> Res.string.speak_circle_hint_speaking
-                                !permissionGranted -> Res.string.speak_circle_hint_no_permission
-                                notConnected -> Res.string.speak_circle_hint_not_connected
-                                masterEnabled -> Res.string.speak_circle_hint_on
-                                else -> Res.string.speak_circle_hint_off
-                            },
-                        ),
-                        onLongClickLabel = if (speaking) {
-                            stringResource(Res.string.speak_circle_hint_speaking)
-                        } else {
-                            null
-                        },
-                        onClick = {
-                            when {
-                                speaking -> stopSpeakCurrent()
-                                !permissionGranted -> {
-                                    if (host.openNotificationListenerSettings() ==
-                                        PlatformResult.Unsupported
-                                    ) {
-                                        ToastUtils.show(
-                                            Res.string.platform_action_unsupported.getSync(),
-                                        )
-                                    }
-                                }
-                                notConnected -> {
-                                    // 与首页一致：主动请系统重绑，不翻总开关。
-                                    requestSpeakRebindManual()
-                                    ToastUtils.show(
-                                        Res.string.speak_status_starting.getSync(),
-                                    )
-                                }
-                                else -> toggleSpeakMaster()
+            GkStatusCircle(
+                text = stringResource(
+                    when {
+                        speaking -> Res.string.speak_circle_stop
+                        !permissionGranted -> Res.string.circle_off
+                        notConnected -> Res.string.speak_circle_not_connected
+                        masterEnabled -> Res.string.circle_on
+                        else -> Res.string.circle_off
+                    },
+                ),
+                active = speaking || (isRunning && masterEnabled),
+                circleSize = circleSize,
+                compact = compact,
+                clickLabel = stringResource(
+                    when {
+                        speaking -> Res.string.speak_circle_hint_speaking
+                        !permissionGranted -> Res.string.speak_circle_hint_no_permission
+                        notConnected -> Res.string.speak_circle_hint_not_connected
+                        masterEnabled -> Res.string.speak_circle_hint_on
+                        else -> Res.string.speak_circle_hint_off
+                    },
+                ),
+                longClickLabel = if (speaking) {
+                    stringResource(Res.string.speak_circle_hint_speaking)
+                } else {
+                    null
+                },
+                onClick = {
+                    when {
+                        speaking -> stopSpeakCurrent()
+                        !permissionGranted -> {
+                            if (host.openNotificationListenerSettings() ==
+                                PlatformResult.Unsupported
+                            ) {
+                                ToastUtils.show(
+                                    Res.string.platform_action_unsupported.getSync(),
+                                )
                             }
-                        },
-                        onLongClick = {
-                            if (speaking) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                stopSpeakAll()
-                            }
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier.size(circleSize * 0.84f)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.surface,
-                                ),
-                            ),
-                        )
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                speaking -> Res.string.speak_circle_stop
-                                !permissionGranted -> Res.string.speak_circle_not_enabled
-                                notConnected -> Res.string.speak_circle_not_connected
-                                masterEnabled -> Res.string.speak_circle_reading
-                                else -> Res.string.speak_circle_paused
-                            },
-                        ),
-                        color = if (speaking || (isRunning && masterEnabled)) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        fontSize = if (compact) 24.sp else 28.sp,
-                        fontFamily = FontFamily.Serif,
-                        letterSpacing = 4.sp,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Text(
+                        }
+                        notConnected -> {
+                            requestSpeakRebindManual()
+                            ToastUtils.show(
+                                Res.string.speak_status_starting.getSync(),
+                            )
+                        }
+                        else -> toggleSpeakMaster()
+                    }
+                },
+                onLongClick = {
+                    if (speaking) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        stopSpeakAll()
+                    }
+                },
+            )
+            GkCircleHint(
                 text = stringResource(
                     when {
                         speaking -> Res.string.speak_circle_hint_speaking
@@ -249,11 +219,6 @@ fun speakPage(): ScaffoldExt {
                         else -> Res.string.speak_circle_hint_off
                     },
                 ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             if (speakLegacyImportFailed()) {
                 Text(
@@ -263,14 +228,27 @@ fun speakPage(): ScaffoldExt {
                     textAlign = TextAlign.Center,
                 )
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = homeCardColors,
-                border = homeCardBorder,
-            ) {
-                Column {
-                    SpeakNavRow(
+            // 朗读权限一行，放在朗读卡片上面：只通知使用权，保活引导留首页不重复。
+            GkPermissionPillRow(
+                title = stringResource(Res.string.notification_listener_label),
+                status = stringResource(
+                    if (permissionGranted) Res.string.permission_done
+                    else Res.string.go_enable
+                ) + if (permissionGranted) "" else " \u203a",
+                granted = permissionGranted,
+                onClick = {
+                    if (!permissionGranted &&
+                        host.openNotificationListenerSettings() ==
+                            PlatformResult.Unsupported
+                    ) {
+                        ToastUtils.show(
+                            Res.string.platform_action_unsupported.getSync(),
+                        )
+                    }
+                },
+            )
+            GkUnifiedCard {
+                    GkUnifiedNavRow(
                         title = stringResource(Res.string.speak_choose_apps),
                         subtitle = stringResource(
                             if (selectedCount == 0) Res.string.speak_choose_apps_none
@@ -282,8 +260,8 @@ fun speakPage(): ScaffoldExt {
                         ),
                         onClick = { mainVm.navigator.navigate(SpeakAppsRoute) },
                     )
-                    SpeakDivider()
-                    SpeakSwitchRow(
+                    GkUnifiedDivider()
+                    GkUnifiedSwitchRow(
                         title = stringResource(Res.string.speak_volume_stop),
                         subtitle = stringResource(Res.string.speak_volume_stop_summary),
                         checked = volumeStop,
@@ -307,14 +285,14 @@ fun speakPage(): ScaffoldExt {
                                 .padding(horizontal = 18.dp, vertical = 8.dp),
                         )
                     }
-                    SpeakDivider()
-                    SpeakSwitchRow(
+                    GkUnifiedDivider()
+                    GkUnifiedSwitchRow(
                         title = stringResource(Res.string.speak_shake_stop),
                         subtitle = stringResource(Res.string.speak_shake_stop_summary),
                         checked = shakeStop,
                         onCheckedChange = { setSpeakShakeStop(it) },
                     )
-                    SpeakDivider()
+                    GkUnifiedDivider()
                     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp)) {
                         var sliderPosition by remember(shakeSensitivity) {
                             mutableFloatStateOf(shakeSensitivity.toFloat())
@@ -396,109 +374,26 @@ fun speakPage(): ScaffoldExt {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    SpeakDivider()
-                    SpeakNavRow(
+                    GkUnifiedDivider()
+                    GkUnifiedNavRow(
                         title = stringResource(Res.string.speak_more_settings),
                         subtitle = stringResource(Res.string.speak_description),
                         value = "",
                         onClick = { mainVm.navigator.navigate(SpeakSettingsRoute) },
                     )
-                }
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(50),
-                colors = homeCardColors,
-                border = homeCardBorder,
+            GkBottomPillButton(
+                text = stringResource(Res.string.speak_test),
                 onClick = {
                     if (host.speakTest() == PlatformResult.Unsupported) {
                         ToastUtils.show(Res.string.platform_action_unsupported.getSync())
                     }
                 },
-            ) {
-                Box(
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.speak_test),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-            }
+            )
             // 滑到底时试听按钮下面留一口气，不贴着底部导航。
             Spacer(Modifier.height(16.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun SpeakDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-    )
-}
-
-@Composable
-private fun SpeakNavRow(
-    title: String,
-    subtitle: String,
-    value: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (value.isNotEmpty()) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            GkIcon(
-                imageVector = GkIcons.KeyboardArrowRight,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                contentDescription = null,
-            )
-    }
-}
-
-@Composable
-private fun SpeakSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 18.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(modifier = Modifier.width(itemHorizontalPadding))
-        GkSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

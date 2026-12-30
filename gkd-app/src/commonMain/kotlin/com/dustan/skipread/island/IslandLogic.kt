@@ -1,0 +1,967 @@
+package com.dustan.skipread.island
+
+import kotlin.math.abs
+import kotlin.math.min
+
+/**
+ * Dust 岛纯逻辑：过滤、优先级、排队。无 Android 依赖，可单测。
+ * 与通知朗读各走各的：岛看通知栏真有新消息，朗读看勾选，
+ * willSpeak 只是交叉标记（显示声波还是静音），不决定弹不弹。
+ */
+object IslandLogic {
+
+    enum class Kind { CALL, NOTIFICATION, MUSIC, CHARGING }
+
+    data class Event(
+        val key: String,
+        val packageName: String,
+        val appLabel: String,
+        val title: String,
+        val body: String,
+        val willSpeak: Boolean,
+        val kind: Kind = Kind.NOTIFICATION,
+        val at: Long = 0L,
+    )
+
+    /** offer 结果：立即显示 / 排队等候 / 内容没变或被抑制 / 被丢弃（已见去重、队列满）。 */
+    enum class OfferResult { IMMEDIATE, QUEUED, UNCHANGED, DROPPED }
+
+    /** removeByKey 结果：删的是当前条（下一条顶上）/ 排队条（只刷新小泡）/ 没找到。 */
+    enum class RemoveResult { CURRENT, QUEUED, NONE }
+
+    /** 普通条显示时长；来电靠通知移除/挂断收，另有硬上限兜底。 */
+    const val SHOW_MS = 4500L
+
+    /**
+     * 当前条最长寿命硬上限（卡死自恢复兜底）：普通条从露面起
+     * 最多 15 秒（续命封顶 13.5 秒以内，超了说明计时已丢/被
+     * 睡眠暂停，强制收）；来电最多 10 分钟（正常靠挂断移除与
+     * 活跃名单对账收，名单查不到/移除漏了也不永驻，收后同 key
+     * 更新走手动抑制不重弹）。
+     */
+    const val NORMAL_MAX_CURRENT_MS = 15_000L
+    const val CALL_MAX_CURRENT_MS = 600_000L
+
+    fun maxCurrentMs(kind: Kind): Long = when (kind) {
+        Kind.CALL -> CALL_MAX_CURRENT_MS
+        else -> NORMAL_MAX_CURRENT_MS
+    }
+
+    /**
+     * 排队上限（不含当前条）：普通条进满队丢最旧普通条；
+     * 来电抢占满队时被抢当前条回队保住，淘汰最旧排队条
+     * （非回队条）；队列全是来电时新来电丢最旧来电。
+     */
+    const val MAX_QUEUE = 5
+
+    /** 普通条排队超过这个时长还没轮到就丢，不弹旧消息；来电豁免。 */
+    const val QUEUE_TTL_MS = 30_000L
+
+    /**
+     * 同 key 同内容消失/被收起后短时间内 repost 不重复弹；
+     * 内容变了放行。活跃种子化的已见不过期，靠移除/对账清。
+     */
+    const val SEEN_TTL_MS = 60_000L
+
+    /**
+     * 手动收起来电的抑制时长：每次同 key 来电更新都续期（滑动），
+     * 通话中不重弹；移除事件漏了时，更新停了满这个时长自动解除，
+     * 不挡下一通同 key 来电。挂断移除仍立即清。
+     */
+    const val CALL_SUPPRESS_TTL_MS = 300_000L
+
+    /** 同 key 高频更新续命上限：重置计时次数与总显示时长双封顶，防饿死排队条。 */
+    const val MAX_RENEWALS = 3
+    const val MAX_CURRENT_MS = SHOW_MS * 3
+
+    /** 优先级：来电 > 新通知 > 音乐常驻 > 充电常驻。数值大者优先。 */
+    fun priority(kind: Kind): Int = when (kind) {
+        Kind.CALL -> 4
+        Kind.NOTIFICATION -> 3
+        Kind.MUSIC -> 2
+        Kind.CHARGING -> 1
+    }
+
+    /**
+     * 只弹新提醒：常驻通知（音乐播放条、下载进度、保活）、
+     * 分组汇总、进度类、自己的通知、无内容，都不弹。
+     * 音乐常驻走 MediaSession，不走通知。
+     * 来电豁免 ongoing：很多拨号器响铃即 ongoing，不豁免就来电不弹；
+     * 同 key 去重在 State 里防通话计时更新重弹。
+     */
+    fun shouldShow(
+        isOngoing: Boolean,
+        isGroupSummary: Boolean,
+        hasProgress: Boolean,
+        category: String?,
+        isOwnPackage: Boolean,
+        hasContent: Boolean,
+    ): Boolean {
+        if (isOwnPackage) return false
+        if (isGroupSummary) return false
+        if (!hasContent) return false
+        if (isOngoing && category != "call") return false
+        if (hasProgress) return false
+        if (category == "transport" || category == "progress" ||
+            category == "service" || category == "status"
+        ) return false
+        return true
+    }
+
+    /**
+     * 系统「正在其他应用的上层显示」提醒不是用户消息，岛绝不弹它。
+     * 这条通知来自 android/systemui，标题或正文带上层显示字样。
+     */
+    fun isSystemOverlayReminder(
+        packageName: String,
+        title: String,
+        body: String,
+    ): Boolean {
+        if (packageName != "android" && packageName != "com.android.systemui") {
+            return false
+        }
+        val text = title + body
+        return text.contains("上层显示") ||
+            text.contains("displaying over", ignoreCase = true) ||
+            text.contains("shown on top", ignoreCase = true)
+    }
+
+    /** 岛大小倍率：大/超大按比例放大宽高字号。 */
+    fun sizeScale(level: Int): Float = when (level) {
+        1 -> 1.18f
+        2 -> 1.38f
+        else -> 1f
+    }
+
+    /** 排队小泡独立占位宽（dp），随大小档位缩放。 */
+    fun bubbleExtraDp(level: Int, hasBubble: Boolean): Int =
+        if (hasBubble) (36 * sizeScale(level)).toInt() else 0
+
+    /**
+     * 展开宽（dp）：随大小档位放大，窄屏按档位收窄边距钳制，
+     * 有小泡时先扣掉小泡位，岛+小泡+边距不超屏宽。
+     */
+    /** 左右加宽微调范围（dp）：点加号两边放长、减号两边放窄，与大小档位并存。 */
+    fun clampWidthAdjust(adjustDp: Int): Int = adjustDp.coerceIn(-80, 80)
+
+    /**
+     * 宽度钳制：上限 = 屏宽 - 边距 - 小泡位，下限取
+     * min(下限, 上限)，极窄屏下限不覆盖上限，
+     * 岛先缩到 0 也不裁小泡（屏宽够放小泡时岛+小泡不超屏）。
+     */
+    private fun clampedWidthDp(
+        desired: Int,
+        screenWidthDp: Int,
+        margin: Int,
+        bubbleDp: Int,
+        floorDp: Int,
+    ): Int {
+        val cap = (screenWidthDp - margin - bubbleDp).coerceAtLeast(0)
+        return min(desired, cap).coerceAtLeast(min(floorDp, cap))
+    }
+
+    fun expandedWidthDp(
+        screenWidthDp: Int,
+        level: Int,
+        hasBubble: Boolean,
+        widthAdjustDp: Int = 0,
+    ): Int {
+        val desired = (340 * sizeScale(level)).toInt() + clampWidthAdjust(widthAdjustDp)
+        val margin = when (level) {
+            1 -> 16
+            2 -> 8
+            else -> 24
+        }
+        return clampedWidthDp(
+            desired, screenWidthDp, margin, bubbleExtraDp(level, hasBubble), 160,
+        )
+    }
+
+    /** 常住（听歌/充电，含充电弹一下）宽（dp），口径与展开一致。 */
+    fun residentWidthDp(
+        screenWidthDp: Int,
+        level: Int,
+        hasBubble: Boolean,
+        widthAdjustDp: Int = 0,
+    ): Int {
+        val desired = (240 * sizeScale(level)).toInt() + clampWidthAdjust(widthAdjustDp)
+        val margin = when (level) {
+            1 -> 64
+            2 -> 48
+            else -> 80
+        }
+        return clampedWidthDp(
+            desired, screenWidthDp, margin, bubbleExtraDp(level, hasBubble), 140,
+        )
+    }
+
+    /** 展开态判定：来电/通知展开；充电弹一下与常住同宽，不展开。 */
+    fun isExpanded(event: Event): Boolean =
+        (event.kind == Kind.NOTIFICATION || event.kind == Kind.CALL) &&
+            event.key != "charging-transient"
+
+    enum class TouchAction { TAP, SWIPE_UP, IGNORE }
+
+    /**
+     * 岛触摸方向判定（dp）：上滑必收——距离放宽到 16dp，
+     * 方向放宽到横向位移不超过上滑两倍的斜上滑也算
+     * （真机上滑天然带横向漂移，旧判定要求上滑占绝对主导，
+     * 加上抬手落在岛外被窗口吞掉，上滑收不掉）。
+     * 轻点才算点按，横滑/下滑一律忽略，不误触停朗读。
+     */
+    fun touchAction(
+        dxDp: Float,
+        dyDp: Float,
+        durationMs: Long = 0L,
+    ): TouchAction = when {
+        dyDp <= -16f && -dyDp * 2f >= abs(dxDp) -> TouchAction.SWIPE_UP
+        // 长按不算点按：按住超过 500ms 松手不回应用、不收岛。
+        durationMs > 500L -> TouchAction.IGNORE
+        abs(dxDp) <= 12f && abs(dyDp) <= 12f -> TouchAction.TAP
+        else -> TouchAction.IGNORE
+    }
+
+    // PlaybackState 状态值镜像（纯逻辑不引 Android 类型）。
+    const val PLAYBACK_NONE = 0
+    const val PLAYBACK_STOPPED = 1
+    const val PLAYBACK_PAUSED = 2
+    const val PLAYBACK_PLAYING = 3
+    const val PLAYBACK_ERROR = 7
+
+    /**
+     * 多个媒体会话对账选正在播放的：取最近更新状态的那个，
+     * 同刻取先到的。没有在播返回 -1。
+     */
+    fun selectPlayingIndex(states: List<Int>, updateTimes: List<Long>): Int {
+        var best = -1
+        for (i in states.indices) {
+            if (states[i] != PLAYBACK_PLAYING) continue
+            if (best < 0 ||
+                updateTimes.getOrElse(i) { 0L } > updateTimes.getOrElse(best) { 0L }
+            ) {
+                best = i
+            }
+        }
+        return best
+    }
+
+    /**
+     * 缓冲/连接/快进快退/切歌这类过渡状态：不清手动抑制，
+     * 也不复活手动收起的常驻，等真 PLAYING 或真暂停再定。
+     */
+    fun isTransientPlaybackState(state: Int): Boolean =
+        state == 4 || state == 5 || state == 6 || state == 8 ||
+            state == 9 || state == 10 || state == 11
+
+    /** 真暂停/停止/出错/无状态：音乐常驻收起，手动抑制一并清。 */
+    fun isEndedPlaybackState(state: Int): Boolean =
+        state == PLAYBACK_NONE || state == PLAYBACK_STOPPED ||
+            state == PLAYBACK_PAUSED || state == PLAYBACK_ERROR
+
+    /** 位置微调写入与迁移返回共用同一范围，旧存储超范围也夹回来。 */
+    fun clampOffsetX(xDp: Int): Int = xDp.coerceIn(-60, 60)
+    fun clampOffsetY(yDp: Int): Int = yDp.coerceIn(-44, 80)
+
+    /**
+     * 同歌元数据补全判定：同应用，歌名/歌手每项要么旧值
+     * 空白（迟到补上）、要么与新值相同。空白→填上算同一首
+     * 歌补全，不算切歌：手动收起的常驻不复活、闲置形象的
+     * 上滑收起标记不清除。非空→不同非空（任一项）或换
+     * 应用才是真切歌。完全相同也算补全（同歌刷新）。
+     */
+    fun isMusicMetadataCompletion(old: Event, new: Event): Boolean {
+        if (old.kind != Kind.MUSIC || new.kind != Kind.MUSIC) return false
+        if (old.packageName != new.packageName) return false
+        fun fieldCompleted(oldValue: String, newValue: String): Boolean =
+            oldValue.isBlank() || oldValue == newValue
+        return fieldCompleted(old.title, new.title) &&
+            fieldCompleted(old.body, new.body)
+    }
+
+    /** 声波该不该跑：说话/听歌中、非省电、系统动画开着，三者齐。 */
+    fun shouldStartWave(
+        speaking: Boolean,
+        powerSave: Boolean,
+        animatorsEnabled: Boolean,
+    ): Boolean = speaking && !powerSave && animatorsEnabled
+
+    /** 形象呼吸该不该跑：动画开关开、非省电、系统动画开着。 */
+    fun shouldStartMascotAnimation(
+        animationEnabled: Boolean,
+        powerSave: Boolean,
+        animatorsEnabled: Boolean,
+    ): Boolean = animationEnabled && !powerSave && animatorsEnabled
+
+    /**
+     * 胶囊上方顶部预留（dp）：只有 Waller B 完整趴在胶囊
+     * 上方需要预留，其余形象趴下沿不预留。预留按所选形象
+     * 恒定存在（闲置/内容/预览都一样），不随内容来走增减，
+     * 胶囊屏幕位置才恒定、形象头才不被屏幕顶裁掉。
+     */
+    fun mascotTopReserveDp(mascot: Int, level: Int): Int =
+        if (clampMascot(mascot) == MASCOT_WALLER_B) {
+            (22 * sizeScale(level)).toInt()
+        } else {
+            0
+        }
+
+    /**
+     * 窗口顶位置（px）：期望胶囊顶减顶部预留，下限 0。
+     * 负偏移把期望胶囊顶推到屏幕外时窗口顶钳在 0，
+     * 胶囊顶落在预留高度处（见 capsuleTopPx），闲置与
+     * 内容同公式同结果，胶囊不跳位、形象头不裁。
+     */
+    fun windowTopPx(desiredCapsuleTopPx: Int, topReservePx: Int): Int =
+        maxOf(0, desiredCapsuleTopPx - topReservePx)
+
+    /** 胶囊实际顶位置（px）：窗口顶加预留，恒不小于预留。 */
+    fun capsuleTopPx(desiredCapsuleTopPx: Int, topReservePx: Int): Int =
+        windowTopPx(desiredCapsuleTopPx, topReservePx) + topReservePx
+
+    /**
+     * 形象触摸区横向左界（占形象宽比例）：Waller B 头在
+     * 左端，左界放宽到 0 不切头；其余形象取中间段，
+     * 左界 20% 不挡周边下拉。按实际显示的形象判定，
+     * 不按偏好（设置刚改、画面未换的一帧不误判）。
+     */
+    fun mascotTouchLeftFraction(displayedMascot: Int): Float =
+        if (clampMascot(displayedMascot) == MASCOT_WALLER_B) 0f else 0.2f
+
+    /** 形象触摸区纵向上界比例：Waller B 全身可点，其余只取下段。 */
+    fun mascotTouchTopFraction(displayedMascot: Int): Float =
+        if (clampMascot(displayedMascot) == MASCOT_WALLER_B) 0f else 0.27f
+
+    /**
+     * 同 key 同内容判定：标题、正文、朗读标记都没变就不重画、
+     * 不重置计时。at 时间戳不算内容。
+     */
+    fun sameContent(a: Event, b: Event): Boolean =
+        a.key == b.key && a.kind == b.kind &&
+            a.title == b.title && a.body == b.body &&
+            a.willSpeak == b.willSpeak && a.appLabel == b.appLabel
+
+    /**
+     * 已见去重指纹：不比 willSpeak。同一条通知消失后 repost，
+     * 只是朗读标记变了（安静时段/音量/勾选变化）不算新内容，
+     * 不重弹；与控制器种子指纹（包名+标题+正文）口径一致。
+     * 当前/排队条更新仍用 sameContent，标记变了要重画声波。
+     */
+    fun sameSeenContent(a: Event, b: Event): Boolean =
+        a.key == b.key && a.kind == b.kind &&
+            a.title == b.title && a.body == b.body &&
+            a.appLabel == b.appLabel
+
+    /**
+     * 全屏避让判定：状态栏从可见变不可见（竖屏全屏视频/游戏藏了
+     * 状态栏）才抑制岛；状态栏回来就解除。从没见过状态栏可见时
+     * 不抑制——有些机型悬浮窗拿到的 insets 一直是 0，不能误杀岛。
+     */
+    fun fullscreenSuppress(
+        seenStatusBarVisible: Boolean,
+        statusBarVisibleNow: Boolean,
+        wasSuppressed: Boolean,
+    ): Boolean = when {
+        statusBarVisibleNow -> false
+        seenStatusBarVisible -> true
+        else -> wasSuppressed
+    }
+
+    // 常驻形象（boss 定可选、默认关）：闲时趴在小胶囊上，
+    // 有通知/来电/音乐/充电常驻内容时让位，走了再趴回来。
+    const val MASCOT_OFF = 0
+    const val MASCOT_BOY = 1
+    const val MASCOT_WALLER_B = 2
+    const val MASCOT_CAT = 3
+    const val MASCOT_PEACH = 4
+    const val MASCOT_DEFAULT = MASCOT_OFF
+    const val MASCOT_ANIMATION_DEFAULT = true
+
+    fun clampMascot(mascot: Int): Int = mascot.coerceIn(MASCOT_OFF, MASCOT_PEACH)
+
+    /**
+     * 闲置形象此刻该不该显示：岛开着、选了形象、无当前/常驻
+     * 内容、无预览、未被抑制（锁屏/横屏/全屏）、本轮未上滑
+     * 收起，全部成立才显示。形象关时恒 false，闲时无窗，
+     * 与没有形象功能时行为完全一致。
+     */
+    fun shouldShowIdleMascot(
+        islandEnabled: Boolean,
+        mascot: Int,
+        hasShowing: Boolean,
+        hasPreview: Boolean,
+        suppressed: Boolean,
+        dismissedThisRound: Boolean,
+    ): Boolean = islandEnabled && clampMascot(mascot) != MASCOT_OFF &&
+        !hasShowing && !hasPreview && !suppressed && !dismissedThisRound
+
+    /**
+     * 看门狗轮询档位：当前条/预览 1 秒，音乐常驻 5 秒，
+     * 只有充电常驻/排队弹一下 15 秒；什么都不在返回 null
+     * 自停。闲置形象不进看门狗，趴着不唤醒对账。
+     * 新当前条/预览进来时档位变小，调用方据此把已排的
+     * 慢档计时提前重排，不等慢档到点才对账。
+     */
+    fun watchdogDelayMs(
+        hasCurrentOrPreview: Boolean,
+        hasMusic: Boolean,
+        hasCharging: Boolean,
+    ): Long? = when {
+        hasCurrentOrPreview -> 1_000L
+        hasMusic -> 5_000L
+        hasCharging -> 15_000L
+        else -> null
+    }
+
+    /**
+     * 插电弹一下去重门：Manifest 电源广播与动态电量广播两路都保留
+     * （进程被杀靠 Manifest 拉起），同一次插电只弹一次，
+     * 拔电清标记，下次插电再弹。
+     */
+    class ChargingPopGate {
+        var poppedThisPlug: Boolean = false
+            private set
+
+        /** 插电过渡时问：这次该不该弹。弹过就不再弹。 */
+        fun tryPop(isPlugTransition: Boolean): Boolean {
+            if (!isPlugTransition || poppedThisPlug) return false
+            poppedThisPlug = true
+            return true
+        }
+
+        fun onUnplugged() {
+            poppedThisPlug = false
+        }
+    }
+
+    /**
+     * 岛状态机：当前一条 + 排队。音乐是常驻底态，
+     * 通知/来电盖过音乐，播完（dismissCurrent）回到音乐或收起。
+     * 试弹预览不进这个状态机，与真实队列隔离。
+     * 排队按优先级插入（来电优先于普通，同级先到先显），
+     * 上限、排队 TTL、已见去重、续命封顶都在这里，调用方传 now。
+     */
+    class State {
+        var current: Event? = null
+            private set
+        var music: Event? = null
+            private set
+        var charging: Event? = null
+            private set
+
+        private class Queued(val event: Event, val enqueuedAt: Long, val seq: Long)
+
+        private val queue = mutableListOf<Queued>()
+        // 手动上滑收起的常驻本轮不再冒：听歌等下一首/暂停再播，充电等拔电再插。
+        private val suppressedResidents = mutableSetOf<String>()
+        // 手动收起的音乐快照：元数据空白→填上 key 会变，
+        // 只记 key 认不出是同歌补全，靠快照比歌名/歌手，
+        // 补全不复活、真切歌（非空变不同非空）才解除抑制。
+        private var suppressedMusicEvent: Event? = null
+        // 手动收起的来电本通不再冒：挂断移除立即清，另带滑动 TTL 兜底。
+        private val suppressedCallAt = mutableMapOf<String, Long>()
+        // 已见去重：存内容指纹（事件快照），同 key 同内容才抑制，
+        // 内容变放行。活跃种子化已见只在控制器 seededActive 一轨
+        // （provider 只给 key+指纹，拼不出事件快照），这里不再
+        // 另设种子轨，避免双轨口径不一致。
+        private class Seen(val event: Event, val at: Long)
+        private val seen = mutableMapOf<String, Seen>()
+        private var nextSeq = 0L
+        private var currentSeq = 0L
+        private var currentStartedAt = 0L
+        private var currentDeadlineAt: Long? = null
+        var currentRenewals: Int = 0
+            private set
+
+        val queuedCount: Int get() = queue.size
+
+        /** 当前应显示：通知优先，其次听歌常驻，再充电常驻。 */
+        val showing: Event? get() = current ?: music ?: charging
+
+        fun containsKey(key: String): Boolean =
+            current?.key == key || queue.any { it.event.key == key }
+
+        fun queuedKeys(): List<String> = queue.map { it.event.key }
+
+        /** 当前/排队里某 key 的类型；不在岛上返回 null。 */
+        fun kindOfKey(key: String): Kind? =
+            current?.takeIf { it.key == key }?.kind
+                ?: queue.firstOrNull { it.event.key == key }?.event?.kind
+
+        /**
+         * 当前条强制收起时刻：普通条取 deadline 与露面+15 秒
+         * 硬上限较小者；来电无 deadline，取露面+10 分钟硬上限。
+         * 无当前条返回 null。
+         */
+        fun currentExpiresAt(): Long? {
+            val cur = current ?: return null
+            val capAt = currentStartedAt + maxCurrentMs(cur.kind)
+            val deadline = currentDeadlineAt ?: return capAt
+            return min(deadline, capAt)
+        }
+
+        /** 当前条还剩多久自灭（来电为硬上限剩余）；无当前条 null。 */
+        fun dismissDelayMs(now: Long): Long? {
+            val expiresAt = currentExpiresAt() ?: return null
+            return (expiresAt - now).coerceAtLeast(0L)
+        }
+
+        /** 当前条是否已到期（计时丢失/睡眠暂停后靠它强制收）。 */
+        fun isCurrentExpired(now: Long): Boolean {
+            val expiresAt = currentExpiresAt() ?: return false
+            return now >= expiresAt
+        }
+
+        /**
+         * 当前条到期就强制收并顶下一条（记已见/来电抑制，
+         * 同内容 repost 不复活）；没到期不动。返回有没有收。
+         */
+        fun expireCurrentIfDue(now: Long): Boolean {
+            if (!isCurrentExpired(now)) return false
+            dismissCurrent(now)
+            return true
+        }
+
+        /**
+         * 解锁/亮屏/打开应用对账：清到期当前条与排队过期条，
+         * 队列不被一条过期条堵死。来电未到硬上限不清，
+         * 排队来电豁免 TTL 不清。返回有没有变化。
+         */
+        fun pruneExpiredOnWake(now: Long): Boolean {
+            var changed = expireCurrentIfDue(now)
+            if (pruneQueue(now)) changed = true
+            return changed
+        }
+
+        /**
+         * 预览占屏期间顶上来的条目，预览结束才真正露面，
+         * 计时从露面重新算；来电无计时不受影响。
+         */
+        fun restartCurrentTimer(now: Long) {
+            val cur = current ?: return
+            if (cur.kind == Kind.CALL) return
+            currentStartedAt = now
+            currentRenewals = 0
+            currentDeadlineAt = now + SHOW_MS
+        }
+
+        /** 下一条排队普通条的过期时刻，调用方据此排清理计时；来电豁免 TTL。 */
+        fun nextQueueExpiryAt(): Long? =
+            queue.filter { it.event.kind != Kind.CALL && it.enqueuedAt > 0L }
+                .minOfOrNull { it.enqueuedAt + QUEUE_TTL_MS }
+
+        /**
+         * 丢掉排队超 TTL 的普通条（来电豁免），返回有没有变化。
+         * 丢掉的记已见：通知还活跃时同内容更新/repost 不复活
+         * 重新排队堵队列，内容变了才放行。
+         */
+        fun pruneQueue(now: Long): Boolean {
+            if (now <= 0L) return false
+            val victims = queue.filter {
+                it.event.kind != Kind.CALL &&
+                    it.enqueuedAt > 0L && now - it.enqueuedAt >= QUEUE_TTL_MS
+            }
+            if (victims.isEmpty()) return false
+            queue.removeAll(victims.toSet())
+            victims.forEach { markDismissed(it.event, now) }
+            return true
+        }
+
+        private fun pruneSeen(now: Long) {
+            if (now <= 0L) return
+            seen.entries.removeAll { now - it.value.at >= SEEN_TTL_MS }
+        }
+
+        private fun pruneSuppressedCalls(now: Long) {
+            if (now <= 0L) return
+            suppressedCallAt.entries.removeAll {
+                now - it.value >= CALL_SUPPRESS_TTL_MS
+            }
+        }
+
+        private fun setCurrent(event: Event, now: Long, seq: Long) {
+            current = event
+            currentSeq = seq
+            currentStartedAt = now
+            currentRenewals = 0
+            currentDeadlineAt =
+                if (event.kind == Kind.CALL) null else now + SHOW_MS
+        }
+
+        private fun insertQueued(event: Event, enqueuedAt: Long, seq: Long) {
+            // 优先级高者靠前；同级按序号 FIFO，被抢占回队的旧条
+            // 序号小，仍排在同级新条前面，不被挤到队尾。
+            val idx = queue.indexOfFirst {
+                priority(it.event.kind) < priority(event.kind) ||
+                    (priority(it.event.kind) == priority(event.kind) &&
+                        it.seq > seq)
+            }
+            val item = Queued(event, enqueuedAt, seq)
+            if (idx < 0) queue.add(item) else queue.add(idx, item)
+        }
+
+        /**
+         * 队列超上限淘汰：抢占回队时传 protectedSeq，被抢当前条保住，
+         * 淘汰最旧排队条（非回队条，哪怕它是最旧来电）；
+         * 否则丢最旧普通条，全是来电才丢最旧来电
+         * （新来电进全来电满队即丢最旧来电，新条序号最大不会自淘汰）。
+         */
+        private fun enforceCap(now: Long, protectedSeq: Long? = null) {
+            while (queue.size > MAX_QUEUE) {
+                val victim = if (protectedSeq != null) {
+                    queue.filter { it.seq != protectedSeq }.minByOrNull { it.seq }
+                } else {
+                    queue.filter { it.event.kind == Kind.NOTIFICATION }
+                        .minByOrNull { it.seq }
+                        ?: queue.minByOrNull { it.seq }
+                } ?: return
+                queue.remove(victim)
+                // 被淘汰条记抑制/已见：通知还活跃时同内容更新
+                // 不复活重新进队挤别人，内容变了才放行；
+                // 来电记手动抑制，挂断移除清。
+                markDismissed(victim.event, now)
+            }
+        }
+
+        private fun markDismissed(event: Event, now: Long) {
+            when {
+                event.kind == Kind.CALL -> suppressedCallAt[event.key] = now
+                event.kind == Kind.NOTIFICATION &&
+                    event.key != "charging-transient" ->
+                    seen[event.key] = Seen(event, now)
+                else -> Unit
+            }
+        }
+
+        private fun promote(now: Long) {
+            pruneQueue(now)
+            val next = if (queue.isEmpty()) null else queue.removeAt(0)
+            if (next == null) {
+                current = null
+                currentDeadlineAt = null
+                currentRenewals = 0
+            } else {
+                setCurrent(next.event, now, next.seq)
+            }
+        }
+
+        /**
+         * 新事件进来。IMMEDIATE 立即显示（调用方重画并按
+         * dismissDelayMs 设计时，来电不计时），QUEUED 排队
+         * （只更新小泡，绝不设计时，顶上来时才计时），
+         * UNCHANGED 同 key 同内容或被手动抑制，不重画不重置计时，
+         * DROPPED 已见同内容去重/手动收起来电/普通条进全来电满队，不弹。
+         * 同 key 内容变了替换原条，不重复排队；同 key 普通→来电升级
+         * 按来电处理（当前条清 deadline，排队条抢占当前普通条）；
+         * 来电同 key 已在显示/排队时一律 UNCHANGED，通话计时不重弹。
+         * 已见去重比内容指纹：同 key 内容变了放行，同内容 60 秒内抑制。
+         * 同 key 更新续命有次数与总时长封顶，封顶后只换内容不延时。
+         */
+        fun offer(event: Event, now: Long = event.at): OfferResult {
+            pruneQueue(now)
+            pruneSeen(now)
+            pruneSuppressedCalls(now)
+            if (event.kind == Kind.MUSIC) {
+                val suppressedMusic = suppressedMusicEvent
+                if (suppressedMusic != null) {
+                    if (isMusicMetadataCompletion(suppressedMusic, event)) {
+                        // 同歌元数据补全：更新抑制快照到补全后
+                        // 的歌名/歌手，仍不复活手动收起；之后
+                        // 再变不同非空才是切歌。看门狗对账送入
+                        // 同样走这里，不绕过抑制。
+                        suppressedMusicEvent = event
+                        suppressedResidents.remove(suppressedMusic.key)
+                        suppressedResidents.add(event.key)
+                        return OfferResult.UNCHANGED
+                    }
+                    // 真切歌/换应用：旧抑制失效，新歌正常上岛，
+                    // 旧 key 不留着挡以后切回这首歌。
+                    suppressedMusicEvent = null
+                    suppressedResidents.removeAll { it.startsWith("music:") }
+                }
+                if (event.key in suppressedResidents) {
+                    return OfferResult.UNCHANGED
+                }
+                val old = music
+                if (old != null && sameContent(old, event)) return OfferResult.UNCHANGED
+                music = event
+                return if (current == null) OfferResult.IMMEDIATE else OfferResult.QUEUED
+            }
+            if (event.kind == Kind.CHARGING) {
+                if (event.key in suppressedResidents) return OfferResult.UNCHANGED
+                val old = charging
+                if (old != null && sameContent(old, event)) return OfferResult.UNCHANGED
+                charging = event
+                return if (current == null && music == null) {
+                    OfferResult.IMMEDIATE
+                } else {
+                    OfferResult.QUEUED
+                }
+            }
+            if (event.kind == Kind.CALL && event.key in suppressedCallAt) {
+                // 滑动续期：通话更新一直来就不解除，停了才按 TTL 过期。
+                if (now > 0L) suppressedCallAt[event.key] = now
+                return OfferResult.DROPPED
+            }
+            val cur = current
+            if (cur != null && cur.key == event.key) {
+                if (cur.kind != Kind.CALL && event.kind == Kind.CALL) {
+                    // 同 key 普通→来电升级：替换并清 deadline，按来电处理。
+                    current = event
+                    currentStartedAt = now
+                    currentRenewals = 0
+                    currentDeadlineAt = null
+                    return OfferResult.IMMEDIATE
+                }
+                if (event.kind == Kind.CALL || sameContent(cur, event)) {
+                    return OfferResult.UNCHANGED
+                }
+                current = event
+                if (currentRenewals < MAX_RENEWALS &&
+                    now < currentStartedAt + MAX_CURRENT_MS
+                ) {
+                    currentRenewals++
+                    currentDeadlineAt = min(
+                        now + SHOW_MS,
+                        currentStartedAt + MAX_CURRENT_MS,
+                    )
+                } else if (currentDeadlineAt == null ||
+                    (currentDeadlineAt ?: 0L) <= now
+                ) {
+                    // 续命封顶且原计时已到点：尽快让位，不再拖。
+                    currentDeadlineAt = now
+                }
+                return OfferResult.IMMEDIATE
+            }
+            val queuedIdx = queue.indexOfFirst { it.event.key == event.key }
+            if (queuedIdx >= 0) {
+                val old = queue[queuedIdx]
+                if (old.event.kind != Kind.CALL && event.kind == Kind.CALL) {
+                    // 排队条普通→来电升级：按来电处理，抢占当前普通条
+                    // （被抢条回队保住）；当前已是来电则排到普通条前面，
+                    // 且此后豁免排队 TTL。序号不变，同级先后不乱。
+                    queue.removeAt(queuedIdx)
+                    val curNow = current
+                    if (curNow == null) {
+                        setCurrent(event, now, old.seq)
+                        return OfferResult.IMMEDIATE
+                    }
+                    if (priority(event.kind) > priority(curNow.kind)) {
+                        val protectedSeq = currentSeq
+                        insertQueued(curNow, now, protectedSeq)
+                        setCurrent(event, now, old.seq)
+                        enforceCap(now, protectedSeq)
+                        return OfferResult.IMMEDIATE
+                    }
+                    insertQueued(event, old.enqueuedAt, old.seq)
+                    return OfferResult.QUEUED
+                }
+                if (event.kind == Kind.CALL || sameContent(old.event, event)) {
+                    return OfferResult.UNCHANGED
+                }
+                if (old.event.kind != event.kind) {
+                    // 类型变了（来电→普通）按新优先级重排，TTL 起点不变。
+                    queue.removeAt(queuedIdx)
+                    insertQueued(event, old.enqueuedAt, old.seq)
+                    return OfferResult.QUEUED
+                }
+                // 换内容不续排队 TTL、不改先后，防高频更新饿死别人。
+                queue[queuedIdx] = Queued(event, old.enqueuedAt, old.seq)
+                return OfferResult.QUEUED
+            }
+            if (event.kind == Kind.NOTIFICATION &&
+                event.key != "charging-transient"
+            ) {
+                val seenEntry = seen[event.key]
+                // 比内容指纹：同内容才抑制，内容变了放行。
+                // 放行时不先清已见，显示后消失/移除会覆盖成新指纹；
+                // 若这次因满队被丢，旧指纹留着，下次 repost 还能再试。
+                if (seenEntry != null && sameSeenContent(seenEntry.event, event)) {
+                    // 滑动续期（与来电抑制同口径）：活跃通知持续
+                    // 同内容更新就不解除，停更满 TTL 才过期，
+                    // 防淘汰/收起条 60 秒后同内容复活轮转。
+                    if (now > 0L) seen[event.key] = Seen(seenEntry.event, now)
+                    return OfferResult.DROPPED
+                }
+            }
+            if (cur == null) {
+                setCurrent(event, now, nextSeq++)
+                return OfferResult.IMMEDIATE
+            }
+            if (priority(event.kind) > priority(cur.kind)) {
+                // 来电抢占普通通知：被抢的按优先级回队且保住，
+                // 满队时淘汰最旧排队条（非回队条）。
+                val protectedSeq = currentSeq
+                insertQueued(cur, now, protectedSeq)
+                setCurrent(event, now, nextSeq++)
+                enforceCap(now, protectedSeq)
+                return OfferResult.IMMEDIATE
+            }
+            if (event.kind == Kind.NOTIFICATION &&
+                queue.size >= MAX_QUEUE &&
+                queue.none { it.event.kind == Kind.NOTIFICATION }
+            ) {
+                // 队列全是来电，普通条挤不进去，直接丢。
+                return OfferResult.DROPPED
+            }
+            // 新来电进全来电满队不丢新条：入队后淘汰最旧来电。
+            insertQueued(event, now, nextSeq++)
+            enforceCap(now)
+            return OfferResult.QUEUED
+        }
+
+        /** 当前条结束/被划掉：下一条顶上，没有则回常驻或收起。 */
+        fun dismissCurrent(now: Long = 0L): Event? {
+            current?.let { markDismissed(it, now) }
+            promote(now)
+            return showing
+        }
+
+        /**
+         * 通知被移除（用户划掉/应用撤销）时按 key 删岛：
+         * 当前条被删则下一条顶上（调用方重置计时），
+         * 排队条被删只刷新小泡。常驻（音乐/充电）不归这里管。
+         * 手动收起的来电靠这里清抑制（挂断后下一通同 key 能再弹）。
+         */
+        fun removeByKey(key: String, now: Long = 0L): RemoveResult {
+            pruneQueue(now)
+            pruneSuppressedCalls(now)
+            suppressedCallAt.remove(key)
+            if (current?.key != key && queue.none { it.event.key == key }) {
+                return RemoveResult.NONE
+            }
+            if (current?.key == key) {
+                val old = current
+                if (old != null && old.kind == Kind.NOTIFICATION &&
+                    old.key != "charging-transient"
+                ) {
+                    seen[old.key] = Seen(old, now)
+                }
+                promote(now)
+                return RemoveResult.CURRENT
+            }
+            val idx = queue.indexOfFirst { it.event.key == key }
+            if (idx >= 0) {
+                val old = queue.removeAt(idx).event
+                if (old.kind == Kind.NOTIFICATION &&
+                    old.key != "charging-transient"
+                ) {
+                    seen[old.key] = Seen(old, now)
+                }
+                return RemoveResult.QUEUED
+            }
+            return RemoveResult.NONE
+        }
+
+        /** 只删排队条（充电弹一下开关切换时用），不记已见。 */
+        fun removeQueuedByKey(key: String): Boolean {
+            val idx = queue.indexOfFirst { it.event.key == key }
+            if (idx < 0) return false
+            queue.removeAt(idx)
+            return true
+        }
+
+        /**
+         * 重连对账：当前/排队里不在活跃通知名单的条目是断开期间
+         * 已划掉/已结束的，删掉不弹；充电弹一下是本地条，保留。
+         * 当前条被删则下一条顶上。手动收起的来电只保留仍活跃的。
+         */
+        fun retainKeys(activeKeys: Set<String>, now: Long = 0L): RemoveResult {
+            pruneQueue(now)
+            pruneSuppressedCalls(now)
+            suppressedCallAt.keys.retainAll(activeKeys)
+            val cur = current
+            val currentStale = cur != null &&
+                (cur.kind == Kind.CALL || cur.kind == Kind.NOTIFICATION) &&
+                cur.key != "charging-transient" && cur.key !in activeKeys
+            val before = queue.size
+            queue.removeAll {
+                it.event.key != "charging-transient" &&
+                    it.event.key !in activeKeys
+            }
+            val queuedChanged = queue.size != before
+            if (currentStale) {
+                promote(now)
+                return RemoveResult.CURRENT
+            }
+            return if (queuedChanged) RemoveResult.QUEUED else RemoveResult.NONE
+        }
+
+        /**
+         * 服务断开清理：当前+排队全清并记已见/来电抑制，
+         * 重连后旧条目 repost 不重复弹；常驻不在这里清。
+         */
+        fun clearTransientForDisconnect(now: Long) {
+            current?.let { markDismissed(it, now) }
+            queue.forEach { markDismissed(it.event, now) }
+            current = null
+            queue.clear()
+            currentDeadlineAt = null
+            currentRenewals = 0
+        }
+
+        /**
+         * 上滑手动收起常驻（听歌/充电）：本轮不再自己冒出来。
+         * 听歌 key 带曲目，下一首 key 变了自然再显示；暂停再播由
+         * clearMusic 清掉抑制。充电 key 固定，拔电 clearCharging 清抑制。
+         */
+        fun dismissResident(): Event? {
+            val resident = music ?: charging ?: return showing
+            suppressedResidents.add(resident.key)
+            if (resident.kind == Kind.MUSIC) {
+                // 留快照认元数据补全：空白歌名/歌手迟到填上
+                // key 变了也认得出是同一首，不复活。
+                suppressedMusicEvent = resident
+                music = null
+            } else {
+                charging = null
+            }
+            return showing
+        }
+
+        fun clearMusic() {
+            music = null
+            suppressedMusicEvent = null
+            suppressedResidents.removeAll { it.startsWith("music:") }
+        }
+
+        /** 只清音乐常驻条、保留手动抑制（断开/撤销/缓冲时用）。 */
+        fun clearMusicEventKeepSuppression() {
+            music = null
+        }
+
+        fun clearCharging() {
+            charging = null
+            suppressedResidents.removeAll { it.startsWith("charging") }
+        }
+
+        /**
+         * 拔电必收：充电常驻、排队/当前充电弹一下一并清，
+         * 当前弹一下被清则下一条顶上。返回弹一下的移除结果，
+         * 调用方据此重画/设计时。常驻清掉不记抑制，
+         * 下次插电照常弹。
+         */
+        fun clearChargingAll(now: Long): RemoveResult {
+            clearCharging()
+            return removeByKey("charging-transient", now)
+        }
+
+        /** 只清常驻条、保留手动抑制（权限撤销时用，恢复后对账再定）。 */
+        fun clearResidentsKeepSuppression() {
+            music = null
+            charging = null
+        }
+
+        fun clearAll() {
+            current = null
+            music = null
+            charging = null
+            queue.clear()
+            suppressedResidents.clear()
+            suppressedMusicEvent = null
+            suppressedCallAt.clear()
+            seen.clear()
+            currentDeadlineAt = null
+            currentRenewals = 0
+        }
+    }
+}
