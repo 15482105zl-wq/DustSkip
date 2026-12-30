@@ -271,7 +271,7 @@ private data class OpenSourceApp(
     val name: String,
     val description: StringResource,
     val repository: String,
-    val downloadLabel: StringResource = app.downloadLabel,
+    val downloadLabel: StringResource = Res.string.open_source_apps_download,
 )
 
 /**
