@@ -697,9 +697,9 @@ class IslandLogicTest {
 
         // 来电当前条未到硬上限不清，排队来电不清
         val s2 = IslandLogic.State()
-        s2.offer(event("call1", IslandLogic.Kind.CALL, at = 0), 0)
-        s2.offer(event("call2", IslandLogic.Kind.CALL, at = 0), 0)
-        s2.offer(event("b", at = 0), 0)
+        s2.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s2.offer(event("call2", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s2.offer(event("b", at = 1000), 1000)
         assertTrue(s2.pruneExpiredOnWake(100_000))
         assertEquals("call1", s2.current?.key)
         assertEquals(listOf("call2"), s2.queuedKeys())
