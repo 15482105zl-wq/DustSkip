@@ -555,6 +555,40 @@ class IslandLogicTest {
         assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(0f, 40f))
         assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(60f, -20f))
         assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(0f, -15f))
+        // 长按不算点按：按住超 500ms 松手不回应用；上滑不受时长影响
+        assertEquals(
+            IslandLogic.TouchAction.IGNORE,
+            IslandLogic.touchAction(2f, -3f, durationMs = 600L),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.TAP,
+            IslandLogic.touchAction(2f, -3f, durationMs = 300L),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(0f, -40f, durationMs = 900L),
+        )
+    }
+
+    @Test
+    fun seenSlidingRenewalBlocksRevival() {
+        val s = IslandLogic.State()
+        s.offer(event("a", title = "t1", at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // 50 秒后同内容更新被抑制并滑动续期
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", title = "t1", at = 52_000), 52_000),
+        )
+        // 距首次已见超 60 秒，但距上次续期只有 50 秒，仍抑制不复活
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", title = "t1", at = 102_000), 102_000),
+        )
+        // 内容变了放行
+        assertTrue(
+            immediate(s.offer(event("a", title = "t2", at = 103_000), 103_000)),
+        )
     }
 
     @Test
