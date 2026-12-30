@@ -1139,6 +1139,13 @@
     <string name="settings_based_on">基于 GKD（GPL-3.0）、Voice Notify / DustSpeak（Apache-2.0）、GhostMode（Apache-2.0）开源项目</string>
     <string name="official_website_pill">官方网站  dustan.lovable.app</string>
     <string name="official_website_hint">点击用浏览器打开</string>
+    <string name="open_source_apps">我们的开源应用</string>
+    <string name="open_source_apps_hint">点击查看介绍与下载</string>
+    <string name="open_source_apps_download">下载安装包</string>
+    <string name="open_source_app_dustora_desc">本地语音输入法：按住说话转文字，离线识别，语音不出手机；自动加标点、智能整理口语，还有 AI 改写。开源免费</string>
+    <string name="open_source_app_dustgo_desc">谷歌框架助手：一键检测谷歌三件套缺哪个、装得对不对，一步步引导安装，装完自检打勾；华为鸿蒙有 GBox / GSpace 方案。开源免费</string>
+    <string name="open_source_app_dustskip_desc">四项功能：自动跳广告、通知朗读、来电免打扰、运营商组件静默（支持部分品牌）；外加 Dust 岛，通知、来电、听歌、充电都能上岛显示。开源免费</string>
+    <string name="open_source_app_dustspeak_desc">通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。开源免费</string>
     <string name="update_found_title">发现新版本</string>
     <string name="update_never_prompt">不再提示</string>
     <string name="update_snooze_prompt">稍后提示</string>
