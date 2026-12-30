@@ -22,6 +22,7 @@ import com.dustan.skipread.speak.SpeakEngine
 import com.dustan.skipread.speak.SpeakService
 import com.dustan.skipread.speak.SpeakState
 import com.dustan.skipread.island.IslandController
+import com.dustan.skipread.island.IslandLogic
 import com.dustan.skipread.island.IslandPrefs
 import li.gkd.app.app
 import li.gkd.app.appScope
@@ -353,6 +354,23 @@ actual fun setIslandSize(level: Int) {
     val clamped = level.coerceIn(0, 2)
     IslandPrefs.setSizeLevel(app, clamped)
     islandSizeFlow.value = clamped
+    runCatching { IslandController.onSizeChanged(app) }
+}
+
+private val islandWidthAdjustFlow by lazy {
+    MutableStateFlow(IslandPrefs.widthAdjustDp(app))
+}
+
+actual fun observeIslandWidthAdjust(): StateFlow<Int> {
+    islandWidthAdjustFlow.value = IslandPrefs.widthAdjustDp(app)
+    return islandWidthAdjustFlow
+}
+
+actual fun setIslandWidthAdjust(adjustDp: Int) {
+    val clamped = IslandLogic.clampWidthAdjust(adjustDp)
+    IslandPrefs.setWidthAdjustDp(app, clamped)
+    islandWidthAdjustFlow.value = clamped
+    // 正显示立刻按新宽重画（与改大小档位同一路）。
     runCatching { IslandController.onSizeChanged(app) }
 }
 
