@@ -954,4 +954,75 @@ class IslandLogicTest {
         assertTrue(IslandLogic.isEndedPlaybackState(1))
         assertFalse(IslandLogic.isEndedPlaybackState(6))
     }
+
+    @Test
+    fun mascotDefaultOffAndClamp() {
+        // 常驻形象默认关：没选过就是关，闲时无窗与旧版一致
+        assertEquals(IslandLogic.MASCOT_OFF, IslandLogic.MASCOT_DEFAULT)
+        assertTrue(IslandLogic.MASCOT_ANIMATION_DEFAULT)
+        assertEquals(0, IslandLogic.clampMascot(-1))
+        assertEquals(4, IslandLogic.clampMascot(99))
+        assertEquals(2, IslandLogic.clampMascot(IslandLogic.MASCOT_WALLER_B))
+    }
+
+    @Test
+    fun idleMascotVisibilityMatrix() {
+        fun show(
+            enabled: Boolean = true,
+            mascot: Int = IslandLogic.MASCOT_BOY,
+            showing: Boolean = false,
+            preview: Boolean = false,
+            suppressed: Boolean = false,
+            dismissed: Boolean = false,
+        ) = IslandLogic.shouldShowIdleMascot(
+            enabled, mascot, showing, preview, suppressed, dismissed,
+        )
+        // 岛开、选了形象、闲着：趴岛上
+        assertTrue(show())
+        assertTrue(show(mascot = IslandLogic.MASCOT_PEACH))
+        // 形象关恒不显示（默认状态与 test12 闲时无窗一致）
+        assertFalse(show(mascot = IslandLogic.MASCOT_OFF))
+        // 岛关不显示
+        assertFalse(show(enabled = false))
+        // 通知/来电/音乐/充电常驻在时让位，预览在时让位
+        assertFalse(show(showing = true))
+        assertFalse(show(preview = true))
+        // 锁屏/横屏/全屏抑制不显示
+        assertFalse(show(suppressed = true))
+        // 上滑收起本轮不显示，通知或开关变化恢复由控制器清标记
+        assertFalse(show(dismissed = true))
+    }
+
+    @Test
+    fun watchdogDelayTiers() {
+        // 当前条/预览最快，音乐次之，只有充电最慢，闲置自停
+        assertEquals(
+            1_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = true, hasMusic = true,
+                hasCharging = true,
+            ),
+        )
+        assertEquals(
+            5_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = true,
+                hasCharging = true,
+            ),
+        )
+        assertEquals(
+            15_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = true,
+            ),
+        )
+        // 只有闲置形象时三项全假：看门狗不排，不唤醒对账
+        assertNull(
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = false,
+            ),
+        )
+    }
 }
