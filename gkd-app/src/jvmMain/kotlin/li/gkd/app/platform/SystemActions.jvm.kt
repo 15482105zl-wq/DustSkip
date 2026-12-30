@@ -27,3 +27,23 @@ actual fun writeClipboardText(text: String) {
 }
 
 actual fun verifyDownloadedApk(file: java.io.File, expectedPackage: String): Boolean = true
+
+actual fun supportedAbis(): List<String> {
+    val arch = System.getProperty("os.arch")?.lowercase().orEmpty()
+    return when {
+        arch.contains("aarch64") || arch.contains("arm64") ->
+            listOf("arm64-v8a", "armeabi-v7a")
+        arch.contains("x86_64") || arch.contains("amd64") ->
+            listOf("x86_64", "x86")
+        arch.contains("x86") -> listOf("x86")
+        arch.contains("arm") -> listOf("armeabi-v7a")
+        else -> emptyList()
+    }
+}
+
+actual fun installBlockReason(
+    file: java.io.File,
+    expectedPackage: String,
+): InstallBlock? = null
+
+actual fun openUnknownSourcesSettings() {}

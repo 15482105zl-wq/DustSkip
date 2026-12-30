@@ -289,6 +289,9 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
         mutableStateOf<java.io.File?>(null)
     }
     var failedApp by remember { mutableStateOf<String?>(null) }
+    var installBlock by remember {
+        mutableStateOf<Pair<String, li.gkd.app.platform.InstallBlock>?>(null)
+    }
     var downloadJob by remember {
         mutableStateOf<kotlinx.coroutines.Job?>(null)
     }
@@ -324,6 +327,26 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
         ),
     )
     fun install(app: OpenSourceApp, file: java.io.File) {
+        // 安装结果不静默：未知来源未授权、降级、签名冲突、
+        // 缓存被清都在拉安装器前查出来明说，不点完没反应。
+        val block = runCatching {
+            li.gkd.app.platform.installBlockReason(file, app.packageName)
+        }.getOrNull()
+        if (block != null) {
+            installBlock = app.name to block
+            when (block) {
+                li.gkd.app.platform.InstallBlock.UnknownSources ->
+                    li.gkd.app.platform.openUnknownSourcesSettings()
+                li.gkd.app.platform.InstallBlock.MissingFile -> {
+                    // 文件没了清掉已下载状态，按钮变回下载可重下。
+                    downloadedApp = null
+                    downloadedFile = null
+                }
+                else -> Unit
+            }
+            return
+        }
+        installBlock = null
         val result = runCatching {
             li.gkd.app.platform.requestPackageInstall(file)
         }.getOrNull()
@@ -386,7 +409,11 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                         )
                                         try {
                                             val asset = AppLinks
-                                                .latestApkAsset(app.repository)
+                                                .latestApkAsset(
+                                                    app.repository,
+                                                    li.gkd.app.platform
+                                                        .supportedAbis(),
+                                                )
                                             ensureActive()
                                             if (asset == null) {
                                                 failedApp = app.name
@@ -523,6 +550,37 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                        installBlock?.takeIf { it.first == app.name }
+                            ?.let { (_, block) ->
+                                Text(
+                                    text = stringResource(
+                                        when (block) {
+                                            li.gkd.app.platform
+                                                .InstallBlock.UnknownSources ->
+                                                Res.string
+                                                    .open_source_apps_install_unknown_sources
+                                            li.gkd.app.platform
+                                                .InstallBlock.Downgrade ->
+                                                Res.string
+                                                    .open_source_apps_install_downgrade
+                                            li.gkd.app.platform
+                                                .InstallBlock.SignatureConflict ->
+                                                Res.string
+                                                    .open_source_apps_install_conflict
+                                            li.gkd.app.platform
+                                                .InstallBlock.MissingFile ->
+                                                Res.string
+                                                    .open_source_apps_install_missing
+                                            li.gkd.app.platform
+                                                .InstallBlock.InvalidPackage ->
+                                                Res.string
+                                                    .open_source_apps_install_invalid
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                     }
                 }
             }

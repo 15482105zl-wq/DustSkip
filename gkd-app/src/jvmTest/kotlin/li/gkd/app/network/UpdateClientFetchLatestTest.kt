@@ -101,8 +101,44 @@ class UpdateClientFetchLatestTest {
         )
         assertEquals(
             "https://x/dustora-arm64-v8a.apk",
-            AppLinks.pickApkAsset(urls, "DustOra", "aarch64"),
+            AppLinks.pickApkAsset(
+                urls, "DustOra", listOf("arm64-v8a", "armeabi-v7a"),
+            ),
         )
-        assertEquals(null, AppLinks.pickApkAsset(emptyList(), "DustOra", "aarch64"))
+        assertEquals(
+            null,
+            AppLinks.pickApkAsset(
+                emptyList(), "DustOra", listOf("arm64-v8a"),
+            ),
+        )
+        // x86_64 机：x86_64 包优先于 x86 包，不看返回顺序。
+        val x86Urls = listOf(
+            "https://x/app-x86.apk",
+            "https://x/app.apk",
+            "https://x/app-x86_64.apk",
+            "https://x/app-arm64-v8a.apk",
+        )
+        assertEquals(
+            "https://x/app-x86_64.apk",
+            AppLinks.pickApkAsset(x86Urls, "app", listOf("x86_64", "x86")),
+        )
+        // arm32 机：armeabi 包优先于无标记包，arm64 包不兼容排除。
+        val armUrls = listOf(
+            "https://x/app.apk",
+            "https://x/app-arm64-v8a.apk",
+            "https://x/app-armeabi-v7a.apk",
+        )
+        assertEquals(
+            "https://x/app-armeabi-v7a.apk",
+            AppLinks.pickApkAsset(armUrls, "app", listOf("armeabi-v7a")),
+        )
+        // 只有不兼容架构包时返回 null，不硬下装不上的包。
+        assertEquals(
+            null,
+            AppLinks.pickApkAsset(
+                listOf("https://x/app-arm64-v8a.apk"),
+                "app", listOf("x86_64", "x86"),
+            ),
+        )
     }
 }

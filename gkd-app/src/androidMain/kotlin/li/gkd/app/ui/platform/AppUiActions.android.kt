@@ -454,7 +454,13 @@ actual fun setIslandCustomQuip(quip: String) {
     runCatching { IslandController.onMascotSettingsChanged(app) }
 }
 
+// 选图代次：连点两次选图，先完成的那次不能抢占后选的。
+private val islandCustomPickGeneration =
+    java.util.concurrent.atomic.AtomicInteger(0)
+private val islandCustomPickLock = Any()
+
 actual fun pickIslandCustomMascot() {
+    val generation = islandCustomPickGeneration.incrementAndGet()
     appScope.launch {
         val uri = runCatching {
             MainViewModel.requireCurrent()
@@ -553,15 +559,29 @@ actual fun pickIslandCustomMascot() {
                             100, out,
                         )
                     }
-                    if (!written || !temp.renameTo(target)) {
+                    // 落盘前再对代次：这期间又选了新图，
+                    // 旧图直接丢弃，不覆盖新选择。
+                    val applied = synchronized(islandCustomPickLock) {
+                        written &&
+                            generation ==
+                            islandCustomPickGeneration.get() &&
+                            temp.renameTo(target)
+                    }
+                    if (!applied) {
                         temp.delete()
-                        return@runCatching false
+                        // 被新选择取代不算失败，不弹失败提示。
+                        return@runCatching generation !=
+                            islandCustomPickGeneration.get()
                     }
                     true
                 } finally {
                     if (!bitmap.isRecycled) bitmap.recycle()
                 }
             }.getOrDefault(false)
+        }
+        // 只有最新一次选择能切换形象/弹提示，迟到完成不抢占。
+        if (generation != islandCustomPickGeneration.get()) {
+            return@launch
         }
         if (saved) {
             setIslandMascot(IslandLogic.MASCOT_CUSTOM)

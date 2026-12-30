@@ -63,7 +63,7 @@ object AppLinks {
     /** 最新 Release 的安装包直链与大小（大小供下载进度/校验）。 */
     data class ApkAsset(val url: String, val size: Long, val sha256: String? = null)
 
-    suspend fun latestApkAsset(repository: String): ApkAsset? =
+    suspend fun latestApkAsset(repository: String, abis: List<String>): ApkAsset? =
         runCatching {
             val repo = repository.removePrefix("https://github.com/")
             val response = NetworkClients.client
@@ -79,7 +79,7 @@ object AppLinks {
                     it.groupValues[2].lowercase().takeIf { d -> d.isNotEmpty() })
             }.toList()
             val picked = pickApkAsset(
-                assets.map { it.url }, repo.substringAfterLast('/'),
+                assets.map { it.url }, repo.substringAfterLast('/'), abis,
             ) ?: return@runCatching null
             assets.first { it.url == picked }
         }.getOrNull()
@@ -89,39 +89,58 @@ object AppLinks {
      * 第一个：排除 debug/unsigned，优先文件名带仓库名、arm64
      * 或无架构标记（通用包）的。
      */
-    fun pickApkAsset(urls: List<String>, repoName: String, arch: String = System.getProperty("os.arch")?.lowercase().orEmpty()): String? {
-        val candidates = urls.filter { url ->
-            val name = url.substringAfterLast('/').lowercase()
-            !name.contains("debug") && !name.contains("unsigned")
-        }
-        if (candidates.isEmpty()) return null
-        val isArm64 = arch.contains("aarch64") || arch.contains("arm64")
-        val isX86 = arch.contains("x86") || arch.contains("amd64")
-        fun compatible(name: String): Boolean = when {
-            name.contains("arm64") || name.contains("aarch64") -> isArm64
-            name.contains("x86") -> isX86
+    fun pickApkAsset(
+        urls: List<String>,
+        repoName: String,
+        abis: List<String>,
+    ): String? {
+        // abis 是本机支持的架构、按系统偏好排序（如 arm64-v8a 在
+        // armeabi-v7a 前、x86_64 在 x86 前）。旧写法拿 os.arch 猜
+        // 一个架构再粗打分：x86_64 机上 x86 与 x86_64 同分取第一个、
+        // arm32 机上 armeabi 包输给无标记包，确定性选错。
+        fun abiTag(name: String): String? = when {
+            name.contains("arm64") || name.contains("aarch64") ->
+                "arm64-v8a"
+            name.contains("x86_64") || name.contains("x86-64") ||
+                name.contains("amd64") -> "x86_64"
             name.contains("armeabi") || name.contains("arm-v7") ||
-                name.contains("arm32") -> !isX86
-            else -> true
+                name.contains("arm32") -> "armeabi-v7a"
+            name.contains("x86") || name.contains("i686") -> "x86"
+            else -> null
         }
-        val usable = candidates.filter {
-            compatible(it.substringAfterLast('/').lowercase())
+        fun compatible(tag: String?): Boolean = when (tag) {
+            null -> true
+            // 64 位机能跑同族 32 位包，反之不行。
+            "armeabi-v7a" -> "armeabi-v7a" in abis || "arm64-v8a" in abis
+            "x86" -> "x86" in abis || "x86_64" in abis
+            else -> tag in abis
+        }
+        val usable = urls.filter { url ->
+            val name = url.substringAfterLast('/').lowercase()
+            !name.contains("debug") && !name.contains("unsigned") &&
+                compatible(abiTag(name))
         }
         if (usable.isEmpty()) return null
         fun score(url: String): Int {
             val name = url.substringAfterLast('/').lowercase()
-            var value = 0
-            if (name.contains(repoName.lowercase())) value += 4
-            when {
-                name.contains("arm64") || name.contains("aarch64") ->
-                    value += 3
-                name.contains("universal") -> value += 2
-                !name.contains("x86") && !name.contains("armeabi") &&
-                    !name.contains("arm-v7") -> value += 1
+            var value = if (name.contains(repoName.lowercase())) 4 else 0
+            val tag = abiTag(name)
+            value += when {
+                // 本机偏好架构精确命中，越靠前分越高。
+                tag != null && tag in abis -> 100 - abis.indexOf(tag) * 10
+                // 同族 32 位兼容包。
+                tag != null -> 50
+                name.contains("universal") -> 40
+                // 无架构标记的通用包（咱们四款多是这种）。
+                else -> 30
             }
             return value
         }
-        return usable.maxByOrNull(::score)
+        // 同分按文件名定序，结果确定、不看接口返回顺序。
+        return usable.sortedWith(
+            compareByDescending<String>(::score)
+                .thenBy { it.substringAfterLast('/').lowercase() },
+        ).first()
     }
 
     fun revision(commitId: String, tagName: String?) =

@@ -217,6 +217,10 @@ actual fun exportIslandBackup(): String? =
                     image.readBytes(), android.util.Base64.NO_WRAP,
                 ),
             )
+        } else if (image.exists() && image.length() > 0) {
+            // 超上限带不走必须在备份里明说：导入方据此报部分
+            // 恢复，不静默丢图还报 Restored。
+            json.put("customMascotImageOmitted", true)
         }
         json.toString()
     }.onFailure { LogUtils.d("export island backup failed", it) }.getOrNull()
@@ -302,7 +306,10 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             editor.putString("customQuip", "")
         }
         val knownKeys = islandBooleanKeys.toSet() + islandIntKeys +
-            setOf("customQuip", "customMascotImageBase64")
+            setOf(
+                "customQuip", "customMascotImageBase64",
+                "customMascotImageOmitted",
+            )
         json.keys().forEach { key ->
             if (key !in knownKeys) partial = true
         }
@@ -311,7 +318,10 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             !json.isNull("customMascotImageBase64")
         ) {
             val encoded = json.opt("customMascotImageBase64") as? String
-            val bytes = encoded?.let {
+            // Base64 长度先卡上限再解码，超大串不整串解进内存。
+            val bytes = encoded
+                ?.takeIf { it.length <= MAX_BACKUP_IMAGE_BYTES * 4 / 3 + 4 }
+                ?.let {
                 runCatching {
                     android.util.Base64.decode(
                         it, android.util.Base64.NO_WRAP,
@@ -342,6 +352,10 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             } else {
                 partial = true
             }
+        } else if (json.opt("customMascotImageOmitted") == true) {
+            // 源机有图但超上限没带走：报部分恢复，本机旧图
+            // 不动（删了更没图），用户知道要重新选图。
+            partial = true
         } else {
             // 源机没自定义图：删掉本机旧图，恢复后不残留。
             runCatching {
