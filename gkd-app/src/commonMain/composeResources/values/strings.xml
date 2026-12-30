@@ -1145,6 +1145,13 @@
     <string name="settings_based_on">Based on GKD (GPL-3.0), Voice Notify / DustSpeak (Apache-2.0) and GhostMode (Apache-2.0)</string>
     <string name="official_website_pill">Official website  dustan.lovable.app</string>
     <string name="official_website_hint">Tap to open in browser</string>
+    <string name="open_source_apps">Our open-source apps</string>
+    <string name="open_source_apps_hint">Tap for details and downloads</string>
+    <string name="open_source_apps_download">Download</string>
+    <string name="open_source_app_dustora_desc">Local voice input: hold to speak and turn speech into text with offline recognition, so your voice never leaves the phone; automatic punctuation, smart tidy-up of spoken words, and AI rewriting. Free and open source</string>
+    <string name="open_source_app_dustgo_desc">Google framework helper: one tap checks which of the three Google components is missing or installed wrong, guides you step by step, and verifies the result; Huawei HarmonyOS gets a GBox / GSpace option. Free and open source</string>
+    <string name="open_source_app_dustskip_desc">Four features: automatic ad skipping, notification reading, call Do Not Disturb, and carrier component silencing (selected brands); plus Dust Island, showing notifications, calls, music and charging on a Dynamic Island. Free and open source</string>
+    <string name="open_source_app_dustspeak_desc">Notification reader: reads notifications aloud, only from apps you pick, so you do not need to look at your phone while driving or busy; recent notification history stays on the device. Free and open source</string>
     <string name="update_found_title">New version available</string>
     <string name="update_never_prompt">Don\'t remind again</string>
     <string name="update_snooze_prompt">Remind me later</string>
