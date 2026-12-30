@@ -283,9 +283,12 @@ private data class OpenSourceApp(
 @Composable
 private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    // 正在查下载的应用名（连点防重复）与查失败的应用名：
-    // 查不到直达链接不能静默，要提示并回退发布页。
+    // 应用内下载状态：正在下载的应用名+进度（连点防重复）、
+    // 已下载待安装的应用名、失败的应用名。下载不跳浏览器，
+    // 完成引导安装；失败提示并回退发布页。
     var loadingApp by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    var downloadedApp by remember { mutableStateOf<String?>(null) }
     var failedApp by remember { mutableStateOf<String?>(null) }
     val apps = listOf(
         OpenSourceApp(
@@ -335,46 +338,140 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                             TextButton(
                                 enabled = loadingApp == null,
                                 onClick = {
-                                    // 下载直连最新安装包，不跳发布页；
-                                    // 连点只查一次，查不到提示并
-                                    // 回退发布页手动选包。
                                     if (loadingApp != null) {
                                         return@TextButton
                                     }
+                                    // 已下载：直接引导系统安装。
+                                    if (downloadedApp == app.name) {
+                                        val file = li.gkd.app.storage
+                                            .appStorage().sharedCache
+                                            .resolve(
+                                                "opensource-" +
+                                                    app.name + ".apk",
+                                            )
+                                        runCatching {
+                                            li.gkd.app.platform
+                                                .requestPackageInstall(
+                                                    file,
+                                                )
+                                        }.onFailure {
+                                            failedApp = app.name
+                                            SystemActionFeedback
+                                                .openExternal(
+                                                    app.repository +
+                                                        "/releases/latest",
+                                                )
+                                        }
+                                        return@TextButton
+                                    }
+                                    // 应用内下载最新安装包带进度，
+                                    // 不跳浏览器；连点只下一次；
+                                    // 失败提示并回退发布页。
                                     loadingApp = app.name
+                                    downloadProgress = 0f
                                     failedApp = null
                                     scope.launch {
+                                        var success = false
+                                        val file = li.gkd.app.storage
+                                            .appStorage().sharedCache
+                                            .resolve(
+                                                "opensource-" +
+                                                    app.name + ".apk",
+                                            )
                                         try {
-                                            val url = AppLinks
-                                                .latestApkDownloadUrl(
+                                            val asset = AppLinks
+                                                .latestApkAsset(
                                                     app.repository,
                                                 )
-                                            if (url != null) {
-                                                SystemActionFeedback
-                                                    .openExternal(url)
-                                            } else {
+                                            if (asset == null) {
                                                 failedApp = app.name
                                                 SystemActionFeedback
                                                     .openExternal(
                                                         app.repository +
                                                             "/releases/latest",
                                                     )
+                                            } else {
+                                                kotlinx.coroutines
+                                                    .withContext(
+                                                        kotlinx.coroutines
+                                                            .Dispatchers.IO,
+                                                    ) {
+                                                        file.parentFile
+                                                            ?.mkdirs()
+                                                        li.gkd.app.network
+                                                            .UpdateClient
+                                                            .downloadAny(
+                                                                listOf(
+                                                                    asset.url,
+                                                                ),
+                                                                file,
+                                                                asset.size,
+                                                            ) { value ->
+                                                                downloadProgress =
+                                                                    value.coerceIn(
+                                                                        0f, 1f,
+                                                                    )
+                                                            }
+                                                    }
+                                                success = true
+                                                downloadedApp = app.name
+                                                // 下载完直接引导安装；
+                                                // 取消后按钮变「安装」
+                                                // 可再点。
+                                                runCatching {
+                                                    li.gkd.app.platform
+                                                        .requestPackageInstall(
+                                                            file,
+                                                        )
+                                                }
                                             }
+                                        } catch (
+                                            e: kotlinx.coroutines
+                                                .CancellationException
+                                        ) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            failedApp = app.name
+                                            SystemActionFeedback
+                                                .openExternal(
+                                                    app.repository +
+                                                        "/releases/latest",
+                                                )
                                         } finally {
+                                            if (!success) {
+                                                runCatching {
+                                                    file.delete()
+                                                }
+                                            }
                                             loadingApp = null
                                         }
                                     }
                                 },
                             ) {
                                 Text(
-                                    stringResource(
-                                        if (loadingApp == app.name) {
-                                            Res.string
-                                                .open_source_apps_download_loading
-                                        } else {
-                                            app.downloadLabel
-                                        },
-                                    ),
+                                    when {
+                                        loadingApp == app.name &&
+                                            downloadProgress > 0f ->
+                                            stringResource(
+                                                Res.string
+                                                    .open_source_apps_downloading,
+                                                (downloadProgress * 100)
+                                                    .toInt().toString(),
+                                            )
+                                        loadingApp == app.name ->
+                                            stringResource(
+                                                Res.string
+                                                    .open_source_apps_download_loading,
+                                            )
+                                        downloadedApp == app.name ->
+                                            stringResource(
+                                                Res.string
+                                                    .open_source_apps_install,
+                                            )
+                                        else -> stringResource(
+                                            app.downloadLabel,
+                                        )
+                                    },
                                 )
                             }
                             TextButton(
@@ -386,6 +483,26 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                             ) {
                                 Text(stringResource(Res.string.source_code))
                             }
+                        }
+                        if (loadingApp == app.name) {
+                            androidx.compose.material3
+                                .LinearProgressIndicator(
+                                    progress = { downloadProgress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                        }
+                        if (downloadedApp == app.name &&
+                            loadingApp == null
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string
+                                        .open_source_apps_downloaded,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
                         }
                         if (failedApp == app.name) {
                             Text(
