@@ -1756,6 +1756,9 @@
     <string name="island_size_default">Default</string>
     <string name="island_size_large">Large</string>
     <string name="island_size_xlarge">Extra large</string>
+    <string name="island_width_title">Width fine-tune</string>
+    <string name="island_width_subtitle">Plus stretches both sides, minus narrows both sides, applies at once</string>
+    <string name="island_width_label">Width</string>
     <string name="island_charging_title">Stay visible while charging</string>
     <string name="island_charging_subtitle">On: island stays with battery level while charging. Off: pops once when plugged in</string>
     <string name="island_notes_title">Notes</string>
