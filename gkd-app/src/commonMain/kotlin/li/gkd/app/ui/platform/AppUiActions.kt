@@ -122,3 +122,8 @@ expect fun setIslandMascot(mascot: Int)
 /** 形象动画开关（默认开）：呼吸浮动，关了静止。 */
 expect fun observeIslandMascotAnimation(): StateFlow<Boolean>
 expect fun setIslandMascotAnimation(enabled: Boolean)
+
+/** 自定义形象：选图存本地并选中；调侃词自定义或默认。 */
+expect fun pickIslandCustomMascot()
+expect fun observeIslandCustomQuip(): StateFlow<String>
+expect fun setIslandCustomQuip(quip: String)
