@@ -1150,7 +1150,7 @@
     <string name="open_source_apps_download">Download</string>
     <string name="open_source_apps_download_formal">Formal release</string>
     <string name="open_source_apps_download_loading">Finding download…</string>
-    <string name="open_source_apps_downloading">Downloading %1$s%%</string>
+    <string name="open_source_apps_downloading">Downloading %1$s</string>
     <string name="open_source_apps_downloaded">Downloaded, tap Install to continue</string>
     <string name="open_source_apps_install">Install</string>
     <string name="open_source_apps_download_failed">Could not find the download link (network or rate limit). Opened the releases page instead, pick the APK there</string>
