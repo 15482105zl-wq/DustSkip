@@ -1035,7 +1035,7 @@
     <string name="terms_accept_conjunction">」和「</string>
     <string name="terms_accept_suffix">」才能继续使用, 请仔细阅读相关内容</string>
     <string name="terms_notice">使用声明</string>
-    <string name="terms_statement">DustSkip 做四件事：\n跳广告：用无障碍服务或自动化（Shizuku）识别屏幕上的「跳过」按钮并点击\n通知朗读：用通知使用权读取通知内容，只朗读你勾选的应用\n来电免打扰：可选功能，需要 Shizuku；开启后别人打你的电话会听到关机或无法接通，具体由运营商决定\n运营商静默：可选功能，需要 Shizuku 和安卓 13 或更高版本。支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。只显示本机已安装的组件，系统身份的组件会跳过；这是限制联网和权限并强制停止，不是卸载\n\n隐私\n屏幕内容和通知内容只在你的手机上处理。DustSkip 不收集、不上传你的数据。备份文件和日志只在你主动分享时才会发出，请只发给你信任的人\n\n联网的地方：下载订阅规则、检查和下载软件更新；点开官网、反馈、下载等外部链接时加载网页\n\n权限用途\n无障碍：识别屏幕上的跳过按钮并点击（跳广告无障碍模式）\n通知使用权：读取通知内容用于朗读\nShizuku：跳广告自动化模式、来电免打扰和运营商静默需要的特权服务\n悬浮窗：显示跳广告提示、轨迹提示等悬浮内容\n通知：显示运行状态和提醒\n查询已安装应用：列出可勾选朗读和可跳广告的应用\n精确闹钟：来电免打扰定时自动关闭\n忽略电池优化：减少系统在后台停掉 DustSkip\n\n跳广告规则由第三方订阅作者提供，可以在「跳广告」页查看和停用\n\nDustSkip 以 GPL-3.0 发布，不提供任何担保，可按 GPL-3.0 再发布，基于 GKD（gkd-kit，GPL-3.0-only）、Voice Notify（Mark Injerd，Apache-2.0）和 GhostMode（Foxlape，Apache-2.0）开发，均已修改。运营商静默为 DustSkip 自有功能。源码：https://github.com/15482105zl-wq/DustSkip，协议全文可在仓库的 LICENSE 查看</string>
+    <string name="terms_statement">DustSkip 的功能：\n跳广告：用无障碍服务或自动化（Shizuku）识别屏幕上的「跳过」按钮并点击\n通知朗读：用通知使用权读取通知内容，只朗读你勾选的应用\nDust 岛：可选功能，默认关闭；用悬浮窗和通知使用权在屏幕顶部显示通知、来电、听歌和充电状态，点岛打开对应应用；可选无障碍悬浮窗盖住通知横幅\n来电免打扰：可选功能，需要 Shizuku；开启后别人打你的电话会听到关机或无法接通，具体由运营商决定\n运营商静默：可选功能，需要 Shizuku 和安卓 13 或更高版本。支持部分品牌的运营商组件静默：vivo、OPPO、一加、realme、魅族，以及联通 SystemHelper；另支持小米两个厂商数据组件。部分机型未实机验证，华为、荣耀专属组件暂不支持。只显示本机已安装的组件，系统身份的组件会跳过；这是限制联网和权限并强制停止，不是卸载\n\n隐私\n屏幕内容和通知内容只在你的手机上处理。DustSkip 不收集、不上传你的数据。备份文件和日志只在你主动分享时才会发出，请只发给你信任的人\n\n联网的地方：下载订阅规则、检查和下载软件更新；点开官网、反馈、下载等外部链接时加载网页\n\n权限用途\n无障碍：识别屏幕上的跳过按钮并点击（跳广告无障碍模式）\n通知使用权：读取通知内容用于朗读和 Dust 岛显示\nShizuku：跳广告自动化模式、来电免打扰和运营商静默需要的特权服务\n悬浮窗：显示 Dust 岛、跳广告提示、轨迹提示等悬浮内容\n通知：显示运行状态和提醒\n查询已安装应用：列出可勾选朗读和可跳广告的应用\n精确闹钟：来电免打扰定时自动关闭\n忽略电池优化：减少系统在后台停掉 DustSkip\n\n跳广告规则由第三方订阅作者提供，可以在「跳广告」页查看和停用\n\nDustSkip 以 GPL-3.0 发布，不提供任何担保，可按 GPL-3.0 再发布，基于 GKD（gkd-kit，GPL-3.0-only）、Voice Notify（Mark Injerd，Apache-2.0）和 GhostMode（Foxlape，Apache-2.0）开发，均已修改。运营商静默和 Dust 岛为 DustSkip 自有功能。源码：https://github.com/15482105zl-wq/DustSkip，协议全文可在仓库的 LICENSE 查看</string>
     <string name="text_copy">复制文本</string>
     <string name="text_edit">编辑文本</string>
     <string name="text_edit_mode_enter">进入文本编辑模式</string>
@@ -1142,10 +1142,11 @@
     <string name="open_source_apps">我们的开源应用</string>
     <string name="open_source_apps_hint">点击查看介绍与下载</string>
     <string name="open_source_apps_download">下载安装包</string>
-    <string name="open_source_app_dustora_desc">本地语音输入法：按住说话转文字，离线识别，语音不出手机；自动加标点、智能整理口语，还有 AI 改写。开源免费</string>
+    <string name="open_source_apps_download_formal">正式版下载</string>
+    <string name="open_source_app_dustora_desc">本地语音输入法：按住说话转文字，离线识别，语音不出手机；自动加标点、智能整理口语，还有 AI 改写。仅支持 arm64 机型。开源免费</string>
     <string name="open_source_app_dustgo_desc">谷歌框架助手：一键检测谷歌三件套缺哪个、装得对不对，一步步引导安装，装完自检打勾；华为鸿蒙有 GBox / GSpace 方案。开源免费</string>
-    <string name="open_source_app_dustskip_desc">四项功能：自动跳广告、通知朗读、来电免打扰、运营商组件静默（支持部分品牌）；外加 Dust 岛，通知、来电、听歌、充电都能上岛显示。开源免费</string>
-    <string name="open_source_app_dustspeak_desc">通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。开源免费</string>
+    <string name="open_source_app_dustskip_desc">本应用。四项功能：自动跳广告、通知朗读、来电免打扰、运营商组件静默（支持部分品牌）；外加 Dust 岛，通知、来电、听歌、充电都能上岛显示，岛默认关闭。来电免打扰与运营商静默需要 Shizuku、安卓 13 以上，默认关闭。通知朗读与 DustSpeak 二选一，不要两个同时开。开源免费</string>
+    <string name="open_source_app_dustspeak_desc">通知朗读：来通知就念给你听，只念勾选的应用，开车或忙时不用看手机；最近通知记录只存在本机。与 DustSkip 的通知朗读二选一，不要两个同时开。开源免费</string>
     <string name="update_found_title">发现新版本</string>
     <string name="update_never_prompt">不再提示</string>
     <string name="update_snooze_prompt">稍后提示</string>
