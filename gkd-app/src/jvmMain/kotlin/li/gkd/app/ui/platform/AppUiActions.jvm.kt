@@ -116,3 +116,5 @@ actual fun observeIslandChargingResident(): StateFlow<Boolean> = MutableStateFlo
 actual fun setIslandChargingResident(resident: Boolean) {}
 actual fun observeIslandSize(): StateFlow<Int> = MutableStateFlow(0)
 actual fun setIslandSize(level: Int) {}
+actual fun observeIslandWidthAdjust(): StateFlow<Int> = MutableStateFlow(0)
+actual fun setIslandWidthAdjust(adjustDp: Int) {}
