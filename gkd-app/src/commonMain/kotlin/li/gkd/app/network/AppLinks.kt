@@ -60,7 +60,10 @@ object AppLinks {
      * 开源弹窗下载直连：查仓库最新 Release 的 APK 直链，
      * 不跳发布页。查不到返回 null。
      */
-    suspend fun latestApkDownloadUrl(repository: String): String? =
+    /** 最新 Release 的安装包直链与大小（大小供下载进度/校验）。 */
+    data class ApkAsset(val url: String, val size: Long)
+
+    suspend fun latestApkAsset(repository: String): ApkAsset? =
         runCatching {
             val repo = repository.removePrefix("https://github.com/")
             val response = NetworkClients.client
@@ -69,10 +72,15 @@ object AppLinks {
             // 发布页，不把错误响应静默吞掉。
             if (!response.status.isSuccess()) return@runCatching null
             val text = response.bodyAsText()
-            val urls = Regex(
-                """"browser_download_url"\s*:\s*"([^"]+\.apk)"""",
-            ).findAll(text).map { it.groupValues[1] }.toList()
-            pickApkAsset(urls, repo.substringAfterLast('/'))
+            val assets = Regex(
+                """"size"\s*:\s*(\d+)[^}]*?"browser_download_url"\s*:\s*"([^"]+\.apk)"""",
+            ).findAll(text).map {
+                ApkAsset(it.groupValues[2], it.groupValues[1].toLong())
+            }.toList()
+            val picked = pickApkAsset(
+                assets.map { it.url }, repo.substringAfterLast('/'),
+            ) ?: return@runCatching null
+            assets.first { it.url == picked }
         }.getOrNull()
 
     /**
