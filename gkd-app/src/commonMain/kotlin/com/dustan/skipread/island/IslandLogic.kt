@@ -112,27 +112,40 @@ object IslandLogic {
      * 展开宽（dp）：随大小档位放大，窄屏按档位收窄边距钳制，
      * 有小泡时先扣掉小泡位，岛+小泡+边距不超屏宽。
      */
-    fun expandedWidthDp(screenWidthDp: Int, level: Int, hasBubble: Boolean): Int {
-        val desired = (340 * sizeScale(level)).toInt()
+    /** 左右加宽微调范围（dp）：点加号两边放长、减号两边放窄，与大小档位并存。 */
+    fun clampWidthAdjust(adjustDp: Int): Int = adjustDp.coerceIn(-80, 80)
+
+    fun expandedWidthDp(
+        screenWidthDp: Int,
+        level: Int,
+        hasBubble: Boolean,
+        widthAdjustDp: Int = 0,
+    ): Int {
+        val desired = (340 * sizeScale(level)).toInt() + clampWidthAdjust(widthAdjustDp)
         val margin = when (level) {
             1 -> 16
             2 -> 8
             else -> 24
         }
         return min(desired, screenWidthDp - margin - bubbleExtraDp(level, hasBubble))
-            .coerceAtLeast(1)
+            .coerceAtLeast(160)
     }
 
     /** 常住（听歌/充电，含充电弹一下）宽（dp），口径与展开一致。 */
-    fun residentWidthDp(screenWidthDp: Int, level: Int, hasBubble: Boolean): Int {
-        val desired = (240 * sizeScale(level)).toInt()
+    fun residentWidthDp(
+        screenWidthDp: Int,
+        level: Int,
+        hasBubble: Boolean,
+        widthAdjustDp: Int = 0,
+    ): Int {
+        val desired = (240 * sizeScale(level)).toInt() + clampWidthAdjust(widthAdjustDp)
         val margin = when (level) {
             1 -> 64
             2 -> 48
             else -> 80
         }
         return min(desired, screenWidthDp - margin - bubbleExtraDp(level, hasBubble))
-            .coerceAtLeast(1)
+            .coerceAtLeast(140)
     }
 
     /** 展开态判定：来电/通知展开；充电弹一下与常住同宽，不展开。 */
