@@ -71,6 +71,7 @@ object IslandController {
     private var mascotAnimator: ValueAnimator? = null
     private var mascotBitmap: Bitmap? = null
     private var mascotBitmapKind: Int = IslandLogic.MASCOT_OFF
+    private var pendingRecycleBitmap: Bitmap? = null
     // 上滑收起本轮标记：下一条通知或开关/形象设置变化恢复。
     private var mascotDismissedThisRound = false
     // 闲置形象正显示：render 据此先清闲置布局再画真实内容。
@@ -1285,7 +1286,7 @@ object IslandController {
     }
 
     /**
-     * 按媒体控制器当前元数据刷新听歌常驻。key 带歌名+歌手+mediaId，
+     * 按媒体控制器当前元数据刷新听歌常驻。key 带歌名+歌手，
      * 同 key 同内容不重画；专辑图降采样到约 96px 再存，
      * 专辑图迟到/变化只更新当前音乐条的图标，不整岛闪烁。
      * 缓冲等过渡状态也刷新元数据，但手动抑制在 State 里挡着，
@@ -1304,7 +1305,6 @@ object IslandController {
         val meta = controller.metadata
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-        val mediaId = meta?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
         val appLabel = try {
             val pm = context.packageManager
             pm.getApplicationLabel(
@@ -1314,7 +1314,9 @@ object IslandController {
             controller.packageName
         }
         val event = IslandLogic.Event(
-            key = "music:${controller.packageName}:$title:$artist:$mediaId",
+            // key 不带 mediaId：元数据补全改 mediaId 会被当
+            // 新歌复活上滑收起；歌名歌手定一首歌足够。
+            key = "music:${controller.packageName}:$title:$artist",
             packageName = controller.packageName,
             appLabel = appLabel,
             title = title,
@@ -1667,8 +1669,7 @@ object IslandController {
                             if (!canShow(c)) {
                                 cancelAnimations()
                                 waveView?.stop()
-                                idleMascotShowing = false
-                                mascotView?.visibility = View.GONE
+                                clearIdleMascotLayout()
                                 root?.visibility = View.GONE
                                 checkPermissionAtEntry(c)
                                 return@post
@@ -1685,6 +1686,7 @@ object IslandController {
                                     }
                                     if (save) {
                                         stopMascotAnimation()
+                                        waveView?.stop()
                                     } else if (idleMascotShowing) {
                                         renderIdleMascot(c)
                                     }
@@ -1696,8 +1698,7 @@ object IslandController {
                                     refreshBattery(c, plugTransition = false)
                                     cancelAnimations()
                                     waveView?.stop()
-                                    idleMascotShowing = false
-                                    mascotView?.visibility = View.GONE
+                                    clearIdleMascotLayout()
                                     root?.visibility = View.GONE
                                     ensureCurrentTimer(c)
                                 }
@@ -2415,6 +2416,11 @@ object IslandController {
         // 都交给岛判定：上滑抬手必然落在岛上方之外，旧逻辑
         // 按落点过滤把 UP 吞掉，上滑永远收不掉（卡死主因之一）。
         val frame = object : FrameLayout(ctx) {
+            init {
+                // 呼吸底部预留 padding 不裁子视图，峰值不裁底。
+                clipToPadding = false
+                clipChildren = false
+            }
             private var gestureStartedInIsland = false
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.action == MotionEvent.ACTION_DOWN) {
@@ -2443,7 +2449,10 @@ object IslandController {
                         val h = mascotV.bottom - mascotV.top
                         x >= mascotV.left + w * 0.2f &&
                             x < mascotV.right - w * 0.2f &&
-                            y >= mascotV.top + h * 0.27f &&
+                            y >= mascotV.top + if (
+                                IslandPrefs.mascot(ctx) ==
+                                IslandLogic.MASCOT_WALLER_B
+                            ) 0f else h * 0.27f &&
                             y < mascotV.bottom
                     }
                 val inBubble = bubbleV != null &&
@@ -2511,8 +2520,7 @@ object IslandController {
                             if (suppress) {
                                 cancelAnimations()
                                 waveView?.stop()
-                                idleMascotShowing = false
-                                mascotView?.visibility = View.GONE
+                                clearIdleMascotLayout()
                                 root?.visibility = View.GONE
                                 scheduleSuppressionRecheck(ctx)
                             } else {
@@ -2614,7 +2622,7 @@ object IslandController {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = dp(ctx, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(ctx))
+            y = max(0, dp(ctx, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(ctx)))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -2764,9 +2772,8 @@ object IslandController {
                 // 开关/形象设置变化恢复；窗口藏起不拆。
                 if (idleMascotShowing) {
                     mascotDismissedThisRound = true
-                    idleMascotShowing = false
                     cancelAnimations()
-                    mascotView?.visibility = View.GONE
+                    clearIdleMascotLayout()
                     root?.visibility = View.GONE
                 }
                 return
@@ -2888,12 +2895,13 @@ object IslandController {
                 return
             }
         }
-        if (idleMascotShowing) {
-            // 真实内容来了形象让位：清闲置布局强制整岛重画，
-            // 不走签名相同只调宽的快路把形象留在画面上。
-            clearIdleMascotLayout()
-            lastRenderSignature = null
-        }
+        // 真实内容来了形象让位：无条件清闲置布局（上滑收起/
+        // 息屏/全屏抑制/hide 只置 false 的残留也一并清），
+        // 强制整岛重画，不走签名快路把残留布局带进内容。
+        val hadIdleLayout = idleMascotShowing || idleTopReservePx != 0 ||
+            (root?.paddingBottom ?: 0) != 0
+        clearIdleMascotLayout()
+        if (hadIdleLayout) lastRenderSignature = null
         val signatureEvent = (eventOverride ?: state.showing)
             ?.let { effectiveEvent(it) }
         if (signatureEvent != null && root?.visibility == View.VISIBLE &&
@@ -2983,7 +2991,14 @@ object IslandController {
         }
         val speaking = event.willSpeak || event.kind == IslandLogic.Kind.MUSIC
         waveView?.visibility = if (speaking) View.VISIBLE else View.GONE
-        if (speaking) waveView?.start() else waveView?.stop()
+        // 省电模式声波静态不跑动画，与形象呼吸同口径。
+        val powerSave = try {
+            (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .isPowerSaveMode
+        } catch (e: Exception) {
+            false
+        }
+        if (speaking && !powerSave) waveView?.start() else waveView?.stop()
         if (!chargingEvent) {
             muteView?.visibility =
                 if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
@@ -3056,8 +3071,11 @@ object IslandController {
             0,
             min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2),
         )
-        lp.y = dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context)) -
-            if (idleMascotShowing) idleTopReservePx else 0
+        lp.y = max(
+            0,
+            dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context)) -
+                if (idleMascotShowing) idleTopReservePx else 0,
+        )
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
@@ -3195,6 +3213,8 @@ object IslandController {
         stopMascotAnimation()
         mascotView?.setImageBitmap(null)
         mascotBitmap?.let { if (!it.isRecycled) it.recycle() }
+        pendingRecycleBitmap?.let { if (!it.isRecycled) it.recycle() }
+        pendingRecycleBitmap = null
         mascotBitmap = null
         mascotBitmapKind = IslandLogic.MASCOT_OFF
     }
@@ -3226,9 +3246,9 @@ object IslandController {
         val old = mascotBitmap
         mascotBitmap = bitmap
         mascotBitmapKind = kind
-        if (old != null && old !== bitmap && !old.isRecycled) {
-            old.recycle()
-        }
+        // 旧图先不回收：mascotView 可能还引用它，提前返回
+        // 路径会留已回收图；renderIdle 换上新图后再回收。
+        if (old != null && old !== bitmap) pendingRecycleBitmap = old
         return bitmap
     }
 
@@ -3288,6 +3308,8 @@ object IslandController {
         }
         idleTopReservePx = topReserve
         // 底部预留呼吸位移+缩放，动画不裁切形象底部。
+        root?.clipToPadding = false
+        root?.clipChildren = false
         root?.setPadding(0, 0, 0, sdp(7))
         val island = islandView ?: return
         iconView?.visibility = View.GONE
@@ -3306,6 +3328,10 @@ object IslandController {
         ).apply { topMargin = topReserve }
         val mascot = mascotView ?: return
         mascot.setImageBitmap(bitmap)
+        pendingRecycleBitmap?.let {
+            if (it !== bitmap && !it.isRecycled) it.recycle()
+        }
+        pendingRecycleBitmap = null
         mascot.layoutParams = FrameLayout.LayoutParams(
             mascotWidth,
             mascotHeight,
@@ -3405,8 +3431,7 @@ object IslandController {
                 }
                 cancelAnimations()
                 waveView?.stop()
-                idleMascotShowing = false
-                mascotView?.visibility = View.GONE
+                clearIdleMascotLayout()
                 root?.visibility = View.GONE
             } catch (e: Exception) {
                 // render 持续抛异常时旧视图藏不掉会永驻：
@@ -3435,6 +3460,7 @@ object IslandController {
         muteView = null
         mascotView = null
         idleMascotShowing = false
+        idleTopReservePx = 0
         params = null
         lastRenderSignature = null
         currentWindowType = null
