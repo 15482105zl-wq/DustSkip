@@ -111,3 +111,8 @@ expect fun setIslandSize(level: Int)
 /** 岛左右加宽微调（dp）：正数两边放长、负数两边放窄，与大小档位并存。 */
 expect fun observeIslandWidthAdjust(): StateFlow<Int>
 expect fun setIslandWidthAdjust(adjustDp: Int)
+/** 岛无障碍悬浮窗开关（默认关）：开了走无障碍层盖横幅，关了回普通悬浮窗。 */
+expect fun observeIslandA11yOverlay(): StateFlow<Boolean>
+expect fun setIslandA11yOverlay(enabled: Boolean)
+/** 无障碍服务是否正在运行（岛页权限行状态）。 */
+expect fun observeIslandA11yRunning(): StateFlow<Boolean>
