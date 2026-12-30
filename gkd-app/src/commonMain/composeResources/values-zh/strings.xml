@@ -1755,8 +1755,8 @@
     <string name="island_width_label">宽窄</string>
     <string name="island_a11y_title">无障碍</string>
     <string name="island_a11y_overlay_title">无障碍悬浮窗</string>
-    <string name="island_a11y_overlay_subtitle">对所有应用的通知横幅生效。打开后，Dust 岛显示在通知横幅上方，不会被横幅遮挡；需要保持无障碍开启。关闭后，通知横幅会遮挡 Dust 岛</string>
-    <string name="island_a11y_overlay_need_subtitle">对所有应用的通知横幅生效。打开后，Dust 岛显示在通知横幅上方，不会被横幅遮挡；当前无障碍尚未开启，请先开启无障碍。关闭后，通知横幅会遮挡 Dust 岛</string>
+    <string name="island_a11y_overlay_subtitle">开启后，灵动岛会盖住通知横幅显示，需要无障碍保持开启；关闭时，通知横幅会盖住灵动岛</string>
+    <string name="island_a11y_overlay_need_subtitle">开启后，灵动岛会盖住通知横幅显示，需要无障碍保持开启，当前无障碍尚未开启，请先开启；关闭时，通知横幅会盖住灵动岛</string>
     <string name="island_charging_title">充电时一直显示</string>
     <string name="island_charging_subtitle">打开后充电期间岛常住显示电量；关着时插电弹一下就收回</string>
     <string name="island_notes_title">说明</string>
