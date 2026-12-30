@@ -209,8 +209,14 @@ object IslandLogic {
      * 加上抬手落在岛外被窗口吞掉，上滑收不掉）。
      * 轻点才算点按，横滑/下滑一律忽略，不误触停朗读。
      */
-    fun touchAction(dxDp: Float, dyDp: Float): TouchAction = when {
+    fun touchAction(
+        dxDp: Float,
+        dyDp: Float,
+        durationMs: Long = 0L,
+    ): TouchAction = when {
         dyDp <= -16f && -dyDp * 2f >= abs(dxDp) -> TouchAction.SWIPE_UP
+        // 长按不算点按：按住超过 500ms 松手不回应用、不收岛。
+        durationMs > 500L -> TouchAction.IGNORE
         abs(dxDp) <= 12f && abs(dyDp) <= 12f -> TouchAction.TAP
         else -> TouchAction.IGNORE
     }
@@ -632,6 +638,10 @@ object IslandLogic {
                 // 放行时不先清已见，显示后消失/移除会覆盖成新指纹；
                 // 若这次因满队被丢，旧指纹留着，下次 repost 还能再试。
                 if (seenEntry != null && sameSeenContent(seenEntry.event, event)) {
+                    // 滑动续期（与来电抑制同口径）：活跃通知持续
+                    // 同内容更新就不解除，停更满 TTL 才过期，
+                    // 防淘汰/收起条 60 秒后同内容复活轮转。
+                    if (now > 0L) seen[event.key] = Seen(seenEntry.event, now)
                     return OfferResult.DROPPED
                 }
             }
