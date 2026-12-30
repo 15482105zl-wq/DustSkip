@@ -1470,9 +1470,15 @@ object IslandController {
         val level = IslandPrefs.sizeLevel(context)
         val hasBubble = state.queuedCount > 0
         val widthDp = if (expanded) {
-            IslandLogic.expandedWidthDp(screenWidthDp, level, hasBubble)
+            IslandLogic.expandedWidthDp(
+                screenWidthDp, level, hasBubble,
+                IslandPrefs.widthAdjustDp(context),
+            )
         } else {
-            IslandLogic.residentWidthDp(screenWidthDp, level, hasBubble)
+            IslandLogic.residentWidthDp(
+                screenWidthDp, level, hasBubble,
+                IslandPrefs.widthAdjustDp(context),
+            )
         }
         return dp(context, widthDp)
     }
@@ -1485,6 +1491,7 @@ object IslandController {
         event.key, event.kind.name, event.packageName, event.appLabel,
         event.title, event.body, event.willSpeak.toString(),
         expanded.toString(), IslandPrefs.sizeLevel(context).toString(),
+        IslandPrefs.widthAdjustDp(context).toString(),
     ).joinToString("|")
 
     private fun updateIcon(context: Context, event: IslandLogic.Event) {
