@@ -2449,10 +2449,10 @@ object IslandController {
                         val h = mascotV.bottom - mascotV.top
                         x >= mascotV.left + w * 0.2f &&
                             x < mascotV.right - w * 0.2f &&
-                            y >= mascotV.top + if (
+                            y >= mascotV.top + (if (
                                 IslandPrefs.mascot(ctx) ==
                                 IslandLogic.MASCOT_WALLER_B
-                            ) 0f else h * 0.27f &&
+                            ) 0f else h * 0.27f) &&
                             y < mascotV.bottom
                     }
                 val inBubble = bubbleV != null &&
