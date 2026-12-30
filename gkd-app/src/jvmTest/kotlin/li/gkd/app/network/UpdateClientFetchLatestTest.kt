@@ -160,4 +160,49 @@ class UpdateClientFetchLatestTest {
             ),
         )
     }
+
+    @Test
+    fun parseReleaseApkAssetsIgnoresFieldOrder() {
+        // 字段顺序打乱、多余字段、digest 在前 size 在后，
+        // JSON 解析都不受影响；非 apk 资产过滤。
+        val text = """
+            {"tag_name":"v1","assets":[
+              {"browser_download_url":"https://x/app-arm64.apk",
+               "digest":"sha256:ABCDEF0123","name":"app-arm64.apk",
+               "size":12345,"extra":{"nested":true}},
+              {"size":999,"name":"notes.txt",
+               "browser_download_url":"https://x/notes.txt"},
+              {"name":"app.apk","size":777,
+               "browser_download_url":"https://x/app.apk"}
+            ]}
+        """.trimIndent()
+        val assets = AppLinks.parseReleaseApkAssets(text)
+        assertEquals(2, assets.size)
+        assertEquals("https://x/app-arm64.apk", assets[0].url)
+        assertEquals(12345L, assets[0].size)
+        assertEquals("abcdef0123", assets[0].sha256)
+        assertEquals(777L, assets[1].size)
+        assertEquals(null, assets[1].sha256)
+        // 坏 JSON/无 assets 返回空，不抛。
+        assertEquals(emptyList(), AppLinks.parseReleaseApkAssets("nope"))
+        assertEquals(emptyList(), AppLinks.parseReleaseApkAssets("{}"))
+    }
+
+    @Test
+    fun cleanupOpenSourceApkCacheOnlyDeletesOwnApks() {
+        val dir = java.nio.file.Files.createTempDirectory("oscache")
+            .toFile()
+        try {
+            java.io.File(dir, "opensource-DustGo-1.apk").writeText("a")
+            java.io.File(dir, "opensource-DustOra-2.apk").writeText("b")
+            java.io.File(dir, "keep.apk").writeText("c")
+            java.io.File(dir, "opensource-note.txt").writeText("d")
+            assertEquals(2, AppLinks.cleanupOpenSourceApkCache(dir))
+            assertTrue(java.io.File(dir, "keep.apk").exists())
+            assertTrue(java.io.File(dir, "opensource-note.txt").exists())
+            assertEquals(0, AppLinks.cleanupOpenSourceApkCache(dir))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

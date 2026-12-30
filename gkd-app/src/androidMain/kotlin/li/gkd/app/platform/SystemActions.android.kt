@@ -45,12 +45,33 @@ private val pinnedSignerSha256 = mapOf(
 
 private fun signerSha256Set(
     info: android.content.pm.PackageInfo,
-): Set<String> =
-    info.signingInfo?.apkContentsSigners.orEmpty().map { signer ->
+): Set<String> {
+    // signingInfo 是安卓 9 才有的：minSdk 26 的安卓 8 上
+    // 它恒为空，只用它校验会必定失败。低版本走旧的
+    // signatures，同样算完整 SHA-256 比对钉死指纹。
+    val signers: List<ByteArray> =
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners.orEmpty()
+                .map { it.toByteArray() }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures.orEmpty().map { it.toByteArray() }
+        }
+    return signers.map { bytes ->
         java.security.MessageDigest.getInstance("SHA-256")
-            .digest(signer.toByteArray())
+            .digest(bytes)
             .joinToString("") { "%02x".format(it) }
     }.toSet()
+}
+
+/** 按系统版本选签名查询标志，安卓 8 用旧标志才拿得到签名。 */
+private fun signingFlags(): Int =
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+        android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+    } else {
+        @Suppress("DEPRECATION")
+        android.content.pm.PackageManager.GET_SIGNATURES
+    }
 
 actual fun verifyDownloadedApk(file: File, expectedPackage: String): Boolean =
     runCatching {
@@ -59,7 +80,7 @@ actual fun verifyDownloadedApk(file: File, expectedPackage: String): Boolean =
         val pinned = pinnedSignerSha256[expectedPackage]
             ?: return@runCatching false
         val pm = app.packageManager
-        val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val flags = signingFlags()
         val info = pm.getPackageArchiveInfo(file.absolutePath, flags)
             ?: return@runCatching false
         if (info.packageName != expectedPackage) return@runCatching false
@@ -86,7 +107,7 @@ actual fun installBlockReason(
         return@runCatching InstallBlock.UnknownSources
     }
     val pm = app.packageManager
-    val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+    val flags = signingFlags()
     val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
         ?: return@runCatching InstallBlock.InvalidPackage
     if (archive.packageName != expectedPackage) {

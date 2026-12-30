@@ -475,9 +475,12 @@ actual fun pickIslandCustomMascot() {
             MainViewModel.requireCurrent().androidState.activityResults
         }.getOrNull()
         if (requests == null) {
-            ToastUtils.show(
-                Res.string.island_mascot_custom_failed.getSync(),
-            )
+            // 迟到的旧选择不弹提示，免得盖掉新选择的结果。
+            if (generation == islandCustomPickGeneration.get()) {
+                ToastUtils.show(
+                    Res.string.island_mascot_picker_failed.getSync(),
+                )
+            }
             return@launch
         }
         val picked = runCatching { requests.pickImage() }
@@ -492,7 +495,7 @@ actual fun pickIslandCustomMascot() {
                     islandCustomPickGeneration.get()
                 ) {
                     ToastUtils.show(
-                        Res.string.island_mascot_custom_failed
+                        Res.string.island_mascot_picker_failed
                             .getSync(),
                     )
                 }

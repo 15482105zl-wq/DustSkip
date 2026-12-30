@@ -299,6 +299,15 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { downloadJob?.cancel() }
     }
+    // 上次下载装完留在缓存的安装包，下次打开弹窗时清掉，
+    // 不在缓存里一直堆着。
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AppLinks.cleanupOpenSourceApkCache(
+                li.gkd.app.storage.appStorage().sharedCache,
+            )
+        }
+    }
     val apps = listOf(
         OpenSourceApp(
             name = "DustOra",

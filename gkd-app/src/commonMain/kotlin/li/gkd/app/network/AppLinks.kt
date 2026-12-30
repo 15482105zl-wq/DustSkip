@@ -1,6 +1,12 @@
 package li.gkd.app.network
 
 import io.ktor.client.request.get
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 
@@ -71,18 +77,58 @@ object AppLinks {
             // 限流/无 Release 时明确失败，交调用方提示并回退
             // 发布页，不把错误响应静默吞掉。
             if (!response.status.isSuccess()) return@runCatching null
-            val text = response.bodyAsText()
-            val assets = Regex(
-                """"size"\s*:\s*(\d+)(?:[^}]*?"digest"\s*:\s*"sha256:([0-9a-fA-F]+)")?[^}]*?"browser_download_url"\s*:\s*"([^"]+\.apk)"""",
-            ).findAll(text).map {
-                ApkAsset(it.groupValues[3], it.groupValues[1].toLong(),
-                    it.groupValues[2].lowercase().takeIf { d -> d.isNotEmpty() })
-            }.toList()
+            val assets = parseReleaseApkAssets(response.bodyAsText())
             val picked = pickApkAsset(
                 assets.map { it.url }, repo.substringAfterLast('/'), abis,
             ) ?: return@runCatching null
             assets.first { it.url == picked }
         }.getOrNull()
+
+    /**
+     * 按 JSON 解析最新 Release 的 APK 资产：字段顺序、
+     * 多余字段、转义都不影响，不靠正则猜结构。digest
+     * 形如 sha256:<hex>，没有就留空（签名校验兜底）。
+     */
+    fun parseReleaseApkAssets(text: String): List<ApkAsset> =
+        runCatching {
+            val root = Json.parseToJsonElement(text) as? JsonObject
+                ?: return@runCatching emptyList()
+            val assets = root["assets"] as? JsonArray
+                ?: return@runCatching emptyList()
+            assets.mapNotNull { element ->
+                val obj = element as? JsonObject
+                    ?: return@mapNotNull null
+                val url = (obj["browser_download_url"] as? JsonPrimitive)
+                    ?.contentOrNull
+                    ?.takeIf { it.lowercase().endsWith(".apk") }
+                    ?: return@mapNotNull null
+                val size = (obj["size"] as? JsonPrimitive)
+                    ?.longOrNull ?: 0L
+                val sha = (obj["digest"] as? JsonPrimitive)
+                    ?.contentOrNull
+                    ?.removePrefix("sha256:")
+                    ?.lowercase()
+                    ?.takeIf { it.isNotEmpty() && it.all { c ->
+                        c in '0'..'9' || c in 'a'..'f'
+                    } }
+                ApkAsset(url, size, sha)
+            }
+        }.getOrDefault(emptyList())
+
+    /**
+     * 清理开源弹窗下载留在缓存里的安装包：只删本弹窗
+     * 命名（opensource-*.apk）的普通文件，别的文件不动。
+     * 返回删掉的个数。
+     */
+    fun cleanupOpenSourceApkCache(dir: java.io.File): Int =
+        runCatching {
+            dir.listFiles().orEmpty().count { file ->
+                file.isFile &&
+                    file.name.startsWith("opensource-") &&
+                    file.name.lowercase().endsWith(".apk") &&
+                    file.delete()
+            }
+        }.getOrDefault(0)
 
     /**
      * 一次 Release 可能挂多个 apk（分架构/debug/未签名），不能取

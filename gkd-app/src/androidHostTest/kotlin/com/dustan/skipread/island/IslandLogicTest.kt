@@ -992,6 +992,24 @@ class IslandLogicTest {
     }
 
     @Test
+    fun mascotSideReserveCoversAnimationAtEveryLevel() {
+        // 摇摆 8 + 放大外扩 11.2 + 倾斜外扩约 6.3（dp，
+        // 未缩放）合计约 25.5，左右预留每档都要盖住。
+        for (level in 0..2) {
+            val need = 25.5 * IslandLogic.sizeScale(level)
+            assertTrue(
+                IslandLogic.mascotSideReserveDp(level) >= need,
+                "level $level reserve too small",
+            )
+        }
+        assertEquals(28, IslandLogic.mascotSideReserveDp(0))
+        assertTrue(
+            IslandLogic.mascotSideReserveDp(2) >
+                IslandLogic.mascotSideReserveDp(0),
+        )
+    }
+
+    @Test
     fun idleMascotVisibilityMatrix() {
         fun show(
             enabled: Boolean = true,

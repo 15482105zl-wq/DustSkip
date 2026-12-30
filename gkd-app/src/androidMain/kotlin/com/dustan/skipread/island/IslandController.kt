@@ -3258,12 +3258,20 @@ object IslandController {
                 state.queuedCount > 0,
             ),
         )
-        lp.width = islandWidth + bubbleExtra
+        // 闲置形象左右预留在 root padding 里：窗口加宽容纳，
+        // 窗口左移一个左预留，胶囊中心位置不变；内容态
+        // padding 为 0，公式退化为原样。
+        val padLeft = root?.paddingLeft ?: 0
+        val padRight = root?.paddingRight ?: 0
+        lp.width = islandWidth + bubbleExtra + padLeft + padRight
         val center = cutoutCenterX(context, screenWidth) +
             dp(context, IslandPrefs.offsetXDp(context))
         lp.x = max(
             0,
-            min(screenWidth - islandWidth - bubbleExtra, center - islandWidth / 2),
+            min(
+                screenWidth - islandWidth - bubbleExtra - padLeft - padRight,
+                center - islandWidth / 2 - padLeft,
+            ),
         )
         // 顶部预留恒定参与定位（不分闲置/内容）：负偏移时
         // 窗口顶钳 0、胶囊落在预留高度，两种状态同位置，
@@ -3593,16 +3601,31 @@ object IslandController {
         val islandWidth = max(
             sdp(if (wallerB) 176 else 132),
             mascotWidth + sdp(if (wallerB) 64 else 56),
-        ).coerceAtMost(screenWidth - dp(ctx, 24))
+        ).coerceAtMost(
+            screenWidth - dp(ctx, 24) -
+                2 * dp(
+                    ctx,
+                    IslandLogic.mascotSideReserveDp(
+                        IslandPrefs.sizeLevel(ctx),
+                    ),
+                ),
+        )
         // 胶囊上方预留：按所选形象恒定（与内容态同一份），
         // 形象底贴胶囊底，露出胶囊上方的部分靠窗口上移
         // 容纳，胶囊屏幕位置不变、负偏移头不裁。
         val topReserve = computeTopReservePx(ctx)
         topReservePx = topReserve
-        // 底部预留呼吸位移+缩放，动画不裁切形象底部。
+        // 底部预留呼吸位移+缩放，动画不裁切形象底部；
+        // 左右同样预留摇摆/旋转/放大外扩，大图不被裁。
+        // 窗口宽与位置在 positionWindow 里把左右预留算进去，
+        // 胶囊屏幕位置不变。
         root?.clipToPadding = false
         root?.clipChildren = false
-        root?.setPadding(0, 0, 0, sdp(22))
+        val sideReserve = dp(
+            ctx,
+            IslandLogic.mascotSideReserveDp(IslandPrefs.sizeLevel(ctx)),
+        )
+        root?.setPadding(sideReserve, 0, sideReserve, sdp(22))
         val island = islandView ?: return
         iconView?.visibility = View.GONE
         // 黑框里写形象对应调侃词，闲时显示。

@@ -298,6 +298,15 @@ object IslandLogic {
      * 恒定存在（闲置/内容/预览都一样），不随内容来走增减，
      * 胶囊屏幕位置才恒定、形象头才不被屏幕顶裁掉。
      */
+    /**
+     * 常驻形象左右预留（dp）：动画摇摆 8dp + 放大 16% 时
+     * 最大宽 140dp 的半边外扩约 11dp + 倾斜 7 度时
+     * 高 52dp 的横向外扩约 6dp，合计约 26dp，按最大
+     * 档位缩放取 28dp，大图摇摆旋转放大都不被窗口裁。
+     */
+    fun mascotSideReserveDp(level: Int): Int =
+        kotlin.math.ceil(28 * sizeScale(level)).toInt()
+
     fun mascotTopReserveDp(mascot: Int, level: Int): Int =
         if (clampMascot(mascot) == MASCOT_WALLER_B) {
             (22 * sizeScale(level)).toInt()
