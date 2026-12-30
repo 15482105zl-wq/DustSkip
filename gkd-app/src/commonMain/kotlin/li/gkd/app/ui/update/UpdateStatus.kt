@@ -266,7 +266,11 @@ class UpdateStatus(
                 if (!isNewer(result) && partialError != null) {
                     // 一路失败、另一路没新版：不能报已是最新，
                     // 也不记检查时间，下次切回前台重试。
-                    logNetworkFailure("Update check partially failed", partialError)
+                    logNetworkFailure(
+                        "Update check partially failed",
+                        partialError as? Exception
+                            ?: IllegalStateException(partialError),
+                    )
                     checkStateFlow.value = UpdateCheckState.Failed
                     if (manual) ToastUtils.show(partialError.displayMessage())
                     return@launch
