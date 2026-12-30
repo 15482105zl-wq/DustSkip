@@ -203,14 +203,17 @@ fun IslandPage() {
                     ),
                 )
                 // 两行权限胶囊同样式：悬浮窗在上，通知使用权在下。
+                // 无障碍层可用也算窗口可用：没授普通悬浮窗但无障碍
+                // 层能显示时显示已完成，不再挂着去开启却点不动；
+                // 点行仍可去授普通悬浮窗（两条路都通）。
                 GkPermissionPillRow(
                     title = stringResource(Res.string.island_overlay_title),
                     status = stringResource(
-                        if (overlayGranted) Res.string.permission_done
+                        if (windowGranted) Res.string.permission_done
                         else Res.string.go_enable
-                    ) + if (overlayGranted) "" else " \u203a",
-                    granted = overlayGranted,
-                    onClick = { if (!windowGranted) openIslandOverlaySettings() },
+                    ) + if (windowGranted) "" else " \u203a",
+                    granted = windowGranted,
+                    onClick = { if (!overlayGranted) openIslandOverlaySettings() },
                 )
                 GkPermissionPillRow(
                     title = stringResource(Res.string.island_listener_title),
@@ -309,27 +312,6 @@ fun IslandPage() {
                         }
                     }
                     GkUnifiedDivider()
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.island_width_title),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = stringResource(Res.string.island_width_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        IslandOffsetRow(
-                            label = stringResource(Res.string.island_width_label),
-                            value = islandWidthAdjust,
-                            step = 4,
-                            onChange = { setIslandWidthAdjust(it) },
-                        )
-                    }
-                    GkUnifiedDivider()
                     GkUnifiedSwitchRow(
                         title = stringResource(Res.string.island_charging_title),
                         subtitle = stringResource(Res.string.island_charging_subtitle),
@@ -360,7 +342,19 @@ fun IslandPage() {
                             value = offset.second,
                             onChange = { setIslandOffset(offset.first, it) },
                         )
-                        TextButton(onClick = { setIslandOffset(0, 0) }) {
+                        // 左右加宽与上下/左右同组微调，不再单独成组。
+                        IslandOffsetRow(
+                            label = stringResource(Res.string.island_width_label),
+                            value = islandWidthAdjust,
+                            step = 4,
+                            onChange = { setIslandWidthAdjust(it) },
+                        )
+                        TextButton(
+                            onClick = {
+                                setIslandOffset(0, 0)
+                                setIslandWidthAdjust(0)
+                            },
+                        ) {
                             Text(stringResource(Res.string.island_offset_reset))
                         }
                     }
