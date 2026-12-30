@@ -30,10 +30,6 @@ object AppLinks {
             "https://raw.githubusercontent.com/15482105zl-wq/DustSkip/island/update/test-index.json",
         )
 
-    /** 按构建选清单：测试构建走测试清单，正式构建走正式清单。 */
-    fun updateUrls(isTestBuild: Boolean): List<String> =
-        if (isTestBuild) TestUpdateUrls else StableUpdateUrls
-
     const val DocConfig = "https://registry.npmmirror.com/@gkd-kit/docs/latest/files/_config.json"
     const val ErudaScript = "https://registry.npmmirror.com/eruda/latest/files"
     const val ServerScript =
