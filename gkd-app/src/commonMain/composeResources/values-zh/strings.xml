@@ -273,6 +273,8 @@
     <string name="backup_import_quiet_partial">运营商静默开关已恢复，有无法识别的内容已跳过</string>
     <string name="backup_import_speak_failed">朗读设置没恢复</string>
     <string name="backup_import_speak_partial">朗读设置已恢复，部分数值超出范围已修正或跳过</string>
+    <string name="backup_import_island_failed">Dust 岛设置没恢复</string>
+    <string name="backup_import_island_partial">Dust 岛设置已恢复，自定义形象图片太大没带过来，需要重新选择</string>
     <string name="backup_import_confirmation">备份包含全部设置与订阅，导入会一起恢复；系统权限本身不在备份里，换机后需要重新开启。是否继续？</string>
     <string name="backup_import_label">导入备份</string>
     <string name="backup_import_progress">导入备份中...</string>
