@@ -687,12 +687,12 @@ class IslandLogicTest {
         // 解锁对账：当前条过期收掉，排队未过期条顶上重新计时，
         // 排队过期条清掉
         val s = IslandLogic.State()
-        s.offer(event("a", at = 0), 0)
-        s.offer(event("old", at = 0), 0)
-        s.offer(event("fresh", at = 25_000), 25_000)
-        assertTrue(s.pruneExpiredOnWake(31_000))
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("old", at = 1000), 1000)
+        s.offer(event("fresh", at = 26_000), 26_000)
+        assertTrue(s.pruneExpiredOnWake(32_000))
         assertEquals("fresh", s.current?.key)
-        assertEquals(4500L, s.dismissDelayMs(31_000))
+        assertEquals(4500L, s.dismissDelayMs(32_000))
         assertEquals(0, s.queuedCount)
 
         // 来电当前条未到硬上限不清，排队来电不清
@@ -727,12 +727,12 @@ class IslandLogicTest {
 
         // 排队 TTL 过期清掉的同内容不复活
         val s2 = IslandLogic.State()
-        s2.offer(event("a", at = 0), 0)
-        s2.offer(event("b", at = 0), 0)
-        assertTrue(s2.pruneQueue(31_000))
+        s2.offer(event("a", at = 1000), 1000)
+        s2.offer(event("b", at = 1000), 1000)
+        assertTrue(s2.pruneQueue(32_000))
         assertEquals(
             IslandLogic.OfferResult.DROPPED,
-            s2.offer(event("b", at = 32_000), 32_000),
+            s2.offer(event("b", at = 33_000), 33_000),
         )
 
         // 全来电满队淘汰最旧来电：同 key 更新走抑制不复活
