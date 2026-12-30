@@ -25,3 +25,5 @@ actual fun openExternalUri(uri: String): PlatformResult<Unit> {
 actual fun writeClipboardText(text: String) {
     Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
 }
+
+actual fun verifyDownloadedApk(file: java.io.File, expectedPackage: String): Boolean = true
