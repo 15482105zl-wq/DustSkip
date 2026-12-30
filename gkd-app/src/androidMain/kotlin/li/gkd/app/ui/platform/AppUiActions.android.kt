@@ -150,6 +150,10 @@ actual fun RefreshPermissions() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // 打开/切回应用对账一次岛：过期卡死条、拔电漏
+            // 广播的充电条、常驻状态按此刻真实状态清/恢复，
+            // 不等下一条通知。ensureStarted 内部幂等。
+            runCatching { IslandController.ensureStarted(app) }
             withContext(Dispatchers.IO) {
                 while (isActive) {
                     PermissionStates.refreshAll()
