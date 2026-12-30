@@ -101,8 +101,8 @@ class UpdateClientFetchLatestTest {
         )
         assertEquals(
             "https://x/dustora-arm64-v8a.apk",
-            AppLinks.pickApkAsset(urls, "DustOra"),
+            AppLinks.pickApkAsset(urls, "DustOra", "aarch64"),
         )
-        assertEquals(null, AppLinks.pickApkAsset(emptyList(), "DustOra"))
+        assertEquals(null, AppLinks.pickApkAsset(emptyList(), "DustOra", "aarch64"))
     }
 }
