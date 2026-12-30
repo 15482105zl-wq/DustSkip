@@ -1149,6 +1149,8 @@
     <string name="open_source_apps_hint">Tap for details and downloads</string>
     <string name="open_source_apps_download">Download</string>
     <string name="open_source_apps_download_formal">Formal release</string>
+    <string name="open_source_apps_download_loading">Finding download…</string>
+    <string name="open_source_apps_download_failed">Could not find the download link (network or rate limit). Opened the releases page instead, pick the APK there</string>
     <string name="open_source_app_dustora_desc">Local voice input: hold to speak and turn speech into text with offline recognition, so your voice never leaves the phone; automatic punctuation, smart tidy-up of spoken words, and AI rewriting. arm64 devices only. Free and open source</string>
     <string name="open_source_app_dustgo_desc">Google framework helper: one tap checks which of the three Google components is missing or installed wrong, guides you step by step, and verifies the result; Huawei HarmonyOS gets a GBox / GSpace option. Free and open source</string>
     <string name="open_source_app_dustskip_desc">This app. Four features: automatic ad skipping, notification reading, call Do Not Disturb, and carrier component silencing (selected brands); plus Dust Island for notifications, calls, music and charging, off by default. Call Do Not Disturb and carrier silencing need Shizuku and Android 13+, off by default. Pick either this notification reading or DustSpeak, not both. Free and open source</string>
@@ -1783,6 +1785,7 @@
     <string name="island_mascot_custom">Custom</string>
     <string name="island_mascot_custom_pick">Pick your avatar/image</string>
     <string name="island_mascot_custom_quip">Quip (empty = default)</string>
+    <string name="island_mascot_custom_failed">Could not use that image (too large or unreadable). Pick another one</string>
     <string name="island_mascot_animation_title">Mascot animation</string>
     <string name="island_mascot_animation_subtitle">Gentle breathing float when on, still when off</string>
     <string name="island_notes_title">Notes</string>
