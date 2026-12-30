@@ -740,6 +740,7 @@ object IslandController {
         val r = Runnable {
             try {
                 if (state.pruneQueue(now())) renderBubble(resize = true)
+                pruneContentIntents()
                 scheduleQueuePrune(context)
             } catch (e: Exception) {
             }
@@ -1026,8 +1027,8 @@ object IslandController {
                         // 空值删旧：更新没带意图不留旧意图。
                         contentIntents.remove(event.key)
                     }
-                    // 新通知恢复上滑收起的闲置形象（本条走了趴回来）。
-                    mascotDismissedThisRound = false
+                    // 旧通知更新不恢复上滑收起的形象：只有真正
+                    // 新进岛（立即显示/排队）才恢复，见 offer 处。
                     if (!canShow(context)) {
                         // 撤销期间不弹、但记种子：恢复后这条旧
                         // 通知的更新/repost 不补弹（活跃不过期）。
@@ -1083,6 +1084,7 @@ object IslandController {
                     val beforeQueued = state.queuedCount
                     when (state.offer(event, now())) {
                         IslandLogic.OfferResult.IMMEDIATE -> {
+                            mascotDismissedThisRound = false
                             try {
                                 cancelPreview()
                                 render(context, expanded = true)
@@ -1092,7 +1094,10 @@ object IslandController {
                             }
                         }
                         // 排队只刷新小泡并缩岛宽，绝不设计时；顶上来时才计时。
-                        IslandLogic.OfferResult.QUEUED -> renderBubble(resize = true)
+                        IslandLogic.OfferResult.QUEUED -> {
+                            mascotDismissedThisRound = false
+                            renderBubble(resize = true)
+                        }
                         IslandLogic.OfferResult.UNCHANGED,
                         IslandLogic.OfferResult.DROPPED,
                         -> if (state.queuedCount != beforeQueued) {
@@ -1963,7 +1968,7 @@ object IslandController {
             }
         }
         suppressionRecheck = r
-        handler.postDelayed(r, 2500L)
+        handler.postDelayed(r, 5000L)
     }
 
     private fun cancelDismissTimer() {
@@ -2037,6 +2042,18 @@ object IslandController {
         null
     }
 
+    /** 淘汰/过期后清无主 contentIntents，不留旧意图误开。 */
+    private fun pruneContentIntents() {
+        val keep = mutableSetOf<String>()
+        state.current?.key?.let { keep.add(it) }
+        keep.addAll(state.queuedKeys())
+        state.music?.key?.let { keep.add(it) }
+        state.charging?.key?.let { keep.add(it) }
+        keep.addAll(seededActive.keys)
+        keep.addAll(trackedCallKeys)
+        contentIntents.keys.retainAll(keep)
+    }
+
     private fun cancelWatchdog() {
         watchdogRunnable?.let { handler.removeCallbacks(it) }
         watchdogRunnable = null
@@ -2052,6 +2069,11 @@ object IslandController {
     private fun scheduleWatchdog(context: Context) {
         // 只留 applicationContext：看门狗链不持有服务/Activity。
         val context = context.applicationContext
+        // 岛关着不排看门狗（预览超时由 tick 前置处理兜底）。
+        if (!IslandPrefs.enabled(context) && previewEvent == null) {
+            cancelWatchdog()
+            return
+        }
         // 纯音乐常驻也要看门狗：会话停了回调漏掉时靠它收残留。
         // 闲置形象不进看门狗：趴着不唤醒对账。
         val delay = IslandLogic.watchdogDelayMs(
@@ -2090,9 +2112,8 @@ object IslandController {
 
     private fun watchdogTick(context: Context) {
         val context = context.applicationContext
-        if (!IslandPrefs.enabled(context)) return
         val t = now()
-        // 预览超时（计时丢失）强制结束，不占屏卡死。
+        // 预览超时前置：岛关着也要结束预览，不占屏卡死。
         val preview = previewEvent
         if (preview != null) {
             val deadline = previewDeadlineAt
@@ -2102,6 +2123,7 @@ object IslandController {
             }
             if (previewDismissRunnable == null) ensurePreviewTimer(context)
         }
+        if (!IslandPrefs.enabled(context)) return
         // 无电充电条清掉（拔电广播全漏也收）。
         val hasCharging = state.charging != null ||
             state.current?.key == "charging-transient" ||
@@ -2123,6 +2145,7 @@ object IslandController {
             }
         }
         if (state.pruneQueue(t)) renderBubble(resize = true)
+        pruneContentIntents()
         // 纯音乐常驻兜底（5 秒节流）：主动查会话对账，
         // provider 不可用时看已注册控制器的实时播放状态，
         // 已暂停/停止/销毁就清残留，不等回调。
@@ -2353,6 +2376,15 @@ object IslandController {
         val mascot = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             visibility = View.GONE
+            // 窗口被系统摘掉时动画自停，不空转耗电。
+            addOnAttachStateChangeListener(
+                object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {}
+                    override fun onViewDetachedFromWindow(v: View) {
+                        stopMascotAnimation()
+                    }
+                },
+            )
         }
         // 透明区不吃触摸：只岛身、形象与小泡圆内接事件，其余返回 false
         // 让事件穿过去（配合 FLAG_NOT_TOUCH_MODAL）。
@@ -2380,10 +2412,17 @@ object IslandController {
                     x >= islandV.left && x < islandV.right &&
                     y >= islandV.top && y < islandV.bottom
                 // 点形象与点岛同一套手势：点按回岛页、上滑收起。
+                // 形象触摸区缩小到主体中部，不挡下拉/点按周边：
+                // 横向只取中间 60%，纵向只取胶囊下沿以下部分。
                 val inMascot = mascotV != null &&
-                    mascotV.visibility == View.VISIBLE &&
-                    x >= mascotV.left && x < mascotV.right &&
-                    y >= mascotV.top && y < mascotV.bottom
+                    mascotV.visibility == View.VISIBLE && run {
+                        val w = mascotV.right - mascotV.left
+                        val h = mascotV.bottom - mascotV.top
+                        x >= mascotV.left + w * 0.2f &&
+                            x < mascotV.right - w * 0.2f &&
+                            y >= mascotV.top + h * 0.27f &&
+                            y < mascotV.bottom
+                    }
                 val inBubble = bubbleV != null &&
                     bubbleV.visibility == View.VISIBLE && run {
                         val cx = (bubbleV.left + bubbleV.right) / 2f
@@ -3126,8 +3165,19 @@ object IslandController {
      * Android 打包路径为 assets/composeResources 下
      * （已按 test12 包内实际路径核对），解码后缓存一份。
      */
+    private fun releaseMascotBitmap() {
+        stopMascotAnimation()
+        mascotView?.setImageBitmap(null)
+        mascotBitmap?.let { if (!it.isRecycled) it.recycle() }
+        mascotBitmap = null
+        mascotBitmapKind = IslandLogic.MASCOT_OFF
+    }
+
     private fun mascotBitmapFor(context: Context, kind: Int): Bitmap? {
-        if (kind == mascotBitmapKind) return mascotBitmap
+        // 解码失败不缓存，下次显示重试；成功才命中缓存。
+        if (kind == mascotBitmapKind && mascotBitmap != null) {
+            return mascotBitmap
+        }
         val name = when (kind) {
             IslandLogic.MASCOT_BOY -> "island_mascot_boy.webp"
             IslandLogic.MASCOT_WALLER_B -> "island_mascot_waller_b.webp"
@@ -3135,15 +3185,24 @@ object IslandController {
             IslandLogic.MASCOT_PEACH -> "island_mascot_peach.webp"
             else -> return null
         }
-        val bitmap = try {
+        val decoded = try {
             context.applicationContext.assets.open(
                 "composeResources/li.gkd.app.resources/drawable/$name",
             ).use { BitmapFactory.decodeStream(it) }
         } catch (e: Exception) {
             null
         }
+        val bitmap = decoded?.takeIf { it.width > 0 && it.height > 0 }
+        if (bitmap == null) {
+            decoded?.let { if (!it.isRecycled) it.recycle() }
+            return null
+        }
+        val old = mascotBitmap
         mascotBitmap = bitmap
         mascotBitmapKind = kind
+        if (old != null && old !== bitmap && !old.isRecycled) {
+            old.recycle()
+        }
         return bitmap
     }
 
@@ -3224,7 +3283,13 @@ object IslandController {
         root?.visibility = View.VISIBLE
         displayGeneration++
         positionWindow(ctx, screenWidth)
-        if (IslandPrefs.mascotAnimation(ctx)) {
+        val powerSave = try {
+            (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .isPowerSaveMode
+        } catch (e: Exception) {
+            false
+        }
+        if (IslandPrefs.mascotAnimation(ctx) && !powerSave) {
             // 轻微呼吸：向下探头浮动加缩放，开关关则静态。
             val liftPx = dp(ctx, 3).toFloat()
             mascotAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -3234,6 +3299,14 @@ object IslandController {
                 interpolator =
                     android.view.animation.AccelerateDecelerateInterpolator()
                 addUpdateListener { anim ->
+                    // detach/隐藏/让位后动画自停，不空转。
+                    if (!mascot.isAttachedToWindow ||
+                        mascot.visibility != View.VISIBLE ||
+                        !idleMascotShowing
+                    ) {
+                        stopMascotAnimation()
+                        return@addUpdateListener
+                    }
                     val v = anim.animatedValue as Float
                     mascot.translationY = liftPx * v
                     val s = 1f + 0.03f * v
@@ -3416,6 +3489,7 @@ object IslandController {
             cancelSuppressionRecheck()
             contentIntents.clear()
             musicSessionActivity = null
+            releaseMascotBitmap()
         } catch (e: Exception) {
         }
         destroyWindowOnly()
