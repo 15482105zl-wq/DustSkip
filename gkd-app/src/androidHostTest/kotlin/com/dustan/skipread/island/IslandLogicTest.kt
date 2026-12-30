@@ -966,6 +966,32 @@ class IslandLogicTest {
     }
 
     @Test
+    fun mascotQuipCustomWinsForEveryKind() {
+        // 填了自定义词：每个形象都显示它，不只自定义形象
+        for (kind in IslandLogic.MASCOT_BOY..IslandLogic.MASCOT_CUSTOM) {
+            assertEquals(
+                "进来了几个",
+                IslandLogic.mascotQuip(kind, "进来了几个"),
+            )
+        }
+        // 没填/空白：各形象默认词
+        assertEquals(
+            "趴一会儿，别吵我",
+            IslandLogic.mascotQuip(IslandLogic.MASCOT_WALLER_B, ""),
+        )
+        assertEquals(
+            "喵，消息我盯着",
+            IslandLogic.mascotQuip(IslandLogic.MASCOT_CAT, "  "),
+        )
+        assertEquals(
+            "这我，帅吧",
+            IslandLogic.mascotQuip(IslandLogic.MASCOT_CUSTOM, ""),
+        )
+        // 形象关不显示词
+        assertEquals("", IslandLogic.mascotQuip(IslandLogic.MASCOT_OFF, "x"))
+    }
+
+    @Test
     fun idleMascotVisibilityMatrix() {
         fun show(
             enabled: Boolean = true,
