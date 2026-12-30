@@ -153,6 +153,15 @@ actual fun RefreshPermissions() {
                 while (isActive) {
                     PermissionStates.refreshAll()
                     NotificationListenerState.refresh()
+                    // 悬浮窗权限翻转（授权/撤销）立刻刷新岛页状态，
+                    // 并让岛对账：授权后充电常住/听歌常驻立即生效。
+                    val granted = android.provider.Settings.canDrawOverlays(app)
+                    if (islandOverlayFlow.value != granted) {
+                        islandOverlayFlow.value = granted
+                        runCatching {
+                            IslandController.onPermissionMaybeChanged(app)
+                        }
+                    }
                     delay(1000)
                 }
             }
@@ -283,8 +292,18 @@ actual fun setIslandEnabled(enabled: Boolean) {
     runCatching { IslandController.onEnabledChanged(app) }
 }
 
-actual fun islandOverlayGranted(): Boolean =
-    android.provider.Settings.canDrawOverlays(app)
+private val islandOverlayFlow by lazy {
+    MutableStateFlow(android.provider.Settings.canDrawOverlays(app))
+}
+
+@Composable
+actual fun islandOverlayGranted(): Boolean {
+    // 每次组合先对一次真实值，授权页返回重组即是新状态；
+    // RefreshPermissions 轮询翻转时 flow 推送也会触发重组。
+    islandOverlayFlow.value = android.provider.Settings.canDrawOverlays(app)
+    val granted by islandOverlayFlow.collectAsStateWithLifecycle()
+    return granted
+}
 
 private val islandOffsetFlow by lazy {
     MutableStateFlow(IslandPrefs.offsetXDp(app) to IslandPrefs.offsetYDp(app))
