@@ -113,6 +113,8 @@ import li.gkd.app.ui.platform.SystemActionFeedback
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeIslandA11yOverlay
+import li.gkd.app.ui.platform.observeIslandA11yRunning
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
@@ -285,6 +287,15 @@ fun dashboardPage(
             .collectAsStateWithLifecycle()
         val islandEnabled by observeIslandEnabled()
             .collectAsStateWithLifecycle()
+        val islandA11yOverlay by observeIslandA11yOverlay()
+            .collectAsStateWithLifecycle()
+        val islandA11yRunning by observeIslandA11yRunning()
+            .collectAsStateWithLifecycle()
+        // 岛窗口可用口径与岛页一致：普通悬浮窗授权，或无障碍层
+        // 开关开且无障碍在跑。计数与副标题共用这一份，
+        // 无障碍层能显示时不再报还差悬浮窗。
+        val islandWindowGranted = islandOverlayGranted() ||
+            (islandA11yOverlay && islandA11yRunning)
         val animationsEnabled = remember(host) { host.animationsEnabled() }
         val playEntrance =
             remember { animationsEnabled && !HomeEntranceState.played }
@@ -386,7 +397,7 @@ fun dashboardPage(
                                     listOf(
                                         platform.serviceEnabled,
                                         isRunning && masterEnabled,
-                                        islandEnabled && islandOverlayGranted(),
+                                        islandEnabled && islandWindowGranted,
                                         callDndSnapshot.state ==
                                             CallDndFeatureState.On,
                                         carrierQuietSnapshot.enabled,
@@ -511,7 +522,7 @@ fun dashboardPage(
                                     )
                                 },
                                 islandEnabled = islandEnabled,
-                                islandOverlayGranted = islandOverlayGranted(),
+                                islandWindowGranted = islandWindowGranted,
                                 islandListenerEnabled = listenerEnabled,
                                 onOpenIsland = {
                                     mainVm.navigator.navigate(IslandRoute)
@@ -735,7 +746,7 @@ private fun HomeFeatureList(
     voiceStatus: Pair<String, Color?>,
     onOpenSpeak: () -> Unit,
     islandEnabled: Boolean,
-    islandOverlayGranted: Boolean,
+    islandWindowGranted: Boolean,
     islandListenerEnabled: Boolean,
     onOpenIsland: () -> Unit,
     callDndSnapshot: CallDndUiSnapshot,
@@ -770,10 +781,11 @@ private fun HomeFeatureList(
             HomeRowDivider()
             val islandStatus: Pair<String, Color?> =
                 when {
-                    islandEnabled && !islandOverlayGranted ->
+                    islandEnabled && !islandWindowGranted ->
                         stringResource(Res.string.island_need_overlay) to
                             MaterialTheme.colorScheme.error
-                    // 计数口径不变（开关+悬浮窗），但没通知使用权时
+                    // 计数与这里同口径（开关+窗口可用，含无障碍层），
+                    // 但没通知使用权时
                     // 副标题如实说还差通知使用权，不冒充已开启能弹。
                     islandEnabled && !islandListenerEnabled ->
                         stringResource(Res.string.island_need_listener) to
