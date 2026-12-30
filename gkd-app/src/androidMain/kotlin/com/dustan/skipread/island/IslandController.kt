@@ -2,6 +2,7 @@ package com.dustan.skipread.island
 
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,7 +35,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.dustan.skipread.speak.SpeakEngine
 import li.gkd.app.service.A11yService
 import kotlin.math.max
 import kotlin.math.min
@@ -99,6 +99,11 @@ object IslandController {
     private var islandScale = 1f
     // 试弹预览与真实队列隔离：不进 State，单独一份，结束即清。
     private var previewEvent: IslandLogic.Event? = null
+    // 点岛回应用：通知 contentIntent 按 key 存（优先打开通知指向的
+    // 页面，无则启动应用）；听歌存媒体会话 sessionActivity。
+    // 点岛不停朗读，朗读靠音量键/晃动停（boss 定）。
+    private val contentIntents = mutableMapOf<String, PendingIntent>()
+    private var musicSessionActivity: PendingIntent? = null
     private var previewDismissRunnable: Runnable? = null
     // 悬浮窗权限被撤销标记：撤销期间清状态，恢复后对账充电/媒体。
     private var permissionRevoked = false
@@ -896,6 +901,7 @@ object IslandController {
                 kind = if (isCall) IslandLogic.Kind.CALL else IslandLogic.Kind.NOTIFICATION,
                 at = now(),
             )
+            n.contentIntent?.let { contentIntents[event.key] = it }
             val fingerprint = notificationFingerprint(
                 sbn.packageName, title, body, isCall,
             )
@@ -1209,6 +1215,7 @@ object IslandController {
             return
         }
         musicSessionToken = controller.sessionToken
+        musicSessionActivity = controller.sessionActivity
         val beforeQueued = state.queuedCount
         when (state.offer(event, now())) {
             IslandLogic.OfferResult.IMMEDIATE -> {
@@ -2264,19 +2271,10 @@ object IslandController {
                         IslandLogic.TouchAction.TAP -> {
                             if (ev.action == MotionEvent.ACTION_CANCEL) {
                                 Unit
-                            } else if (previewEvent != null) {
-                                // 预览点按先判预览，只结束预览，不误停朗读。
-                                endPreview(ctx)
                             } else {
-                                // 点岛按 key 停朗读：显示 A 念 B 不停 B；
-                                // 对不上按上滑语义收起，不只是隐藏。
-                                val shown = state.showing
-                                val stopped = shown != null && try {
-                                    SpeakEngine.stopCurrentFor(shown.key)
-                                } catch (e: Exception) {
-                                    false
-                                }
-                                if (!stopped) dismissShown(ctx)
+                                // 点岛回对应应用，不停朗读（朗读靠
+                                // 音量键/晃动停，和以前一样）。
+                                openShownApp(ctx)
                             }
                         }
                         // 横滑/下滑/拖动不误触。
@@ -2359,6 +2357,77 @@ object IslandController {
      * 必收当前条：预览占屏时先清预览再收当前条/常驻，
      * 不让预览把卡死条挡在后面收不掉。点按预览只结束预览。
      */
+    /**
+     * 点岛回应用：通知/来电优先 contentIntent（打开通知指向的
+     * 页面），无则启动对应应用；听歌打开播放器（sessionActivity
+     * 优先）；预览/充电回 DustSkip 岛页（充电去向 boss 未定，
+     * 先回岛页，可改无动作）。不停朗读。打开失败不卡岛，
+     * 收起当前条；成功后通知条收起，常驻保留（上滑可收）。
+     */
+    private fun openShownApp(context: Context) {
+        try {
+            if (previewEvent != null) {
+                endPreview(context)
+                openOwnIslandPage(context)
+                return
+            }
+            val shown = state.showing ?: return
+            val opened = when (shown.kind) {
+                IslandLogic.Kind.CHARGING -> openOwnIslandPage(context)
+                IslandLogic.Kind.MUSIC ->
+                    sendPending(musicSessionActivity) ||
+                        launchPackage(context, shown.packageName)
+                IslandLogic.Kind.CALL,
+                IslandLogic.Kind.NOTIFICATION,
+                -> sendPending(contentIntents[shown.key]) ||
+                    launchPackage(context, shown.packageName)
+            }
+            if (!opened || shown.kind == IslandLogic.Kind.CALL ||
+                shown.kind == IslandLogic.Kind.NOTIFICATION
+            ) {
+                dismissShown(context)
+            }
+        } catch (e: Exception) {
+            dismissShown(context)
+        }
+    }
+
+    private fun sendPending(intent: PendingIntent?): Boolean {
+        if (intent == null) return false
+        return try {
+            intent.send()
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun launchPackage(context: Context, packageName: String): Boolean {
+        return try {
+            val intent = context.packageManager
+                .getLaunchIntentForPackage(packageName) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun openOwnIslandPage(context: Context): Boolean {
+        return try {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                android.net.Uri.parse("gkd://page/island"),
+            ).setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            launchPackage(context, context.packageName)
+        }
+    }
+
     private fun dismissShown(context: Context, forceCurrent: Boolean = false) {
         try {
             if (previewEvent != null && !forceCurrent) {
