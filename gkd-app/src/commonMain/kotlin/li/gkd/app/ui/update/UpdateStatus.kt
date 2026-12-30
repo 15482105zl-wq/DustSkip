@@ -195,13 +195,14 @@ class UpdateStatus(
                 // 测试构建同时查测试清单和正式清单：正式版 versionCode
                 // 超过当前就提示装正式版（下载正式包），否则才看测试版。
                 // 正式构建只查正式清单，绝不读测试清单。
-                // 一路查失败不拖垮另一路，两路都失败才算检查失败。
+                // 一路查失败不拖垮另一路：另一路有新版照常提示；
+                // 另一路说没新版不能证明已是最新，按失败/未知处理。
                 val fetched = withContext(Dispatchers.IO) {
                     if (META.isTestBuild) {
                         suspend fun fetchOrNull(
                             urls: List<String>,
-                        ): Result<Pair<String, NewVersion>> = try {
-                            Result.success(UpdateClient.fetchLatest(urls))
+                        ): Result<UpdateClient.FetchLatestResult> = try {
+                            Result.success(UpdateClient.fetchLatestDetailed(urls))
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -214,21 +215,62 @@ class UpdateStatus(
                                 ?: stable.exceptionOrNull()
                                 ?: IllegalStateException("update check failed")
                         }
-                        test.getOrNull() to stable.getOrNull()
+                        val partialError = when {
+                            test.isFailure -> test.exceptionOrNull()
+                            stable.isFailure -> stable.exceptionOrNull()
+                            test.getOrNull()?.partialFailure == true ||
+                                stable.getOrNull()?.partialFailure == true ->
+                                IllegalStateException(
+                                    "update check partially failed",
+                                )
+                            else -> null
+                        }
+                        Triple(
+                            test.getOrNull()?.let { it.url to it.version },
+                            stable.getOrNull()?.let { it.url to it.version },
+                            partialError,
+                        )
                     } else {
-                        null to UpdateClient.fetchLatest(AppLinks.StableUpdateUrls)
+                        val stable =
+                            UpdateClient.fetchLatestDetailed(
+                                AppLinks.StableUpdateUrls,
+                            )
+                        Triple(
+                            null,
+                            stable.url to stable.version,
+                            if (stable.partialFailure) {
+                                IllegalStateException(
+                                    "update check partially failed",
+                                )
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
-                val (testFetched, stableFetched) = fetched
-                val chosen = when {
-                    stableFetched != null && isNewer(stableFetched.second) ->
-                        stableFetched
-                    testFetched != null && isNewer(testFetched.second) ->
-                        testFetched
-                    else -> testFetched ?: stableFetched
-                        ?: throw IllegalStateException("update check failed")
-                }
+                val (testFetched, stableFetched, partialError) = fetched
+                // 正式版优先，但正式版被忽略/稍后时不连带挡测试版提示：
+                // 先挑能弹的新版，都不能弹才退回第一个新版只报状态。
+                fun promptable(version: NewVersion): Boolean =
+                    manual || (effectiveCode(version) !in ignored &&
+                        System.currentTimeMillis() >=
+                        (snoozed[effectiveCode(version)] ?: 0L))
+                val newerCandidates =
+                    listOfNotNull(stableFetched, testFetched)
+                        .filter { isNewer(it.second) }
+                val chosen = newerCandidates.firstOrNull { promptable(it.second) }
+                    ?: newerCandidates.firstOrNull()
+                    ?: testFetched ?: stableFetched
+                    ?: throw IllegalStateException("update check failed")
                 val (url, result) = chosen
+                if (!isNewer(result) && partialError != null) {
+                    // 一路失败、另一路没新版：不能报已是最新，
+                    // 也不记检查时间，下次切回前台重试。
+                    logNetworkFailure("Update check partially failed", partialError)
+                    checkStateFlow.value = UpdateCheckState.Failed
+                    if (manual) ToastUtils.show(partialError.displayMessage())
+                    return@launch
+                }
                 if (!manual) {
                     // 查成功才记时间；断网没查成不记，下次切回前台重试。
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
@@ -248,15 +290,10 @@ class UpdateStatus(
                                 .firstOrNull { it.code == currentEffectiveCode }
                                 ?.desc ?: ""
                     }
-                } else if (manual || effectiveCode(result) !in ignored) {
-                    val snoozeUntil = snoozed[effectiveCode(result)] ?: 0L
-                    if (!manual && System.currentTimeMillis() < snoozeUntil) {
-                        // 稍后未到期不弹；到期后下一次切回前台补查直接弹
-                    } else {
-                        versionUrl = url
-                        manualBackupSaved = false
-                        newVersion.value = result
-                    }
+                } else if (promptable(result)) {
+                    versionUrl = url
+                    manualBackupSaved = false
+                    newVersion.value = result
                 }
             } catch (e: CancellationException) {
                 throw e
