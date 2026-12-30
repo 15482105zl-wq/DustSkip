@@ -342,8 +342,12 @@ object IslandLogic {
         }
 
         private fun insertQueued(event: Event, enqueuedAt: Long, seq: Long) {
+            // 优先级高者靠前；同级按序号 FIFO，被抢占回队的旧条
+            // 序号小，仍排在同级新条前面，不被挤到队尾。
             val idx = queue.indexOfFirst {
-                priority(it.event.kind) < priority(event.kind)
+                priority(it.event.kind) < priority(event.kind) ||
+                    (priority(it.event.kind) == priority(event.kind) &&
+                        it.seq > seq)
             }
             val item = Queued(event, enqueuedAt, seq)
             if (idx < 0) queue.add(item) else queue.add(idx, item)
