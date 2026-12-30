@@ -60,12 +60,14 @@ import li.gkd.app.ui.platform.observeIslandChargingResident
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandOffset
 import li.gkd.app.ui.platform.observeIslandSize
+import li.gkd.app.ui.platform.observeIslandWidthAdjust
 import li.gkd.app.ui.platform.openIslandOverlaySettings
 import li.gkd.app.ui.platform.openNotificationListenerSettings
 import li.gkd.app.ui.platform.setIslandChargingResident
 import li.gkd.app.ui.platform.setIslandEnabled
 import li.gkd.app.ui.platform.setIslandOffset
 import li.gkd.app.ui.platform.setIslandSize
+import li.gkd.app.ui.platform.setIslandWidthAdjust
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.util.ToastUtils
 import org.jetbrains.compose.resources.stringResource
@@ -84,6 +86,7 @@ fun IslandPage() {
     val offset by observeIslandOffset().collectAsStateWithLifecycle()
     val chargingResident by observeIslandChargingResident().collectAsStateWithLifecycle()
     val islandSize by observeIslandSize().collectAsStateWithLifecycle()
+    val islandWidthAdjust by observeIslandWidthAdjust().collectAsStateWithLifecycle()
     val overlayGranted = islandOverlayGranted()
     val listenerEnabled = notificationListenerEnabled()
     if (!islandSupported()) {
@@ -272,6 +275,27 @@ fun IslandPage() {
                         }
                     }
                     GkUnifiedDivider()
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.island_width_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(Res.string.island_width_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        IslandOffsetRow(
+                            label = stringResource(Res.string.island_width_label),
+                            value = islandWidthAdjust,
+                            step = 4,
+                            onChange = { setIslandWidthAdjust(it) },
+                        )
+                    }
+                    GkUnifiedDivider()
                     GkUnifiedSwitchRow(
                         title = stringResource(Res.string.island_charging_title),
                         subtitle = stringResource(Res.string.island_charging_subtitle),
@@ -345,6 +369,7 @@ fun IslandPage() {
 private fun IslandOffsetRow(
     label: String,
     value: Int,
+    step: Int = 2,
     onChange: (Int) -> Unit,
 ) {
     Row(
@@ -354,13 +379,13 @@ private fun IslandOffsetRow(
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onChange(value - 2) }) { Text("\u2212") }
+            TextButton(onClick = { onChange(value - step) }) { Text("\u2212") }
             Text(
                 text = "$value dp",
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
-            TextButton(onClick = { onChange(value + 2) }) { Text("+") }
+            TextButton(onClick = { onChange(value + step) }) { Text("+") }
         }
     }
 }
