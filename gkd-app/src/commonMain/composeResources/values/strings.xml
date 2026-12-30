@@ -1150,6 +1150,9 @@
     <string name="open_source_apps_download">Download</string>
     <string name="open_source_apps_download_formal">Formal release</string>
     <string name="open_source_apps_download_loading">Finding download…</string>
+    <string name="open_source_apps_downloading">Downloading %1$s%%</string>
+    <string name="open_source_apps_downloaded">Downloaded, tap Install to continue</string>
+    <string name="open_source_apps_install">Install</string>
     <string name="open_source_apps_download_failed">Could not find the download link (network or rate limit). Opened the releases page instead, pick the APK there</string>
     <string name="open_source_app_dustora_desc">Local voice input: hold to speak and turn speech into text with offline recognition, so your voice never leaves the phone; automatic punctuation, smart tidy-up of spoken words, and AI rewriting. arm64 devices only. Free and open source</string>
     <string name="open_source_app_dustgo_desc">Google framework helper: one tap checks which of the three Google components is missing or installed wrong, guides you step by step, and verifies the result; Huawei HarmonyOS gets a GBox / GSpace option. Free and open source</string>
