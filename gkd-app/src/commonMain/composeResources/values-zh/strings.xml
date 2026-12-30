@@ -1136,7 +1136,7 @@
     <string name="settings_language_subtitle">界面显示的语言</string>
     <string name="official_website_subtitle">用浏览器打开</string>
     <string name="about_subtitle">版本、开源许可</string>
-    <string name="settings_based_on">基于 GKD 与 Voice Notify 开源项目</string>
+    <string name="settings_based_on">基于 GKD（GPL-3.0）、Voice Notify / DustSpeak（Apache-2.0）、GhostMode（Apache-2.0）开源项目</string>
     <string name="official_website_pill">官方网站  dustan.lovable.app</string>
     <string name="official_website_hint">点击用浏览器打开</string>
     <string name="update_found_title">发现新版本</string>
@@ -1718,6 +1718,8 @@
     <string name="island_title">Dust 岛</string>
     <string name="island_subtitle">有新消息就弹，与朗读互不影响</string>
     <string name="island_need_overlay">还差悬浮窗权限，点这里去开</string>
+    <string name="island_need_listener">还差通知使用权，点这里去开</string>
+    <string name="island_android_only">Dust 岛仅安卓可用</string>
     <string name="home_island_status_on">已开启 · 有新消息就弹</string>
     <string name="home_island_status_off">未开启 · 点这里设置</string>
     <string name="island_status_on">已开启</string>
@@ -1742,9 +1744,9 @@
     <string name="island_preview">试弹一下</string>
     <string name="island_preview_title">Dust 岛</string>
     <string name="island_preview_body">就是这个位置，看看对没对准摄像头</string>
-    <string name="island_preview_failed">试弹不了，先开悬浮窗权限</string>
+    <string name="island_preview_failed">试弹不了：先开悬浮窗权限；正显示真实通知时等它结束再试</string>
     <string name="island_size_title">岛大小</string>
-    <string name="island_size_subtitle">默认就是原来的大小，大和超大按比例放大</string>
+    <string name="island_size_subtitle">大和超大按比例放大宽高和字号</string>
     <string name="island_size_default">默认</string>
     <string name="island_size_large">大</string>
     <string name="island_size_xlarge">超大</string>

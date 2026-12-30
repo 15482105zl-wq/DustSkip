@@ -33,7 +33,8 @@ object IslandPrefs {
      */
     const val BASE_OFFSET_Y_DP = 24
 
-    fun offsetXDp(context: Context): Int = prefs(context).getInt("offsetX", 0)
+    fun offsetXDp(context: Context): Int =
+        IslandLogic.clampOffsetX(prefs(context).getInt("offsetX", 0))
 
     /** 设置页显示的上下微调值（相对新基准，0=默认位置）。 */
     fun offsetYDp(context: Context): Int {
@@ -47,24 +48,26 @@ object IslandPrefs {
                 stored == 0 || stored == BASE_OFFSET_Y_DP -> 0
                 else -> stored - BASE_OFFSET_Y_DP
             }
+            // 迁移返回前与写入同范围夹紧，旧存储超范围不带出去。
+            val clamped = IslandLogic.clampOffsetY(display)
             p.edit()
-                .putInt("offsetY", display)
+                .putInt("offsetY", clamped)
                 .putBoolean("offsetYBaseMigrated", true)
                 .apply()
-            return display
+            return clamped
         }
-        return p.getInt("offsetY", 0)
+        return IslandLogic.clampOffsetY(p.getInt("offsetY", 0))
     }
 
     fun setOffset(context: Context, xDp: Int, yDp: Int) {
         prefs(context).edit()
-            .putInt("offsetX", xDp)
-            .putInt("offsetY", yDp)
+            .putInt("offsetX", IslandLogic.clampOffsetX(xDp))
+            .putInt("offsetY", IslandLogic.clampOffsetY(yDp))
             .putBoolean("offsetYBaseMigrated", true)
             .apply()
     }
 
-    /** 岛大小档位：0 默认（原大小）/ 1 大 / 2 超大。 */
+    /** 岛大小档位：0 默认 / 1 大 / 2 超大。 */
     fun sizeLevel(context: Context): Int =
         prefs(context).getInt("sizeLevel", 0).coerceIn(0, 2)
 

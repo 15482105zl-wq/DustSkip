@@ -512,6 +512,7 @@ fun dashboardPage(
                                 },
                                 islandEnabled = islandEnabled,
                                 islandOverlayGranted = islandOverlayGranted(),
+                                islandListenerEnabled = listenerEnabled,
                                 onOpenIsland = {
                                     mainVm.navigator.navigate(IslandRoute)
                                 },
@@ -735,6 +736,7 @@ private fun HomeFeatureList(
     onOpenSpeak: () -> Unit,
     islandEnabled: Boolean,
     islandOverlayGranted: Boolean,
+    islandListenerEnabled: Boolean,
     onOpenIsland: () -> Unit,
     callDndSnapshot: CallDndUiSnapshot,
     onOpenCallDnd: () -> Unit,
@@ -770,6 +772,11 @@ private fun HomeFeatureList(
                 when {
                     islandEnabled && !islandOverlayGranted ->
                         stringResource(Res.string.island_need_overlay) to
+                            MaterialTheme.colorScheme.error
+                    // 计数口径不变（开关+悬浮窗），但没通知使用权时
+                    // 副标题如实说还差通知使用权，不冒充已开启能弹。
+                    islandEnabled && !islandListenerEnabled ->
+                        stringResource(Res.string.island_need_listener) to
                             MaterialTheme.colorScheme.error
                     islandEnabled ->
                         stringResource(Res.string.home_island_status_on) to

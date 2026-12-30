@@ -102,13 +102,22 @@ class UpdateStatus(
             ?.let { Json.decodeFromString<Set<Int>>(it) }
             .orEmpty()
 
-    // 测试构建比 test 序号、正式构建比 versionCode；忽略/稍后键
-    // 测试版用 900000+testCode，避免与正式 versionCode 撞键。
+    // 测试清单比 test 序号、正式清单比 versionCode，分开比不混：
+    // 忽略/稍后键测试版用 900000+testCode，正式版用 versionCode，
+    // 两套键不撞。测试构建同时查两份清单，正式构建绝不读测试清单。
     private val currentEffectiveCode: Int
         get() = if (META.isTestBuild) 900_000 + META.testCode else META.versionCode
 
     private fun effectiveCode(version: li.gkd.app.network.NewVersion): Int =
-        if (META.isTestBuild) 900_000 + version.testCode else version.versionCode
+        if (version.testCode > 0) 900_000 + version.testCode else version.versionCode
+
+    /** 这份清单是不是比当前装的更新：按清单种类分开比。 */
+    private fun isNewer(version: li.gkd.app.network.NewVersion): Boolean =
+        if (version.testCode > 0) {
+            META.isTestBuild && version.testCode > META.testCode
+        } else {
+            version.versionCode > META.versionCode
+        }
 
     // 稍后提示：versionCode -> 到期时间（毫秒），到期前自动检查不弹这个版本
     private fun readSnoozed(): Map<Int, Long> =
@@ -135,7 +144,12 @@ class UpdateStatus(
         if (lastCheckTime <= 0L) return true
         val snoozeExpiredAfterLastCheck =
             snoozed.any { (code, until) ->
-                code > currentEffectiveCode && until in (lastCheckTime + 1)..now
+                val newerKey = if (code > 900_000) {
+                    code > currentEffectiveCode
+                } else {
+                    code > META.versionCode
+                }
+                newerKey && until in (lastCheckTime + 1)..now
             }
         if (snoozeExpiredAfterLastCheck) return true
         val cal = Calendar.getInstance()
@@ -178,23 +192,61 @@ class UpdateStatus(
                     }
                     return@launch
                 }
-                val (url, result) =
-                    withContext(Dispatchers.IO) { UpdateClient.fetchLatest(AppLinks.updateUrls(META.isTestBuild)) }
+                // 测试构建同时查测试清单和正式清单：正式版 versionCode
+                // 超过当前就提示装正式版（下载正式包），否则才看测试版。
+                // 正式构建只查正式清单，绝不读测试清单。
+                // 一路查失败不拖垮另一路，两路都失败才算检查失败。
+                val fetched = withContext(Dispatchers.IO) {
+                    if (META.isTestBuild) {
+                        suspend fun fetchOrNull(
+                            urls: List<String>,
+                        ): Result<Pair<String, NewVersion>> = try {
+                            Result.success(UpdateClient.fetchLatest(urls))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        }
+                        val test = fetchOrNull(AppLinks.TestUpdateUrls)
+                        val stable = fetchOrNull(AppLinks.StableUpdateUrls)
+                        if (test.isFailure && stable.isFailure) {
+                            throw test.exceptionOrNull()
+                                ?: stable.exceptionOrNull()
+                                ?: IllegalStateException("update check failed")
+                        }
+                        test.getOrNull() to stable.getOrNull()
+                    } else {
+                        null to UpdateClient.fetchLatest(AppLinks.StableUpdateUrls)
+                    }
+                }
+                val (testFetched, stableFetched) = fetched
+                val chosen = when {
+                    stableFetched != null && isNewer(stableFetched.second) ->
+                        stableFetched
+                    testFetched != null && isNewer(testFetched.second) ->
+                        testFetched
+                    else -> testFetched ?: stableFetched
+                        ?: throw IllegalStateException("update check failed")
+                }
+                val (url, result) = chosen
                 if (!manual) {
                     // 查成功才记时间；断网没查成不记，下次切回前台重试。
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
                     withContext(Dispatchers.IO) { writeLastCheckTime(now) }
                 }
                 checkStateFlow.value =
-                    if (effectiveCode(result) <= currentEffectiveCode) UpdateCheckState.Latest
+                    if (!isNewer(result)) UpdateCheckState.Latest
                     else UpdateCheckState.Available(result.versionName)
-                if (effectiveCode(result) <= currentEffectiveCode) {
+                if (!isNewer(result)) {
                     if (manual) {
-                        // 只显示清单里与当前版本号对齐的那条说明；
-                        // 没有对齐条目就只显示版本号，不拿别的版本说明串版
+                        // 只显示清单里与当前版本对齐的那条说明：测试版按
+                        // currentEffectiveCode（900000+test 序号）对，
+                        // 正式版按 versionCode 对；没有对齐条目就只显示
+                        // 版本号，不拿别的版本说明串版。
                         currentVersionDesc.value =
-                            result.versionLogs.firstOrNull { it.code == META.versionCode }?.desc
-                                ?: ""
+                            result.versionLogs
+                                .firstOrNull { it.code == currentEffectiveCode }
+                                ?.desc ?: ""
                     }
                 } else if (manual || effectiveCode(result) !in ignored) {
                     val snoozeUntil = snoozed[effectiveCode(result)] ?: 0L
@@ -294,7 +346,10 @@ class UpdateStatus(
                 ignoreMutex.withLock {
                     withContext(Dispatchers.IO) {
                         val next =
-                            readSnoozed().filterKeys { it > currentEffectiveCode } +
+                            readSnoozed().filterKeys { code ->
+                                if (code > 900_000) code > currentEffectiveCode
+                                else code > META.versionCode
+                            } +
                                 (effectiveCode(version) to
                                     System.currentTimeMillis() + 86_400_000L)
                         storage.writeAtomically(
@@ -379,9 +434,13 @@ class UpdateStatus(
         val capability by
             installCapability.collectAsStateWithLifecycle(PackageInstallCapability.Checking)
         val versionDesc = version?.let { value ->
+            // 说明条目按清单种类过滤：测试清单 code 是 900000+序号，
+            // 正式清单 code 是 versionCode，分开比不混。
+            val logThreshold =
+                if (value.testCode > 0) currentEffectiveCode else META.versionCode
             val logs =
                 value.versionLogs
-                    .filter { it.code > currentEffectiveCode }
+                    .filter { it.code > logThreshold }
                     .sortedByDescending { it.code }
             when {
                 logs.size > 1 -> logs.joinToString("\n\n") { "v${it.name}\n${it.desc}" }

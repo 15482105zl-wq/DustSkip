@@ -52,6 +52,7 @@ import li.gkd.app.ui.home.glassBackdrop
 import li.gkd.app.ui.home.unifiedCircleSize
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.islandOverlayGranted
+import li.gkd.app.ui.platform.islandSupported
 import li.gkd.app.ui.platform.islandPreview
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeIslandChargingResident
@@ -82,6 +83,38 @@ fun IslandPage() {
     val islandSize by observeIslandSize().collectAsStateWithLifecycle()
     val overlayGranted = islandOverlayGranted()
     val listenerEnabled = notificationListenerEnabled()
+    if (!islandSupported()) {
+        // Desktop 仅为开发宿主：岛整页禁用，只说明仅安卓可用。
+        GkScaffold(
+            topBar = {
+                GkTopAppBar(
+                    navigationIcon = {
+                        GkIconButton(
+                            imageVector = GkIcons.ArrowBack,
+                            onClick = mainVm.navigator::pop,
+                        )
+                    },
+                    title = { GkUnifiedTitle(stringResource(Res.string.island_title)) },
+                )
+            },
+        ) { contentPadding ->
+            BoxWithConstraints(
+                Modifier.fillMaxSize()
+                    .then(Modifier.glassBackdrop())
+                    .padding(contentPadding)
+                    .padding(horizontal = 16.dp),
+            ) {
+                GkUnifiedCard {
+                    Text(
+                        text = stringResource(Res.string.island_android_only),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     GkScaffold(
         modifier = Modifier.gkTopAppBarScroll(scrollBehavior),
@@ -121,6 +154,10 @@ fun IslandPage() {
                 GkStatusCircle(
                     text = stringResource(
                         when {
+                            // 开了但没悬浮窗权限：圆圈如实显示还差权限，
+                            // 点圆圈直接跳悬浮窗设置授权，不关岛。
+                            enabled && !overlayGranted ->
+                                Res.string.island_status_need_overlay
                             enabled -> Res.string.circle_on
                             else -> Res.string.circle_off
                         },
@@ -128,7 +165,13 @@ fun IslandPage() {
                     active = enabled && overlayGranted,
                     circleSize = circleSize,
                     compact = compact,
-                    onClick = { setIslandEnabled(!enabled) },
+                    onClick = {
+                        if (enabled && !overlayGranted) {
+                            openIslandOverlaySettings()
+                        } else {
+                            setIslandEnabled(!enabled)
+                        }
+                    },
                 )
                 GkCircleHint(
                     text = stringResource(

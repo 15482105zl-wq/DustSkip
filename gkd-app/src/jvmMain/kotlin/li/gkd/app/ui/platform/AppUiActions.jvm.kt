@@ -104,6 +104,7 @@ actual fun setPrivilegedA11yEnabled(enabled: Boolean) {
 actual fun requestSpeakRebindManual() {}
 
 
+actual fun islandSupported(): Boolean = false
 actual fun observeIslandEnabled(): StateFlow<Boolean> = MutableStateFlow(false)
 actual fun setIslandEnabled(enabled: Boolean) {}
 actual fun islandOverlayGranted(): Boolean = false

@@ -845,15 +845,15 @@ private fun SubsRow(
     Card(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = itemHorizontalPadding, vertical = 4.dp)
+                .padding(horizontal = itemHorizontalPadding, vertical = 3.dp)
                 .then(dragModifier),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = homeCardColors,
         border = homeCardBorder,
         onClick = onSelect,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             Row(
@@ -959,29 +959,36 @@ private fun SubsRow(
                 TextButton(
                     onClick = onRefresh,
                     enabled = !refreshing,
-                    modifier = Modifier.height(28.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                 ) {
-                    Text(text = stringResource(Res.string.subs_update_now))
+                    Text(
+                        text = stringResource(Res.string.subs_update_now),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 // 链接能改：667 也能改，后备链不动；没链接的订阅没有编辑入口。
                 if (item.updateUrl != null) {
                     TextButton(
                         onClick = onEdit,
                         enabled = !refreshing,
-                        modifier = Modifier.height(28.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(24.dp),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                     ) {
-                        Text(text = stringResource(Res.string.action_edit))
+                        Text(
+                            text = stringResource(Res.string.action_edit),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
                 TextButton(
                     onClick = onDelete,
-                    modifier = Modifier.height(28.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier.height(24.dp),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                 ) {
                     Text(
                         text = stringResource(Res.string.action_delete),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }

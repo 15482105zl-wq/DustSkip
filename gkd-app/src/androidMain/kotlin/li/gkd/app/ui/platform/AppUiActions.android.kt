@@ -270,6 +270,8 @@ private val islandEnabledFlow by lazy {
     MutableStateFlow(IslandPrefs.enabled(app))
 }
 
+actual fun islandSupported(): Boolean = true
+
 actual fun observeIslandEnabled(): StateFlow<Boolean> {
     islandEnabledFlow.value = IslandPrefs.enabled(app)
     return islandEnabledFlow

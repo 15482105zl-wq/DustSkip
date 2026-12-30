@@ -197,12 +197,16 @@ class SpeakService : NotificationListenerService() {
         // Dust 岛转发（各走各的）：岛看通知栏真有新消息就弹，
         // 不挑应用；willSpeak 只是交叉标记。try/catch 隔离，
         // 岛异常绝不影响朗读。过滤在 IslandLogic。
+        // 入口先 canShow：岛关着或没悬浮窗权限时不算 willSpeak、
+        // 不查媒体会话，零成本跳过。
         runCatching {
-            IslandController.onNotification(
-                this, sbn,
-                willSpeak = islandWillSpeak(packageName),
-            )
-            forwardMediaSessions()
+            if (IslandController.canShow(this)) {
+                IslandController.onNotification(
+                    this, sbn,
+                    willSpeak = islandWillSpeak(packageName),
+                )
+                forwardMediaSessions()
+            }
         }
 
         // Only ticked apps are read or recorded. Unticked apps'
@@ -462,6 +466,7 @@ class SpeakService : NotificationListenerService() {
 
     /** 听歌常驻：活跃媒体会话转发给岛，隔离失败。 */
     private fun forwardMediaSessions() {
+        if (!IslandController.canShow(this)) return
         runCatching {
             val manager = getSystemService(
                 android.media.session.MediaSessionManager::class.java
@@ -474,7 +479,13 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        runCatching { forwardMediaSessions() }
+        // 岛开着才转发移除（按 key 删岛）和媒体会话；关着零成本。
+        runCatching {
+            if (IslandController.canShow(this)) {
+                sbn?.key?.let { IslandController.onNotificationRemoved(this, it) }
+                forwardMediaSessions()
+            }
+        }
         // The call is over (answered, rejected or missed); a later
         // call reusing this key may announce again.
         if (sbn != null) {

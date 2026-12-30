@@ -77,7 +77,11 @@ object UpdateClient {
                         collect(results.receive())
                     }
                 }
-                successes.maxBy { it.second.versionCode }
+                // 测试清单 versionCode 与正式相同、靠 testCode 分新旧，
+                // 两者一起比，免得慢边缘的旧测试清单被选中。
+                successes.maxWith(
+                    compareBy({ it.second.versionCode }, { it.second.testCode })
+                )
             } finally {
                 jobs.forEach { it.cancel() }
             }

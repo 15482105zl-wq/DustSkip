@@ -1142,7 +1142,7 @@
     <string name="settings_language_subtitle">Interface language</string>
     <string name="official_website_subtitle">Open in browser</string>
     <string name="about_subtitle">Version and open-source licenses</string>
-    <string name="settings_based_on">Based on the GKD and Voice Notify open-source projects</string>
+    <string name="settings_based_on">Based on GKD (GPL-3.0), Voice Notify / DustSpeak (Apache-2.0) and GhostMode (Apache-2.0)</string>
     <string name="official_website_pill">Official website  dustan.lovable.app</string>
     <string name="official_website_hint">Tap to open in browser</string>
     <string name="update_found_title">New version available</string>
@@ -1724,6 +1724,8 @@
     <string name="island_title">Dust Island</string>
     <string name="island_subtitle">Pops up on new notifications, independent of reading</string>
     <string name="island_need_overlay">Needs overlay permission, tap to grant</string>
+    <string name="island_need_listener">Needs notification access, tap to grant</string>
+    <string name="island_android_only">Dust Island is Android only</string>
     <string name="home_island_status_on">On · pops up on new notifications</string>
     <string name="home_island_status_off">Off · tap to set up</string>
     <string name="island_status_on">On</string>
@@ -1748,9 +1750,9 @@
     <string name="island_preview">Preview</string>
     <string name="island_preview_title">Dust Island</string>
     <string name="island_preview_body">This is the spot, check it lines up with the camera</string>
-    <string name="island_preview_failed">Cannot preview, grant overlay permission first</string>
+    <string name="island_preview_failed">Cannot preview: grant overlay permission first, or wait for the current notification to finish</string>
     <string name="island_size_title">Island size</string>
-    <string name="island_size_subtitle">Default is the original size; Large and Extra large scale it up</string>
+    <string name="island_size_subtitle">Large and Extra large scale width, height and text together</string>
     <string name="island_size_default">Default</string>
     <string name="island_size_large">Large</string>
     <string name="island_size_xlarge">Extra large</string>

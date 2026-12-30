@@ -228,8 +228,9 @@ object SpeakEngine {
      * Stop only the current utterance; anything queued behind it is
      * spoken next. This is what the circle, volume keys and shake do.
      */
+    /** 真停下了一条（正在念的或排队头）返回 true，没在念返回 false。 */
     @Synchronized
-    fun stopCurrent() {
+    fun stopCurrent(): Boolean {
         if (current == null) {
             // Engine is rebuilding between utterances; nothing is
             // speaking yet, so stop only the item that would speak
@@ -237,14 +238,16 @@ object SpeakEngine {
             // one tap / volume press / shake stops one item, the
             // same as while speaking. An emptied queue shuts the
             // half-built engine down.
-            Logic.popQueueHead(queue)?.onResult(Outcome.STOPPED)
+            val popped = Logic.popQueueHead(queue)
+            popped?.onResult(Outcome.STOPPED)
             if (queue.isEmpty()) shutdownEngineIfIdle()
-            return
+            return popped != null
         }
         finishCurrent(Outcome.STOPPED, stopEngine = true)
         // Queue behind it keeps the same engine; an empty queue
         // shuts it down inside speakNext.
         speakNext()
+        return true
     }
 
     /**

@@ -88,6 +88,8 @@ expect fun requestSpeakRebindManual()
 
 expect fun dynamicColorAvailable(): Boolean
 
+/** Dust 岛仅安卓可用；Desktop 开发宿主整页禁用并说明。 */
+expect fun islandSupported(): Boolean
 /** Dust 岛独立开关（默认关），与朗读互不影响。 */
 expect fun observeIslandEnabled(): StateFlow<Boolean>
 expect fun setIslandEnabled(enabled: Boolean)
@@ -103,6 +105,6 @@ expect fun islandPreview(title: String, body: String): Boolean
 /** 充电时一直显示开关（默认关=插电弹一下）。 */
 expect fun observeIslandChargingResident(): StateFlow<Boolean>
 expect fun setIslandChargingResident(resident: Boolean)
-/** 岛大小档位：0 默认（原大小）/ 1 大 / 2 超大。 */
+/** 岛大小档位：0 默认 / 1 大 / 2 超大。 */
 expect fun observeIslandSize(): StateFlow<Int>
 expect fun setIslandSize(level: Int)

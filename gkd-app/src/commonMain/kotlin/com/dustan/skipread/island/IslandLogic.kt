@@ -20,6 +20,12 @@ object IslandLogic {
         val at: Long = 0L,
     )
 
+    /** offer 结果：立即显示 / 排队等候 / 内容没变或被抑制，不用重画。 */
+    enum class OfferResult { IMMEDIATE, QUEUED, UNCHANGED }
+
+    /** removeByKey 结果：删的是当前条（下一条顶上）/ 排队条（只刷新小泡）/ 没找到。 */
+    enum class RemoveResult { CURRENT, QUEUED, NONE }
+
     /** 优先级：来电 > 新通知 > 音乐常驻 > 充电常驻。数值大者优先。 */
     fun priority(kind: Kind): Int = when (kind) {
         Kind.CALL -> 4
@@ -32,6 +38,8 @@ object IslandLogic {
      * 只弹新提醒：常驻通知（音乐播放条、下载进度、保活）、
      * 分组汇总、进度类、自己的通知、无内容，都不弹。
      * 音乐常驻走 MediaSession，不走通知。
+     * 来电也不例外：ongoing 的来电通知是通话进行中的更新，
+     * 不重弹；第一次响铃的非 ongoing 来电才弹。
      */
     fun shouldShow(
         isOngoing: Boolean,
@@ -44,7 +52,6 @@ object IslandLogic {
         if (isOwnPackage) return false
         if (isGroupSummary) return false
         if (!hasContent) return false
-        if (category == "call") return true
         if (isOngoing) return false
         if (hasProgress) return false
         if (category == "transport" || category == "progress" ||
@@ -71,12 +78,25 @@ object IslandLogic {
             text.contains("shown on top", ignoreCase = true)
     }
 
-    /** 岛大小倍率：默认就是原来的大小，大/超大按比例放大宽高字号。 */
+    /** 岛大小倍率：大/超大按比例放大宽高字号。 */
     fun sizeScale(level: Int): Float = when (level) {
         1 -> 1.18f
         2 -> 1.38f
         else -> 1f
     }
+
+    /** 位置微调写入与迁移返回共用同一范围，旧存储超范围也夹回来。 */
+    fun clampOffsetX(xDp: Int): Int = xDp.coerceIn(-60, 60)
+    fun clampOffsetY(yDp: Int): Int = yDp.coerceIn(-44, 80)
+
+    /**
+     * 同 key 同内容判定：标题、正文、朗读标记都没变就不重画、
+     * 不重置计时。at 时间戳不算内容。
+     */
+    fun sameContent(a: Event, b: Event): Boolean =
+        a.key == b.key && a.kind == b.kind &&
+            a.title == b.title && a.body == b.body &&
+            a.willSpeak == b.willSpeak && a.appLabel == b.appLabel
 
     /**
      * 全屏避让判定：状态栏从可见变不可见（竖屏全屏视频/游戏藏了
@@ -94,8 +114,30 @@ object IslandLogic {
     }
 
     /**
+     * 插电弹一下去重门：Manifest 电源广播与动态电量广播两路都保留
+     * （进程被杀靠 Manifest 拉起），同一次插电只弹一次，
+     * 拔电清标记，下次插电再弹。
+     */
+    class ChargingPopGate {
+        var poppedThisPlug: Boolean = false
+            private set
+
+        /** 插电过渡时问：这次该不该弹。弹过就不再弹。 */
+        fun tryPop(isPlugTransition: Boolean): Boolean {
+            if (!isPlugTransition || poppedThisPlug) return false
+            poppedThisPlug = true
+            return true
+        }
+
+        fun onUnplugged() {
+            poppedThisPlug = false
+        }
+    }
+
+    /**
      * 岛状态机：当前一条 + 排队。音乐是常驻底态，
      * 通知/来电盖过音乐，播完（dismissCurrent）回到音乐或收起。
+     * 试弹预览不进这个状态机，与真实队列隔离。
      */
     class State {
         var current: Event? = null
@@ -112,47 +154,87 @@ object IslandLogic {
         /** 当前应显示：通知优先，其次听歌常驻，再充电常驻。 */
         val showing: Event? get() = current ?: music ?: charging
 
+        fun containsKey(key: String): Boolean =
+            current?.key == key || queue.any { it.key == key }
+
         /**
-         * 新事件进来。返回 true 表示应立即显示（换内容），
-         * false 表示排队（只更新小泡条数）。
-         * 同 key 重发（通知更新）替换排队/当前内容，不重复排队。
+         * 新事件进来。IMMEDIATE 立即显示（调用方重画并设计时），
+         * QUEUED 排队（只更新小泡，绝不设计时，顶上来时才计时），
+         * UNCHANGED 同 key 同内容或被手动抑制，不重画不重置计时。
+         * 同 key 内容变了替换原条，不重复排队；来电同 key 已在
+         * 显示/排队时一律 UNCHANGED，通话计时文字变化不重弹。
          */
-        fun offer(event: Event): Boolean {
+        fun offer(event: Event): OfferResult {
             if (event.kind == Kind.MUSIC) {
-                if (event.key in suppressedResidents) return false
+                if (event.key in suppressedResidents) return OfferResult.UNCHANGED
+                val old = music
+                if (old != null && sameContent(old, event)) return OfferResult.UNCHANGED
                 music = event
-                return current == null
+                return if (current == null) OfferResult.IMMEDIATE else OfferResult.QUEUED
             }
             if (event.kind == Kind.CHARGING) {
-                if (event.key in suppressedResidents) return false
+                if (event.key in suppressedResidents) return OfferResult.UNCHANGED
+                val old = charging
+                if (old != null && sameContent(old, event)) return OfferResult.UNCHANGED
                 charging = event
-                return current == null && music == null
+                return if (current == null && music == null) {
+                    OfferResult.IMMEDIATE
+                } else {
+                    OfferResult.QUEUED
+                }
             }
             val cur = current
+            if (cur != null && cur.key == event.key) {
+                if (event.kind == Kind.CALL || sameContent(cur, event)) {
+                    return OfferResult.UNCHANGED
+                }
+                current = event
+                return OfferResult.IMMEDIATE
+            }
+            val queuedIdx = queue.indexOfFirst { it.key == event.key }
+            if (queuedIdx >= 0) {
+                if (event.kind == Kind.CALL || sameContent(queue[queuedIdx], event)) {
+                    return OfferResult.UNCHANGED
+                }
+                queue[queuedIdx] = event
+                return OfferResult.QUEUED
+            }
             if (cur == null) {
                 current = event
-                return true
-            }
-            if (cur.key == event.key) {
-                current = event
-                return true
+                return OfferResult.IMMEDIATE
             }
             if (priority(event.kind) > priority(cur.kind)) {
                 // 来电抢占普通通知：被抢的回队首，不丢。
-                queue.removeAll { it.key == event.key }
                 queue.add(0, cur)
                 current = event
-                return true
+                return OfferResult.IMMEDIATE
             }
-            val idx = queue.indexOfFirst { it.key == event.key }
-            if (idx >= 0) queue[idx] = event else queue.add(event)
-            return false
+            queue.add(event)
+            return OfferResult.QUEUED
         }
 
         /** 当前条结束/被划掉：下一条顶上，没有则回常驻或收起。 */
         fun dismissCurrent(): Event? {
             current = if (queue.isEmpty()) null else queue.removeAt(0)
             return showing
+        }
+
+        /**
+         * 通知被移除（用户划掉/应用撤销）时按 key 删岛：
+         * 当前条被删则下一条顶上（调用方重置计时），
+         * 排队条被删只刷新小泡。常驻（音乐/充电）不归这里管。
+         */
+        fun removeByKey(key: String): RemoveResult {
+            if (current?.key == key) {
+                dismissCurrent()
+                return RemoveResult.CURRENT
+            }
+            val idx = queue.indexOfFirst { it.key == key }
+            if (idx >= 0) {
+                queue.removeAt(idx)
+                return RemoveResult.QUEUED
+            }
+            return RemoveResult.NONE
         }
 
         /**

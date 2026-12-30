@@ -40,7 +40,7 @@ sealed class BottomNavItem(
         BottomNavItem(
             key = 3,
             labelResource = Res.string.settings_title,
-            icon = GkIcons.LightMode,
+            icon = GkIcons.Settings,
         )
 
     companion object {
