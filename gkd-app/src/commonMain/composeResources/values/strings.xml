@@ -273,6 +273,8 @@
     <string name="backup_import_quiet_partial">Carrier Quiet switch restored; unrecognized content was skipped</string>
     <string name="backup_import_speak_failed">Reading settings were not restored</string>
     <string name="backup_import_speak_partial">Reading settings restored; some out-of-range values were corrected or skipped</string>
+    <string name="backup_import_island_failed">Dust Island settings were not restored</string>
+    <string name="backup_import_island_partial">Dust Island settings restored; the custom mascot image was too large to include and needs to be chosen again</string>
     <string name="backup_import_confirmation">This backup contains all settings and subscriptions. Importing restores all of them. System permissions themselves are not in the backup and must be granted again on a new phone. Continue?</string>
     <string name="backup_import_label">Import backup</string>
     <string name="backup_import_progress">Importing backup…</string>
