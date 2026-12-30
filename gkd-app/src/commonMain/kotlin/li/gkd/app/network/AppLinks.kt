@@ -63,9 +63,7 @@ object AppLinks {
         runCatching {
             val repo = repository.removePrefix("https://github.com/")
             val text = NetworkClients.client
-                .get("https://api.github.com/repos/$repo/releases/latest") {
-                    expectSuccess = true
-                }.bodyAsText()
+.get("https://api.github.com/repos/$repo/releases/latest").bodyAsText()
             Regex(""""browser_download_url"\s*:\s*"([^"]+\.apk)"""")
                 .find(text)?.groupValues?.get(1)
         }.getOrNull()
