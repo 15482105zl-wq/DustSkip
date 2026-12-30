@@ -407,7 +407,17 @@ actual fun observeIslandMascot(): StateFlow<Int> {
     return islandMascotFlow
 }
 
+// 选图代次：连点两次选图，先完成的那次不能抢占后选的。
+private val islandCustomPickGeneration =
+    java.util.concurrent.atomic.AtomicInteger(0)
+private val islandCustomPickLock = Any()
+
 actual fun setIslandMascot(mascot: Int) {
+    // 改选形象作废正在处理的选图：处理完不能把形象抢回自定义。
+    // 选图完成自己调进来时递增无妨，之后不再对代次。
+    synchronized(islandCustomPickLock) {
+        islandCustomPickGeneration.incrementAndGet()
+    }
     val clamped = IslandLogic.clampMascot(mascot)
     IslandPrefs.setMascot(app, clamped)
     islandMascotFlow.value = clamped
@@ -453,11 +463,6 @@ actual fun setIslandCustomQuip(quip: String) {
     islandCustomQuipFlow.value = IslandPrefs.customQuip(app)
     runCatching { IslandController.onMascotSettingsChanged(app) }
 }
-
-// 选图代次：连点两次选图，先完成的那次不能抢占后选的。
-private val islandCustomPickGeneration =
-    java.util.concurrent.atomic.AtomicInteger(0)
-private val islandCustomPickLock = Any()
 
 actual fun pickIslandCustomMascot() {
     val generation = islandCustomPickGeneration.incrementAndGet()
