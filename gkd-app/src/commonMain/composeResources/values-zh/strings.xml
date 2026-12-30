@@ -1750,6 +1750,9 @@
     <string name="island_size_default">默认</string>
     <string name="island_size_large">大</string>
     <string name="island_size_xlarge">超大</string>
+    <string name="island_width_title">左右加宽</string>
+    <string name="island_width_subtitle">点加号两边放长、点减号两边放窄，立刻生效</string>
+    <string name="island_width_label">宽窄</string>
     <string name="island_charging_title">充电时一直显示</string>
     <string name="island_charging_subtitle">打开后充电期间岛常住显示电量；关着时插电弹一下就收回</string>
     <string name="island_notes_title">说明</string>
