@@ -3489,7 +3489,6 @@ object IslandController {
         context: Context,
         mascot: ImageView,
         liftPx: Float,
-        swayPx: Float,
         generation: Int,
     ) {
         if (mascotFrameRunnable != null) return
@@ -3550,12 +3549,12 @@ object IslandController {
                 val v = IslandLogic.mascotFramePhase(
                     SystemClock.uptimeMillis() - startedAt,
                 )
-                // 幅度定版：上下弹跳 14dp、左右摇摆、
-                // 倾斜正负 7 度、缩放 16%。
+                // A 呼吸浮动定版：上下 2.5dp、缩放 1.5%，
+                // 无倾斜无左右，2.8 秒一圈。
                 mascot.translationY = liftPx * v
-                mascot.translationX = swayPx * (v - 0.5f) * 2f
-                mascot.rotation = -7f + 14f * v
-                val sc = 1f + 0.16f * v
+                mascot.translationX = 0f
+                mascot.rotation = 0f
+                val sc = 1f + IslandLogic.MASCOT_SCALE_AMPLITUDE * v
                 mascot.scaleX = sc
                 mascot.scaleY = sc
                 handler.postDelayed(
@@ -3843,8 +3842,8 @@ object IslandController {
             // View.post 未附着时排队、附着后才执行；执行前
             // 按代次与全部条件复核，期间停动画/重画/关开关
             // /省电/抑制都不启动。系统动画比例不拦手动帧。
-            val liftPx = dp(ctx, 14).toFloat() * scale
-            val swayPx = dp(ctx, 8).toFloat() * scale
+            val liftPx = IslandLogic.MASCOT_LIFT_DP *
+                ctx.resources.displayMetrics.density * scale
             val generation = ++mascotAnimationGeneration
             mascot.post {
                 try {
@@ -3876,7 +3875,7 @@ object IslandController {
                         }
                         return@post
                     }
-                    startMascotFrameLoop(ctx, mascot, liftPx, swayPx, generation)
+                    startMascotFrameLoop(ctx, mascot, liftPx, generation)
                 } catch (e: Exception) {
                     Log.w(TAG, "mascot animation start failed", e)
                     scheduleAnimationRecovery()

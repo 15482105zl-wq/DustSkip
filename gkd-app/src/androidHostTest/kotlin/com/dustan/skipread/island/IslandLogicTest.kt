@@ -1144,25 +1144,29 @@ class IslandLogicTest {
 
     @Test
     fun mascotFramePhaseByElapsedTime() {
+        // A 呼吸浮动：半周期 1400ms，2.8 秒一圈。
+        assertEquals(1400L, IslandLogic.MASCOT_ANIMATION_PERIOD_MS)
+        assertEquals(2.5f, IslandLogic.MASCOT_LIFT_DP, 0.001f)
+        assertEquals(0.015f, IslandLogic.MASCOT_SCALE_AMPLITUDE, 0.0001f)
         // 起点 0、半周期峰值 1、整周期回 0，往返对称。
         assertEquals(0f, IslandLogic.mascotFramePhase(0), 0.001f)
-        assertEquals(1f, IslandLogic.mascotFramePhase(850), 0.001f)
-        assertEquals(0f, IslandLogic.mascotFramePhase(1700), 0.001f)
+        assertEquals(1f, IslandLogic.mascotFramePhase(1400), 0.001f)
+        assertEquals(0f, IslandLogic.mascotFramePhase(2800), 0.001f)
         assertEquals(
-            IslandLogic.mascotFramePhase(425),
-            IslandLogic.mascotFramePhase(1275),
+            IslandLogic.mascotFramePhase(700),
+            IslandLogic.mascotFramePhase(2100),
             0.001f,
         )
-        assertEquals(0.5f, IslandLogic.mascotFramePhase(425), 0.001f)
+        assertEquals(0.5f, IslandLogic.mascotFramePhase(700), 0.001f)
         // 负时间与超周期都落回同一相位，不越界。
         assertEquals(
-            IslandLogic.mascotFramePhase(425),
-            IslandLogic.mascotFramePhase(425 - 1700),
+            IslandLogic.mascotFramePhase(700),
+            IslandLogic.mascotFramePhase(700 - 2800),
             0.001f,
         )
         assertEquals(
-            IslandLogic.mascotFramePhase(425),
-            IslandLogic.mascotFramePhase(425 + 1700 * 10),
+            IslandLogic.mascotFramePhase(700),
+            IslandLogic.mascotFramePhase(700 + 2800 * 10),
             0.001f,
         )
         // 约 30fps。

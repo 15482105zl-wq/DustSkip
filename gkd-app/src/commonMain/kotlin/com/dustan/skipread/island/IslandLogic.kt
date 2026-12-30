@@ -336,7 +336,11 @@ object IslandLogic {
     }
 
     /** 形象动画单程周期（ms）：0 到峰值，往返一个整周期翻倍。 */
-    const val MASCOT_ANIMATION_PERIOD_MS = 850L
+    const val MASCOT_ANIMATION_PERIOD_MS = 1400L
+
+    /** A 呼吸浮动幅度：上下 2.5dp、缩放 1.5%，无倾斜无左右。 */
+    const val MASCOT_LIFT_DP = 2.5f
+    const val MASCOT_SCALE_AMPLITUDE = 0.015f
 
     /**
      * 手动帧相位：按已流逝时间算 0..1 往返相位（先加速
