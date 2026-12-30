@@ -271,6 +271,7 @@ private data class OpenSourceApp(
     val name: String,
     val description: StringResource,
     val repository: String,
+    val downloadLabel: StringResource = app.downloadLabel,
 )
 
 /**
@@ -281,12 +282,12 @@ private data class OpenSourceApp(
 private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     val apps = listOf(
         OpenSourceApp(
-            name = "DustOra 2.0.58",
+            name = "DustOra",
             description = Res.string.open_source_app_dustora_desc,
             repository = AppLinks.DustOraRepository,
         ),
         OpenSourceApp(
-            name = "DustGo 1.0.9",
+            name = "DustGo",
             description = Res.string.open_source_app_dustgo_desc,
             repository = AppLinks.DustGoRepository,
         ),
@@ -294,6 +295,7 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
             name = "DustSkip",
             description = Res.string.open_source_app_dustskip_desc,
             repository = AppLinks.Repository,
+            downloadLabel = Res.string.open_source_apps_download_formal,
         ),
         OpenSourceApp(
             name = "DustSpeak",
@@ -332,7 +334,7 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                             ) {
                                 Text(
                                     stringResource(
-                                        Res.string.open_source_apps_download,
+                                        app.downloadLabel,
                                     ),
                                 )
                             }
