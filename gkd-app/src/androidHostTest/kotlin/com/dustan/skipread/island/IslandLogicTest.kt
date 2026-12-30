@@ -393,8 +393,12 @@ class IslandLogicTest {
     fun manualDismissCallSuppressesUntilRemoved() {
         val s = IslandLogic.State()
         s.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
-        // 来电不设自灭计时
-        assertNull(s.dismissDelayMs(999999))
+        // 来电不按普通时长自灭，只剩 10 分钟硬上限兜底
+        assertEquals(
+            IslandLogic.CALL_MAX_CURRENT_MS - 1000L,
+            s.dismissDelayMs(2000),
+        )
+        assertEquals(0L, s.dismissDelayMs(999999))
         s.dismissCurrent(2000)
         // 手动收起后 ongoing 更新不重弹
         assertEquals(
@@ -533,10 +537,24 @@ class IslandLogicTest {
             IslandLogic.TouchAction.SWIPE_UP,
             IslandLogic.touchAction(5f, -40f),
         )
-        // 横滑/下滑/横向占主导的斜滑不误触
+        // 上滑放宽：16dp 起、斜上滑横向不超过上滑两倍也收
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(0f, -16f),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(50f, -30f),
+        )
+        assertEquals(
+            IslandLogic.TouchAction.SWIPE_UP,
+            IslandLogic.touchAction(-30f, -20f),
+        )
+        // 横滑/下滑/横向占绝对主导不误触
         assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(60f, -5f))
         assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(0f, 40f))
-        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(50f, -30f))
+        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(60f, -20f))
+        assertEquals(IslandLogic.TouchAction.IGNORE, IslandLogic.touchAction(0f, -15f))
     }
 
     @Test
@@ -602,52 +620,164 @@ class IslandLogicTest {
     }
 
     @Test
-    fun seededActiveSeenNeverExpiresUntilRemoved() {
+    fun seenFingerprintIgnoresWillSpeak() {
         val s = IslandLogic.State()
-        // 恢复时种子化仍活跃条：同内容再久也不弹，内容变放行
-        s.seedSeenActive(listOf(event("a", title = "t1", at = 1000)))
+        s.offer(event("a", willSpeak = false, at = 1000), 1000)
+        s.dismissCurrent(2000)
+        // 同内容只是朗读标记变了：已见抑制，不重弹
         assertEquals(
             IslandLogic.OfferResult.DROPPED,
-            s.offer(event("a", title = "t1", at = 10_000_000), 10_000_000),
+            s.offer(event("a", willSpeak = true, at = 3000), 3000),
         )
+        // 内容真变了放行
         assertTrue(
-            immediate(s.offer(event("a", title = "t2", at = 10_001_000), 10_001_000)),
+            immediate(
+                s.offer(event("a", title = "t2", willSpeak = true, at = 4000), 4000),
+            ),
         )
+    }
 
-        // 移除时清种子化：同内容之后能再弹
+    @Test
+    fun currentHardLifetimeCapAndExpire() {
+        // 普通条：deadline 到期强制收，下一条顶上重新计时
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        s.offer(event("b", at = 1000), 1000)
+        assertFalse(s.isCurrentExpired(5499))
+        assertTrue(s.isCurrentExpired(5500))
+        assertTrue(s.expireCurrentIfDue(60_000))
+        // b 排队超 TTL 已被清，不弹旧消息，队列不堵
+        assertNull(s.current)
+        assertEquals(0, s.queuedCount)
+        assertFalse(s.expireCurrentIfDue(61_000))
+
+        // 续命也超不过 15 秒硬上限
         val s2 = IslandLogic.State()
-        s2.seedSeenActive(listOf(event("a", at = 1000), event("b", at = 1000)))
-        assertTrue(s2.clearSeenActive("a"))
-        assertFalse(s2.clearSeenActive("a"))
-        assertTrue(immediate(s2.offer(event("a", at = 2000), 2000)))
-        // b 还种子化着，同内容仍抑制；removeByKey 移除后清掉
+        s2.offer(event("a", at = 0), 0)
+        s2.offer(event("a", title = "t2", at = 4000), 4000)
+        s2.offer(event("a", title = "t3", at = 8000), 8000)
+        s2.offer(event("a", title = "t4", at = 12000), 12000)
+        assertEquals(1500L, s2.dismissDelayMs(12000))
+        assertTrue(s2.isCurrentExpired(15_000))
+
+        // 来电：10 分钟硬上限前不收，到上限强制收且同 key
+        // 更新走抑制不复活，挂断移除后下一通能弹
+        val s3 = IslandLogic.State()
+        s3.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
+        assertFalse(s3.expireCurrentIfDue(1000 + IslandLogic.CALL_MAX_CURRENT_MS - 1))
+        assertTrue(s3.expireCurrentIfDue(1000 + IslandLogic.CALL_MAX_CURRENT_MS))
+        assertNull(s3.current)
         assertEquals(
             IslandLogic.OfferResult.DROPPED,
-            s2.offer(event("b", at = 3000), 3000),
+            s3.offer(
+                event("call", IslandLogic.Kind.CALL, body = "10:00", at = 700_000),
+                700_000,
+            ),
         )
-        assertEquals(IslandLogic.RemoveResult.NONE, s2.removeByKey("b", 4000))
+        s3.removeByKey("call", 701_000)
+        assertTrue(
+            immediate(
+                s3.offer(event("call", IslandLogic.Kind.CALL, at = 702_000), 702_000),
+            ),
+        )
+    }
+
+    @Test
+    fun wakePruneClearsExpiredCurrentAndQueue() {
+        // 解锁对账：当前条过期收掉，排队未过期条顶上重新计时，
+        // 排队过期条清掉
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 0), 0)
+        s.offer(event("old", at = 0), 0)
+        s.offer(event("fresh", at = 25_000), 25_000)
+        assertTrue(s.pruneExpiredOnWake(31_000))
+        assertEquals("fresh", s.current?.key)
+        assertEquals(4500L, s.dismissDelayMs(31_000))
+        assertEquals(0, s.queuedCount)
+
+        // 来电当前条未到硬上限不清，排队来电不清
+        val s2 = IslandLogic.State()
+        s2.offer(event("call1", IslandLogic.Kind.CALL, at = 0), 0)
+        s2.offer(event("call2", IslandLogic.Kind.CALL, at = 0), 0)
+        s2.offer(event("b", at = 0), 0)
+        assertTrue(s2.pruneExpiredOnWake(100_000))
+        assertEquals("call1", s2.current?.key)
+        assertEquals(listOf("call2"), s2.queuedKeys())
+        assertFalse(s2.pruneExpiredOnWake(101_000))
+    }
+
+    @Test
+    fun evictedAndPrunedDoNotResurrect() {
+        // 满队淘汰最旧排队条 b：同内容更新不复活，内容变放行排队
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 1000), 1000)
+        for (key in listOf("b", "c", "d", "e", "f")) {
+            s.offer(event(key, at = 1000), 1000)
+        }
+        s.offer(event("g", at = 2000), 2000)
+        assertEquals(listOf("c", "d", "e", "f", "g"), s.queuedKeys())
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("b", at = 3000), 3000),
+        )
         assertEquals(
             IslandLogic.OfferResult.QUEUED,
-            s2.offer(event("b", at = 5000), 5000),
+            s.offer(event("b", title = "t2", at = 4000), 4000),
         )
 
-        // 对账清掉已不活跃的种子化，仍活跃的保留；普通已见不清
-        val s3 = IslandLogic.State()
-        s3.seedSeenActive(listOf(event("a", at = 1000), event("b", at = 1000)))
-        s3.retainKeys(setOf("a"), 2000)
-        assertTrue(immediate(s3.offer(event("b", at = 3000), 3000)))
+        // 排队 TTL 过期清掉的同内容不复活
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 0), 0)
+        s2.offer(event("b", at = 0), 0)
+        assertTrue(s2.pruneQueue(31_000))
         assertEquals(
             IslandLogic.OfferResult.DROPPED,
-            s3.offer(event("a", at = 4000), 4000),
+            s2.offer(event("b", at = 32_000), 32_000),
         )
-        val s4 = IslandLogic.State()
-        s4.offer(event("x", at = 1000), 1000)
-        s4.dismissCurrent(2000)
-        // 普通已见不能被 clearSeenActive 清掉
-        assertFalse(s4.clearSeenActive("x"))
+
+        // 全来电满队淘汰最旧来电：同 key 更新走抑制不复活
+        val s3 = IslandLogic.State()
+        s3.offer(event("call1", IslandLogic.Kind.CALL, at = 1000), 1000)
+        for (i in 2..6) {
+            s3.offer(event("call$i", IslandLogic.Kind.CALL, at = 1000), 1000)
+        }
+        s3.offer(event("call7", IslandLogic.Kind.CALL, at = 2000), 2000)
         assertEquals(
             IslandLogic.OfferResult.DROPPED,
-            s4.offer(event("x", at = 3000), 3000),
+            s3.offer(event("call2", IslandLogic.Kind.CALL, at = 3000), 3000),
+        )
+    }
+
+    @Test
+    fun clearChargingAllOnUnplug() {
+        // 常驻 + 当前弹一下：拔电一并清，下一条顶上
+        val s = IslandLogic.State()
+        s.offer(event("charging", IslandLogic.Kind.CHARGING, at = 1000), 1000)
+        s.offer(event("charging-transient", at = 1000), 1000)
+        s.offer(event("a", at = 1000), 1000)
+        assertEquals(
+            IslandLogic.RemoveResult.CURRENT,
+            s.clearChargingAll(2000),
+        )
+        assertNull(s.charging)
+        assertEquals("a", s.current?.key)
+
+        // 常驻 + 排队弹一下：拔电清排队，当前条不动
+        val s2 = IslandLogic.State()
+        s2.offer(event("a", at = 1000), 1000)
+        s2.offer(event("charging", IslandLogic.Kind.CHARGING, at = 1000), 1000)
+        s2.offer(event("charging-transient", at = 1000), 1000)
+        assertEquals(
+            IslandLogic.RemoveResult.QUEUED,
+            s2.clearChargingAll(2000),
+        )
+        assertNull(s2.charging)
+        assertEquals("a", s2.current?.key)
+        assertEquals(0, s2.queuedCount)
+        // 下次插电照常弹，不记抑制
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s2.offer(event("charging-transient", at = 3000), 3000),
         )
     }
 
@@ -669,7 +799,7 @@ class IslandLogicTest {
 
     @Test
     fun sameKeyOrdinaryUpgradesToCall() {
-        // 当前条升级：替换、清 deadline，按来电不自灭
+        // 当前条升级：替换、清 deadline，按来电硬上限
         val s = IslandLogic.State()
         s.offer(event("a", at = 0), 0)
         assertEquals(4500L, s.dismissDelayMs(0))
@@ -679,7 +809,8 @@ class IslandLogicTest {
             ),
         )
         assertEquals(IslandLogic.Kind.CALL, s.current?.kind)
-        assertNull(s.dismissDelayMs(999999))
+        assertEquals(IslandLogic.Kind.CALL, s.kindOfKey("a"))
+        assertEquals(0L, s.dismissDelayMs(999999))
         // 升级后同 key 来电更新仍不重弹
         assertEquals(
             IslandLogic.OfferResult.UNCHANGED,
@@ -696,7 +827,7 @@ class IslandLogicTest {
         )
         assertEquals("a", s2.current?.key)
         assertEquals(IslandLogic.Kind.CALL, s2.current?.kind)
-        assertNull(s2.dismissDelayMs(999999))
+        assertEquals(0L, s2.dismissDelayMs(999999))
         assertEquals(listOf("x", "b"), s2.queuedKeys())
         assertEquals("x", s2.dismissCurrent(3000)?.key)
 
@@ -713,7 +844,7 @@ class IslandLogicTest {
         assertTrue(s3.pruneQueue(100000))
         assertEquals(listOf("a"), s3.queuedKeys())
         assertEquals("a", s3.dismissCurrent(100000)?.key)
-        assertNull(s3.dismissDelayMs(999999))
+        assertEquals(0L, s3.dismissDelayMs(999999))
     }
 
     @Test
