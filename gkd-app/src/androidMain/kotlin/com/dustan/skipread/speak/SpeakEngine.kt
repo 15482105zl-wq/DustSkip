@@ -258,24 +258,60 @@ object SpeakEngine {
     fun currentNotificationKey(): String? = current?.notificationKey
 
     /**
-     * 只停来源 key 对得上的那条：正在念的对上就停它，
-     * 引擎重建间隙排队头对上就摘掉排队头。对不上返回 false，
-     * 绝不停正在念的别条（岛显示 A 念 B 时点岛不停 B）。
+     * 通知 key 兜底（纯函数，可单测）：sbn.key 为 null 时用
+     * "包名:id"，与岛事件 key 的兜底逐字一致。朗读入队、
+     * 岛转发、移除转发、重连对账活跃名单共用这一份，
+     * 否则 key 为 null 的通知岛上停不掉朗读、划掉也删不掉岛。
+     */
+    fun notificationKeyOf(key: String?, packageName: String?, id: Int): String =
+        key ?: "$packageName:$id"
+
+    /**
+     * 按来源 key 把列表分成对上/没对上两份（纯函数，可单测），
+     * 两份都保持原顺序。stopCurrentFor 扫全队列摘同 key 用它。
+     */
+    fun <T> extractByNotificationKey(
+        items: List<T>,
+        target: String,
+        keyOf: (T) -> String?,
+    ): Pair<List<T>, List<T>> {
+        val matching = mutableListOf<T>()
+        val remaining = mutableListOf<T>()
+        for (item in items) {
+            if (keyOf(item) == target) matching += item else remaining += item
+        }
+        return matching to remaining
+    }
+
+    /**
+     * 停来源 key 对得上的全部：正在念的对上就停它，排队里
+     * 同 key 的不管排在哪一位全部摘掉（同条通知更新重发可能
+     * 排了好几条，只摘念中/队头会漏掉后面同 key 的继续念）。
+     * 一条都没对上返回 false，绝不停正在念的别条
+     * （岛显示 A 念 B 时点岛不停 B）。
      */
     @Synchronized
     fun stopCurrentFor(notificationKey: String): Boolean {
-        val item = current
-        if (item != null) {
-            if (item.notificationKey != notificationKey) return false
-            finishCurrent(Outcome.STOPPED, stopEngine = true)
-            speakNext()
-            return true
+        val (matching, remaining) = extractByNotificationKey(
+            queue.toList(), notificationKey,
+        ) { it.notificationKey }
+        if (matching.isNotEmpty()) {
+            queue.clear()
+            queue.addAll(remaining)
         }
-        val head = queue.firstOrNull() ?: return false
-        if (head.notificationKey != notificationKey) return false
-        queue.removeFirst().onResult(Outcome.STOPPED)
-        if (queue.isEmpty()) shutdownEngineIfIdle()
-        return true
+        val currentMatches = current?.notificationKey == notificationKey
+        if (currentMatches) {
+            finishCurrent(Outcome.STOPPED, stopEngine = true)
+        }
+        // 回调放在摘队之后：回调里新排的同 key 不在快照里，
+        // 不会被这次扫掉；回调新排了别的条，下面也不误关引擎。
+        matching.forEach { it.onResult(Outcome.STOPPED) }
+        if (currentMatches) {
+            speakNext()
+        } else if (current == null && queue.isEmpty()) {
+            shutdownEngineIfIdle()
+        }
+        return currentMatches || matching.isNotEmpty()
     }
 
     /**
