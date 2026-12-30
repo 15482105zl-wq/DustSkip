@@ -40,12 +40,14 @@ data class BackupImportResult(
     val speakResult: BackupSectionResult? = null,
     val callDndResult: BackupSectionResult? = null,
     val quietResult: BackupSectionResult? = null,
+    val islandResult: BackupSectionResult? = null,
 ) {
     val hasPartialFailure: Boolean
         get() =
             speakResult != null && speakResult != BackupSectionResult.Restored ||
                 callDndResult != null && callDndResult != BackupSectionResult.Restored ||
-                quietResult != null && quietResult != BackupSectionResult.Restored
+                quietResult != null && quietResult != BackupSectionResult.Restored ||
+                islandResult != null && islandResult != BackupSectionResult.Restored
 }
 
 private data class PreparedBackup(
@@ -58,6 +60,7 @@ private data class PreparedBackup(
     val speakBackup: String?,
     val callDndBackup: String?,
     val quietBackup: String?,
+    val islandBackup: String?,
 )
 
 object BackupManager {
@@ -99,6 +102,9 @@ object BackupManager {
                 }
                 exportQuietBackup()?.let { text ->
                     tempDir.resolve("quiet.json").writeText(text)
+                }
+                exportIslandBackup()?.let { text ->
+                    tempDir.resolve("island.json").writeText(text)
                 }
                 tempDir.resolve("subscription").run {
                     mkdir()
@@ -159,6 +165,7 @@ object BackupManager {
             speakResult = prepared.speakBackup?.let { importSpeakBackup(it) },
             callDndResult = prepared.callDndBackup?.let { importCallDndBackup(it) },
             quietResult = prepared.quietBackup?.let { importQuietBackup(it) },
+            islandResult = prepared.islandBackup?.let { importIslandBackup(it) },
         )
     }
 
@@ -251,6 +258,7 @@ object BackupManager {
                 speakBackup = extraSection("speak.json"),
                 callDndBackup = extraSection("calldnd.json"),
                 quietBackup = extraSection("quiet.json"),
+                islandBackup = extraSection("island.json"),
             )
         }
 }
