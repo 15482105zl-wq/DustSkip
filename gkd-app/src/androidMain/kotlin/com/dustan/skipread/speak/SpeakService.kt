@@ -74,7 +74,8 @@ class SpeakService : NotificationListenerService() {
                             IslandController.notificationFingerprint(
                                 sbn.packageName ?: "", t, b,
                                 Logic.isCallCategory(n?.category)
-                            )
+                            ),
+                            isCall = Logic.isCallCategory(n?.category),
                         )
                     }
                 }.getOrNull()
@@ -88,22 +89,43 @@ class SpeakService : NotificationListenerService() {
         // Calls that ended while disconnected are forgotten, so
         // their keys cannot block a later announcement.
         var activeKeys: Set<String>? = null
+        var activeSeeds: List<IslandController.ActiveNotificationSeed>? = null
         runCatching {
             // 活跃名单 key 同样走兜底：岛事件 key 是兜底过的，
             // 名单里留 null 会把还活着的条目误判成已划掉删掉，
-            // 重连对账种子化已见也对不上号。
-            activeKeys = activeNotifications
-                ?.map { sbnKey(it) }?.toSet() ?: emptySet()
+            // 重连对账种子化已见也对不上号。名单查不到
+            // （activeNotifications 为 null）保持 null 表示
+            // 未知，不能当空名单把还活着的条目全清掉。
+            val active = activeNotifications
+            if (active != null) {
+                activeKeys = active.map { sbnKey(it) }.toSet()
+                activeSeeds = active.map { sbn ->
+                    val n = sbn.notification
+                    val (t, b) = if (n != null) extractText(n) else "" to ""
+                    IslandController.ActiveNotificationSeed(
+                        sbnKey(sbn),
+                        IslandController.notificationFingerprint(
+                            sbn.packageName ?: "", t, b,
+                            Logic.isCallCategory(n?.category)
+                        ),
+                        isCall = Logic.isCallCategory(n?.category),
+                    )
+                }
+            }
             // Prune-and-replace under the same lock as every other
             // announcedCallKeys access, so a notification posted or
             // removed concurrently cannot be lost or resurrected.
-            synchronized(announcedCallKeys) {
-                val pruned = Logic.pruneAnnouncedCallKeys(
-                    announcedCallKeys, activeKeys,
-                    System.currentTimeMillis()
-                )
-                announcedCallKeys.clear()
-                announcedCallKeys.putAll(pruned)
+            // 名单未知（null）时不清已播报来电记录，只查到才修剪。
+            val keys = activeKeys
+            if (keys != null) {
+                synchronized(announcedCallKeys) {
+                    val pruned = Logic.pruneAnnouncedCallKeys(
+                        announcedCallKeys, keys,
+                        System.currentTimeMillis()
+                    )
+                    announcedCallKeys.clear()
+                    announcedCallKeys.putAll(pruned)
+                }
             }
         }
         // 岛重连对账：断开期间划掉/结束的旧条目不弹，仍活跃的
@@ -113,7 +135,7 @@ class SpeakService : NotificationListenerService() {
         // 只认最新一轮的活跃名单。
         val sessions = runCatching { activeMediaSessions() }.getOrNull()
         postIslandIfCurrent(myEpoch) {
-            IslandController.onListenerReconnected(this, activeKeys, sessions)
+            IslandController.onListenerReconnected(this, activeSeeds, sessions)
         }
         _isRunning.value = true
         // Own housekeeping, isolated: legacy checked-apps import and
