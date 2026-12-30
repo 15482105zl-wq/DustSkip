@@ -461,7 +461,8 @@ actual fun observeIslandCustomQuip(): StateFlow<String> {
 actual fun setIslandCustomQuip(quip: String) {
     IslandPrefs.setCustomQuip(app, quip)
     islandCustomQuipFlow.value = IslandPrefs.customQuip(app)
-    runCatching { IslandController.onMascotSettingsChanged(app) }
+    // 只换词立刻上屏，不整幅重画、不重启呼吸动画。
+    runCatching { IslandController.onMascotQuipChanged(app) }
 }
 
 actual fun pickIslandCustomMascot() {
