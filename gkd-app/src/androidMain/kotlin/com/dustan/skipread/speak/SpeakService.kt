@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -33,6 +35,8 @@ class SpeakService : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var rebindAttempts = 0
+    private var activeSessionsListener:
+        MediaSessionManager.OnActiveSessionsChangedListener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -41,14 +45,19 @@ class SpeakService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
-        // 岛充电接收器提前注册（岛关着时内部直接返回，不影响朗读）。
-        runCatching { IslandController.ensureStarted(this) }
+        // 岛媒体会话提供者与主动监听：正听歌时开岛/授权/重连
+        // 都能主动查到在播会话，不等下一条通知。隔离失败。
+        runCatching {
+            IslandController.mediaSessionsProvider = { activeMediaSessions() }
+            registerActiveSessionsListener()
+        }
         rebindAttempts = 0
         isConnected = true
         // Calls that ended while disconnected are forgotten, so
         // their keys cannot block a later announcement.
+        var activeKeys: Set<String>? = null
         runCatching {
-            val activeKeys = activeNotifications
+            activeKeys = activeNotifications
                 ?.map { it.key }?.toSet() ?: emptySet()
             // Prune-and-replace under the same lock as every other
             // announcedCallKeys access, so a notification posted or
@@ -62,6 +71,13 @@ class SpeakService : NotificationListenerService() {
                 announcedCallKeys.putAll(pruned)
             }
         }
+        // 岛重连对账：断开期间划掉/结束的旧条目不弹，
+        // 充电/媒体按真实状态重查（岛关着时内部直接返回）。
+        runCatching {
+            IslandController.onListenerReconnected(
+                this, activeKeys, activeMediaSessions(),
+            )
+        }
         _isRunning.value = true
         // Own housekeeping, isolated: legacy checked-apps import and
         // record pruning must never break the listener or the app.
@@ -73,6 +89,11 @@ class SpeakService : NotificationListenerService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (isConnected) {
+            runCatching { IslandController.onListenerDisconnected(this) }
+        }
+        unregisterActiveSessionsListener()
+        IslandController.mediaSessionsProvider = null
         if (instance === this) instance = null
         isConnected = false
         _isRunning.value = false
@@ -119,6 +140,10 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        // 岛先清理旧条目（当前/排队/音乐），重连对账不弹旧的。
+        runCatching { IslandController.onListenerDisconnected(this) }
+        unregisterActiveSessionsListener()
+        IslandController.mediaSessionsProvider = null
         isConnected = false
         // Nothing announced before the disconnect may block a call
         // after the rebind.
@@ -142,86 +167,32 @@ class SpeakService : NotificationListenerService() {
     }
 
     /**
-     * 岛的声波标记要说真话：勾选且总开关开还不够，安静时段、
-     * 静音不念、勿扰不念、亮屏不念拦下时岛显静音标记不显声波。
-     * 只做低成本子集（不查去重/忽略词/音量），异常一律算不念。
+     * 一条通知的共享判定：内容提取与朗读判定只算一份，
+     * 朗读用它决定念不念，岛用同一份标题/正文与 willSpeak
+     * （reason 为空且来电没播报过才显声波）。音量 0、忽略词、
+     * 去重、通话中、安静时段等全部走 Logic.ignoreReason，
+     * 岛不再另算子集，内容也不再另提取，不漏弹不旧文。
      */
-    private fun islandWillSpeak(packageName: String): Boolean {
-        return try {
-            if (packageName !in Prefs.selectedApps(this)) return false
-            if (!Prefs.masterEnabled(this)) return false
-            if (Prefs.quietEnabled(this)) {
-                val calendar = Calendar.getInstance()
-                val minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 +
-                    calendar.get(Calendar.MINUTE)
-                if (Logic.inQuietTime(
-                        minuteOfDay, Prefs.quietStart(this), Prefs.quietEnd(this),
-                    )
-                ) return false
-            }
-            if (Prefs.silentNoSpeak(this)) {
-                val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
-                    audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE
-                ) return false
-            }
-            if (Prefs.dndNoSpeak(this)) {
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE)
-                    as NotificationManager
-                val dnd = try {
-                    nm.currentInterruptionFilter >
-                        NotificationManager.INTERRUPTION_FILTER_ALL
-                } catch (e: Exception) {
-                    false
-                }
-                if (dnd) return false
-            }
-            if (!Prefs.screenOnSpeak(this)) {
-                val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-                val keyguard = getSystemService(Context.KEYGUARD_SERVICE)
-                    as KeyguardManager
-                if (power.isInteractive && !keyguard.isKeyguardLocked) return false
-            }
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
+    private data class SpeakDecision(
+        val title: String,
+        val body: String,
+        val appLabel: String,
+        val isCallNotification: Boolean,
+        val alreadyAnnounced: Boolean,
+        val hash: Int,
+        val reason: String?,
+    )
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val notification = sbn?.notification ?: return
-        val extras = notification.extras ?: return
-        val packageName = sbn.packageName ?: return
-        if (packageName == this.packageName) return
-
-        // Dust 岛转发（各走各的）：岛看通知栏真有新消息就弹，
-        // 不挑应用；willSpeak 只是交叉标记。try/catch 隔离，
-        // 岛异常绝不影响朗读。过滤在 IslandLogic。
-        // 入口先 canShow：岛关着或没悬浮窗权限时不算 willSpeak、
-        // 不查媒体会话，零成本跳过。
-        runCatching {
-            if (IslandController.canShow(this)) {
-                IslandController.onNotification(
-                    this, sbn,
-                    willSpeak = islandWillSpeak(packageName),
-                )
-                forwardMediaSessions()
-            }
-        }
-
-        // Only ticked apps are read or recorded. Unticked apps'
-        // notification content is never stored in the history.
-        if (packageName !in Prefs.selectedApps(this)) return
-
-        // 有新通知时清理：最近通知只保留 24 小时，超时的从存储
-        // 里真正删掉。只在勾选应用的通知后做，且十分钟最多一次，
-        // 不让每条通知都去扫一遍存储。
-        val pruneNow = System.currentTimeMillis()
-        if (pruneNow - lastPruneAt >= PRUNE_INTERVAL_MS) {
-            lastPruneAt = pruneNow
-            Prefs.pruneOldRecords(this)
-        }
-
+    private fun evaluateNotification(
+        sbn: StatusBarNotification,
+        notification: Notification,
+        packageName: String,
+        appSelected: Boolean,
+    ): SpeakDecision {
+        val extras = notification.extras
+        val appLabel = appLabel(packageName)
+        val (title, body) = extractText(notification)
+        val now = System.currentTimeMillis()
         val isCallNotification = Logic.isCallCategory(notification.category)
         // One announcement per incoming call: the same call
         // notification is reposted as it updates (timer, buttons),
@@ -235,11 +206,6 @@ class SpeakService : NotificationListenerService() {
                     System.currentTimeMillis()
                 )
             }
-        if (alreadyAnnounced) return
-
-        val appLabel = appLabel(packageName)
-        val (title, body) = extractText(notification)
-        val now = System.currentTimeMillis()
 
         val calendar = Calendar.getInstance()
         val minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 +
@@ -280,7 +246,8 @@ class SpeakService : NotificationListenerService() {
         val isRepeat = Logic.isRepeat(
             hash, Prefs.spokenRecords(this), now, Logic.REPEAT_WINDOW_MS
         ) || SpeakEngine.isActiveHash(hash)
-        val hasProgress = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
+        val hasProgress =
+            (extras?.getInt(Notification.EXTRA_PROGRESS_MAX, 0) ?: 0) > 0
         val isProgressLike = Logic.isProgressLike(
             isOngoing = sbn.isOngoing,
             category = notification.category,
@@ -289,7 +256,7 @@ class SpeakService : NotificationListenerService() {
 
         val input = Logic.Input(
             masterEnabled = Prefs.masterEnabled(this),
-            appSelected = packageName in Prefs.selectedApps(this),
+            appSelected = appSelected,
             isGroupSummary =
                 (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0,
             skipGroupSummary = Prefs.skipGroupSummary(this),
@@ -321,7 +288,83 @@ class SpeakService : NotificationListenerService() {
             ringing = Logic.isRingingAudioMode(audioMode)
         )
 
-        val reason = Logic.ignoreReason(input)
+        return SpeakDecision(
+            title = title,
+            body = body,
+            appLabel = appLabel,
+            isCallNotification = isCallNotification,
+            alreadyAnnounced = alreadyAnnounced,
+            hash = hash,
+            reason = Logic.ignoreReason(input),
+        )
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val notification = sbn?.notification ?: return
+        if (notification.extras == null) return
+        val packageName = sbn.packageName ?: return
+        if (packageName == this.packageName) return
+
+        // Only ticked apps are read or recorded. Unticked apps'
+        // notification content is never stored in the history.
+        // 岛不挑应用：岛开着时未勾选也要算共享判定给岛，
+        // 但绝不进朗读历史。岛关着且未勾选零成本跳过。
+        val appSelected = packageName in Prefs.selectedApps(this)
+        val islandOn = runCatching { IslandController.canShow(this) }
+            .getOrDefault(false)
+        if (!islandOn) {
+            // 岛开着但权限被撤销时借这条通知触发清理；岛关着零成本返回。
+            runCatching { IslandController.checkPermissionAtEntry(this) }
+        }
+        if (!appSelected && !islandOn) return
+
+        val decision = try {
+            evaluateNotification(
+                sbn, notification, packageName, appSelected,
+            )
+        } catch (e: Exception) {
+            // 未勾选时判定只为岛算，异常只丢岛不拖朗读；
+            // 已勾选是朗读原路径，异常照原样抛。
+            if (appSelected) throw e
+            return
+        }
+        val title = decision.title
+        val body = decision.body
+        val appLabel = decision.appLabel
+        val isCallNotification = decision.isCallNotification
+        val hash = decision.hash
+        val now = System.currentTimeMillis()
+
+        // Dust 岛转发（各走各的）：内容与 willSpeak 用上面同一份
+        // 提取与判定。try/catch 隔离，岛异常绝不影响朗读。
+        runCatching {
+            if (islandOn) {
+                IslandController.onNotification(
+                    this, sbn,
+                    title = title,
+                    body = body,
+                    appLabel = appLabel,
+                    willSpeak = decision.reason == null &&
+                        !decision.alreadyAnnounced,
+                )
+                forwardMediaSessions()
+            }
+        }
+
+        if (!appSelected) return
+
+        // 有新通知时清理：最近通知只保留 24 小时，超时的从存储
+        // 里真正删掉。只在勾选应用的通知后做，且十分钟最多一次，
+        // 不让每条通知都去扫一遍存储。
+        val pruneNow = System.currentTimeMillis()
+        if (pruneNow - lastPruneAt >= PRUNE_INTERVAL_MS) {
+            lastPruneAt = pruneNow
+            Prefs.pruneOldRecords(this)
+        }
+
+        if (decision.alreadyAnnounced) return
+
+        val reason = decision.reason
         if (reason != null) {
             Prefs.addHistory(
                 this,
@@ -356,7 +399,9 @@ class SpeakService : NotificationListenerService() {
         SpeakEngine.speak(
             this, speech,
             dedupeHash = hash,
-            isCallAnnouncement = isCallNotification
+            isCallAnnouncement = isCallNotification,
+            // 岛点按按通知 key 停朗读，显示与朗读对得上才停。
+            notificationKey = sbn.key,
         ) { outcome ->
             when (outcome) {
                 SpeakEngine.Outcome.DONE -> {
@@ -464,27 +509,67 @@ class SpeakService : NotificationListenerService() {
         return title to body
     }
 
+    /** 当前活跃媒体会话；查不到/没权限返回 null 表示未知，不清常驻。 */
+    private fun activeMediaSessions(): List<MediaController>? = try {
+        val manager = getSystemService(MediaSessionManager::class.java)
+        manager?.getActiveSessions(
+            ComponentName(this, SpeakService::class.java)
+        )
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * 主动监听活跃会话变化：正听歌开岛、播放器起停都不等下一条
+     * 通知，岛立刻对账出现/消失。断开/销毁时反注册。
+     */
+    private fun registerActiveSessionsListener() {
+        if (activeSessionsListener != null) return
+        val manager = getSystemService(MediaSessionManager::class.java)
+            ?: return
+        val listener =
+            MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+                runCatching {
+                    if (IslandController.canShow(this)) {
+                        IslandController.onMediaSessions(
+                            this, controllers ?: emptyList(),
+                        )
+                    }
+                }
+            }
+        manager.addOnActiveSessionsChangedListener(
+            listener,
+            ComponentName(this, SpeakService::class.java),
+            handler,
+        )
+        activeSessionsListener = listener
+    }
+
+    private fun unregisterActiveSessionsListener() {
+        val listener = activeSessionsListener ?: return
+        activeSessionsListener = null
+        runCatching {
+            getSystemService(MediaSessionManager::class.java)
+                ?.removeOnActiveSessionsChangedListener(listener)
+        }
+    }
+
     /** 听歌常驻：活跃媒体会话转发给岛，隔离失败。 */
     private fun forwardMediaSessions() {
         if (!IslandController.canShow(this)) return
         runCatching {
-            val manager = getSystemService(
-                android.media.session.MediaSessionManager::class.java
-            ) ?: return
-            val sessions = manager.getActiveSessions(
-                ComponentName(this, SpeakService::class.java)
-            ) ?: emptyList()
-            IslandController.onMediaSessions(this, sessions)
+            activeMediaSessions()?.let {
+                IslandController.onMediaSessions(this, it)
+            }
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        // 岛开着才转发移除（按 key 删岛）和媒体会话；关着零成本。
+        // 移除一律转发给岛按 key 删（岛关着时内部零成本返回；
+        // 权限撤销期间也要清抑制/已见，恢复后不弹旧条目）。
         runCatching {
-            if (IslandController.canShow(this)) {
-                sbn?.key?.let { IslandController.onNotificationRemoved(this, it) }
-                forwardMediaSessions()
-            }
+            sbn?.key?.let { IslandController.onNotificationRemoved(this, it) }
+            forwardMediaSessions()
         }
         // The call is over (answered, rejected or missed); a later
         // call reusing this key may announce again.
