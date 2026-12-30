@@ -132,6 +132,25 @@ class UpdateClientFetchLatestTest {
             "https://x/app-armeabi-v7a.apk",
             AppLinks.pickApkAsset(armUrls, "app", listOf("armeabi-v7a")),
         )
+        // 64 位-only 机（架构表只有 arm64-v8a）：32 位包装不上，
+        // 不能压过通用包；只有 32 位包时返回 null。
+        assertEquals(
+            "https://x/app-universal.apk",
+            AppLinks.pickApkAsset(
+                listOf(
+                    "https://x/app-armeabi-v7a.apk",
+                    "https://x/app-universal.apk",
+                ),
+                "app", listOf("arm64-v8a"),
+            ),
+        )
+        assertEquals(
+            null,
+            AppLinks.pickApkAsset(
+                listOf("https://x/app-armeabi-v7a.apk"),
+                "app", listOf("arm64-v8a"),
+            ),
+        )
         // 只有不兼容架构包时返回 null，不硬下装不上的包。
         assertEquals(
             null,
