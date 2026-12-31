@@ -17,6 +17,38 @@ class IslandLogicTest {
         at: Long = 0L,
     ) = IslandLogic.Event(key, "pkg.$key", key, title, body, willSpeak, kind, at)
 
+    @Test
+    fun lateChildReplacesGroupSummary() {
+        fun ev(
+            key: String, summary: Boolean, at: Long,
+            group: String = "g1", pkg: String = "pkg.chat",
+        ) = IslandLogic.Event(
+            key, pkg, "chat", "t", "b", false,
+            IslandLogic.Kind.NOTIFICATION, at,
+            groupKey = group, isGroupSummary = summary,
+        )
+        val s = IslandLogic.State()
+        assertTrue(immediate(s.offer(ev("sum", true, 0), 0)))
+        // 子通知 2.6 秒后到：原地替换汇总，只弹一遍。
+        assertTrue(
+            immediate(s.offer(ev("child", false, 2600), 2600)),
+        )
+        assertEquals("child", s.showing?.key)
+        assertEquals(0, s.queuedCount)
+        // 汇总同内容 repost 不复活。
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(ev("sum", true, 2700), 2700),
+        )
+        // 不同组不替换。
+        val s2 = IslandLogic.State()
+        s2.offer(ev("sum", true, 0), 0)
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s2.offer(ev("other", false, 100, group = "g2"), 100),
+        )
+    }
+
     private fun immediate(result: IslandLogic.OfferResult) =
         result == IslandLogic.OfferResult.IMMEDIATE
 

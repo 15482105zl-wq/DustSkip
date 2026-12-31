@@ -1409,6 +1409,9 @@ object IslandController {
                 willSpeak = willSpeak,
                 kind = if (isCall) IslandLogic.Kind.CALL else IslandLogic.Kind.NOTIFICATION,
                 at = now(),
+                groupKey = sbn.groupKey,
+                isGroupSummary = (n.flags and
+                    android.app.Notification.FLAG_GROUP_SUMMARY) != 0,
             )
             // 意图只捕获不写表：写挪到主线程 post 内，
             // 与移除/对账的删改同线程同步，不跨线程竞态。

@@ -952,13 +952,13 @@ class SpeakService : NotificationListenerService() {
      * 念完了不挂假声波。同 key 新帖/移除会取消这份
      * 待转发（pendingSummaries 同一登记表）。
      */
-    /** 汇总是否还在活跃通知名单；查不到按还在，
-     *  不因查询失败丢掉唯一载体。 */
+    /** 汇总是否还在活跃通知名单；名单查不到按不在，
+     *  不拿旧帖 stale 转发（活着的汇总必在名单里）。 */
     private fun summaryStillActive(
         sbn: StatusBarNotification,
     ): Boolean = runCatching {
-        activeNotifications?.any { it.key == sbn.key } ?: true
-    }.getOrDefault(true)
+        activeNotifications?.any { it.key == sbn.key } == true
+    }.getOrDefault(false)
 
     private fun scheduleDelayedTickedSummaryIsland(
         sbn: StatusBarNotification,
@@ -1023,7 +1023,11 @@ class SpeakService : NotificationListenerService() {
         val packageName = sbn.packageName ?: return
         if (packageName == this.packageName) return
         touchAlive()
-        if (Logic.isCallCategory(notification.category)) {
+        if (Logic.isCallCategory(notification.category) &&
+            com.dustan.skipread.island.IslandPrefs
+                .callDndDecision(this, sbnKey(sbn), sbn.postTime) ==
+                null
+        ) {
             runCatching {
                 com.dustan.skipread.island.IslandPrefs
                     .recordCallDndDecision(
@@ -1148,9 +1152,16 @@ class SpeakService : NotificationListenerService() {
                 val runnable = Runnable {
                     pendingSummaries.remove(key)
                     runCatching {
-                        handleNotificationPosted(
-                            sbn, catchUp = false, summaryDelayed = true
-                        )
+                        val fresh = activeNotifications
+                            ?.firstOrNull { it.key == sbn.key }
+                        if (fresh != null && isConnected &&
+                            instance === this
+                        ) {
+                            handleNotificationPosted(
+                                fresh, catchUp = false,
+                                summaryDelayed = true
+                            )
+                        }
                     }.onFailure {
                         Log.e(TAG, "delayed summary failed", it)
                     }

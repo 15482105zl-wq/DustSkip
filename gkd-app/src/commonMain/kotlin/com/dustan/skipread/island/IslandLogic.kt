@@ -57,6 +57,8 @@ object IslandLogic {
         val willSpeak: Boolean,
         val kind: Kind = Kind.NOTIFICATION,
         val at: Long = 0L,
+        val groupKey: String? = null,
+        val isGroupSummary: Boolean = false,
     )
 
     /** offer 结果：立即显示 / 排队等候 / 内容没变或被抑制 / 被丢弃（已见去重、队列满）。 */
@@ -1161,15 +1163,57 @@ object IslandLogic {
                     return OfferResult.DROPPED
                 }
             }
-            if (cur == null) {
+            // 子通知迟到：同组汇总已在岛上（当前或排队）时
+            // 原地替换汇总，只弹一遍真内容，不汇总子各弹。
+            if (!event.isGroupSummary && event.groupKey != null) {
+                val curSummary = cur?.takeIf {
+                    it.isGroupSummary && it.key != event.key &&
+                        it.packageName == event.packageName &&
+                        it.groupKey == event.groupKey
+                }
+                if (curSummary != null &&
+                    event.kind == Kind.NOTIFICATION
+                ) {
+                    markDismissed(curSummary, now)
+                    setCurrent(event, now, currentSeq)
+                    return OfferResult.IMMEDIATE
+                }
+                val qIdx = queue.indexOfFirst {
+                    it.event.isGroupSummary &&
+                        it.event.key != event.key &&
+                        it.event.packageName == event.packageName &&
+                        it.event.groupKey == event.groupKey
+                }
+                if (qIdx >= 0 &&
+                    event.kind == Kind.NOTIFICATION
+                ) {
+                    val old = queue[qIdx]
+                    markDismissed(old.event, now)
+                    queue[qIdx] =
+                        Queued(event, old.enqueuedAt, old.seq)
+                    return OfferResult.QUEUED
+                }
+                if (event.kind == Kind.CALL) {
+                    // 来电摘掉同组汇总后走正常抢占，
+                    // 汇总不在通话后补弹。
+                    if (curSummary != null) {
+                        markDismissed(curSummary, now)
+                        current = null
+                    }
+                    if (qIdx >= 0) {
+                        markDismissed(queue.removeAt(qIdx).event, now)
+                    }
+                }
+            }
+            if (current == null) {
                 setCurrent(event, now, nextSeq++)
                 return OfferResult.IMMEDIATE
             }
-            if (priority(event.kind) > priority(cur.kind)) {
+            if (priority(event.kind) > priority(current!!.kind)) {
                 // 来电抢占普通通知：被抢的按优先级回队且保住，
                 // 满队时淘汰最旧排队条（非回队条）。
                 val protectedSeq = currentSeq
-                insertQueued(cur, now, protectedSeq)
+                insertQueued(current!!, now, protectedSeq)
                 setCurrent(event, now, nextSeq++)
                 enforceCap(now, protectedSeq)
                 return OfferResult.IMMEDIATE
