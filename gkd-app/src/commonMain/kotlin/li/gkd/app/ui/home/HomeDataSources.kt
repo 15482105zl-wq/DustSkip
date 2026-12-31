@@ -22,7 +22,7 @@ object HomeDataSources {
         flow { while (true) { emit(LocalDate.now(ZoneId.systemDefault())); delay(60_000) } }
             .distinctUntilChanged()
             .flatMapLatest { today ->
-                flow {
+                flow<Loadable<Int>> {
                     RuntimeRecordStore.ensureDailyCountsSeeded()
                     Db.actionDailyCountDao.observeSince(today.toString())
                         .map { rows ->
@@ -42,7 +42,7 @@ object HomeDataSources {
             .distinctUntilChanged()
             .flatMapLatest { today ->
                 val startDay = today.minusDays(6)
-                flow {
+                flow<Loadable<List<Int>>> {
                     RuntimeRecordStore.ensureDailyCountsSeeded()
                     Db.actionDailyCountDao.observeSince(startDay.toString())
                         .map { rows ->
