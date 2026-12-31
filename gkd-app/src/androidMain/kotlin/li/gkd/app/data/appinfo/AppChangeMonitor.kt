@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.os.UserHandle
 import androidx.core.content.ContextCompat
+import com.dustan.skipread.quiet.quietAddListenerIfAbsent
 import li.gkd.app.app
 
 /**
@@ -31,7 +32,10 @@ object AppChangeMonitor {
 
     @Synchronized
     fun register(onChanged: (String, String) -> Unit) {
-        listeners += onChanged
+        // A retry after a failed registration passes the same
+        // callback again; adding it twice would deliver every
+        // event to it twice. Distinct callbacks still both add.
+        quietAddListenerIfAbsent(listeners, onChanged)
         var failure: Exception? = null
         if (!receiverRegistered) {
             try {

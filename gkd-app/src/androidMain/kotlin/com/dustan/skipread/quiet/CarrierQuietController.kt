@@ -744,19 +744,24 @@ object CarrierQuietController {
     private enum class Operation {
         Silence, Restore, Check, ChainOff,
         CustomSilence, CustomRestore, CustomDelete, AutoSilence,
+        Rerun,
     }
 
     suspend fun turnOn(): CarrierQuietActionResult =
         runOperation(Operation.Silence)
 
     /**
-     * Manual 重新执行 while the switch is already on: silence again
-     * directly, no off/on toggle. The engine records original
-     * permissions with putIfAbsent, so this never overwrites the
-     * record taken before the first silence.
+     * Manual 重新执行: silence again directly, no off/on toggle,
+     * and never write the master switch — a re-run for a
+     * user-added component alone must not turn the preset switch
+     * on. Preset components join only while the master switch
+     * already displays on; switched-on user-added components
+     * always join. The engine records original permissions with
+     * putIfAbsent, so this never overwrites the record taken
+     * before the first silence.
      */
     suspend fun rerun(): CarrierQuietActionResult =
-        runOperation(Operation.Silence)
+        runOperation(Operation.Rerun)
 
     suspend fun turnOff(): CarrierQuietActionResult =
         runOperation(Operation.Restore)
@@ -1094,10 +1099,25 @@ object CarrierQuietController {
                     }
                     operation == Operation.CustomSilence &&
                         customApp == null -> {
-                        // Not installed: record the intent only;
-                        // it silences when installed again (the
+                        // No readable installed app. Only a proven
+                        // absence may record the intent (it
+                        // silences when installed again; the
                         // refresh detects the reinstall and
-                        // re-runs). Nothing claims 已静默.
+                        // re-runs). Any other read failure proves
+                        // nothing: fail without recording intent,
+                        // so the switch never claims on while
+                        // nothing was silenced. Nothing claims
+                        // 已静默 either way.
+                        if (!quietCustomSilenceRecordsIntent(
+                                packagePresence(customPackage),
+                            )
+                        ) {
+                            refreshInstalledLocked(keepReport = true)
+                            return@withLock CarrierQuietActionResult(
+                                false,
+                                CarrierQuietActionError.CommandFailed,
+                            )
+                        }
                         updateCustomEntry(customPackage) {
                             it.copy(
                                 enabled = true,
@@ -1180,6 +1200,25 @@ object CarrierQuietController {
                                 // never re-silence it automatically.
                                 !isKeyRole(app.packageName)
                         }
+                Operation.Rerun ->
+                    // Manual re-run: preset components only while
+                    // the master switch already displays on (a
+                    // custom-only re-run never turns it on, and
+                    // an unfinished preset restore is never
+                    // re-silenced), plus every switched-on
+                    // installed user-added component. A custom
+                    // component that became a key role or a
+                    // system identity since adding is excluded,
+                    // never silenced.
+                    (if (shouldAutoSilence()) presetInstalled
+                    else emptyList()) +
+                        customInstalled.filter { app ->
+                            entries.firstOrNull {
+                                it.packageName == app.packageName
+                            }?.shouldAutoSilence == true &&
+                                !app.systemIdentity &&
+                                !isKeyRole(app.packageName)
+                        }
             }
             val anyExecutable =
                 presetInstalled.any {
@@ -1203,7 +1242,8 @@ object CarrierQuietController {
             // the chain3 master-switch state must stay readable
             // (and closable) after every component is deleted.
             if (installed.isEmpty() &&
-                operation == Operation.Silence
+                (operation == Operation.Silence ||
+                    operation == Operation.Rerun)
             ) {
                 refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(
@@ -1223,7 +1263,15 @@ object CarrierQuietController {
                 // particular a first turn-off does not mark the
                 // restore unfinished and the switch stays on; an
                 // already unfinished restore simply stays so.
-                if (operation == Operation.Silence) setAttention(true)
+                // Attention is the preset flag: a custom-only
+                // re-run (master switch off) never sets it.
+                if (operation == Operation.Silence ||
+                    (operation == Operation.Rerun &&
+                        shouldAutoSilence() &&
+                        presetInstalled.isNotEmpty())
+                ) {
+                    setAttention(true)
+                }
                 refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.ShizukuNotReady,
@@ -1269,8 +1317,12 @@ object CarrierQuietController {
                             it.copy(restoreIncomplete = true)
                         }
                     }
+                // Rerun writes no switch at all: the master
+                // switch stays exactly as it was (on, off, or
+                // mid-restore), and custom switches are already
+                // on for everything it runs.
                 Operation.Check, Operation.ChainOff,
-                Operation.AutoSilence -> Unit
+                Operation.AutoSilence, Operation.Rerun -> Unit
             }
             refreshInstalledLocked(keepReport = true)
 
@@ -1322,7 +1374,7 @@ object CarrierQuietController {
                     )
                     when (operation) {
                         Operation.Silence, Operation.CustomSilence,
-                        Operation.AutoSilence ->
+                        Operation.AutoSilence, Operation.Rerun ->
                             engine.silence(installed)
                         Operation.Restore, Operation.CustomRestore,
                         Operation.CustomDelete ->
@@ -1335,7 +1387,10 @@ object CarrierQuietController {
                 if (operation == Operation.Silence ||
                     operation == Operation.Restore ||
                     (operation == Operation.AutoSilence &&
-                        shouldAutoSilence())
+                        shouldAutoSilence()) ||
+                    (operation == Operation.Rerun &&
+                        shouldAutoSilence() &&
+                        presetInstalled.isNotEmpty())
                 ) {
                     setAttention(true)
                 }
@@ -1392,7 +1447,7 @@ object CarrierQuietController {
             val success = report.failedSteps == 0 &&
                 when (operation) {
                     Operation.Silence, Operation.CustomSilence,
-                    Operation.AutoSilence ->
+                    Operation.AutoSilence, Operation.Rerun ->
                         report.chainEnabled == true &&
                             executableStates.isNotEmpty() &&
                             executableStates.all {
@@ -1531,9 +1586,16 @@ object CarrierQuietController {
         val freshCustom = customUis()
         // Packages this report read back are fresh again; a
         // package installed/updated but not covered keeps no
-        // old state (it belongs to the old install).
+        // old state (it belongs to the old install). Only the
+        // snapshot taken here is consumed: an install callback
+        // landing during this report adds its package after the
+        // snapshot and stays pending for the next refresh.
+        val consumedUnknown = installUnknownPackages.toSet()
+            .intersect(statesByPackage.keys)
         installChangedPackages.removeAll(statesByPackage.keys)
-        installUnknownPackages.removeAll(statesByPackage.keys)
+        quietRemoveConsumedPackages(
+            installUnknownPackages, consumedUnknown,
+        )
         val stalePackages = installChangedPackages.toSet() +
             installUnknownPackages.toSet()
         // Rows not covered by this report keep their last real
@@ -1602,9 +1664,12 @@ object CarrierQuietController {
         }
         val counts = quietCounts(presetStates)
         val silenced = counts.silenced
+        // A re-run with the master switch off ran user-added
+        // components only, so it keeps the preset summary too.
         val customOnly = operation == Operation.CustomSilence ||
             operation == Operation.CustomRestore ||
-            operation == Operation.CustomDelete
+            operation == Operation.CustomDelete ||
+            (operation == Operation.Rerun && !shouldAutoSilence())
         val summary = if (customOnly) {
             previous.summary
         } else {
@@ -1637,6 +1702,22 @@ object CarrierQuietController {
                     presetStates.isNotEmpty() &&
                         (report.chainEnabled != true ||
                             silenced != executableCount)
+                } else {
+                    prefs.getBoolean(KEY_ATTENTION, false)
+                }
+            // Attention is the preset flag. A re-run that
+            // included preset components (master switch on)
+            // judges it like Silence, on preset states only; a
+            // custom-only re-run never moves it either way — a
+            // custom failure shows on its row and through
+            // customAttention, and the result already failed.
+            Operation.Rerun ->
+                if (shouldAutoSilence() &&
+                    presetStates.isNotEmpty()
+                ) {
+                    report.failedSteps > 0 ||
+                        report.chainEnabled != true ||
+                        silenced != executableCount
                 } else {
                     prefs.getBoolean(KEY_ATTENTION, false)
                 }
@@ -1718,9 +1799,17 @@ object CarrierQuietController {
             // the previous Silenced belongs to the old install.
             // They read Unknown until the re-silence (or a check)
             // reads the new install back.
+            val unknownSnapshot = installUnknownPackages.toSet()
             val stalePackages = installChangedPackages.toSet() +
-                installUnknownPackages.toSet()
-            installUnknownPackages.clear()
+                unknownSnapshot
+            // Consume only the snapshot just taken, never
+            // clear(): an install callback landing after the
+            // snapshot (concurrent set, callback thread) must
+            // stay pending so the next refresh drops that
+            // package's old read-back instead of carrying it.
+            quietRemoveConsumedPackages(
+                installUnknownPackages, unknownSnapshot,
+            )
             val merged = if (keepReport) {
                 val oldByPackage =
                     previous.targets.associateBy { it.packageName }
@@ -1883,6 +1972,26 @@ object CarrierQuietController {
         } catch (error: Exception) {
             null
         }
+
+    /**
+     * Tri-state existence read with no side effects: proven
+     * installed, proven absent (NameNotFound only), or unreadable
+     * (any other failure, which proves nothing either way).
+     * [packageInfo] collapses the last two into null; callers
+     * that would act on absence — recording a switch-on intent —
+     * must tell them apart through here.
+     */
+    private fun packagePresence(
+        packageName: String,
+    ): QuietPackagePresence = try {
+        @Suppress("DEPRECATION")
+        app.packageManager.getPackageInfo(packageName, 0)
+        QuietPackagePresence.Installed
+    } catch (absent: PackageManager.NameNotFoundException) {
+        QuietPackagePresence.NotInstalled
+    } catch (error: Exception) {
+        QuietPackagePresence.Unreadable
+    }
 
     /** Only installed components are listed; uninstalled ones never
      *  render as rows. System-identity rows are marked up front. */

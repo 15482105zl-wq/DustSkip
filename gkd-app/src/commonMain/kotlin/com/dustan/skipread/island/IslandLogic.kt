@@ -124,8 +124,13 @@ object IslandLogic {
 
     /**
      * 只弹新提醒：常驻通知（音乐播放条、下载进度、保活）、
-     * 分组汇总、进度类、自己的通知、无内容，都不弹。
+     * 进度类、自己的通知、无内容，都不弹。
      * 音乐常驻走 MediaSession，不走通知。
+     * 分组汇总有子通知时不弹（子通知自己弹，汇总只会重复）；
+     * 无子通知时汇总就是唯一载体，照常弹，其他过滤照常。
+     * 静音渠道不弹（镜像朗读），来电豁免：静音渠道的来电照常弹。
+     * 勿扰以调用方算好的 dndBlocked 为准（放行/绕过/全拦
+     * 已在判定里含全），被拦不弹、放行的来电照常弹。
      * 来电豁免 ongoing：很多拨号器响铃即 ongoing，不豁免就来电不弹；
      * 同 key 去重在 State 里防通话计时更新重弹。
      */
@@ -136,10 +141,15 @@ object IslandLogic {
         category: String?,
         isOwnPackage: Boolean,
         hasContent: Boolean,
+        groupHasChildren: Boolean = false,
+        silentChannel: Boolean = false,
+        dndBlocked: Boolean = false,
     ): Boolean {
         if (isOwnPackage) return false
-        if (isGroupSummary) return false
+        if (isGroupSummary && groupHasChildren) return false
         if (!hasContent) return false
+        if (dndBlocked) return false
+        if (silentChannel && category != "call") return false
         if (isOngoing && category != "call") return false
         if (hasProgress) return false
         if (category == "transport" || category == "progress" ||

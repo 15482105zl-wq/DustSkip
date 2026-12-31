@@ -596,6 +596,202 @@ class QuietTest {
     }
 
     @Test
+    fun rerunButtonVisibilityCountsCustomOnly() {
+        fun custom(
+            state: CarrierQuietTargetState,
+            enabled: Boolean = true,
+            installed: Boolean = true,
+            restoreIncomplete: Boolean = false,
+        ) = CarrierQuietCustomUi(
+            packageName = "com.example.data",
+            label = "示例",
+            installed = installed,
+            enabled = enabled,
+            restoreIncomplete = restoreIncomplete,
+            state = state,
+        )
+        fun snapshot(
+            enabled: Boolean = false,
+            supported: Boolean = true,
+            targets: List<CarrierQuietTargetUi> = emptyList(),
+            custom: List<CarrierQuietCustomUi> = emptyList(),
+        ) = CarrierQuietUiSnapshot(
+            supported = supported,
+            enabled = enabled,
+            targets = targets,
+            custom = custom,
+        )
+        // Only a user-added component, master switch off, not
+        // silenced yet: 重新执行 must still be offered.
+        for (state in listOf(
+            CarrierQuietTargetState.NotSilenced,
+            CarrierQuietTargetState.Partial,
+            CarrierQuietTargetState.Unknown,
+        )) {
+            assertTrue(
+                snapshot(custom = listOf(custom(state))).showRerun,
+            )
+        }
+        // Already silenced, system-skipped, uninstalled,
+        // switched off, mid-restore, or unsupported: no button.
+        assertFalse(
+            snapshot(
+                custom = listOf(
+                    custom(CarrierQuietTargetState.Silenced),
+                ),
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                custom = listOf(
+                    custom(CarrierQuietTargetState.SystemSkipped),
+                ),
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                custom = listOf(
+                    custom(
+                        CarrierQuietTargetState.NotInstalled,
+                        installed = false,
+                    ),
+                ),
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                custom = listOf(
+                    custom(
+                        CarrierQuietTargetState.NotSilenced,
+                        enabled = false,
+                    ),
+                ),
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                custom = listOf(
+                    custom(
+                        CarrierQuietTargetState.NotSilenced,
+                        restoreIncomplete = true,
+                    ),
+                ),
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                supported = false,
+                custom = listOf(
+                    custom(CarrierQuietTargetState.NotSilenced),
+                ),
+            ).showRerun,
+        )
+        // Preset silenced but custom pending, master switch on:
+        // still offered. Preset pending with the master switch
+        // off and the custom component silenced: not offered —
+        // preset components only count while the switch is on.
+        val presetSilenced = CarrierQuietTargetUi(
+            packageName = "pkg0",
+            note = "组件0",
+            installed = true,
+            state = CarrierQuietTargetState.Silenced,
+        )
+        assertTrue(
+            snapshot(
+                enabled = true,
+                targets = listOf(presetSilenced),
+                custom = listOf(
+                    custom(CarrierQuietTargetState.NotSilenced),
+                ),
+            ).showRerun,
+        )
+        assertFalse(
+            snapshot(
+                targets = listOf(
+                    presetSilenced.copy(
+                        state = CarrierQuietTargetState.NotSilenced,
+                    ),
+                ),
+                custom = listOf(
+                    custom(CarrierQuietTargetState.Silenced),
+                ),
+            ).showRerun,
+        )
+        // Pure derivation agrees: custom pending alone is enough,
+        // and never overrides unsupported.
+        assertTrue(
+            quietRerunVisible(
+                true, false, 0, 0, 0, customPendingCount = 1,
+            ),
+        )
+        assertFalse(
+            quietRerunVisible(
+                false, false, 0, 0, 0, customPendingCount = 1,
+            ),
+        )
+        assertFalse(
+            quietRerunVisible(
+                true, false, 0, 0, 0, customPendingCount = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun installUnknownConsumeKeepsConcurrentCallback() {
+        // Refresh takes its snapshot, then an install callback
+        // for another package lands before the consume: only the
+        // snapshot is removed, the new callback stays pending
+        // for the next refresh instead of being cleared away.
+        val pending = mutableSetOf("pkg.a", "pkg.b")
+        val snapshot = pending.toSet()
+        pending += "pkg.c"
+        quietRemoveConsumedPackages(pending, snapshot)
+        assertEquals(setOf("pkg.c"), pending)
+        // Consuming a subset leaves the rest untouched.
+        val partial = mutableSetOf("pkg.a", "pkg.b")
+        quietRemoveConsumedPackages(partial, setOf("pkg.a"))
+        assertEquals(setOf("pkg.b"), partial)
+    }
+
+    @Test
+    fun listenerRegistrationDeduplicatesByReference() {
+        // Retrying registration with the same callback instance
+        // adds it once; a distinct callback still adds.
+        var calls = 0
+        val callback: (String, String) -> Unit = { _, _ -> calls++ }
+        val other: (String, String) -> Unit = { _, _ -> calls += 10 }
+        val listeners = mutableListOf<(String, String) -> Unit>()
+        assertTrue(quietAddListenerIfAbsent(listeners, callback))
+        assertFalse(quietAddListenerIfAbsent(listeners, callback))
+        assertTrue(quietAddListenerIfAbsent(listeners, other))
+        assertEquals(2, listeners.size)
+        listeners.forEach { it("pkg", "source") }
+        assertEquals(11, calls)
+    }
+
+    @Test
+    fun customSilenceIntentOnlyWhenProvenNotInstalled() {
+        // Proven absent: record the switch-on intent.
+        assertTrue(
+            quietCustomSilenceRecordsIntent(
+                QuietPackagePresence.NotInstalled,
+            ),
+        )
+        // Unreadable proves nothing: fail, never record intent.
+        // Installed but not silenced here also fails to retry.
+        assertFalse(
+            quietCustomSilenceRecordsIntent(
+                QuietPackagePresence.Unreadable,
+            ),
+        )
+        assertFalse(
+            quietCustomSilenceRecordsIntent(
+                QuietPackagePresence.Installed,
+            ),
+        )
+    }
+
+    @Test
     fun rerunGateMergesDuplicateTriggers() {
         val gate = QuietRerunGate()
         assertFalse(gate.isRunning)

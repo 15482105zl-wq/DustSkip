@@ -26,6 +26,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 正式版防误发：tag 名或 gkdVersionName 任一含 -test 直接中止，
+      # 不进构建、不发 Release。tag 触发为 v*，GITHUB_REF_NAME 即 tag 名。
+      - name: reject test version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION_NAME=$(sed -n 's/.*extra\["gkdVersionName"\][[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' build.gradle.kts | head -n 1)
+          echo "tag: $TAG"
+          echo "gkdVersionName: $VERSION_NAME"
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::未能从 build.gradle.kts 读到 gkdVersionName，正式版发布中止"
+            exit 1
+          fi
+          case "$TAG" in
+            *-test*)
+              echo "::error::tag 名含 -test，不是正式版，发布中止: $TAG"
+              exit 1
+              ;;
+          esac
+          case "$VERSION_NAME" in
+            *-test*)
+              echo "::error::gkdVersionName 含 -test，不是正式版，发布中止: $VERSION_NAME"
+              exit 1
+              ;;
+          esac
+
       - uses: actions/setup-java@v6
         with:
           distribution: 'temurin'

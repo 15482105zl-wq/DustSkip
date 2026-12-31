@@ -189,8 +189,6 @@ data class CarrierQuietUiSnapshot(
                 it.enabled && !it.restoreIncomplete && it.installed
             })
 
-    /** Switch on but an executable component is not silenced yet:
-     *  offer 重新执行 directly. Skipped-only devices get no button. */
     /** Restore unfinished: offer 再次关闭恢复 directly, since the
      *  switch already displays off and cannot be toggled off. */
     val showRestoreRetry: Boolean
@@ -243,6 +241,13 @@ data class CarrierQuietUiSnapshot(
             !anyCustomActive &&
             chainEnabled == true
 
+    /** Something the user wants silenced is not silenced yet:
+     *  offer 重新执行 directly. Preset components count while
+     *  the master switch is on; a switched-on installed
+     *  user-added component counts on its own, even with the
+     *  master switch off or no preset component installed.
+     *  System-skipped and uninstalled rows never count, so
+     *  skipped-only devices get no button. */
     val showRerun: Boolean
         get() = quietRerunVisible(
             supported = supported,
@@ -255,6 +260,14 @@ data class CarrierQuietUiSnapshot(
             systemSkippedCount = targets.count {
                 it.installed &&
                     it.state == CarrierQuietTargetState.SystemSkipped
+            },
+            customPendingCount = custom.count {
+                it.enabled && !it.restoreIncomplete && it.installed &&
+                    it.state != CarrierQuietTargetState.Silenced &&
+                    it.state !=
+                    CarrierQuietTargetState.SystemSkipped &&
+                    it.state !=
+                    CarrierQuietTargetState.NotInstalled
             },
         )
 }
@@ -297,8 +310,11 @@ expect suspend fun carrierQuietRefreshInstalledAwait()
 expect suspend fun carrierQuietTurnOn(): CarrierQuietActionResult
 
 /**
- * Silences again while the switch is already on (重新执行), without
- * toggling off first and without overwriting the original
+ * Silences again (重新执行) whatever is switched on but not
+ * silenced yet — preset components while the master switch is
+ * on, plus switched-on user-added components either way —
+ * without toggling anything off first, without touching the
+ * master switch, and without overwriting the original
  * permission record.
  */
 expect suspend fun carrierQuietRerun(): CarrierQuietActionResult

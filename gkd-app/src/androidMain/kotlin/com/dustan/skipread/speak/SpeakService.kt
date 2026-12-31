@@ -414,6 +414,11 @@ class SpeakService : NotificationListenerService() {
         /** False for a MessagingStyle post with no new message:
          *  title stays for island/history, nothing is spoken. */
         val hasFresh: Boolean,
+        /** Island filters, same facts the speak decision used:
+         *  group summary with children pops via the children,
+         *  DND-blocked does not pop (bypass/match already in). */
+        val groupHasChildren: Boolean,
+        val dndBlocked: Boolean,
     )
 
     /** Channel facts from the listener ranking, when available:
@@ -562,6 +567,7 @@ class SpeakService : NotificationListenerService() {
         )
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val groupHasChildren = groupHasChildren(sbn, notification)
 
         val input = Logic.Input(
             masterEnabled = Prefs.masterEnabled(this),
@@ -592,7 +598,7 @@ class SpeakService : NotificationListenerService() {
                 (title.isNotBlank() || body.isNotBlank() ||
                     Prefs.readMode(this) == 1),
             isProgressLike = isProgressLike,
-            groupHasChildren = groupHasChildren(sbn, notification),
+            groupHasChildren = groupHasChildren,
             mediaVolumeZero = mediaVolumeZero,
             doNotDisturb = doNotDisturb,
             dndNoSpeak = Prefs.dndNoSpeak(this),
@@ -621,6 +627,8 @@ class SpeakService : NotificationListenerService() {
             ringing = ringing,
             pendingMessagingSeen = extracted.pendingMessagingSeen,
             hasFresh = extracted.hasFresh,
+            groupHasChildren = groupHasChildren,
+            dndBlocked = doNotDisturb,
         )
     }
 
@@ -791,6 +799,51 @@ class SpeakService : NotificationListenerService() {
         }
     }
 
+    /**
+     * Unticked island forward: extraction plus the same island
+     * filter facts the ticked decision carries (group children,
+     * silent channel, DND), read fresh at forward time so a
+     * delayed summary recheck judges the current state. A group
+     * summary with children is not forwarded at all; the
+     * children pop themselves.
+     */
+    private fun forwardUntickedToIsland(
+        sbn: StatusBarNotification,
+        notification: Notification,
+        packageName: String
+    ) {
+        val groupHasChildren = groupHasChildren(sbn, notification)
+        val isGroupSummary =
+            (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        if (isGroupSummary && groupHasChildren) return
+        val (channelImportance, canBypassDnd, matchesFilter) =
+            channelFacts(sbn)
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE)
+                as NotificationManager
+        val interruptionFilter = try {
+            notificationManager.currentInterruptionFilter
+        } catch (e: Exception) {
+            Log.w(TAG, "interruption filter lookup failed", e)
+            Logic.FILTER_ALL
+        }
+        val extracted = extractText(notification, sbnKey(sbn))
+        IslandController.onNotification(
+            this, sbn,
+            title = extracted.title,
+            body = extracted.body,
+            appLabel = appLabel(packageName),
+            willSpeak = false,
+            groupHasChildren = groupHasChildren,
+            silentChannel = Logic.isSilentChannel(channelImportance),
+            dndBlocked = Logic.dndBlocks(
+                interruptionFilter, canBypassDnd,
+                channelImportance, notification.category,
+                matchesInterruptionFilter = matchesFilter
+            ),
+        )
+    }
+
     private fun handleNotificationPosted(
         sbn: StatusBarNotification,
         catchUp: Boolean,
@@ -814,21 +867,56 @@ class SpeakService : NotificationListenerService() {
             // things only: a throttled package-mismatch diagnostic
             // (same label as a ticked app / default SMS package),
             // and, when the island is on, title/body extraction
-            // for display. The full speak decision is not run for
-            // unticked apps (willSpeak is always false for them),
-            // so the main thread does no heavy judging here.
+            // plus the island filter facts for display. The full
+            // speak decision is not run for unticked apps
+            // (willSpeak is always false for them), so the main
+            // thread does no heavy judging here.
             runCatching { maybeRecordPackageDiagnostic(packageName, selected) }
                 .onFailure { Log.w(TAG, "package diagnostic failed", it) }
             if (islandOn && isConnected && instance === this) {
                 runCatching {
-                    val extracted = extractText(notification, sbnKey(sbn))
-                    IslandController.onNotification(
-                        this, sbn,
-                        title = extracted.title,
-                        body = extracted.body,
-                        appLabel = appLabel(packageName),
-                        willSpeak = false,
-                    )
+                    // Group summary with no children yet: wait
+                    // briefly like the ticked path, children may
+                    // still be on their way. At recheck, children
+                    // present means they pop themselves and the
+                    // summary is not forwarded; still none means
+                    // the summary is the only carrier and pops.
+                    val isGroupSummary = (notification.flags and
+                        Notification.FLAG_GROUP_SUMMARY) != 0
+                    if (isGroupSummary && !catchUp &&
+                        !groupHasChildren(sbn, notification)
+                    ) {
+                        val key = sbnKey(sbn)
+                        pendingSummaries.remove(key)?.let {
+                            handler.removeCallbacks(it)
+                        }
+                        val runnable = Runnable {
+                            pendingSummaries.remove(key)
+                            runCatching {
+                                if (isConnected && instance === this &&
+                                    IslandController.canShow(this)
+                                ) {
+                                    forwardUntickedToIsland(
+                                        sbn, notification, packageName
+                                    )
+                                    forwardMediaSessions()
+                                }
+                            }.onFailure {
+                                Log.w(
+                                    TAG,
+                                    "delayed unticked summary " +
+                                        "island forward failed",
+                                    it
+                                )
+                            }
+                        }
+                        pendingSummaries[key] = runnable
+                        handler.postDelayed(runnable, SUMMARY_DELAY_MS)
+                    } else {
+                        forwardUntickedToIsland(
+                            sbn, notification, packageName
+                        )
+                    }
                     forwardMediaSessions()
                 }.onFailure { Log.w(TAG, "island forward failed", it) }
             }
@@ -903,6 +991,11 @@ class SpeakService : NotificationListenerService() {
                         appLabel = appLabel,
                         willSpeak = decision.reason == null &&
                             !decision.alreadyAnnounced,
+                        groupHasChildren = decision.groupHasChildren,
+                        silentChannel = Logic.isSilentChannel(
+                            decision.channelImportance
+                        ),
+                        dndBlocked = decision.dndBlocked,
                     )
                     forwardMediaSessions()
                 }

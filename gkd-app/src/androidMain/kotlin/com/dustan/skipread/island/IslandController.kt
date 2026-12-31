@@ -1359,6 +1359,9 @@ object IslandController {
         body: String,
         appLabel: String,
         willSpeak: Boolean,
+        groupHasChildren: Boolean = false,
+        silentChannel: Boolean = false,
+        dndBlocked: Boolean = false,
     ) {
         try {
             val n = sbn.notification ?: return
@@ -1372,6 +1375,9 @@ object IslandController {
                 category = n.category,
                 isOwnPackage = sbn.packageName == context.packageName,
                 hasContent = title.isNotBlank() || body.isNotBlank(),
+                groupHasChildren = groupHasChildren,
+                silentChannel = silentChannel,
+                dndBlocked = dndBlocked,
             )
             if (!show) return
             val event = IslandLogic.Event(
@@ -1538,6 +1544,7 @@ object IslandController {
                     scheduleCallReconcile(context)
                     ensureCurrentTimer(context)
                 } catch (e: Exception) {
+                    logSwallowed("onNotificationRemoved#empty1", e)
                     hide()
                 }
             }
@@ -1619,6 +1626,7 @@ object IslandController {
                     reconcileCallEntries(context)
                     processMediaSessions(context, controllers)
                 } catch (e: Exception) {
+                    logSwallowed("onMediaSessions#empty2", e)
                     hide()
                 }
             }

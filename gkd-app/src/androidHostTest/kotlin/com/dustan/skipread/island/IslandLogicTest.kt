@@ -29,11 +29,21 @@ class IslandLogicTest {
             category: String? = "msg",
             own: Boolean = false,
             content: Boolean = true,
-        ) = IslandLogic.shouldShow(ongoing, summary, progress, category, own, content)
+            groupChildren: Boolean = false,
+            silent: Boolean = false,
+            dndBlocked: Boolean = false,
+        ) = IslandLogic.shouldShow(
+            ongoing, summary, progress, category, own, content,
+            groupHasChildren = groupChildren,
+            silentChannel = silent,
+            dndBlocked = dndBlocked,
+        )
 
         assertTrue(show())
         assertFalse(show(ongoing = true)) // 音乐条/保活常驻
-        assertFalse(show(summary = true))
+        // 汇总有子不弹（子自己弹）；无子汇总照常弹
+        assertFalse(show(summary = true, groupChildren = true))
+        assertTrue(show(summary = true))
         assertFalse(show(progress = true)) // 下载进度
         assertFalse(show(category = "transport"))
         assertFalse(show(own = true))
@@ -42,6 +52,55 @@ class IslandLogicTest {
         // 同 key 去重在 State 里防通话计时更新重弹
         assertTrue(show(category = "call"))
         assertTrue(show(ongoing = true, category = "call"))
+    }
+
+    @Test
+    fun groupSummarySilentChannelAndDndFilters() {
+        fun show(
+            ongoing: Boolean = false,
+            summary: Boolean = false,
+            progress: Boolean = false,
+            category: String? = "msg",
+            content: Boolean = true,
+            groupChildren: Boolean = false,
+            silent: Boolean = false,
+            dndBlocked: Boolean = false,
+        ) = IslandLogic.shouldShow(
+            ongoing, summary, progress, category,
+            isOwnPackage = false, hasContent = content,
+            groupHasChildren = groupChildren,
+            silentChannel = silent,
+            dndBlocked = dndBlocked,
+        )
+
+        // 汇总有子不弹、无子弹；无子时其他过滤照常
+        assertFalse(show(summary = true, groupChildren = true))
+        assertTrue(show(summary = true, groupChildren = false))
+        assertFalse(show(summary = true, ongoing = true))
+        assertFalse(show(summary = true, progress = true))
+        assertFalse(show(summary = true, content = false))
+        assertFalse(show(summary = true, silent = true))
+        assertFalse(show(summary = true, dndBlocked = true))
+        // 非汇总带 groupChildren 标记不误杀
+        assertTrue(show(groupChildren = true))
+
+        // 静音渠道不弹，镜像朗读；来电豁免静音渠道照常弹
+        assertFalse(show(silent = true))
+        assertTrue(show(silent = true, category = "call"))
+        assertTrue(show(silent = true, ongoing = true, category = "call"))
+
+        // 勿扰被拦不弹；dndBlocked 已含绕过/匹配/全拦判定，
+        // 放行（false）的来电照常弹，被拦（true）连来电也不弹
+        assertFalse(show(dndBlocked = true))
+        assertFalse(show(dndBlocked = true, category = "call"))
+        assertTrue(show(dndBlocked = false, category = "call"))
+        assertTrue(
+            show(dndBlocked = false, ongoing = true, category = "call"),
+        )
+        // 静音豁免不救勿扰被拦的来电
+        assertFalse(
+            show(silent = true, dndBlocked = true, category = "call"),
+        )
     }
 
     @Test

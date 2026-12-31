@@ -220,11 +220,16 @@ fun quietCounts(states: List<PackageState>): QuietCounts {
 }
 
 /**
- * Whether the feature page shows the “重新执行” button: the switch is
- * on, at least one known component is installed, and not every
- * installed component is silenced yet. Unknown (not checked yet)
- * counts as not silenced, so the button is there after a reboot
- * instead of forcing the user to toggle the switch off and on.
+ * Whether the feature page shows the “重新执行” button. Preset
+ * components count only while the master switch is on: at least
+ * one known component installed and not every executable one
+ * silenced yet. User-added components count on their own switch
+ * ([customPendingCount]: switched on, installed, executable and
+ * not read back as silenced), so a phone with only a user-added
+ * component — master switch off, or no preset component at all —
+ * still gets the button. Unknown (not checked yet) counts as not
+ * silenced, so the button is there after a reboot instead of
+ * forcing the user to toggle a switch off and on.
  */
 fun quietRerunVisible(
     supported: Boolean,
@@ -232,13 +237,44 @@ fun quietRerunVisible(
     installedCount: Int,
     silencedCount: Int,
     systemSkippedCount: Int = 0,
+    customPendingCount: Int = 0,
 ): Boolean {
     // Only executable (non-system-identity) components can be
     // re-silenced; when every installed component is skipped, the
     // button would do nothing, so it stays hidden.
     val executableCount = installedCount - systemSkippedCount
-    return supported && enabled && executableCount > 0 &&
+    val presetPending = enabled && executableCount > 0 &&
         silencedCount < executableCount
+    return supported && (presetPending || customPendingCount > 0)
+}
+
+/**
+ * Consumes exactly the [consumedSnapshot] of pending packages:
+ * entries a concurrent install callback added after the snapshot
+ * was taken are not in it and stay pending for the next refresh,
+ * instead of being wiped by a clear() that would let the next
+ * refresh carry the old install's read-back state over.
+ */
+fun quietRemoveConsumedPackages(
+    pending: MutableCollection<String>,
+    consumedSnapshot: Set<String>,
+) {
+    pending.removeAll(consumedSnapshot)
+}
+
+/**
+ * Adds [listener] unless the very same instance is already
+ * registered (reference identity): retrying a registration with
+ * the same callback must not deliver every event twice, while
+ * two distinct callbacks both stay. True when it was added.
+ */
+fun <T> quietAddListenerIfAbsent(
+    listeners: MutableList<T>,
+    listener: T,
+): Boolean {
+    if (listeners.any { it === listener }) return false
+    listeners += listener
+    return true
 }
 
 /**

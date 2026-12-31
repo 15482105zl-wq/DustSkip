@@ -159,6 +159,32 @@ fun quietCustomKeyRoleReject(roles: QuietKeyRoles): QuietCustomReject? =
     if (roles.isKeyRole) QuietCustomReject.KeyRole else null
 
 /**
+ * What a package-info read actually proved about a user-added
+ * component. [NotInstalled] is only the package manager saying
+ * the package is absent; any other read failure is [Unreadable]
+ * and proves nothing — the component may well be installed.
+ */
+enum class QuietPackagePresence {
+    Installed,
+    NotInstalled,
+    Unreadable,
+}
+
+/**
+ * Whether turning a user-added component on may record the
+ * switch-on intent without running commands: only when it is
+ * proven not installed (it silences when installed again). An
+ * unreadable read must fail instead — recording intent there
+ * would claim the switch is on while nothing was silenced and
+ * nothing will re-run until a reinstall that may never come.
+ * Installed-but-not-readable-enough-to-silence fails the same
+ * way; the user retries.
+ */
+fun quietCustomSilenceRecordsIntent(
+    presence: QuietPackagePresence,
+): Boolean = presence == QuietPackagePresence.NotInstalled
+
+/**
  * Whether [packageName] counts as holding a default role
  * (home / dialer / SMS) from the platform readings, or null
  * when that cannot be confirmed (callers fail closed).

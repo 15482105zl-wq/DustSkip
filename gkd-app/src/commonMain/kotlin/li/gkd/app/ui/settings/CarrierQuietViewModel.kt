@@ -234,18 +234,28 @@ class CarrierQuietViewModel : BaseViewModel() {
     }
 
     /**
-     * 重新执行: switch already on but not fully silenced. Silences
-     * again directly; the original permission record is kept.
+     * 重新执行: something switched on is not fully silenced yet.
+     * Silences again directly; the original permission record is
+     * kept. A switched-on installed user-added component is
+     * enough on its own — no preset component installed, or the
+     * master switch off, must not block its re-run.
      */
     fun rerun(onMessage: (CarrierQuietMessage) -> Unit) {
         decideAfterRefresh(onMessage) { message ->
             val current = snapshot.value
+            val customOnInstalled = current.custom.any {
+                it.enabled && !it.restoreIncomplete && it.installed &&
+                    it.state !=
+                    CarrierQuietTargetState.SystemSkipped &&
+                    it.state !=
+                    CarrierQuietTargetState.NotInstalled
+            }
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.anyPresetInstalled ->
+                !current.anyPresetInstalled && !customOnInstalled ->
                     message(CarrierQuietMessage.NoComponent)
-                !current.enabled -> Unit
+                !current.enabled && !customOnInstalled -> Unit
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready -> {
                     runAction(
