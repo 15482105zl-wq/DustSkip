@@ -202,21 +202,18 @@ actual fun switchAutomator() {
     switchAutomatorService()
 }
 
-private var lastSpeakRebindAt = 0L
-
 actual fun requestSpeakRebind() {
-    if (SpeakService.isRunning.value) return
+    // App opened / returned to foreground (MainActivity.onResume):
+    // go through ensureListenerConnected, which probes the real
+    // binding (a residual isRunning=true must not block recovery),
+    // clears stale flags and climbs the full recovery ladder
+    // (rebind, verify, toggle component) instead of one throttled
+    // requestRebind that nobody verifies.
     if (!speakListenerGranted()) {
         return
     }
-    val now = System.currentTimeMillis()
-    if (now - lastSpeakRebindAt < 30_000L) return
-    lastSpeakRebindAt = now
-    runCatching {
-        android.service.notification.NotificationListenerService.requestRebind(
-            android.content.ComponentName(app, SpeakService::class.java)
-        )
-    }.onFailure { LogUtils.e("speak rebind failed", it) }
+    runCatching { SpeakService.ensureListenerConnected(app) }
+        .onFailure { LogUtils.e("speak ensure connected failed", it) }
 }
 
 actual fun setPrivilegedA11yEnabled(enabled: Boolean) {

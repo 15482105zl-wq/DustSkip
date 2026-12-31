@@ -52,7 +52,10 @@ object Logic {
     /**
      * Drop records older than 24 hours and cap the count. A record
      * exactly 24 hours old is still kept; one millisecond older is
-     * deleted. [items] is newest first; order is preserved.
+     * deleted. Sorted newest first here (stable for equal times),
+     * whatever order the caller built the list in: catch-up entries
+     * carry their original post time, and prepending one must not
+     * let the cap evict newer records or scramble history order.
      */
     fun <T> pruneRecentRecords(
         items: List<T>,
@@ -60,6 +63,7 @@ object Logic {
         maxEntries: Int,
         atMillis: (T) -> Long
     ): List<T> = items
+        .sortedByDescending(atMillis)
         .filter { atMillis(it) >= nowMillis - HISTORY_RETENTION_MS }
         .take(maxEntries)
 
@@ -641,22 +645,29 @@ object Logic {
     const val IMPORTANCE_UNSPECIFIED = -1000
 
     /**
-     * Whether Do Not Disturb blocks this notification. The whitelist
-     * is honoured: a channel that may bypass DND, or a high
-     * importance channel under priority-only DND, is allowed
-     * through; alarms pass the alarms-only filter. Total silence
-     * blocks everything except a bypass channel alarm/call.
+     * Whether Do Not Disturb blocks this notification. Only the
+     * real whitelist passes: a channel the user allowed to bypass
+     * DND, or a notification the system ranking says matches the
+     * current interruption filter (priority people/apps/categories
+     * the user picked). High channel importance alone is NOT a
+     * whitelist entry -- under priority-only DND it must not let
+     * every loud app through. Alarms pass the alarms-only filter.
+     * Total silence blocks everything except a bypass channel
+     * alarm/call.
      */
     fun dndBlocks(
         interruptionFilter: Int,
         canBypassDnd: Boolean,
         channelImportance: Int,
-        category: String?
+        category: String?,
+        matchesInterruptionFilter: Boolean = false
     ): Boolean = when (interruptionFilter) {
         FILTER_ALL, FILTER_UNKNOWN -> false
         FILTER_PRIORITY ->
-            !(canBypassDnd || channelImportance >= IMPORTANCE_HIGH)
-        FILTER_ALARMS -> category != "alarm" && !canBypassDnd
+            !(canBypassDnd || matchesInterruptionFilter)
+        FILTER_ALARMS ->
+            category != "alarm" && !canBypassDnd &&
+                !matchesInterruptionFilter
         FILTER_NONE ->
             !(canBypassDnd && (category == "alarm" || category == "call"))
         else -> true
@@ -693,6 +704,15 @@ object Logic {
      * announcement is blocked and the queue held forever behind
      * a mode the VoIP app may never reset.
      */
+    /** A ringing call is fresh. Past this age a call notification
+     *  in MODE_IN_COMMUNICATION is an answered/leftover call, full
+     *  screen intent or not: without an age cap a stale call
+     *  notification counts as ringing forever, ordinary speech is
+     *  held as "响铃中" and the announcement may fire long after
+     *  the call ended. */
+    const val VOIP_INCOMING_MAX_AGE_MS = 60_000L
+    const val VOIP_INCOMING_NO_FSI_MAX_AGE_MS = 15_000L
+
     fun isVoipIncomingCall(
         audioMode: Int,
         isCallNotification: Boolean,
@@ -702,7 +722,9 @@ object Logic {
     ): Boolean =
         audioMode == AUDIO_MODE_IN_COMMUNICATION && isCallNotification &&
             !usesChronometer &&
-            (hasFullScreenIntent || notificationAgeMs in 0..15_000L)
+            notificationAgeMs in -5_000L..VOIP_INCOMING_MAX_AGE_MS &&
+            (hasFullScreenIntent ||
+                notificationAgeMs <= VOIP_INCOMING_NO_FSI_MAX_AGE_MS)
 
     /**
      * A stuck MODE_IN_COMMUNICATION with no active call
@@ -893,31 +915,95 @@ object Logic {
     )
 
     /**
+     * Seen watermark for one conversation notification: the newest
+     * message time handled, plus how many copies of each message
+     * identity at exactly that time were handled. Time alone loses
+     * a genuinely new message stamped in the same millisecond as
+     * the previous one (filtered as "already seen"); identity
+     * counts let the extra copy through while a plain repost of
+     * the same list stays silent. Identity is sender+text+self.
+     */
+    data class MessagingSeen(
+        val timeMs: Long,
+        val countsAtTime: Map<String, Int> = emptyMap()
+    )
+
+    data class MessagingResult(
+        val title: String,
+        val body: String,
+        /** Watermark to commit AFTER the speak decision is made;
+         *  extracting/peeking must never advance it by itself. */
+        val seen: MessagingSeen
+    )
+
+    private fun messagingIdentity(message: ChatMessage): String =
+        "${message.sender}\u0001${message.text}\u0001${message.isSelf}"
+
+    /**
      * Compose title/body from MessagingStyle messages: every new
      * message is spoken (not just the last), own messages never,
      * group name stays the title with senders named in the body.
-     * Messages at or before [lastSeenTimeMs] were already handled
-     * on an earlier post of the same notification and are not
-     * repeated; on first sight at most the newest five are read.
-     * Returns (title, body, newest message time seen).
+     * Messages before the watermark, and watermark-millisecond
+     * copies already counted in it, were handled on an earlier
+     * post and are not repeated; a new copy in that same
+     * millisecond is. On first sight ([lastSeen] null) at most
+     * the newest five are read.
      */
     fun composeMessaging(
         conversationTitle: String,
         isGroup: Boolean,
         messages: List<ChatMessage>,
-        lastSeenTimeMs: Long
-    ): Triple<String, String, Long> {
+        lastSeen: MessagingSeen?
+    ): MessagingResult {
         val usable = messages.filter { it.text.isNotBlank() && !it.isSelf }
-        val newestSeen = maxOf(
-            lastSeenTimeMs,
-            messages.maxOfOrNull { it.timeMs } ?: lastSeenTimeMs
-        )
-        val fresh = if (lastSeenTimeMs > 0) {
-            usable.filter { it.timeMs > lastSeenTimeMs }
-        } else {
-            usable.takeLast(5)
+        val newestTime = messages.maxOfOrNull { it.timeMs }
+        val seen = when {
+            newestTime == null -> lastSeen ?: MessagingSeen(0L)
+            lastSeen == null || newestTime > lastSeen.timeMs ->
+                MessagingSeen(
+                    newestTime,
+                    messages.filter { it.timeMs == newestTime }
+                        .groupingBy { messagingIdentity(it) }
+                        .eachCount()
+                )
+            newestTime == lastSeen.timeMs -> MessagingSeen(
+                newestTime,
+                // Merge, never shrink: the app may have trimmed
+                // older copies out of the list it reposts.
+                (lastSeen.countsAtTime.keys +
+                    messages.filter { it.timeMs == newestTime }
+                        .map { messagingIdentity(it) }).associateWith { id ->
+                    maxOf(
+                        lastSeen.countsAtTime[id] ?: 0,
+                        messages.count {
+                            it.timeMs == newestTime &&
+                                messagingIdentity(it) == id
+                        }
+                    )
+                }
+            )
+            else -> lastSeen // stale repost: watermark never regresses
         }
-        if (fresh.isEmpty()) return Triple(conversationTitle, "", newestSeen)
+        val fresh = if (lastSeen == null) {
+            usable.takeLast(5)
+        } else {
+            val seenSoFar = mutableMapOf<String, Int>()
+            usable.filter { message ->
+                when {
+                    message.timeMs > lastSeen.timeMs -> true
+                    message.timeMs < lastSeen.timeMs -> false
+                    else -> {
+                        val id = messagingIdentity(message)
+                        val occurrence = (seenSoFar[id] ?: 0) + 1
+                        seenSoFar[id] = occurrence
+                        occurrence > (lastSeen.countsAtTime[id] ?: 0)
+                    }
+                }
+            }
+        }
+        if (fresh.isEmpty()) {
+            return MessagingResult(conversationTitle, "", seen)
+        }
         val title = when {
             conversationTitle.isNotBlank() -> conversationTitle
             fresh.first().sender.isNotBlank() -> fresh.first().sender
@@ -933,7 +1019,21 @@ object Logic {
                 message.text
             }
         }
-        return Triple(title, body, newestSeen)
+        return MessagingResult(title, body, seen)
+    }
+
+    /** Time-only form kept for existing callers/tests. */
+    fun composeMessaging(
+        conversationTitle: String,
+        isGroup: Boolean,
+        messages: List<ChatMessage>,
+        lastSeenTimeMs: Long
+    ): Triple<String, String, Long> {
+        val result = composeMessaging(
+            conversationTitle, isGroup, messages,
+            if (lastSeenTimeMs > 0) MessagingSeen(lastSeenTimeMs) else null
+        )
+        return Triple(result.title, result.body, result.seen.timeMs)
     }
 
     /**
@@ -957,12 +1057,15 @@ object Logic {
     /**
      * Notification removal reasons (mirrored ints): user swipe /
      * click / clear-all and app self-cancel mean the queued item
-     * must not speak. Group-summary optimisation removals are
-     * system bookkeeping and must not kill queued children.
+     * must not speak. Reason 12 (member of a canceled group: the
+     * user swiped the whole group away / cleared all) drops too.
+     * Only reason 13 (group optimisation: invisible group member,
+     * system bookkeeping) must not kill queued items, and must not
+     * clear announced-call / messaging-seen state either, or the
+     * reposted notification re-announces / re-speaks old messages.
      */
     fun shouldDropOnRemoval(reason: Int): Boolean = when (reason) {
-        1, 2, 3, 8, 9 -> true // click, cancel, cancel-all, app cancel(s)
-        12, 13 -> false // group summary canceled / group optimisation
+        13 -> false // group optimisation only
         else -> true
     }
 }

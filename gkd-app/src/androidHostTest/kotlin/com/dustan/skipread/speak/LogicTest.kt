@@ -415,6 +415,15 @@ class LogicTest {
         val records = listOf(1 to now, 2 to now - day, 3 to now - day - 1)
         val kept = Logic.pruneRecentRecords(records, now, 20) { it.second }
         assertEquals(listOf(1, 2), kept.map { it.first })
+        // Catch-up entry stamped old and prepended: sorted newest
+        // first, cap keeps the newest, not the prepended old one.
+        val scrambled = listOf(now - 3_600_000L) +
+            (0 until 60).map { now - it * 60_000L }
+        val capped = Logic.pruneRecentRecords(
+            scrambled, now, Logic.HISTORY_MAX_ENTRIES
+        ) { it }
+        assertEquals(now, capped.first())
+        assertEquals(now - 49 * 60_000L, capped.last())
     }
 
     @Test
@@ -692,11 +701,19 @@ class LogicTest {
 
     @Test
     fun dndWhitelistAndSilentChannel() {
-        // Priority DND: bypass channel and high importance pass.
+        // Priority DND: only the real whitelist passes -- bypass
+        // channel, or ranking matches the filter. High importance
+        // alone is not a whitelist entry.
         assertFalse(Logic.dndBlocks(Logic.FILTER_PRIORITY, true, 2, "msg"))
-        assertFalse(
+        assertTrue(
             Logic.dndBlocks(
                 Logic.FILTER_PRIORITY, false, Logic.IMPORTANCE_HIGH, "msg"
+            )
+        )
+        assertFalse(
+            Logic.dndBlocks(
+                Logic.FILTER_PRIORITY, false, Logic.IMPORTANCE_DEFAULT,
+                "msg", matchesInterruptionFilter = true
             )
         )
         assertTrue(
@@ -756,6 +773,22 @@ class LogicTest {
                 Logic.AUDIO_MODE_IN_COMMUNICATION, true,
                 usesChronometer = false, hasFullScreenIntent = true,
                 notificationAgeMs = 60_000
+            )
+        )
+        // Age cap: a stale call notification is not ringing
+        // forever, full-screen intent or not.
+        assertFalse(
+            Logic.isVoipIncomingCall(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, true,
+                usesChronometer = false, hasFullScreenIntent = true,
+                notificationAgeMs = Logic.VOIP_INCOMING_MAX_AGE_MS + 1
+            )
+        )
+        assertFalse(
+            Logic.isVoipIncomingCall(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, true,
+                usesChronometer = false, hasFullScreenIntent = false,
+                notificationAgeMs = 16_000
             )
         )
         // Answered VoIP call carries the timer: not incoming.
@@ -912,6 +945,40 @@ class LogicTest {
         )
         assertEquals("张三", title3)
         assertEquals("在吗", body3)
+        // Same millisecond: a new copy at the watermark time is
+        // not lost, a plain repost of the same list is silent.
+        val first = Logic.composeMessaging(
+            "家人群", true,
+            listOf(Logic.ChatMessage("张三", "好的", 500, false)),
+            lastSeen = null
+        )
+        assertEquals("好的", first.body)
+        val repost = Logic.composeMessaging(
+            "家人群", true,
+            listOf(Logic.ChatMessage("张三", "好的", 500, false)),
+            lastSeen = first.seen
+        )
+        assertEquals("", repost.body)
+        val sameMsNew = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage("张三", "好的", 500, false),
+                Logic.ChatMessage("张三", "好的", 500, false),
+                Logic.ChatMessage("李四", "收到", 500, false)
+            ),
+            lastSeen = first.seen
+        )
+        assertEquals("张三：好的；李四：收到", sameMsNew.body)
+        // Own message at the newest time: empty body, watermark
+        // still advances past it (no EXTRA_TEXT resurrection is
+        // the extraction layer's job, tested by construction).
+        val selfOnly = Logic.composeMessaging(
+            "家人群", true,
+            listOf(Logic.ChatMessage("我", "我发的", 600, true)),
+            lastSeen = sameMsNew.seen
+        )
+        assertEquals("", selfOnly.body)
+        assertEquals(600L, selfOnly.seen.timeMs)
     }
 
     @Test
@@ -1004,7 +1071,9 @@ class LogicTest {
         assertTrue(Logic.shouldDropOnRemoval(2)) // user swipe
         assertTrue(Logic.shouldDropOnRemoval(1)) // click
         assertTrue(Logic.shouldDropOnRemoval(8)) // app cancel
-        assertFalse(Logic.shouldDropOnRemoval(12)) // group summary
-        assertFalse(Logic.shouldDropOnRemoval(13)) // group optimisation
+        // 12: member of a canceled group (whole group swiped) drops.
+        assertTrue(Logic.shouldDropOnRemoval(12))
+        // 13: group optimisation only -- never drops, never clears keys.
+        assertFalse(Logic.shouldDropOnRemoval(13))
     }
 }

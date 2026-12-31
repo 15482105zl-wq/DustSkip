@@ -173,8 +173,9 @@ class MainActivity : ComponentActivity() {
         } catch (t: Throwable) {
             android.util.Log.e("MainActivity", "checkUpdate failed", t)
         }
-        // 切回前台时通知朗读已授权未运行就请系统重绑（内部节流），
-        // 治重启后服务一直卡在启动中。
+        // 打开/切回前台走 ensureListenerConnected（经
+        // requestSpeakRebind）：探活真实绑定、清残留标记、走完整
+        // 恢复梯（重绑→核验→切换组件），治重启后服务一直卡在启动中。
         try {
             li.gkd.app.ui.platform.requestSpeakRebind()
         } catch (t: Throwable) {

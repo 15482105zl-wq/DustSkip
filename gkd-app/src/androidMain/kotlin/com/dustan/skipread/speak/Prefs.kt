@@ -399,7 +399,11 @@ object Prefs {
     }
 
     /** True when an identical entry was already recorded at or
-     *  after [sinceMillis] (catch-up must not record twice). */
+     *  after [sinceMillis] (catch-up must not record twice).
+     *  Compared in the stored form -- cleaned and truncated to
+     *  the same 80/120 caps encodeHistory applies -- otherwise a
+     *  long title/body never matches its own history entry and
+     *  catch-up re-records and re-speaks it. */
     fun hasRecentHistory(
         context: Context,
         appLabel: String,
@@ -407,8 +411,10 @@ object Prefs {
         body: String,
         sinceMillis: Long
     ): Boolean = history(context).any {
-        it.atMillis >= sinceMillis && it.appLabel == appLabel &&
-            it.title == title && it.body == body
+        it.atMillis >= sinceMillis &&
+            it.appLabel == clean(appLabel) &&
+            it.title == clean(title).take(80) &&
+            it.body == clean(body).take(120)
     }
 
     /**
@@ -440,9 +446,15 @@ object Prefs {
             "${entry.atMillis}-${System.nanoTime()}"
         }
         synchronized(lock) {
+            // Retention/cap judged against now, not the entry's
+            // own time: a catch-up entry stamped with its old post
+            // time must not keep >24h records alive, sort itself
+            // to the front, or evict newer records at the cap
+            // (pruneRecentRecords sorts newest first).
             val entries = Logic.pruneRecentRecords(
                 listOf(entry.copy(id = id)) + history(context),
-                entry.atMillis, Logic.HISTORY_MAX_ENTRIES
+                maxOf(System.currentTimeMillis(), entry.atMillis),
+                Logic.HISTORY_MAX_ENTRIES
             ) { it.atMillis }
             prefs(context).edit()
                 .putString(HISTORY_KEY, encodeHistory(entries))

@@ -88,7 +88,7 @@ class SpeakService : NotificationListenerService() {
                 runCatching {
                     activeNotifications?.map { sbn ->
                         val n = sbn.notification
-                        val seedExtracted = if (n != null) extractText(n, sbnKey(sbn), updateMessagingSeen = false) else Extracted("", "")
+                        val seedExtracted = if (n != null) extractText(n, sbnKey(sbn)) else Extracted("", "")
                         val t = seedExtracted.title
                         val b = seedExtracted.body
                         IslandController.ActiveNotificationSeed(
@@ -129,7 +129,7 @@ class SpeakService : NotificationListenerService() {
                 activeKeys = active.map { sbnKey(it) }.toSet()
                 activeSeeds = active.map { sbn ->
                     val n = sbn.notification
-                    val seedExtracted = if (n != null) extractText(n, sbnKey(sbn), updateMessagingSeen = false) else Extracted("", "")
+                    val seedExtracted = if (n != null) extractText(n, sbnKey(sbn)) else Extracted("", "")
                         val t = seedExtracted.title
                         val b = seedExtracted.body
                     IslandController.ActiveNotificationSeed(
@@ -210,6 +210,11 @@ class SpeakService : NotificationListenerService() {
         if (!isConnected) return
         val now = System.currentTimeMillis()
         val selected = Prefs.selectedApps(this)
+        // Dedupe BEFORE the newest-ten cap: already-recorded items
+        // must not crowd unrecorded missed ones out of the cap.
+        // Extraction here is a peek only (watermark commits after
+        // the real decision in handleNotificationPosted, which
+        // re-checks history as well).
         val candidates = active
             .filter { sbn ->
                 val pkg = sbn.packageName
@@ -219,7 +224,19 @@ class SpeakService : NotificationListenerService() {
                         alreadyRecorded = false
                     )
             }
-            .sortedBy { it.postTime }
+            .sortedWith(compareBy({ it.postTime }, { sbnKey(it) }))
+            .filter { sbn ->
+                val pkg = sbn.packageName ?: return@filter false
+                val notification = sbn.notification
+                    ?: return@filter false
+                val extracted = runCatching {
+                    extractText(notification, sbnKey(sbn))
+                }.getOrNull() ?: return@filter true
+                !Prefs.hasRecentHistory(
+                    this, appLabel(pkg), extracted.title,
+                    extracted.body, sbn.postTime - 60_000L
+                )
+            }
             .takeLast(Logic.CATCH_UP_MAX_ITEMS)
         for (sbn in candidates) {
             runCatching { handleNotificationPosted(sbn, catchUp = true) }
@@ -360,30 +377,37 @@ class SpeakService : NotificationListenerService() {
         val category: String?,
         val channelImportance: Int,
         val canBypassDnd: Boolean,
+        val matchesInterruptionFilter: Boolean,
         val voipIncoming: Boolean,
         val ringing: Boolean,
+        /** Messaging watermark from extraction; committed only
+         *  after this decision exists, never during extraction. */
+        val pendingMessagingSeen: Logic.MessagingSeen?,
     )
 
-    /** Channel facts from the listener ranking, when available. */
+    /** Channel facts from the listener ranking, when available:
+     *  (importance, channel may bypass DND, ranking matches the
+     *  current interruption filter). Bypass and matches stay
+     *  separate facts; folding them together widened the DND
+     *  whitelist (a matches=true under one filter was reused as
+     *  bypass under another, e.g. total silence). */
     private fun channelFacts(
         sbn: StatusBarNotification
-    ): Pair<Int, Boolean> {
+    ): Triple<Int, Boolean, Boolean> {
+        val unknown = Triple(Logic.IMPORTANCE_UNSPECIFIED, false, false)
         return try {
-            val rankingMap = currentRanking
-                ?: return Logic.IMPORTANCE_UNSPECIFIED to false
+            val rankingMap = currentRanking ?: return unknown
             val ranking = NotificationListenerService.Ranking()
-            if (!rankingMap.getRanking(sbn.key, ranking)) {
-                return Logic.IMPORTANCE_UNSPECIFIED to false
-            }
+            if (!rankingMap.getRanking(sbn.key, ranking)) return unknown
             val channel = ranking.channel
-            val importance = channel?.importance
-                ?: Logic.IMPORTANCE_UNSPECIFIED
-            val canBypass = (channel?.canBypassDnd() ?: false) ||
+            Triple(
+                channel?.importance ?: Logic.IMPORTANCE_UNSPECIFIED,
+                channel?.canBypassDnd() ?: false,
                 ranking.matchesInterruptionFilter()
-            importance to canBypass
+            )
         } catch (e: Exception) {
             Log.w(TAG, "ranking lookup failed", e)
-            Logic.IMPORTANCE_UNSPECIFIED to false
+            unknown
         }
     }
 
@@ -442,7 +466,8 @@ class SpeakService : NotificationListenerService() {
             audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
                 audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE
 
-        val (channelImportance, canBypassDnd) = channelFacts(sbn)
+        val (channelImportance, canBypassDnd, matchesFilter) =
+            channelFacts(sbn)
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val interruptionFilter = try {
@@ -453,7 +478,8 @@ class SpeakService : NotificationListenerService() {
         }
         val doNotDisturb = Logic.dndBlocks(
             interruptionFilter, canBypassDnd,
-            channelImportance, notification.category
+            channelImportance, notification.category,
+            matchesInterruptionFilter = matchesFilter
         )
         val mediaVolumeZero = Logic.mediaVolumeBlocks(
             audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0,
@@ -555,8 +581,10 @@ class SpeakService : NotificationListenerService() {
             category = notification.category,
             channelImportance = channelImportance,
             canBypassDnd = canBypassDnd,
+            matchesInterruptionFilter = matchesFilter,
             voipIncoming = voipIncoming,
             ringing = ringing,
+            pendingMessagingSeen = extracted.pendingMessagingSeen,
         )
     }
 
@@ -568,14 +596,40 @@ class SpeakService : NotificationListenerService() {
      * drop), so it is not rechecked here.
      */
     private fun recheckReason(
+        sbn: StatusBarNotification,
         packageName: String,
         title: String,
         body: String,
         category: String?,
         channelImportance: Int,
         canBypassDnd: Boolean,
+        matchesInterruptionFilter: Boolean,
         isCallNotification: Boolean
     ): String? {
+        // Channel/category facts are re-read fresh, not the values
+        // captured at enqueue: the user may have silenced the
+        // channel, revoked its DND bypass, or the notification
+        // may have been updated while this item waited. Fall back
+        // to the captured values only when the notification is no
+        // longer active/ranked (removal normally drops it first).
+        var freshCategory = category
+        var freshImportance = channelImportance
+        var freshBypass = canBypassDnd
+        var freshMatches = matchesInterruptionFilter
+        runCatching {
+            val active = activeNotifications?.firstOrNull {
+                sbnKey(it) == sbnKey(sbn)
+            }
+            if (active != null) {
+                freshCategory = active.notification?.category
+                val facts = channelFacts(active)
+                if (facts.first != Logic.IMPORTANCE_UNSPECIFIED) {
+                    freshImportance = facts.first
+                    freshBypass = facts.second
+                    freshMatches = facts.third
+                }
+            }
+        }.onFailure { Log.w(TAG, "recheck fresh facts failed", it) }
         val calendar = Calendar.getInstance()
         val minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 +
             calendar.get(Calendar.MINUTE)
@@ -618,13 +672,14 @@ class SpeakService : NotificationListenerService() {
                 bluetoothOutputActive(audio)
             ),
             doNotDisturb = Logic.dndBlocks(
-                interruptionFilter, canBypassDnd,
-                channelImportance, category
+                interruptionFilter, freshBypass,
+                freshImportance, freshCategory,
+                matchesInterruptionFilter = freshMatches
             ),
             dndNoSpeak = Prefs.dndNoSpeak(this),
             isCallNotification = isCallNotification,
             ringing = false,
-            silentChannel = Logic.isSilentChannel(channelImportance)
+            silentChannel = Logic.isSilentChannel(freshImportance)
         )
         return Logic.ignoreReason(input)
     }
@@ -645,8 +700,7 @@ class SpeakService : NotificationListenerService() {
                 ) {
                     val extracted = runCatching {
                         extractText(
-                            posted.notification, sbnKey(posted),
-                            updateMessagingSeen = false
+                            posted.notification, sbnKey(posted)
                         )
                     }.getOrNull()
                     Prefs.addHistory(
@@ -715,9 +769,7 @@ class SpeakService : NotificationListenerService() {
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary && !catchUp && !summaryDelayed) {
-            val peek = extractText(
-                notification, sbnKey(sbn), updateMessagingSeen = false
-            )
+            val peek = extractText(notification, sbnKey(sbn))
             if (Logic.summaryHasRealContent(peek.body)) {
                 val key = sbnKey(sbn)
                 pendingSummaries.remove(key)?.let {
@@ -742,6 +794,12 @@ class SpeakService : NotificationListenerService() {
         val decision = evaluateNotification(
             sbn, notification, packageName, appSelected = true
         )
+        // Judged: only now advance the messaging watermark. An
+        // extraction that never reached a decision (peek, island
+        // seed, unticked app, exception above) consumes nothing.
+        decision.pendingMessagingSeen?.let {
+            commitMessagingSeen(sbnKey(sbn), it)
+        }
         val title = decision.title
         val body = decision.body
         val appLabel = decision.appLabel
@@ -855,17 +913,19 @@ class SpeakService : NotificationListenerService() {
             holdForCall = true,
             allowInCommunication = decision.voipIncoming,
             recheck = {
-                // Call announcements are time-critical and already
-                // passed every rule; ordinary items recheck.
-                if (isCallNotification) {
-                    null
-                } else {
-                    recheckReason(
-                        packageName, title, body, decision.category,
-                        decision.channelImportance,
-                        decision.canBypassDnd, isCallNotification
-                    )
-                }
+                // Call announcements recheck too: master switch,
+                // quiet hours, DND, silent/vibrate and volume may
+                // all have changed while it waited to ring through
+                // the queue. Ringing itself is not rechecked here
+                // (engine gates it); the call exemption from the
+                // silent-channel rule stays in ignoreReason.
+                recheckReason(
+                    sbn, packageName, title, body, decision.category,
+                    decision.channelImportance,
+                    decision.canBypassDnd,
+                    decision.matchesInterruptionFilter,
+                    isCallNotification
+                )
             },
             onDropped = { droppedReason ->
                 if (isCallNotification) {
@@ -1020,7 +1080,10 @@ class SpeakService : NotificationListenerService() {
     private data class Extracted(
         val title: String,
         val body: String,
-        val messageTimeMs: Long = 0L
+        val messageTimeMs: Long = 0L,
+        /** Watermark this extraction computed; the caller commits
+         *  it only after the speak decision, never here. */
+        val pendingMessagingSeen: Logic.MessagingSeen? = null
     )
 
     /**
@@ -1028,21 +1091,66 @@ class SpeakService : NotificationListenerService() {
      * new message, group name as title, own messages skipped),
      * InboxStyle lines, big text, plain text. Messaging seen-state
      * is tracked per notification key so an updated conversation
-     * speaks only the messages that are actually new.
+     * speaks only the messages that are actually new. Extraction
+     * itself never advances the watermark: it returns the pending
+     * value and the decision path commits it after judging, so a
+     * peek / island seed / unticked-app extraction / failed
+     * decision cannot consume messages nobody judged.
      */
+    /**
+     * Commit a judged messaging watermark. Never regresses: an
+     * older pending value committing late cannot rewind the
+     * watermark and resurrect handled messages; same-time counts
+     * merge by max so same-millisecond copies stay counted.
+     */
+    private fun commitMessagingSeen(
+        notificationKey: String,
+        pending: Logic.MessagingSeen
+    ) {
+        synchronized(messagingSeen) {
+            val current = messagingSeen[notificationKey]
+            messagingSeen[notificationKey] = when {
+                current == null || pending.timeMs > current.timeMs ->
+                    pending
+                pending.timeMs < current.timeMs -> current
+                else -> Logic.MessagingSeen(
+                    current.timeMs,
+                    (current.countsAtTime.keys + pending.countsAtTime.keys)
+                        .associateWith { id ->
+                            maxOf(
+                                current.countsAtTime[id] ?: 0,
+                                pending.countsAtTime[id] ?: 0
+                            )
+                        }
+                )
+            }
+            // Bound the map; oldest entries go first.
+            while (messagingSeen.size > 100) {
+                messagingSeen.remove(messagingSeen.keys.first())
+            }
+        }
+    }
+
     private fun extractText(
         notification: Notification,
-        notificationKey: String,
-        updateMessagingSeen: Boolean = true
+        notificationKey: String
     ): Extracted {
         val extras = notification.extras ?: return Extracted("", "")
         var title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?.trim().orEmpty()
         var body = ""
         var messageTimeMs = 0L
+        var pendingMessagingSeen: Logic.MessagingSeen? = null
+        // MessagingStyle present: its (possibly empty) result is
+        // final. Falling back to EXTRA_TEXT / big text / lines
+        // resurrects exactly what MessagingStyle filtered out --
+        // own sent messages and already-seen old messages, which
+        // EXTRA_TEXT usually mirrors as the latest line.
+        var messagingStylePresent = false
 
         val messageBundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
         if (!messageBundles.isNullOrEmpty()) {
+            messagingStylePresent = true
             val selfPerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 extras.getParcelable<android.app.Person>(
                     Notification.EXTRA_MESSAGING_PERSON
@@ -1083,30 +1191,22 @@ class SpeakService : NotificationListenerService() {
                     Notification.EXTRA_IS_GROUP_CONVERSATION, false
                 ) || conversationTitle.isNotEmpty()
                 val lastSeen = synchronized(messagingSeen) {
-                    messagingSeen[notificationKey] ?: 0L
+                    messagingSeen[notificationKey]
                 }
-                val (msgTitle, msgBody, newestSeen) = Logic.composeMessaging(
+                val composed = Logic.composeMessaging(
                     conversationTitle = conversationTitle.ifEmpty { title },
                     isGroup = isGroup,
                     messages = messages,
-                    lastSeenTimeMs = lastSeen
+                    lastSeen = lastSeen
                 )
-                if (updateMessagingSeen && newestSeen > lastSeen) {
-                    synchronized(messagingSeen) {
-                        messagingSeen[notificationKey] = newestSeen
-                        // Bound the map; oldest entries go first.
-                        while (messagingSeen.size > 100) {
-                            messagingSeen.remove(messagingSeen.keys.first())
-                        }
-                    }
-                }
-                if (msgTitle.isNotEmpty()) title = msgTitle
-                body = msgBody
-                messageTimeMs = newestSeen
+                if (composed.title.isNotEmpty()) title = composed.title
+                body = composed.body
+                messageTimeMs = composed.seen.timeMs
+                pendingMessagingSeen = composed.seen
             }
         }
 
-        if (body.isEmpty()) {
+        if (body.isEmpty() && !messagingStylePresent) {
             // InboxStyle: the lines are the content; EXTRA_TEXT is
             // usually just a count summary.
             val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
@@ -1116,15 +1216,15 @@ class SpeakService : NotificationListenerService() {
                     .joinToString("；")
             }
         }
-        if (body.isEmpty()) {
+        if (body.isEmpty() && !messagingStylePresent) {
             body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
-        if (body.isEmpty()) {
+        if (body.isEmpty() && !messagingStylePresent) {
             body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
-        if (body.isEmpty()) {
+        if (body.isEmpty() && !messagingStylePresent) {
             body = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
@@ -1132,7 +1232,7 @@ class SpeakService : NotificationListenerService() {
             title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
                 ?.trim().orEmpty()
         }
-        return Extracted(title, body, messageTimeMs)
+        return Extracted(title, body, messageTimeMs, pendingMessagingSeen)
     }
 
     /** 当前活跃媒体会话；查不到/没权限返回 null 表示未知，不清常驻。 */
@@ -1219,19 +1319,25 @@ class SpeakService : NotificationListenerService() {
         }.onFailure { Log.w(TAG, "island removal forward failed", it) }
         if (sbn != null) {
             val key = sbnKey(sbn)
-            pendingSummaries.remove(key)?.let { handler.removeCallbacks(it) }
-            // 划掉/点开/应用自取消：排队的这条不念，正在念的停下。
-            // 分组汇总的系统清理不误杀子通知。
+            // 划掉/点开/应用自取消/划掉整组（reason 12）：排队的
+            // 这条不念，正在念的停下，来电已播报键与聊天水位一并
+            // 清掉，下一通同 key 来电/新会话照常念。
+            // reason 13 分组优化只是系统把不可见成员收起来，
+            // 通知还会回来：不清键、不清水平、不摘队列，否则
+            // 重发时同一通来电重复播报、旧聊天重复念。
             if (Logic.shouldDropOnRemoval(reason)) {
+                pendingSummaries.remove(key)?.let {
+                    handler.removeCallbacks(it)
+                }
                 runCatching {
                     SpeakEngine.dropForNotification(key, "通知已划掉")
                 }.onFailure { Log.w(TAG, "drop on removal failed", it) }
+                synchronized(announcedCallKeys) {
+                    announcedCallKeys.remove(key)
+                    pendingCallKeys.remove(key)
+                }
+                synchronized(messagingSeen) { messagingSeen.remove(key) }
             }
-            synchronized(announcedCallKeys) {
-                announcedCallKeys.remove(key)
-                pendingCallKeys.remove(key)
-            }
-            synchronized(messagingSeen) { messagingSeen.remove(key) }
         }
     }
 
@@ -1249,8 +1355,9 @@ class SpeakService : NotificationListenerService() {
         private val pendingCallKeys: MutableMap<String, Long> =
             java.util.Collections.synchronizedMap(mutableMapOf())
 
-        /** Newest chat message time handled per notification key. */
-        private val messagingSeen: MutableMap<String, Long> =
+        /** Chat seen watermark per notification key (time plus
+         *  same-millisecond identity counts, see Logic). */
+        private val messagingSeen: MutableMap<String, Logic.MessagingSeen> =
             java.util.Collections.synchronizedMap(
                 java.util.LinkedHashMap()
             )
@@ -1353,12 +1460,20 @@ class SpeakService : NotificationListenerService() {
         @Volatile
         private var recoveryGeneration = 0
 
+        /** A ladder is already climbing. Re-opening the app must
+         *  not restart it at attempt 0 every resume, or repeated
+         *  resumes keep it from ever reaching the toggle rung. */
+        @Volatile
+        private var recoveryInProgress = false
+
         private fun cancelRecovery() {
             recoveryGeneration += 1
+            recoveryInProgress = false
         }
 
         private fun startRecovery(context: Context) {
             val generation = ++recoveryGeneration
+            recoveryInProgress = true
             scheduleRecoveryStep(context.applicationContext, 0, generation)
         }
 
@@ -1368,17 +1483,23 @@ class SpeakService : NotificationListenerService() {
             generation: Int
         ) {
             if (generation != recoveryGeneration) return
-            if (probeAlive()) return
+            if (probeAlive()) {
+                recoveryInProgress = false
+                return
+            }
             val granted = NotificationManagerCompat
                 .getEnabledListenerPackages(appContext)
                 .contains(appContext.packageName)
             if (!granted) {
                 Log.w(TAG, "listener recovery: access not granted")
+                recoveryInProgress = false
                 return
             }
             when (Logic.recoveryStep(attempt)) {
                 Logic.RecoveryStep.GIVE_UP -> {
                     Log.e(TAG, "listener recovery gave up after $attempt tries")
+                    // Next app open / boot may start a fresh ladder.
+                    recoveryInProgress = false
                     return
                 }
                 Logic.RecoveryStep.REBIND -> {
@@ -1414,7 +1535,10 @@ class SpeakService : NotificationListenerService() {
             // ladder; otherwise back off and try the next rung.
             recoveryHandler.postDelayed({
                 if (generation != recoveryGeneration) return@postDelayed
-                if (probeAlive()) return@postDelayed
+                if (probeAlive()) {
+                    recoveryInProgress = false
+                    return@postDelayed
+                }
                 scheduleRecoveryStep(appContext, attempt + 1, generation)
             }, Logic.recoveryDelayMs(attempt))
         }
@@ -1438,6 +1562,7 @@ class SpeakService : NotificationListenerService() {
             // UI claim reading is on while recovery runs.
             isConnected = false
             _isRunning.value = false
+            if (recoveryInProgress) return
             startRecovery(appContext)
         }
     }

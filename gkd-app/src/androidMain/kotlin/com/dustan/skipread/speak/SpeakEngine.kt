@@ -153,6 +153,23 @@ object SpeakEngine {
     private var utteranceStartedAt = 0L
     private val _speakingState = MutableStateFlow(false)
 
+    /**
+     * Result/dropped callbacks write history and call state; if
+     * one throws, the queue must still move on. Every callback
+     * goes through here so a throwing callback can never abort a
+     * loop halfway, skip speakNext/shutdown, or kill the call
+     * poll with items still queued behind it.
+     */
+    private fun invokeOnResult(item: Item, outcome: Outcome) {
+        runCatching { item.onResult(outcome) }
+            .onFailure { Log.e(TAG, "speak result callback failed", it) }
+    }
+
+    private fun invokeOnDropped(item: Item, reason: String) {
+        runCatching { item.onDropped(reason) }
+            .onFailure { Log.e(TAG, "speak dropped callback failed", it) }
+    }
+
     /** True while an utterance is being spoken (test playback included). */
     val speakingState: StateFlow<Boolean> = _speakingState
 
@@ -177,39 +194,49 @@ object SpeakEngine {
         override fun run() {
             val ctx = appContext ?: return
             synchronized(this@SpeakEngine) {
-                val mode = effectiveAudioMode(ctx)
-                val item = current
-                if (item != null) {
-                    val stop = when {
-                        item.isCallAnnouncement ->
-                            Logic.isAnsweredCallAudioMode(mode) &&
-                                !(item.allowInCommunication &&
-                                    mode == Logic.AUDIO_MODE_IN_COMMUNICATION)
-                        else -> Logic.shouldStopForAudioMode(
-                            mode, isCallAnnouncement = false
-                        )
-                    }
-                    if (stop) {
-                        // 响铃/通话打断普通朗读：挂起补念，不清队列；
-                        // 来电播报被接听打断：只停播报，队列保留。
-                        if (item.isCallAnnouncement) {
-                            finishCurrent(Outcome.STOPPED, stopEngine = true)
-                        } else {
-                            interruptCurrentForCall()
+                try {
+                    val mode = effectiveAudioMode(ctx)
+                    val item = current
+                    if (item != null) {
+                        val stop = when {
+                            item.isCallAnnouncement ->
+                                Logic.isAnsweredCallAudioMode(mode) &&
+                                    !(item.allowInCommunication &&
+                                        mode == Logic.AUDIO_MODE_IN_COMMUNICATION)
+                            else -> Logic.shouldStopForAudioMode(
+                                mode, isCallAnnouncement = false
+                            )
+                        }
+                        if (stop) {
+                            // 响铃/通话打断普通朗读：挂起补念，不清队列；
+                            // 来电播报被接听打断：只停播报，队列保留。
+                            if (item.isCallAnnouncement) {
+                                finishCurrent(Outcome.STOPPED, stopEngine = true)
+                            } else {
+                                interruptCurrentForCall()
+                            }
                         }
                     }
-                }
-                pruneExpiredQueue()
-                if (current == null && queue.isNotEmpty()) {
-                    if (!Logic.isCallAudioMode(mode) ||
-                        queue.any { it.isCallAnnouncement }
-                    ) {
-                        ensureTts(ctx)
-                        if (ttsReady) speakNext()
+                    pruneExpiredQueue()
+                    if (current == null && queue.isNotEmpty()) {
+                        if (!Logic.isCallAudioMode(mode) ||
+                            queue.any { it.isCallAnnouncement }
+                        ) {
+                            ensureTts(ctx)
+                            if (ttsReady) speakNext()
+                        }
                     }
-                }
-                if (current != null || queue.isNotEmpty()) {
-                    mainHandler.postDelayed(this, CALL_POLL_MS)
+                } catch (e: Exception) {
+                    // One bad poll must not kill the chain with items
+                    // still held/queued behind a call.
+                    Log.e(TAG, "call poll failed", e)
+                } finally {
+                    if (current != null || queue.isNotEmpty()) {
+                        // Dedupe: speakNext/startCallPoll may already
+                        // have queued the next poll during this run.
+                        mainHandler.removeCallbacks(this)
+                        mainHandler.postDelayed(this, CALL_POLL_MS)
+                    }
                 }
             }
         }
@@ -237,7 +264,7 @@ object SpeakEngine {
         }
         if (expired.isEmpty()) return
         queue.removeAll(expired.toSet())
-        expired.forEach { it.onDropped("排队太久，已过期") }
+        expired.forEach { invokeOnDropped(it, "排队太久，已过期") }
         if (current == null && queue.isEmpty()) shutdownEngineIfIdle()
     }
 
@@ -270,7 +297,7 @@ object SpeakEngine {
                 _speakingState.value = false
                 onSpeakingEnded()
             }
-            item.onResult(Outcome.STOPPED)
+            invokeOnResult(item, Outcome.STOPPED)
         }
     }
 
@@ -297,7 +324,8 @@ object SpeakEngine {
         onResult: (Outcome) -> Unit = {}
     ) {
         if (text.isBlank()) {
-            onResult(Outcome.FAILED)
+            runCatching { onResult(Outcome.FAILED) }
+                .onFailure { Log.e(TAG, "speak result callback failed", it) }
             return
         }
         val ctx = context.applicationContext
@@ -340,10 +368,13 @@ object SpeakEngine {
                     queue.map { it.priority }, itemPriority
                 )
                 if (victimIndex < 0) {
-                    onDropped("排队太多，已跳过")
+                    runCatching { onDropped("排队太多，已跳过") }
+                        .onFailure {
+                            Log.e(TAG, "speak dropped callback failed", it)
+                        }
                     return
                 }
-                queue.removeAt(victimIndex).onDropped("排队太多，已跳过")
+                invokeOnDropped(queue.removeAt(victimIndex), "排队太多，已跳过")
             }
             insertQueued(item)
         }
@@ -394,9 +425,9 @@ object SpeakEngine {
                 _speakingState.value = false
                 onSpeakingEnded()
             }
-            item?.onDropped(reason)
+            item?.let { invokeOnDropped(it, reason) }
         }
-        matching.forEach { it.onDropped(reason) }
+        matching.forEach { invokeOnDropped(it, reason) }
         if (currentMatches) {
             speakNext()
         } else if (current == null && queue.isEmpty()) {
@@ -430,7 +461,7 @@ object SpeakEngine {
             // same as while speaking. An emptied queue shuts the
             // half-built engine down.
             val popped = Logic.popQueueHead(queue)
-            popped?.onResult(Outcome.STOPPED)
+            popped?.let { invokeOnResult(it, Outcome.STOPPED) }
             if (queue.isEmpty()) shutdownEngineIfIdle()
             return popped != null
         }
@@ -493,7 +524,7 @@ object SpeakEngine {
         }
         // 回调放在摘队之后：回调里新排的同 key 不在快照里，
         // 不会被这次扫掉；回调新排了别的条，下面也不误关引擎。
-        matching.forEach { it.onResult(Outcome.STOPPED) }
+        matching.forEach { invokeOnResult(it, Outcome.STOPPED) }
         if (currentMatches) {
             speakNext()
         } else if (current == null && queue.isEmpty()) {
@@ -515,7 +546,7 @@ object SpeakEngine {
         if (current != null) {
             finishCurrent(Outcome.STOPPED, stopEngine = true)
         }
-        queued.forEach { it.onResult(Outcome.STOPPED) }
+        queued.forEach { invokeOnResult(it, Outcome.STOPPED) }
         // Everything stopped: shut the engine down, even if it was
         // still initialising. A result callback that queued new
         // speech above keeps its engine (the idle check sees it).
@@ -841,8 +872,8 @@ object SpeakEngine {
         queue.clear()
         _speakingState.value = false
         onSpeakingEnded()
-        item?.onResult(Outcome.FAILED)
-        queued.forEach { it.onResult(Outcome.FAILED) }
+        item?.let { invokeOnResult(it, Outcome.FAILED) }
+        queued.forEach { invokeOnResult(it, Outcome.FAILED) }
         shutdownEngineIfIdle()
     }
 
@@ -878,7 +909,7 @@ object SpeakEngine {
                     head.enqueuedAtMs, nowElapsed, head.holdForCall
                 )
             ) {
-                queue.removeFirst().onDropped("排队太久，已过期")
+                invokeOnDropped(queue.removeFirst(), "排队太久，已过期")
                 continue
             }
             val mode = effectiveAudioMode(ctx)
@@ -886,7 +917,7 @@ object SpeakEngine {
                 val voipOk = head.allowInCommunication &&
                     mode == Logic.AUDIO_MODE_IN_COMMUNICATION
                 if (!Logic.isRingingAudioMode(mode) && !voipOk) {
-                    queue.removeFirst().onDropped("来电已结束")
+                    invokeOnDropped(queue.removeFirst(), "来电已结束")
                     continue
                 }
             } else if (Logic.isCallAudioMode(mode)) {
@@ -896,17 +927,22 @@ object SpeakEngine {
                     startCallPoll()
                     return
                 }
-                queue.removeFirst().onResult(Outcome.STOPPED)
+                invokeOnResult(queue.removeFirst(), Outcome.STOPPED)
                 continue
             }
             val recheckReason = try {
                 head.recheck?.invoke()
             } catch (e: Exception) {
+                // Fail closed: a recheck that blew up has not
+                // cleared quiet hours / DND / master switch, so
+                // speaking anyway could read aloud exactly what
+                // those switches exist to silence. Drop with a
+                // visible reason instead of guessing null.
                 Log.w(TAG, "pre-start recheck failed", e)
-                null
+                "开念前复查出错"
             }
             if (recheckReason != null) {
-                queue.removeFirst().onDropped(recheckReason)
+                invokeOnDropped(queue.removeFirst(), recheckReason)
                 continue
             }
             break
@@ -1024,7 +1060,7 @@ object SpeakEngine {
                 _speakingState.value = false
                 onSpeakingEnded()
             }
-            item.onResult(failureOutcome(speakOrErrorFailed))
+            invokeOnResult(item, failureOutcome(speakOrErrorFailed))
             rebuildEngineAndContinue()
         }
     }
@@ -1109,7 +1145,7 @@ object SpeakEngine {
             _speakingState.value = false
             onSpeakingEnded()
         }
-        item.onResult(outcome)
+        invokeOnResult(item, outcome)
     }
 
     // ---- Listeners that live only while speaking ----
