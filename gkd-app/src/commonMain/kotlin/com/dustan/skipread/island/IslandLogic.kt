@@ -580,8 +580,10 @@ object IslandLogic {
         else -> null
     }
 
-    /** 看门狗窗口对账动作：不动 / 收掉无主可见窗 / 重画预览 / 重画当前条。 */
-    enum class WatchdogWindowAction { NONE, HIDE, RENDER_PREVIEW, RENDER_SHOWING }
+    /** 看门狗窗口对账动作：不动 / 收掉无主可见窗 / 重画预览 / 重画当前条 / 重画闲置形象。 */
+    enum class WatchdogWindowAction {
+        NONE, HIDE, RENDER_PREVIEW, RENDER_SHOWING, RENDER_IDLE,
+    }
 
     /**
      * 看门狗窗口对账判定：有预览/当前条但窗口没真显示就
@@ -592,8 +594,11 @@ object IslandLogic {
      * 1.5 秒豁免算）不误判 detached、不另建第二窗。
      * 预览与当前条同口径（预览占屏时优先重画预览）；
      * 被抑制（锁屏/横屏/全屏）或没窗口权限不重画，恢复
-     * 条件后由事件触发。什么内容都没有且窗口还可见
-     * （孤儿冻结帧）收掉；闲置形象要显示时不收。
+     * 条件后由事件触发。闲置形象同口径：要显示但窗口
+     * 没真显示（detached 仍 VISIBLE 是典型）就重画，不
+     * 只做到「不收掉」——只不收的话形象被系统摘掉后
+     * 永远回不来。什么内容都没有且窗口还可见（孤儿
+     * 冻结帧）收掉。
      */
     fun watchdogWindowAction(
         hasPreview: Boolean,
@@ -619,8 +624,13 @@ object IslandLogic {
                 } else {
                     WatchdogWindowAction.NONE
                 }
-            !idleMascotWanted && windowVisible ->
-                WatchdogWindowAction.HIDE
+            idleMascotWanted ->
+                if (!windowReallyShown && !suppressed && canShow) {
+                    WatchdogWindowAction.RENDER_IDLE
+                } else {
+                    WatchdogWindowAction.NONE
+                }
+            windowVisible -> WatchdogWindowAction.HIDE
             else -> WatchdogWindowAction.NONE
         }
     }
@@ -649,6 +659,19 @@ object IslandLogic {
     fun insetsFailureLogDue(lastLoggedAt: Long, now: Long): Boolean =
         lastLoggedAt <= 0L ||
             now - lastLoggedAt >= INSETS_FAILURE_LOG_INTERVAL_MS
+
+    /**
+     * 空 catch 吞掉的失败日志限流：同一位置首次记、之后
+     * 60 秒内只记一次（调用方按位置记上次时刻），失败
+     * 不再无声无息，也不刷屏。时钟回拨不记。
+     */
+    const val SWALLOWED_FAILURE_LOG_INTERVAL_MS = 60_000L
+
+    fun swallowedFailureLogDue(
+        lastLoggedAt: Long,
+        now: Long,
+    ): Boolean = lastLoggedAt <= 0L ||
+        now - lastLoggedAt >= SWALLOWED_FAILURE_LOG_INTERVAL_MS
 
     /**
      * 建窗失败自恢复重试间隔（attempt 从 0 数）：2/5/15/30 秒

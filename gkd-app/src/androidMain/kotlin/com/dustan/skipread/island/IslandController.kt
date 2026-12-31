@@ -273,6 +273,7 @@ object IslandController {
                         scheduleCallReconcile(ctx)
                         scheduleWatchdog(ctx)
                     } catch (e: Exception) {
+                        logSwallowed("windowPendingAttach#1", e)
                     }
                 }
             }
@@ -340,6 +341,23 @@ object IslandController {
             lastInsetsFailureLogAt = t
             Log.w(TAG, "internal insets touch region failed", e)
         }
+    }
+
+    /** 空 catch 吞掉的失败按位置限流记日志：同位置 60 秒最多一次。 */
+    private val swallowedFailureLogAt = mutableMapOf<String, Long>()
+
+    private fun logSwallowed(where: String, e: Exception) {
+        val t = now()
+        val due = synchronized(swallowedFailureLogAt) {
+            val last = swallowedFailureLogAt[where] ?: 0L
+            if (IslandLogic.swallowedFailureLogDue(last, t)) {
+                swallowedFailureLogAt[where] = t
+                true
+            } else {
+                false
+            }
+        }
+        if (due) Log.w(TAG, "swallowed failure: $where", e)
     }
 
     /**
@@ -419,6 +437,7 @@ object IslandController {
                 seedActiveNotifications()
                 if (lastSeedFailed) scheduleSeedRetry(ctx)
             } catch (e: Exception) {
+                logSwallowed("scheduleSeedRetry#1", e)
             }
         }
         seedRetryRunnable = r
@@ -464,12 +483,14 @@ object IslandController {
                         clearFailedWindowStatus(entryAt)
                         reconcileResidents(context)
                     } catch (e: Exception) {
+                        logSwallowed("ensureStarted#1", e)
                     }
                 }
             } else {
                 checkPermissionAtEntry(context)
             }
         } catch (e: Exception) {
+            logSwallowed("ensureStarted#2", e)
         }
     }
 
@@ -498,6 +519,7 @@ object IslandController {
                     cleanupForPermissionRevoked()
                 }
             } catch (e: Exception) {
+                logSwallowed("onPermissionMaybeChanged#1", e)
             }
         }
     }
@@ -511,6 +533,7 @@ object IslandController {
                     try {
                         cleanupForPermissionRevoked()
                     } catch (e: Exception) {
+                        logSwallowed("checkPermissionAtEntry#1", e)
                     }
                 }
             }
@@ -527,6 +550,7 @@ object IslandController {
                     ensureReceivers(context)
                     reconcileResidents(context)
                 } catch (e: Exception) {
+                    logSwallowed("checkPermissionAtEntry#2", e)
                 }
             }
         }
@@ -850,6 +874,9 @@ object IslandController {
                     return@post
                 }
                 permissionRevoked = false
+                // 重连也是恢复入口：清旧建窗失败态待对账
+                // 重新判定，不残留假关。
+                clearFailedWindowStatus()
                 // 活跃名单查不到（null）不清旧条目，只查到才对账。
                 if (activeKeys != null) {
                     contentIntents.keys.retainAll(activeKeys + protectedKeys)
@@ -1011,6 +1038,7 @@ object IslandController {
                     reconcileCallEntries(context, force = true)
                 }
             } catch (e: Exception) {
+                logSwallowed("scheduleCallReconcile#1", e)
             } finally {
                 // 续排进 finally：对账抛异常/epoch 变化都不
                 // 断链。provider 暂时为空也保留链，注册回来
@@ -1042,6 +1070,7 @@ object IslandController {
                 pruneContentIntents()
                 scheduleQueuePrune(context)
             } catch (e: Exception) {
+                logSwallowed("scheduleQueuePrune#1", e)
             }
         }
         queuePruneRunnable = r
@@ -1071,6 +1100,7 @@ object IslandController {
                 // 闲置形象，只开岛不开朗读也能回来，不等开应用。
                 ensureStarted(context)
             } catch (e: Exception) {
+                logSwallowed("onPowerConnected#1", e)
             }
         }
     }
@@ -1086,6 +1116,7 @@ object IslandController {
             appContext = context.applicationContext
             ensureStarted(context)
         } catch (e: Exception) {
+            logSwallowed("onBootOrReplaced#1", e)
         }
     }
 
@@ -1109,6 +1140,7 @@ object IslandController {
                     checkPermissionAtEntry(context)
                 }
             } catch (e: Exception) {
+                logSwallowed("onPowerDisconnected#1", e)
             }
         }
     }
@@ -1199,6 +1231,12 @@ object IslandController {
      */
     private fun rebuildWindowPreservingTimers(context: Context) {
         destroyWindowOnly()
+        // 切层重建也是恢复入口（无障碍开关变化/服务生死）：
+        // 有窗口权限时旧建窗失败态作废待重建重新判定，
+        // 不残留假关；重建再失败会重新置失败态。
+        if (hasWindowPermission(context)) {
+            clearFailedWindowStatus()
+        }
         val preview = previewEvent
         if (preview != null) {
             if (!hasWindowPermission(context)) {
@@ -1245,6 +1283,7 @@ object IslandController {
                 failedA11yOverlayPref = null
                 rebuildWindowPreservingTimers(context)
             } catch (e: Exception) {
+                logSwallowed("onA11yOverlayChanged#1", e)
             }
         }
     }
@@ -1295,6 +1334,7 @@ object IslandController {
                 }
                 rebuildWindowPreservingTimers(context)
             } catch (e: Exception) {
+                logSwallowed("onAccessibilityChanged#1", e)
             }
         }
     }
@@ -1492,6 +1532,7 @@ object IslandController {
                 }
             }
         } catch (e: Exception) {
+            logSwallowed("onNotificationRemoved#1", e)
         }
     }
 
@@ -1571,6 +1612,7 @@ object IslandController {
                 }
             }
         } catch (e: Exception) {
+            logSwallowed("onMediaSessions#1", e)
         }
     }
 
@@ -1796,8 +1838,10 @@ object IslandController {
         if (permissionRevoked && IslandPrefs.enabled(context)) {
             try {
                 permissionRevoked = false
+                clearFailedWindowStatus()
                 reconcileResidents(context)
             } catch (e: Exception) {
+                logSwallowed("previewWithReason#1", e)
             }
         }
         // 锁屏/横屏/熄屏/全屏抑制时明说，不假成功。
@@ -1884,6 +1928,7 @@ object IslandController {
                     positionWindow(context, width)
                 }
             } catch (e: Exception) {
+                logSwallowed("onOffsetChanged#1", e)
             }
         }
     }
@@ -1901,6 +1946,7 @@ object IslandController {
                     renderIdleMascot(context)
                 }
             } catch (e: Exception) {
+                logSwallowed("onSizeChanged#1", e)
             }
         }
     }
@@ -2012,11 +2058,13 @@ object IslandController {
         try {
             batteryReceiver?.let { ctx?.unregisterReceiver(it) }
         } catch (e: Exception) {
+            logSwallowed("unregisterReceivers#1", e)
         }
         batteryReceiver = null
         try {
             screenReceiver?.let { ctx?.unregisterReceiver(it) }
         } catch (e: Exception) {
+            logSwallowed("unregisterReceivers#2", e)
         }
         screenReceiver = null
     }
@@ -2032,6 +2080,7 @@ object IslandController {
                         try {
                             onBatteryIntent(c, intent)
                         } catch (e: Exception) {
+                            logSwallowed("onReceive#1", e)
                         }
                     }
                 }
@@ -2047,10 +2096,12 @@ object IslandController {
                     try {
                         onBatteryIntent(ctx, sticky, initial = true)
                     } catch (e: Exception) {
+                        logSwallowed("onReceive#2", e)
                     }
                 }
             }
         } catch (e: Exception) {
+            logSwallowed("onReceive#3", e)
         }
     }
 
@@ -2162,6 +2213,7 @@ object IslandController {
                                 }
                             }
                         } catch (e: Exception) {
+                            logSwallowed("onReceive#4", e)
                         }
                     }
                 }
@@ -2178,6 +2230,7 @@ object IslandController {
             ctx.registerReceiver(receiver, filter)
             screenReceiver = receiver
         } catch (e: Exception) {
+            logSwallowed("onReceive#5", e)
         }
     }
 
@@ -2189,6 +2242,7 @@ object IslandController {
             )
             if (sticky != null) onBatteryIntent(context, sticky, initial = !plugTransition)
         } catch (e: Exception) {
+            logSwallowed("refreshBattery#1", e)
         }
     }
 
@@ -2418,6 +2472,7 @@ object IslandController {
                 }
                 if (fullscreenSuppressed) scheduleSuppressionRecheck(context)
             } catch (e: Exception) {
+                logSwallowed("scheduleSuppressionRecheck#1", e)
             }
         }
         suppressionRecheck = r
@@ -2557,6 +2612,7 @@ object IslandController {
             try {
                 watchdogTick(context)
             } catch (e: Exception) {
+                logSwallowed("scheduleWatchdog#1", e)
             }
             scheduleWatchdog(context)
         }
@@ -2579,7 +2635,9 @@ object IslandController {
     private fun reconcileWatchdogWindow(context: Context) {
         retryOrphanRemoval()
         orphanWindows.forEach {
-            try { it.visibility = View.GONE } catch (e: Exception) {}
+            try { it.visibility = View.GONE } catch (e: Exception) {
+                logSwallowed("reconcileWatchdogWindow#1", e)
+            }
         }
         val preview = previewEvent
         val showing = state.showing
@@ -2590,8 +2648,11 @@ object IslandController {
         val usable = visible && (attached || pendingAttach)
         // isSuppressed 有副作用（全屏时建隐藏窗收 insets），
         // 只在真可能重画时查，与旧短路口径一致。
+        val idleWanted = idleMascotWanted(context)
         val suppressed =
-            if ((preview != null || showing != null) && !usable) {
+            if ((preview != null || showing != null || idleWanted) &&
+                !usable
+            ) {
                 isSuppressed(context)
             } else {
                 false
@@ -2605,7 +2666,7 @@ object IslandController {
             IslandLogic.watchdogWindowAction(
                 hasPreview = preview != null,
                 hasShowing = showing != null,
-                idleMascotWanted = idleMascotWanted(context),
+                idleMascotWanted = idleWanted,
                 windowVisible = visible,
                 windowAttached = attached,
                 pendingAttach = pendingAttach,
@@ -2623,6 +2684,8 @@ object IslandController {
                 showing?.let {
                     render(context, expanded = expandedOf(it))
                 }
+            IslandLogic.WatchdogWindowAction.RENDER_IDLE ->
+                renderIdleMascot(context)
             IslandLogic.WatchdogWindowAction.NONE -> Unit
         }
     }
@@ -2945,6 +3008,7 @@ object IslandController {
                 if (top != null && top.width() > 0) return top.centerX()
             }
         } catch (e: Exception) {
+            logSwallowed("cutoutCenterX#1", e)
         }
         return screenWidth / 2
     }
@@ -3009,6 +3073,7 @@ object IslandController {
                     try {
                         cleanupForPermissionRevoked()
                     } catch (e: Exception) {
+                        logSwallowed("ensureWindow#1", e)
                     }
                 }
             }
@@ -3311,10 +3376,12 @@ object IslandController {
                                 }
                             }
                         } catch (e: Exception) {
+                            logSwallowed("addRect#1", e)
                         }
                     }
                 }
             } catch (e: Exception) {
+                logSwallowed("addRect#2", e)
             }
             insets
         }
@@ -3696,6 +3763,7 @@ object IslandController {
             clearWindowRefs()
             if (canShow(context) && eventOverride == null) {
                 permissionRevoked = false
+                clearFailedWindowStatus()
                 reconcileResidents(context)
                 return
             }
@@ -3894,6 +3962,7 @@ object IslandController {
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {
+            logSwallowed("positionWindow#1", e)
         }
     }
 
@@ -3989,6 +4058,7 @@ object IslandController {
                     root?.visibility = View.GONE
                 }
             } catch (e: Exception) {
+                logSwallowed("onMascotSettingsChanged#1", e)
             }
         }
     }
@@ -4011,6 +4081,7 @@ object IslandController {
                     IslandPrefs.customQuip(ctx),
                 )
             } catch (e: Exception) {
+                logSwallowed("onMascotQuipChanged#1", e)
             }
         }
     }
@@ -4532,7 +4603,9 @@ object IslandController {
                 clearIdleMascotLayout()
                 root?.visibility = View.GONE
                 orphanWindows.forEach {
-                    try { it.visibility = View.GONE } catch (e: Exception) {}
+                    try { it.visibility = View.GONE } catch (e: Exception) {
+                        logSwallowed("hide#1", e)
+                    }
                 }
                 retryOrphanRemoval()
             } catch (e: Exception) {
@@ -4546,10 +4619,12 @@ object IslandController {
                     clearIdleMascotLayout()
                     lastRenderSignature = null
                 } catch (e2: Exception) {
+                    logSwallowed("hide#2", e2)
                 }
                 try {
                     root?.visibility = View.GONE
                 } catch (e2: Exception) {
+                    logSwallowed("hide#3", e2)
                 }
             }
         }
@@ -4585,6 +4660,7 @@ object IslandController {
         try {
             view.visibility = View.GONE
         } catch (e: Exception) {
+            logSwallowed("removeWindowBestEffort#1", e)
         }
         if (!view.isAttachedToWindow) {
             orphanWindows.remove(view)
@@ -4598,6 +4674,7 @@ object IslandController {
                     as? WindowManager,
             )
         } catch (e: Exception) {
+            logSwallowed("removeWindowBestEffort#2", e)
         }
         try {
             managers.add(
@@ -4606,6 +4683,7 @@ object IslandController {
                     as? WindowManager,
             )
         } catch (e: Exception) {
+            logSwallowed("removeWindowBestEffort#3", e)
         }
         for (wm in managers.distinct()) {
             if (wm == null) continue
@@ -4614,12 +4692,14 @@ object IslandController {
                 orphanWindows.remove(view)
                 return true
             } catch (e: Exception) {
+                logSwallowed("removeWindowBestEffort#4", e)
             }
             try {
                 wm.removeViewImmediate(view)
                 orphanWindows.remove(view)
                 return true
             } catch (e: Exception) {
+                logSwallowed("removeWindowBestEffort#5", e)
             }
             if (!view.isAttachedToWindow) {
                 orphanWindows.remove(view)
@@ -4655,6 +4735,7 @@ object IslandController {
             waveView?.stop()
             root?.let { removeWindowBestEffort(it) }
         } catch (e: Exception) {
+            logSwallowed("destroyWindowOnly#1", e)
         }
         clearWindowRefs()
         retryOrphanRemoval()
@@ -4686,6 +4767,7 @@ object IslandController {
             musicSessionActivity = null
             releaseMascotBitmap()
         } catch (e: Exception) {
+            logSwallowed("teardownAll#1", e)
         }
         destroyWindowOnly()
     }
@@ -4694,6 +4776,7 @@ object IslandController {
         try {
             mediaCallback?.let { mediaController?.unregisterCallback(it) }
         } catch (e: Exception) {
+            logSwallowed("unregisterMediaCallback#1", e)
         }
         mediaController = null
         mediaCallback = null
@@ -4777,6 +4860,7 @@ object IslandController {
                             }
                         }
                     } catch (e: Exception) {
+                        logSwallowed("onPlaybackStateChanged#1", e)
                     }
                 }
             }
@@ -4791,6 +4875,7 @@ object IslandController {
                         }
                         refreshMusic(context, controller)
                     } catch (e: Exception) {
+                        logSwallowed("onMetadataChanged#1", e)
                     }
                 }
             }
@@ -4811,6 +4896,7 @@ object IslandController {
                         }
                         reconcileOtherSessions()
                     } catch (e: Exception) {
+                        logSwallowed("onSessionDestroyed#1", e)
                     }
                 }
             }
@@ -4820,6 +4906,7 @@ object IslandController {
             mediaController = controller
             mediaCallback = cb
         } catch (e: Exception) {
+            logSwallowed("onSessionDestroyed#2", e)
         }
     }
 

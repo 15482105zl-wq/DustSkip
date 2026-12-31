@@ -225,8 +225,7 @@ fun CarrierQuietPage() {
                             // 本机未发现已知组件 stays in the card
                             // below, where it is not truncated.
                             Res.string.circle_no_component
-                        isOn && snapshot.allSilenced &&
-                            !snapshot.customAttention ->
+                        isOn && snapshot.allSilenced ->
                             Res.string.carrier_quiet_status_silenced
                         isOn && (snapshot.attention ||
                             snapshot.customAttention) ->
@@ -235,8 +234,7 @@ fun CarrierQuietPage() {
                         else -> Res.string.circle_off
                     },
                 ),
-                active = isOn && snapshot.allSilenced &&
-                    !snapshot.customAttention,
+                active = isOn && snapshot.allSilenced,
                 circleSize = circleSize,
                 compact = compact,
                 enabled = buttonEnabled,

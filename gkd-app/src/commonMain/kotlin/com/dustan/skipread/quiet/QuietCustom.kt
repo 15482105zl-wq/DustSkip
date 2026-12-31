@@ -159,6 +159,101 @@ fun quietCustomKeyRoleReject(roles: QuietKeyRoles): QuietCustomReject? =
     if (roles.isKeyRole) QuietCustomReject.KeyRole else null
 
 /**
+ * Whether [packageName] counts as holding a default role
+ * (home / dialer) from the platform readings. A concrete holder
+ * decides outright. When there is no holder to read — the
+ * resolution came back empty, or it resolved to the system
+ * chooser ("android", shown when no default is set) — the
+ * holder is unconfirmed, so the candidate list decides: a
+ * package that could be picked as the default is refused,
+ * while a package that is not even a candidate is not refused
+ * just because the default is unset. Refusing every user-added
+ * component whenever no default is set would lock the feature
+ * on phones that never chose a launcher/dialer; letting a
+ * candidate through could force-stop the very app the user is
+ * about to pick (or already uses via the chooser).
+ */
+fun quietKeyRoleHolderMatches(
+    packageName: String,
+    holder: String?,
+    candidates: Collection<String>,
+): Boolean = if (holder.isNullOrBlank() || holder == "android") {
+    packageName in candidates
+} else {
+    holder == packageName
+}
+
+/**
+ * Package of the default input method from the
+ * Settings.Secure.DEFAULT_INPUT_METHOD value
+ * ("package/class"), or null when the value is missing, blank
+ * or not in that shape. Null means unconfirmed: callers fail
+ * closed (refuse) rather than guess the package being checked
+ * is not the keyboard — force-stopping the live keyboard
+ * leaves the phone with no way to type.
+ */
+fun quietDefaultInputMethodPackage(setting: String?): String? {
+    val value = setting?.trim().orEmpty()
+    val slash = value.indexOf('/')
+    if (slash <= 0 || slash == value.lastIndex) return null
+    val pkg = value.substring(0, slash)
+    return pkg.takeIf { QuietValidator.isValidPackage(it) }
+}
+
+/**
+ * De-duplication for install callbacks: one install/update
+ * reaches the running process through several paths at once
+ * (PACKAGE_ADDED, PACKAGE_REPLACED, LauncherApps added/changed),
+ * and only the first may trigger the re-silence. A later,
+ * separate install of the same package (outside the window)
+ * triggers again. The clock is passed in so this stays a pure
+ * decision; a clock that moved backwards never suppresses.
+ */
+class QuietInstallDedup(
+    private val windowMillis: Long = DEFAULT_WINDOW_MILLIS,
+) {
+    private val lastHandledAt = mutableMapOf<String, Long>()
+    private val lock = Any()
+
+    fun shouldHandle(
+        packageName: String,
+        nowMillis: Long,
+    ): Boolean = synchronized(lock) {
+        val last = lastHandledAt[packageName]
+        if (last != null && nowMillis >= last &&
+            nowMillis - last < windowMillis
+        ) {
+            return@synchronized false
+        }
+        lastHandledAt[packageName] = nowMillis
+        // Keep the map to wanted components only in practice;
+        // prune stale entries so it cannot grow without bound
+        // on a phone installing many packages.
+        lastHandledAt.entries.removeAll { (_, at) ->
+            nowMillis >= at && nowMillis - at >= windowMillis &&
+                at != nowMillis
+        }
+        true
+    }
+
+    companion object {
+        const val DEFAULT_WINDOW_MILLIS = 15_000L
+    }
+}
+
+/**
+ * Whether an AppChangeMonitor source string means a package
+ * was installed or updated (as opposed to removed): the
+ * PACKAGE_ADDED / PACKAGE_REPLACED broadcasts and the
+ * LauncherApps added/changed callbacks. One install arrives
+ * through several of these at once; [QuietInstallDedup]
+ * collapses them.
+ */
+fun quietInstallSourceTriggers(source: String): Boolean =
+    "PACKAGE_ADDED" in source || "PACKAGE_REPLACED" in source ||
+        "onPackageAdded" in source || "onPackageChanged" in source
+
+/**
  * Whether a just-installed (or replaced) package should be
  * re-silenced automatically: the preset master switch is on and
  * it is a known component, or it is a user-added component whose
@@ -212,24 +307,28 @@ fun quietCustomDeleteNeedsRestore(
 
 /**
  * Whether the force-stop state counts as cleared on restore.
- * Read back as not stopped is proof; a running process is proof
- * too (a stopped package cannot be running). When the stopped
- * flag itself cannot be parsed on this ROM (null) but the
- * un-stop command succeeded, that is the exit: without it the
+ * Read back as not stopped is proof. A still-stopped read-back
+ * (true) is never talked away — not even by a non-empty running
+ * pid list: the two readings disagree (a process can linger or
+ * be reported while the package is marked stopped), and the
+ * stopped flag is the one that decides whether the component
+ * can start again, so it wins outright. Only when the stopped
+ * flag itself cannot be parsed on this ROM (null) does a
+ * running process count as proof, and failing that the
+ * un-stop command succeeding is the exit: without it the
  * switch would stay restore-unfinished forever on a phone whose
  * dumpsys simply has no stopped flag, even though networking
- * and permissions already came back. A still-stopped read-back
- * (true) is never talked away.
+ * and permissions already came back.
  */
 fun quietStoppedCleared(
     state: PackageState?,
     unstopCommandSucceeded: Boolean,
 ): Boolean = when {
     state == null -> false
+    state.stopped == true -> false
     state.stopped == false -> true
     state.runningPids?.isNotEmpty() == true -> true
-    state.stopped == null -> unstopCommandSucceeded
-    else -> false
+    else -> unstopCommandSucceeded
 }
 
 /**

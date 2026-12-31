@@ -1540,7 +1540,7 @@ class IslandLogicTest {
             action(preview = true),
         )
         // 什么内容都没有窗口还可见：收掉孤儿冻结帧；
-        // 闲置形象要显示时不收。
+        // 闲置形象要显示且窗口真显示时不动。
         assertEquals(
             IslandLogic.WatchdogWindowAction.HIDE,
             action(),
@@ -1548,6 +1548,28 @@ class IslandLogicTest {
         assertEquals(
             IslandLogic.WatchdogWindowAction.NONE,
             action(mascot = true),
+        )
+        // 闲置形象 detached 但仍 VISIBLE：重画形象，不只
+        // 做到不收掉；附着待定期豁免；被抑制/没权限不重画。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.RENDER_IDLE,
+            action(mascot = true, attached = false),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.RENDER_IDLE,
+            action(mascot = true, visible = false, attached = false),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(mascot = true, attached = false, pending = true),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(mascot = true, attached = false, suppressed = true),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(mascot = true, attached = false, canShow = false),
         )
         assertEquals(
             IslandLogic.WatchdogWindowAction.NONE,
@@ -1564,5 +1586,18 @@ class IslandLogicTest {
         assertFalse(IslandLogic.insetsFailureLogDue(1_000L, 60_999L))
         assertTrue(IslandLogic.insetsFailureLogDue(1_000L, 61_000L))
         assertFalse(IslandLogic.insetsFailureLogDue(61_000L, 1_000L))
+    }
+
+    @Test
+    fun swallowedFailureLogRateLimited() {
+        // 同位置首次记，60 秒内不重复，满 60 秒再记；
+        // 时钟回拨不记。
+        assertTrue(IslandLogic.swallowedFailureLogDue(0L, 1_000L))
+        assertFalse(IslandLogic.swallowedFailureLogDue(1_000L, 2_000L))
+        assertFalse(
+            IslandLogic.swallowedFailureLogDue(1_000L, 60_999L),
+        )
+        assertTrue(IslandLogic.swallowedFailureLogDue(1_000L, 61_000L))
+        assertFalse(IslandLogic.swallowedFailureLogDue(61_000L, 1_000L))
     }
 }

@@ -2299,10 +2299,41 @@ class QuietTest {
             ),
         )
         // Known components silenced, custom one not: attention,
-        // so the circle must not claim 已静默.
+        // and allSilenced itself counts the custom component,
+        // so home and circle agree it is not 已静默.
         val partial = snapshot(CarrierQuietTargetState.Partial)
-        assertTrue(partial.allSilenced)
+        assertFalse(partial.allSilenced)
         assertTrue(partial.customAttention)
+        // Not checked yet also blocks 已静默 (no read-back, no
+        // claim), without counting as partial attention.
+        assertFalse(
+            snapshot(CarrierQuietTargetState.Unknown).allSilenced,
+        )
+        assertFalse(
+            snapshot(CarrierQuietTargetState.NotSilenced)
+                .allSilenced,
+        )
+        assertFalse(
+            snapshot(CarrierQuietTargetState.SystemSkipped)
+                .allSilenced,
+        )
+        // Custom silenced, switched off, or uninstalled intent:
+        // the known components decide.
+        assertTrue(
+            snapshot(CarrierQuietTargetState.Silenced).allSilenced,
+        )
+        assertTrue(
+            snapshot(
+                CarrierQuietTargetState.Partial,
+                customEnabled = false,
+            ).allSilenced,
+        )
+        assertTrue(
+            snapshot(
+                CarrierQuietTargetState.NotInstalled,
+                customInstalled = false,
+            ).allSilenced,
+        )
         assertTrue(
             snapshot(CarrierQuietTargetState.NotSilenced)
                 .customAttention,
@@ -2332,6 +2363,141 @@ class QuietTest {
                 CarrierQuietTargetState.NotInstalled,
                 customInstalled = false,
             ).customAttention,
+        )
+    }
+
+    @Test
+    fun stoppedTrueNeverClearedByRunningPids() {
+        fun state(stopped: Boolean?, pids: List<Int>?) =
+            PackageState(
+                packageName = "com.example.data",
+                label = "示例",
+                networking = NetworkingState.ALLOW,
+                networkingDetail = "",
+                permissions = emptyList(),
+                runningPids = pids,
+                processDetail = "",
+                stopped = stopped,
+            )
+        // Still stopped wins over a running pid list, even when
+        // the un-stop command claimed success.
+        assertFalse(
+            quietStoppedCleared(state(true, listOf(1234)), true),
+        )
+        assertFalse(quietStoppedCleared(state(true, null), true))
+        // Not stopped is proof; unreadable flag falls back to a
+        // running process, then to the un-stop command.
+        assertTrue(quietStoppedCleared(state(false, null), false))
+        assertTrue(
+            quietStoppedCleared(state(null, listOf(1234)), false),
+        )
+        assertTrue(quietStoppedCleared(state(null, emptyList()), true))
+        assertFalse(
+            quietStoppedCleared(state(null, emptyList()), false),
+        )
+        assertFalse(quietStoppedCleared(null, true))
+    }
+
+    @Test
+    fun keyRoleHolderFallsBackToCandidates() {
+        val candidates = listOf("com.example.launcher", "com.other.home")
+        // Concrete holder decides outright.
+        assertTrue(
+            quietKeyRoleHolderMatches(
+                "com.example.launcher",
+                "com.example.launcher",
+                emptyList(),
+            ),
+        )
+        assertFalse(
+            quietKeyRoleHolderMatches(
+                "com.example.data", "com.example.launcher", candidates,
+            ),
+        )
+        // No default set (null / blank / system chooser): a
+        // candidate is refused, a non-candidate is not refused
+        // just because the default is unset.
+        for (holder in listOf(null, "", "android")) {
+            assertTrue(
+                quietKeyRoleHolderMatches(
+                    "com.example.launcher", holder, candidates,
+                ),
+            )
+            assertFalse(
+                quietKeyRoleHolderMatches(
+                    "com.example.data", holder, candidates,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun defaultInputMethodPackageParsing() {
+        assertEquals(
+            "com.example.ime",
+            quietDefaultInputMethodPackage(
+                "com.example.ime/.ImeService",
+            ),
+        )
+        assertEquals(
+            "com.example.ime",
+            quietDefaultInputMethodPackage(
+                "com.example.ime/com.example.ime.ImeService",
+            ),
+        )
+        // Missing / blank / malformed: unconfirmed, caller
+        // refuses instead of guessing it is not the keyboard.
+        assertNull(quietDefaultInputMethodPackage(null))
+        assertNull(quietDefaultInputMethodPackage(""))
+        assertNull(quietDefaultInputMethodPackage("  "))
+        assertNull(quietDefaultInputMethodPackage("com.example.ime"))
+        assertNull(quietDefaultInputMethodPackage("/.ImeService"))
+        assertNull(quietDefaultInputMethodPackage("com.example.ime/"))
+    }
+
+    @Test
+    fun installCallbacksDedupAndSourceFilter() {
+        val dedup = QuietInstallDedup(windowMillis = 15_000L)
+        // One install, several paths at once: first only.
+        assertTrue(dedup.shouldHandle("com.example.data", 1_000L))
+        assertFalse(dedup.shouldHandle("com.example.data", 1_100L))
+        assertFalse(dedup.shouldHandle("com.example.data", 15_999L))
+        // Another package is independent; a later separate
+        // install of the same package triggers again.
+        assertTrue(dedup.shouldHandle("com.example.other", 2_000L))
+        assertTrue(dedup.shouldHandle("com.example.data", 16_000L))
+        // Clock moved backwards never suppresses.
+        assertTrue(dedup.shouldHandle("com.example.data", 5_000L))
+
+        assertTrue(
+            quietInstallSourceTriggers(
+                "broadcast:android.intent.action.PACKAGE_ADDED",
+            ),
+        )
+        assertTrue(
+            quietInstallSourceTriggers(
+                "broadcast:android.intent.action.PACKAGE_REPLACED",
+            ),
+        )
+        assertTrue(
+            quietInstallSourceTriggers(
+                "LauncherApps.onPackageAdded(user=UserHandle{0})",
+            ),
+        )
+        assertTrue(
+            quietInstallSourceTriggers(
+                "LauncherApps.onPackageChanged(user=UserHandle{0})",
+            ),
+        )
+        assertFalse(
+            quietInstallSourceTriggers(
+                "broadcast:android.intent.action.PACKAGE_REMOVED",
+            ),
+        )
+        assertFalse(
+            quietInstallSourceTriggers(
+                "LauncherApps.onPackageRemoved(user=UserHandle{0})",
+            ),
         )
     }
 }

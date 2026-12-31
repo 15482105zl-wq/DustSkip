@@ -748,8 +748,14 @@ object CallDndController {
             // moment, then read the unconfirmed slots once more.
             // This runs on the command IO thread under the feature
             // mutex, like every other restore step.
-            runCatching {
+            try {
                 Thread.sleep(IMS_RESTORE_REREAD_DELAY_MS)
+            } catch (interrupted: InterruptedException) {
+                // Restore the interrupt flag the sleep cleared:
+                // swallowing it would hide the interruption from
+                // every later blocking step on this thread. The
+                // re-read below still runs, structure unchanged.
+                Thread.currentThread().interrupt()
             }
             for (slot in unconfirmed) {
                 val second = readRegistered(slot)

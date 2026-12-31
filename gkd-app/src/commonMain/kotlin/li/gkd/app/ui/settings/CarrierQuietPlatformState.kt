@@ -136,16 +136,26 @@ data class CarrierQuietUiSnapshot(
                 it.state != CarrierQuietTargetState.SystemSkipped
         }
 
-    /** Every executable installed component is silenced.
-     *  System-identity components are skipped and never counted,
-     *  so silenced + skipped still reads as all silenced, while
-     *  skipped-only never does. A newly added component that is
-     *  not silenced yet makes this false again after an update. */
+    /** Every executable installed component is silenced, and
+     *  every switched-on installed user-added component too.
+     *  This is the one judgement both the home row and the
+     *  quiet-page circle use, so the two can never disagree.
+     *  System-identity preset components are skipped and never
+     *  counted, so silenced + skipped still reads as all
+     *  silenced, while skipped-only never does. A user-added
+     *  component that is on and installed but not read back as
+     *  silenced — partial, not silenced, system-skipped, or not
+     *  checked yet (Unknown) — makes this false: 已静默 is only
+     *  claimed on a real read-back. Switched-off, mid-restore
+     *  and uninstalled user-added entries do not count. */
     val allSilenced: Boolean
         get() = anyExecutableInstalled &&
             targets.filter {
                 it.installed &&
                     it.state != CarrierQuietTargetState.SystemSkipped
+            }.all { it.state == CarrierQuietTargetState.Silenced } &&
+            custom.filter {
+                it.enabled && !it.restoreIncomplete && it.installed
             }.all { it.state == CarrierQuietTargetState.Silenced }
 
     /** Switch on but an executable component is not silenced yet:
@@ -184,11 +194,11 @@ data class CarrierQuietUiSnapshot(
 
     /**
      * A user-added component is switched on, installed, and read
-     * back as not (fully) silenced. [allSilenced] only counts the
-     * known components, so the page circle must consult this too
-     * before claiming 已静默 — otherwise a custom component that
-     * failed to silence hides behind the known ones. Unknown
-     * (not checked yet) and uninstalled intent do not count.
+     * back as not (fully) silenced: the page circle shows
+     * 部分静默 for this. [allSilenced] already counts user-added
+     * components, so this only picks the wording; Unknown (not
+     * checked yet) is not partial, it just blocks 已静默 via
+     * [allSilenced].
      */
     val customAttention: Boolean
         get() = custom.any {

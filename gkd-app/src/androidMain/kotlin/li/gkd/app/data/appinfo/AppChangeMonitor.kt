@@ -9,14 +9,40 @@ import android.os.UserHandle
 import androidx.core.content.ContextCompat
 import li.gkd.app.app
 
+/**
+ * Running-process package-change callbacks: a dynamically
+ * registered receiver plus LauncherApps.Callback as a second
+ * path (some devices miss ACTION_PACKAGE_ADDED). One install
+ * or update therefore arrives through several paths at once;
+ * listeners that act on installs de-duplicate themselves.
+ * This only works while our process is alive — nothing here
+ * wakes a dead process.
+ */
 object AppChangeMonitor {
+    private val listeners =
+        mutableListOf<(String, String) -> Unit>()
+    private var registered = false
+
+    @Synchronized
     fun register(onChanged: (String, String) -> Unit) {
+        listeners += onChanged
+        if (registered) return
+        registered = true
+        try {
+            registerCallbacks()
+        } catch (error: Exception) {
+            registered = false
+            throw error
+        }
+    }
+
+    private fun registerCallbacks() {
         ContextCompat.registerReceiver(
             app,
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     intent.data?.schemeSpecificPart?.let { packageName ->
-                        onChanged(packageName, "broadcast:${intent.action}")
+                        notify(packageName, "broadcast:${intent.action}")
                     }
                 }
             },
@@ -36,15 +62,24 @@ object AppChangeMonitor {
         app.launcherApps.registerCallback(
             object : LauncherApps.Callback() {
                 override fun onPackageAdded(packageName: String, user: UserHandle) {
-                    onChanged(packageName, "LauncherApps.onPackageAdded(user=$user)")
+                    notify(
+                        packageName,
+                        "LauncherApps.onPackageAdded(user=$user)",
+                    )
                 }
 
                 override fun onPackageChanged(packageName: String, user: UserHandle) {
-                    onChanged(packageName, "LauncherApps.onPackageChanged(user=$user)")
+                    notify(
+                        packageName,
+                        "LauncherApps.onPackageChanged(user=$user)",
+                    )
                 }
 
                 override fun onPackageRemoved(packageName: String, user: UserHandle) {
-                    onChanged(packageName, "LauncherApps.onPackageRemoved(user=$user)")
+                    notify(
+                        packageName,
+                        "LauncherApps.onPackageRemoved(user=$user)",
+                    )
                 }
 
                 override fun onPackagesAvailable(
@@ -60,5 +95,13 @@ object AppChangeMonitor {
                 ) = Unit
             },
         )
+    }
+
+    private fun notify(packageName: String, source: String) {
+        val current = synchronized(this) { listeners.toList() }
+        for (listener in current) {
+            // One listener failing must not starve the others.
+            runCatching { listener(packageName, source) }
+        }
     }
 }

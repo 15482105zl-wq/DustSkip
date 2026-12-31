@@ -1,12 +1,14 @@
 package com.dustan.skipread.quiet
 
-import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.telecom.TelecomManager
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import li.gkd.app.app
 import li.gkd.app.backup.QuietBackup
+import li.gkd.app.data.appinfo.AppChangeMonitor
 import li.gkd.app.calldnd.CallDndShizukuClient
 import li.gkd.app.resources.*
 import li.gkd.app.ui.settings.CallDndShizukuStatus
@@ -97,6 +100,11 @@ object CarrierQuietController {
      *  still wanted on, instead of relying on the page poll
      *  seeing an uninstalled row first. Guarded by [mutex]. */
     private val installChangedPackages = mutableSetOf<String>()
+
+    /** One install arrives through several running-process
+     *  callbacks at once; only the first re-silences. */
+    private val installDedup = QuietInstallDedup()
+    private val installListenerRegistered = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshGate = QuietRefreshGate(mutex, scope)
 
@@ -469,6 +477,7 @@ object CarrierQuietController {
         runCatching {
             registerBinderListener()
             registerPermissionListener()
+            registerInstallListener()
             scope.launch {
                 runCatching {
                     mutex.withLock { refreshInstalledLocked() }
@@ -482,13 +491,44 @@ object CarrierQuietController {
     }
 
     /**
-     * PACKAGE_ADDED / PACKAGE_REPLACED for some package (via the
-     * manifest BootReceiver, so it also fires while our process
-     * was dead): a component whose switch is still on silences
+     * Install/update callbacks while our process is running
+     * (AppChangeMonitor: dynamic PACKAGE_ADDED/PACKAGE_REPLACED
+     * receiver plus LauncherApps added/changed). A manifest
+     * receiver cannot do this job: since Android 8 the implicit
+     * PACKAGE_ADDED/PACKAGE_REPLACED broadcasts are not
+     * delivered to manifest receivers, so a dead process is not
+     * woken by an install — the startup refresh in [initialize]
+     * (firstInstallTime marker plus autoWantedInstalled re-run)
+     * is the fallback for installs that happened while we were
+     * dead. Callbacks land on the main thread, so the work is
+     * handed to the IO scope; one install arriving through
+     * several paths at once is collapsed by [installDedup].
+     */
+    private fun registerInstallListener() {
+        if (!installListenerRegistered.compareAndSet(false, true)) {
+            return
+        }
+        runCatching {
+            AppChangeMonitor.register { packageName, source ->
+                if (!quietInstallSourceTriggers(source)) {
+                    return@register
+                }
+                scope.launch { onPackageInstalled(packageName) }
+            }
+        }.onFailure {
+            installListenerRegistered.set(false)
+        }
+    }
+
+    /**
+     * A package was installed or updated while our process is
+     * running: a component whose switch is still on silences
      * itself again right away instead of waiting for a page
-     * refresh to notice. The re-run refreshes first, which drops
-     * any record from before the reinstall (firstInstallTime
-     * marker) before the fresh silence records this install.
+     * refresh to notice. Runs on a background thread (see
+     * [registerInstallListener]). The re-run refreshes first,
+     * which drops any record from before the reinstall
+     * (firstInstallTime marker) before the fresh silence
+     * records this install.
      */
     fun onPackageInstalled(packageName: String) {
         runCatching {
@@ -497,6 +537,12 @@ object CarrierQuietController {
             // not wanted on costs one prefs read and nothing else.
             if (!quietAutoSilenceOnInstall(
                     packageName, shouldAutoSilence(), customEntries(),
+                )
+            ) {
+                return
+            }
+            if (!installDedup.shouldHandle(
+                    packageName, System.currentTimeMillis(),
                 )
             ) {
                 return
@@ -712,20 +758,32 @@ object CarrierQuietController {
     /**
      * Key-role facts for an installed package: default home /
      * dialer / SMS role holders, default input method, persistent
-     * process. Null when the role holders cannot be read at all —
-     * callers fail closed (refuse to add, refuse to silence)
-     * rather than guess that a package is safe to force-stop.
+     * process. Null when a holder cannot be confirmed — callers
+     * fail closed (refuse to add, refuse to silence) rather than
+     * guess that a package is safe to force-stop.
+     *
+     * Fail-open traps closed here: the default dialer comes from
+     * TelecomManager (the ACTION_DIAL resolution can land on the
+     * system chooser instead of the real dialer); when the home
+     * or dialer holder reads back empty or as the system chooser
+     * ("android", no default set), the candidate list decides —
+     * a candidate is refused, a non-candidate is not refused
+     * just because no default is set; and an unreadable or empty
+     * default-input-method setting is unconfirmed, never "not
+     * the keyboard".
      */
     private fun keyRoles(
         packageName: String,
         appInfo: ApplicationInfo?,
     ): QuietKeyRoles? {
         val imePackage = runCatching {
-            Settings.Secure.getString(
-                app.contentResolver,
-                Settings.Secure.DEFAULT_INPUT_METHOD,
-            )?.let { ComponentName.unflattenFromString(it)?.packageName }
-        }.getOrNull()
+            quietDefaultInputMethodPackage(
+                Settings.Secure.getString(
+                    app.contentResolver,
+                    Settings.Secure.DEFAULT_INPUT_METHOD,
+                ),
+            )
+        }.getOrNull() ?: return null
         val persistent = appInfo != null &&
             (appInfo.flags and ApplicationInfo.FLAG_PERSISTENT) != 0
         if (Build.VERSION.SDK_INT <
@@ -733,33 +791,56 @@ object CarrierQuietController {
         ) {
             // Below Android 13 this feature never silences; the
             // backup-import downgrade still sees IME/persistent,
-            // and RoleManager is never touched.
+            // and the role holders are never touched.
             return QuietKeyRoles(
                 defaultInputMethod = imePackage == packageName,
                 persistent = persistent,
             )
         }
         // RoleManager.getRoleHolders is gone from the API 37
-        // stubs; resolve the default holders via intents instead.
-        fun defaultHolder(intent: android.content.Intent): String? =
-            app.packageManager.resolveActivity(
-                intent,
-                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
-            )?.activityInfo?.packageName
+        // stubs; resolve the default holders via intents and
+        // TelecomManager instead.
+        fun holderAndCandidates(
+            intents: List<Intent>,
+            holder: String?,
+        ): Boolean {
+            val candidates = if (holder.isNullOrBlank() ||
+                holder == "android"
+            ) {
+                intents.flatMap { intent ->
+                    @Suppress("DEPRECATION")
+                    app.packageManager.queryIntentActivities(
+                        intent,
+                        PackageManager.MATCH_DEFAULT_ONLY,
+                    ).mapNotNull { it.activityInfo?.packageName }
+                }
+            } else {
+                emptyList()
+            }
+            return quietKeyRoleHolderMatches(
+                packageName, holder, candidates,
+            )
+        }
         val roles = runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+            // Dialer candidates declare ACTION_DIAL with or
+            // without the tel: scheme; query both shapes.
+            val dialIntents = listOf(
+                Intent(Intent.ACTION_DIAL),
+                Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
+            )
+            @Suppress("DEPRECATION")
+            val homeHolder = app.packageManager.resolveActivity(
+                homeIntent,
+                PackageManager.MATCH_DEFAULT_ONLY,
+            )?.activityInfo?.packageName
+            val dialerHolder = app.getSystemService(
+                TelecomManager::class.java,
+            )?.defaultDialerPackage
             Triple(
-                defaultHolder(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_MAIN,
-                    ).addCategory(
-                        android.content.Intent.CATEGORY_HOME,
-                    ),
-                ) == packageName,
-                defaultHolder(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_DIAL,
-                    ),
-                ) == packageName,
+                holderAndCandidates(listOf(homeIntent), homeHolder),
+                holderAndCandidates(dialIntents, dialerHolder),
                 android.provider.Telephony.Sms
                     .getDefaultSmsPackage(app) == packageName,
             )
