@@ -466,7 +466,12 @@ object Logic {
             if (run.length >= 4 && before != '.' && before != ',' &&
                 after != '.' && after != ','
             ) {
-                spaceDigits(run)
+                // 数字串紧贴中文/字母时加空格，TTS 才逐位念。
+                val prefix =
+                    if (before != null && !before.isWhitespace() &&
+                        before != '，' && before != '。' && before != '：'
+                    ) " " else ""
+                prefix + spaceDigits(run)
             } else {
                 run
             }

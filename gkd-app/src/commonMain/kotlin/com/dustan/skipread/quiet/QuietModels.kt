@@ -95,8 +95,6 @@ data class CommandResult(
         val STDOUT_FAILURE_PREFIXES = listOf(
             "Failure calling service",
             "Unknown command",
-            "Error:",
-            "Failed",
         )
 
         /** A line starting with an explicit exception class name,
