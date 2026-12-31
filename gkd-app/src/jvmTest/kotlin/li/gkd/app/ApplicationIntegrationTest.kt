@@ -676,7 +676,7 @@ class ApplicationIntegrationTest {
             ),
         )
         assertFailsWith<CancellationException> {
-            manager.importData { throw CancellationException("cancelled selection") }
+            manager.importData(open = { throw CancellationException("cancelled selection") })
         }
         val malformedArchive = layout.sharedCache.resolve("invalid-subscription-directory.zip")
         try {
