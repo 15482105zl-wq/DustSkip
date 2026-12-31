@@ -230,7 +230,7 @@ private fun onA11yKilledBySystem(sourcePackage: String?) {
  * 无障碍销毁且不是 replacement/temp 时，在 updateEnableAutomator(false) 之前判断：
  * 最近 3 秒内软件自己点过关闭，或最后写入者是系统设置/我们自己，按原逻辑处理；
  * 最后写入者是其他包（安全中心等），第一次就按被系统清空处理；
- * 读不到写入者（没有 DUMP 权限都会读不到）时，60 秒内第二次才按被清，首次只记录：
+ * 读不到写入者（没有 DUMP 权限都会读不到）时，10 分钟内第二次才按被清，首次只记录：
  * 停止自动重开（fixA11yService 直接返回），自动化可用自动切换，提示只弹一次。
  * 不按具体包名写死，其他品牌的类似行为同样适用。
  */
@@ -269,7 +269,7 @@ fun onA11yDestroyedCheckExternal() {
                 }
                 A11yCloseDecision.KilledBySystem -> onA11yKilledBySystem(source)
                 A11yCloseDecision.UnknownFirst -> {
-                    // 读不到写入者（没有 DUMP 权限都会读不到）且不是 60 秒内第二次，
+                    // 读不到写入者（没有 DUMP 权限都会读不到）且不是 10 分钟内第二次，
                     // 不当被清：只记一次外部关闭，按用户自己关处理。
                     SettingsRepository.updateSettings {
                         it.copy(a11yExternalCloseCount = 1, a11yExternalCloseLastAt = now)

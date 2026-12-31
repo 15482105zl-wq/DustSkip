@@ -20,6 +20,12 @@ actual suspend fun callDndRestore(): CallDndActionResult = CallDndController.res
 actual fun callDndSetSimSelection(selection: CallDndSimSelection) =
     CallDndController.setSimSelection(selection)
 
+actual fun callDndSetSimSlots(slots: List<Int>) =
+    CallDndController.setSimSlots(slots)
+
+actual suspend fun callDndForceClearPendingRestore(): Boolean =
+    CallDndController.forceClearPendingRestore()
+
 actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = CallDndController.setAutoOff(autoOff)
 
 actual fun callDndMarkFirstConfirmSeen() = CallDndController.markFirstConfirmSeen()

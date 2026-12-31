@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import android.provider.Telephony
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -122,6 +128,19 @@ actual fun SpeakAppsPage() {
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) { loadSpeakApps(context) }
+        // 幽灵勾选清理后回读，开关状态与存储一致。
+        selected = Prefs.selectedApps(context)
+        SpeakState.onSelectedAppsChanged(context)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                selected = Prefs.selectedApps(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     SpeakScaffold(stringResource(Res.string.speak_apps_title)) { contentPadding ->
         Column(
@@ -163,6 +182,8 @@ actual fun SpeakAppsPage() {
                     compareByDescending<SpeakAppEntry> { it.packageName in sortSelected }
                         .thenBy { it.label.lowercase() },
                 )
+                val duplicateLabels = list.groupingBy { it.label }
+                    .eachCount().filterValues { it > 1 }.keys
                 if (filtered.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
@@ -190,7 +211,18 @@ actual fun SpeakAppsPage() {
                                 Spacer(Modifier.size(36.dp))
                             }
                             Spacer(Modifier.width(14.dp))
-                            Text(app.label, modifier = Modifier.weight(1f))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(app.label)
+                                // 同名应用副标题显示包名，勾对那个。
+                                if (app.label in duplicateLabels) {
+                                    Text(
+                                        app.packageName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                    )
+                                }
+                            }
                             GkSwitch(
                                 checked = app.packageName in selected,
                                 onCheckedChange = { checked ->
@@ -214,15 +246,30 @@ private var cachedSpeakAppsAt = 0L
 
 private fun loadSpeakApps(context: Context): List<SpeakAppEntry> {
     val now = System.currentTimeMillis()
-    cachedSpeakApps?.let { if (now - cachedSpeakAppsAt < 60_000L) return it }
+    // Short cache only: a newly installed app must be searchable
+    // on the next entry, not hidden for a minute.
+    cachedSpeakApps?.let { if (now - cachedSpeakAppsAt < 5_000L) return it }
     val pm = context.packageManager
+    // Ghost ticks for uninstalled apps are removed from storage.
+    runCatching {
+        Prefs.pruneGhostSelectedApps(context) { pkg ->
+            runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
+        }
+    }
     val ticked = Prefs.selectedApps(context)
+    // The default SMS app is always listed, even as a system app
+    // without a launcher entry: it is the one whose notifications
+    // must be ticked for messages to be read.
+    val defaultSms = runCatching {
+        Telephony.Sms.getDefaultSmsPackage(context)
+    }.getOrNull()
     val result = pm.getInstalledApplications(0)
         .filter { info ->
             info.packageName != context.packageName &&
                 ((info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 ||
                     pm.getLaunchIntentForPackage(info.packageName) != null ||
-                    info.packageName in ticked)
+                    info.packageName in ticked ||
+                    info.packageName == defaultSms)
         }
         .map { info ->
             SpeakAppEntry(
@@ -263,6 +310,31 @@ actual fun SpeakSettingsPage() {
     var historyCount by remember {
         Prefs.pruneOldRecords(context)
         mutableStateOf(Prefs.history(context).size)
+    }
+    // 回到本页时回读存储快照，别拿旧快照把别处改的设置写反。
+    val settingsLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(settingsLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                readMode = Prefs.readMode(context)
+                maxLength = Prefs.maxLength(context)
+                if (dialog == null) ignoreWords = Prefs.ignoreWords(context)
+                screenOnSpeak = Prefs.screenOnSpeak(context)
+                silentNoSpeak = Prefs.silentNoSpeak(context)
+                dndNoSpeak = Prefs.dndNoSpeak(context)
+                quietEnabled = Prefs.quietEnabled(context)
+                quietStart = Prefs.quietStart(context)
+                quietEnd = Prefs.quietEnd(context)
+                dedupe = Prefs.dedupe(context)
+                skipGroup = Prefs.skipGroupSummary(context)
+                duckMusic = Prefs.duckMusic(context)
+                historyCount = Prefs.history(context).size
+            }
+        }
+        settingsLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            settingsLifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     SpeakScaffold(stringResource(Res.string.speak_settings_title)) { contentPadding ->
@@ -597,7 +669,7 @@ private fun SpeakHistoryDialog(onDismiss: () -> Unit) {
                 )
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    items(entries, key = { it.id.ifEmpty { it.atMillis.toString() } }) { entry ->
+                    itemsIndexed(entries, key = { index, entry -> "${entry.id}-${entry.atMillis}-$index" }) { _, entry ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             verticalAlignment = Alignment.Top,
@@ -970,7 +1042,36 @@ private fun openSpeakAppDetails(context: Context) {
 @Composable
 actual fun SpeakNotificationSwitchRow() {
     val context = LocalContext.current
-    var notificationSwitch by remember { mutableStateOf(Prefs.notificationSwitch(context)) }
+    var notificationSwitch by remember {
+        // 真状态：存的是开但权限没了，开关就显示关并修正存储；
+        // 权限在但通知没贴上，刷新一次贴回去。
+        val saved = Prefs.notificationSwitch(context)
+        val truth = when {
+            !saved -> false
+            !NotificationSwitch.hasPermission(context) -> {
+                Prefs.setNotificationSwitch(context, false)
+                false
+            }
+            else -> {
+                if (!NotificationSwitch.isActuallyShowing(context)) {
+                    NotificationSwitch.refresh(context)
+                }
+                true
+            }
+        }
+        mutableStateOf(truth)
+    }
+    val switchLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(switchLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationSwitch = Prefs.notificationSwitch(context) &&
+                    NotificationSwitch.hasPermission(context)
+            }
+        }
+        switchLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { switchLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->

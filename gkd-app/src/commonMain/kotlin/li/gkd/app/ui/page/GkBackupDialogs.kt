@@ -18,6 +18,8 @@ fun GkBackupDialogs(
     onImport: () -> Unit,
     onShare: () -> Unit,
     onSaveDownloads: () -> Unit,
+    hasPreImportBackup: Boolean = false,
+    onImportPreImportBackup: () -> Unit = {},
 ) {
     if (dialog == null) return
     GkTextListDialog(
@@ -33,10 +35,23 @@ fun GkBackupDialogs(
         textList =
             when (dialog) {
                 BackupDialog.Main ->
-                    listOf(
-                        stringResource(Res.string.backup_import_label) to onImport,
-                        stringResource(Res.string.backup_export) to onExport,
-                    )
+                    buildList {
+                        add(
+                            stringResource(Res.string.backup_import_label) to onImport,
+                        )
+                        add(
+                            stringResource(Res.string.backup_export) to onExport,
+                        )
+                        // Rollback slot from the last import; only
+                        // shown once an import has created it.
+                        if (hasPreImportBackup) {
+                            add(
+                                stringResource(
+                                    Res.string.backup_import_rollback_label,
+                                ) to onImportPreImportBackup,
+                            )
+                        }
+                    }
                 BackupDialog.Export ->
                     listOf(
                         stringResource(Res.string.action_share) to onShare,

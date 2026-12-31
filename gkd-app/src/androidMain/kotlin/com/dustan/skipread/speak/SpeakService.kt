@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -15,7 +16,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.service.notification.NotificationListenerService
+import android.provider.Telephony
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import java.util.Calendar
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +37,8 @@ import com.dustan.skipread.island.IslandController
 class SpeakService : NotificationListenerService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var rebindAttempts = 0
+    private var lastAliveTouchAt = 0L
+    private val pendingSummaries = mutableMapOf<String, Runnable>()
 
     /** 本实例连上时领到的代次；断开/重连都换新代次，
      *  旧代次排的岛通知/重绑回调到点直接作废不执行。 */
@@ -50,11 +54,27 @@ class SpeakService : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
+        // A fresh instance is not connected yet. If the old
+        // instance left isRunning=true behind (update, rebind,
+        // process restart), that residual must not block recovery
+        // or make the circle claim reading is on.
+        if (instance !== this) {
+            isConnected = false
+            _isRunning.value = false
+        }
         instance = this
     }
 
     override fun onListenerConnected() {
         instance = this
+        // Connected for real: any pending recovery ladder is done.
+        cancelRecovery()
+        val lastAliveBeforeConnect = runCatching {
+            Prefs.lastListenerAliveAt(this)
+        }.getOrDefault(0L)
+        runCatching {
+            Prefs.setLastListenerAliveAt(this, System.currentTimeMillis())
+        }
         // 快速重连代次：这次连上换新代次，上一轮断开排的
         // 岛清理/重绑回调到点发现代次对不上，直接作废，
         // 不会把刚重连好的岛又清掉、也不会再触发一次重绑。
@@ -68,7 +88,9 @@ class SpeakService : NotificationListenerService() {
                 runCatching {
                     activeNotifications?.map { sbn ->
                         val n = sbn.notification
-                        val (t, b) = if (n != null) extractText(n) else "" to ""
+                        val seedExtracted = if (n != null) extractText(n, sbnKey(sbn), updateMessagingSeen = false) else Extracted("", "")
+                        val t = seedExtracted.title
+                        val b = seedExtracted.body
                         IslandController.ActiveNotificationSeed(
                             sbnKey(sbn),
                             IslandController.notificationFingerprint(
@@ -89,11 +111,11 @@ class SpeakService : NotificationListenerService() {
             registerActiveSessionsListener()
             IslandController.ensureStarted(this)
         }
-        rebindAttempts = 0
         isConnected = true
         // Calls that ended while disconnected are forgotten, so
         // their keys cannot block a later announcement.
         var activeKeys: Set<String>? = null
+        var activeSbns: List<StatusBarNotification>? = null
         var activeSeeds: List<IslandController.ActiveNotificationSeed>? = null
         runCatching {
             // 活跃名单 key 同样走兜底：岛事件 key 是兜底过的，
@@ -103,10 +125,13 @@ class SpeakService : NotificationListenerService() {
             // 未知，不能当空名单把还活着的条目全清掉。
             val active = activeNotifications
             if (active != null) {
+                activeSbns = active.toList()
                 activeKeys = active.map { sbnKey(it) }.toSet()
                 activeSeeds = active.map { sbn ->
                     val n = sbn.notification
-                    val (t, b) = if (n != null) extractText(n) else "" to ""
+                    val seedExtracted = if (n != null) extractText(n, sbnKey(sbn), updateMessagingSeen = false) else Extracted("", "")
+                        val t = seedExtracted.title
+                        val b = seedExtracted.body
                     IslandController.ActiveNotificationSeed(
                         sbnKey(sbn),
                         IslandController.notificationFingerprint(
@@ -152,12 +177,69 @@ class SpeakService : NotificationListenerService() {
         // record pruning must never break the listener or the app.
         runCatching { LegacyImport.importIfNeeded(this) }
         runCatching { Prefs.pruneOldRecords(this) }
+        runCatching {
+            Prefs.pruneGhostSelectedApps(this) { pkg ->
+                runCatching {
+                    packageManager.getApplicationInfo(pkg, 0)
+                }.isSuccess
+            }
+        }
         // 通知栏开关开着就恢复前台通知（开机、更新、重连后都走这里）。
         runCatching { NotificationSwitch.refresh(this) }
+        // 断开期间错过的勾选通知补记/补念（不重复念旧的，
+        // 见 shouldCatchUp 与历史去重）。隔离失败不拖监听。
+        val missed = activeSbns
+        if (missed != null) {
+            handler.post {
+                runCatching { catchUpMissed(missed, lastAliveBeforeConnect) }
+                    .onFailure { Log.e(TAG, "catch-up failed", it) }
+            }
+        }
+    }
+
+    /**
+     * Reconnect catch-up: active notifications from ticked apps
+     * that arrived while the listener was away are recorded and,
+     * when the rules allow, spoken. Already-recorded or stale
+     * ones are skipped, newest ten at most, oldest first.
+     */
+    private fun catchUpMissed(
+        active: List<StatusBarNotification>,
+        lastAliveBeforeConnect: Long
+    ) {
+        if (!isConnected) return
+        val now = System.currentTimeMillis()
+        val selected = Prefs.selectedApps(this)
+        val candidates = active
+            .filter { sbn ->
+                val pkg = sbn.packageName
+                pkg != null && pkg != packageName && pkg in selected &&
+                    Logic.shouldCatchUp(
+                        sbn.postTime, lastAliveBeforeConnect, now,
+                        alreadyRecorded = false
+                    )
+            }
+            .sortedBy { it.postTime }
+            .takeLast(Logic.CATCH_UP_MAX_ITEMS)
+        for (sbn in candidates) {
+            runCatching { handleNotificationPosted(sbn, catchUp = true) }
+                .onFailure { Log.e(TAG, "catch-up item failed", it) }
+        }
     }
 
     override fun onDestroy() {
+        // Only this instance's own delayed work (summary checks)
+        // dies with it. The companion recovery ladder deliberately
+        // survives destruction: a destroyed listener is exactly
+        // when recovery must keep retrying.
         handler.removeCallbacksAndMessages(null)
+        if (isConnected && instance === this) {
+            runCatching {
+                Prefs.setLastListenerAliveAt(
+                    this, System.currentTimeMillis()
+                )
+            }
+        }
         unregisterActiveSessionsListener()
         // 旧实例迟到销毁（新实例已连上）：全局状态全是新实例的，
         // 不清岛、不清提供者、不改连接标记，只退自己的监听。
@@ -241,28 +323,20 @@ class SpeakService : NotificationListenerService() {
             mediaProviderOwner = null
         }
         isConnected = false
+        runCatching {
+            Prefs.setLastListenerAliveAt(this, System.currentTimeMillis())
+        }
         // Nothing announced before the disconnect may block a call
         // after the rebind.
-        synchronized(announcedCallKeys) { announcedCallKeys.clear() }
+        synchronized(announcedCallKeys) {
+            announcedCallKeys.clear()
+            pendingCallKeys.clear()
+        }
         _isRunning.value = false
-        // The system or a vendor ROM dropped the binding. Ask for a
-        // rebind instead of sitting silently "enabled" but deaf;
-        // back off so a permanently revoked grant cannot loop.
-        if (rebindAttempts >= MAX_REBIND_ATTEMPTS) return
-        rebindAttempts += 1
-        val delay = REBIND_BASE_DELAY_MS * rebindAttempts
-        val appContext = applicationContext
-        handler.postDelayed({
-            // 已快速重连上：这份旧重绑作废，别把好好的连接
-            // 再打断重绑一轮。
-            if (epoch != myEpoch || isConnected) return@postDelayed
-            try {
-                requestRebind(ComponentName(appContext, SpeakService::class.java))
-            } catch (e: Exception) {
-                // Access revoked in the meantime; the guide dialog in
-                // the app is the way back.
-            }
-        }, delay)
+        // The system or a vendor ROM dropped the binding. Recover
+        // on the companion ladder (rebind, verify, toggle), which
+        // survives this instance being destroyed.
+        startRecovery(applicationContext)
     }
 
     /**
@@ -280,7 +354,51 @@ class SpeakService : NotificationListenerService() {
         val alreadyAnnounced: Boolean,
         val hash: Int,
         val reason: String?,
+        /** Reason with call/ringing removed: null means "hold for
+         *  the call and speak after", not "never speak". */
+        val reasonWithoutCall: String?,
+        val category: String?,
+        val channelImportance: Int,
+        val canBypassDnd: Boolean,
+        val voipIncoming: Boolean,
+        val ringing: Boolean,
     )
+
+    /** Channel facts from the listener ranking, when available. */
+    private fun channelFacts(
+        sbn: StatusBarNotification
+    ): Pair<Int, Boolean> {
+        return try {
+            val rankingMap = currentRanking
+                ?: return Logic.IMPORTANCE_UNSPECIFIED to false
+            val ranking = NotificationListenerService.Ranking()
+            if (!rankingMap.getRanking(sbn.key, ranking)) {
+                return Logic.IMPORTANCE_UNSPECIFIED to false
+            }
+            val channel = ranking.channel
+            val importance = channel?.importance
+                ?: Logic.IMPORTANCE_UNSPECIFIED
+            val canBypass = (channel?.canBypassDnd() ?: false) ||
+                ranking.matchesInterruptionFilter()
+            importance to canBypass
+        } catch (e: Exception) {
+            Log.w(TAG, "ranking lookup failed", e)
+            Logic.IMPORTANCE_UNSPECIFIED to false
+        }
+    }
+
+    private fun bluetoothOutputActive(audio: AudioManager): Boolean =
+        try {
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+                device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    device.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    device.type == AudioDeviceInfo.TYPE_HEARING_AID
+            }
+        } catch (e: Exception) {
+            false
+        }
 
     private fun evaluateNotification(
         sbn: StatusBarNotification,
@@ -290,19 +408,23 @@ class SpeakService : NotificationListenerService() {
     ): SpeakDecision {
         val extras = notification.extras
         val appLabel = appLabel(packageName)
-        val (title, body) = extractText(notification)
+        val extracted = extractText(notification, sbnKey(sbn))
+        val title = extracted.title
+        val body = extracted.body
         val now = System.currentTimeMillis()
         val isCallNotification = Logic.isCallCategory(notification.category)
-        // One announcement per incoming call: the same call
-        // notification is reposted as it updates (timer, buttons),
-        // and those updates must not announce again. The key is
-        // remembered once an announcement is accepted and forgotten
-        // when the notification goes away.
+        // One announcement per incoming call: the key is only
+        // remembered as announced after the announcement really
+        // finished (see outcome handling); while it is queued or
+        // speaking it sits in pendingCallKeys so reposts do not
+        // double-announce, and a failed announcement clears the
+        // pending key so a repost can retry.
         val alreadyAnnounced = isCallNotification &&
             synchronized(announcedCallKeys) {
                 Logic.isCallAnnounced(
-                    announcedCallKeys, sbnKey(sbn),
-                    System.currentTimeMillis()
+                    announcedCallKeys, sbnKey(sbn), now
+                ) || Logic.isCallAnnounced(
+                    pendingCallKeys, sbnKey(sbn), now
                 )
             }
 
@@ -320,44 +442,74 @@ class SpeakService : NotificationListenerService() {
             audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
                 audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE
 
+        val (channelImportance, canBypassDnd) = channelFacts(sbn)
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val doNotDisturb = try {
-            notificationManager.currentInterruptionFilter >
-                NotificationManager.INTERRUPTION_FILTER_ALL
+        val interruptionFilter = try {
+            notificationManager.currentInterruptionFilter
         } catch (e: Exception) {
-            false
+            Log.w(TAG, "interruption filter lookup failed", e)
+            Logic.FILTER_ALL
         }
-        val mediaVolumeZero =
-            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        val doNotDisturb = Logic.dndBlocks(
+            interruptionFilter, canBypassDnd,
+            channelImportance, notification.category
+        )
+        val mediaVolumeZero = Logic.mediaVolumeBlocks(
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0,
+            bluetoothOutputActive(audio)
+        )
 
         val ignoreWords = Logic.parseIgnoreWords(Prefs.ignoreWords(this))
-        // Call notifications hash on caller only: the body changes
-        // as the call updates, and that must not defeat dedupe.
-        val hash = if (isCallNotification) {
-            listOf(packageName, "call", title).joinToString("|").hashCode()
-        } else {
-            listOf(packageName, title, body).joinToString("|").hashCode()
-        }
+        // Dedupe identity includes the notification key (and the
+        // newest chat message time), so the same text in a
+        // different notification is not killed as a repeat.
+        val hash = Logic.dedupeHash(
+            packageName, sbnKey(sbn), title, body, extracted.messageTimeMs
+        )
         val audioMode = SpeakEngine.audioMode(this)
+        val notificationAgeMs = now - sbn.postTime
+        val voipIncoming = Logic.isVoipIncomingCall(
+            audioMode, isCallNotification,
+            usesChronometer = extras?.getBoolean(
+                Notification.EXTRA_SHOW_CHRONOMETER, false
+            ) ?: false,
+            hasFullScreenIntent = notification.fullScreenIntent != null,
+            notificationAgeMs = notificationAgeMs
+        )
+        val ringing = Logic.isRingingAudioMode(audioMode) || voipIncoming
+        val inCall = Logic.isAnsweredCallAudioMode(audioMode) && !voipIncoming
         // Repeat = really spoken inside the window, or the identical
-        // notification is already speaking / queued right now.
-        val isRepeat = Logic.isRepeat(
-            hash, Prefs.spokenRecords(this), now, Logic.REPEAT_WINDOW_MS
-        ) || SpeakEngine.isActiveHash(hash)
-        val hasProgress =
-            (extras?.getInt(Notification.EXTRA_PROGRESS_MAX, 0) ?: 0) > 0
+        // notification is already speaking / queued right now. Call
+        // announcements are exempt from the spoken-record window:
+        // a redial seconds later must announce again (the announced
+        // key, cleared on removal, guards the same call).
+        val isRepeat = !isCallNotification && (
+            Logic.isRepeat(
+                hash, Prefs.spokenRecords(this), now, Logic.REPEAT_WINDOW_MS
+            ) || SpeakEngine.isActiveHash(hash)
+            )
+        val progressMax =
+            extras?.getInt(Notification.EXTRA_PROGRESS_MAX, 0) ?: 0
+        val progress = extras?.getInt(Notification.EXTRA_PROGRESS, 0) ?: 0
+        val progressIndeterminate = extras?.getBoolean(
+            Notification.EXTRA_PROGRESS_INDETERMINATE, false
+        ) ?: false
         val isProgressLike = Logic.isProgressLike(
             isOngoing = sbn.isOngoing,
             category = notification.category,
-            hasProgress = hasProgress
+            hasProgress = progressMax > 0,
+            progress = progress,
+            progressMax = progressMax,
+            progressIndeterminate = progressIndeterminate
         )
+        val isGroupSummary =
+            (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
 
         val input = Logic.Input(
             masterEnabled = Prefs.masterEnabled(this),
             appSelected = appSelected,
-            isGroupSummary =
-                (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0,
+            isGroupSummary = isGroupSummary,
             skipGroupSummary = Prefs.skipGroupSummary(this),
             quietEnabled = Prefs.quietEnabled(this),
             inQuietWindow = Logic.inQuietTime(
@@ -369,7 +521,7 @@ class SpeakService : NotificationListenerService() {
             screenInteractiveAndUnlocked = screenInteractiveAndUnlocked,
             silentNoSpeak = Prefs.silentNoSpeak(this),
             ringerSilentOrVibrate = ringerSilentOrVibrate,
-            inCall = Logic.isAnsweredCallAudioMode(audioMode),
+            inCall = inCall,
             hasIgnoreWord = Logic.containsIgnoreWord(
                 "$title $body",
                 ignoreWords
@@ -384,7 +536,9 @@ class SpeakService : NotificationListenerService() {
             doNotDisturb = doNotDisturb,
             dndNoSpeak = Prefs.dndNoSpeak(this),
             isCallNotification = isCallNotification,
-            ringing = Logic.isRingingAudioMode(audioMode)
+            ringing = ringing,
+            silentChannel = Logic.isSilentChannel(channelImportance),
+            groupSummaryHasContent = Logic.summaryHasRealContent(body)
         )
 
         return SpeakDecision(
@@ -395,67 +549,234 @@ class SpeakService : NotificationListenerService() {
             alreadyAnnounced = alreadyAnnounced,
             hash = hash,
             reason = Logic.ignoreReason(input),
+            reasonWithoutCall = Logic.ignoreReason(
+                input.copy(inCall = false, ringing = false)
+            ),
+            category = notification.category,
+            channelImportance = channelImportance,
+            canBypassDnd = canBypassDnd,
+            voipIncoming = voipIncoming,
+            ringing = ringing,
         )
     }
 
+    /**
+     * Pre-start recheck for a queued item: quiet hours, DND,
+     * silent/vibrate, volume, screen, master switch, ticked state
+     * and ignore words are all re-read at the moment speaking
+     * would start. Call state is the engine's job (hold, not
+     * drop), so it is not rechecked here.
+     */
+    private fun recheckReason(
+        packageName: String,
+        title: String,
+        body: String,
+        category: String?,
+        channelImportance: Int,
+        canBypassDnd: Boolean,
+        isCallNotification: Boolean
+    ): String? {
+        val calendar = Calendar.getInstance()
+        val minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 +
+            calendar.get(Calendar.MINUTE)
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val interruptionFilter = try {
+            notificationManager.currentInterruptionFilter
+        } catch (e: Exception) {
+            Logic.FILTER_ALL
+        }
+        val input = Logic.Input(
+            masterEnabled = Prefs.masterEnabled(this),
+            appSelected = packageName in Prefs.selectedApps(this),
+            isGroupSummary = false,
+            skipGroupSummary = false,
+            quietEnabled = Prefs.quietEnabled(this),
+            inQuietWindow = Logic.inQuietTime(
+                minuteOfDay, Prefs.quietStart(this), Prefs.quietEnd(this)
+            ),
+            screenOnSpeak = Prefs.screenOnSpeak(this),
+            screenInteractiveAndUnlocked =
+                power.isInteractive && !keyguard.isKeyguardLocked,
+            silentNoSpeak = Prefs.silentNoSpeak(this),
+            ringerSilentOrVibrate =
+                audio.ringerMode == AudioManager.RINGER_MODE_SILENT ||
+                    audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE,
+            inCall = false,
+            hasIgnoreWord = Logic.containsIgnoreWord(
+                "$title $body",
+                Logic.parseIgnoreWords(Prefs.ignoreWords(this))
+            ),
+            dedupeEnabled = false,
+            isRepeat = false,
+            hasContent = true,
+            mediaVolumeZero = Logic.mediaVolumeBlocks(
+                audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0,
+                bluetoothOutputActive(audio)
+            ),
+            doNotDisturb = Logic.dndBlocks(
+                interruptionFilter, canBypassDnd,
+                channelImportance, category
+            ),
+            dndNoSpeak = Prefs.dndNoSpeak(this),
+            isCallNotification = isCallNotification,
+            ringing = false,
+            silentChannel = Logic.isSilentChannel(channelImportance)
+        )
+        return Logic.ignoreReason(input)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val notification = sbn?.notification ?: return
+        val posted = sbn ?: return
+        try {
+            handleNotificationPosted(posted, catchUp = false)
+        } catch (e: Throwable) {
+            // A decision failure must never crash the listener
+            // (that deafens every later notification). Ticked
+            // apps get a history entry naming the failure.
+            Log.e(TAG, "notification handling failed", e)
+            runCatching {
+                val pkg = posted.packageName ?: return@runCatching
+                if (pkg != packageName &&
+                    pkg in Prefs.selectedApps(this)
+                ) {
+                    val extracted = runCatching {
+                        extractText(
+                            posted.notification, sbnKey(posted),
+                            updateMessagingSeen = false
+                        )
+                    }.getOrNull()
+                    Prefs.addHistory(
+                        this,
+                        Prefs.HistoryEntry(
+                            System.currentTimeMillis(), appLabel(pkg),
+                            extracted?.title.orEmpty(),
+                            extracted?.body.orEmpty(),
+                            "没念：判定出错"
+                        )
+                    )
+                }
+            }.onFailure { Log.e(TAG, "failure history write failed", it) }
+        }
+    }
+
+    private fun handleNotificationPosted(
+        sbn: StatusBarNotification,
+        catchUp: Boolean,
+        summaryDelayed: Boolean = false
+    ) {
+        val notification = sbn.notification ?: return
         if (notification.extras == null) return
         val packageName = sbn.packageName ?: return
         if (packageName == this.packageName) return
+        touchAlive()
 
-        // Only ticked apps are read or recorded. Unticked apps'
-        // notification content is never stored in the history.
-        // 岛不挑应用：岛开着时未勾选也要算共享判定给岛，
-        // 但绝不进朗读历史。岛关着且未勾选零成本跳过。
-        val appSelected = packageName in Prefs.selectedApps(this)
+        val selected = Prefs.selectedApps(this)
+        val appSelected = packageName in selected
         val islandOn = runCatching { IslandController.canShow(this) }
             .getOrDefault(false)
         if (!islandOn) {
-            // 岛开着但权限被撤销时借这条通知触发清理；岛关着零成本返回。
             runCatching { IslandController.checkPermissionAtEntry(this) }
         }
-        if (!appSelected && !islandOn) return
-
-        val decision = try {
-            evaluateNotification(
-                sbn, notification, packageName, appSelected,
-            )
-        } catch (e: Exception) {
-            // 未勾选时判定只为岛算，异常只丢岛不拖朗读；
-            // 已勾选是朗读原路径，异常照原样抛。
-            if (appSelected) throw e
+        if (!appSelected) {
+            // Unticked: never stored, never spoken. Two cheap
+            // things only: a throttled package-mismatch diagnostic
+            // (same label as a ticked app / default SMS package),
+            // and, when the island is on, title/body extraction
+            // for display. The full speak decision is not run for
+            // unticked apps (willSpeak is always false for them),
+            // so the main thread does no heavy judging here.
+            runCatching { maybeRecordPackageDiagnostic(packageName, selected) }
+                .onFailure { Log.w(TAG, "package diagnostic failed", it) }
+            if (islandOn && isConnected && instance === this) {
+                runCatching {
+                    val extracted = extractText(notification, sbnKey(sbn))
+                    IslandController.onNotification(
+                        this, sbn,
+                        title = extracted.title,
+                        body = extracted.body,
+                        appLabel = appLabel(packageName),
+                        willSpeak = false,
+                    )
+                    forwardMediaSessions()
+                }.onFailure { Log.w(TAG, "island forward failed", it) }
+            }
             return
         }
+
+        // Group summary with real content: wait briefly for child
+        // notifications. Children arriving speak themselves and
+        // the summary is then skipped; if no child carries the
+        // content, the summary speaks it instead of both sides
+        // losing it.
+        val isGroupSummary =
+            (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        if (isGroupSummary && !catchUp && !summaryDelayed) {
+            val peek = extractText(
+                notification, sbnKey(sbn), updateMessagingSeen = false
+            )
+            if (Logic.summaryHasRealContent(peek.body)) {
+                val key = sbnKey(sbn)
+                pendingSummaries.remove(key)?.let {
+                    handler.removeCallbacks(it)
+                }
+                val runnable = Runnable {
+                    pendingSummaries.remove(key)
+                    runCatching {
+                        handleNotificationPosted(
+                            sbn, catchUp = false, summaryDelayed = true
+                        )
+                    }.onFailure {
+                        Log.e(TAG, "delayed summary failed", it)
+                    }
+                }
+                pendingSummaries[key] = runnable
+                handler.postDelayed(runnable, SUMMARY_DELAY_MS)
+                return
+            }
+        }
+
+        val decision = evaluateNotification(
+            sbn, notification, packageName, appSelected = true
+        )
         val title = decision.title
         val body = decision.body
         val appLabel = decision.appLabel
         val isCallNotification = decision.isCallNotification
         val hash = decision.hash
         val now = System.currentTimeMillis()
+        val entryAt = if (catchUp) sbn.postTime else now
 
-        // Dust 岛转发（各走各的）：内容与 willSpeak 用上面同一份
-        // 提取与判定。try/catch 隔离，岛异常绝不影响朗读。
-        runCatching {
-            // 断开后迟到的旧回调不转发给岛（朗读路径不变）。
-            if (islandOn && isConnected && instance === this) {
-                IslandController.onNotification(
-                    this, sbn,
-                    title = title,
-                    body = body,
-                    appLabel = appLabel,
-                    willSpeak = decision.reason == null &&
-                        !decision.alreadyAnnounced,
-                )
-                forwardMediaSessions()
-            }
+        // Catch-up must not record or speak what was already
+        // handled before the disconnect.
+        if (catchUp && Prefs.hasRecentHistory(
+                this, appLabel, title, body, sbn.postTime - 60_000L
+            )
+        ) {
+            return
         }
 
-        if (!appSelected) return
+        // Dust 岛转发（各走各的）：同一份提取与判定，隔离失败。
+        // 补记的旧通知不转发，岛重连对账已种子化。
+        if (!catchUp) {
+            runCatching {
+                if (islandOn && isConnected && instance === this) {
+                    IslandController.onNotification(
+                        this, sbn,
+                        title = title,
+                        body = body,
+                        appLabel = appLabel,
+                        willSpeak = decision.reason == null &&
+                            !decision.alreadyAnnounced,
+                    )
+                    forwardMediaSessions()
+                }
+            }.onFailure { Log.w(TAG, "island forward failed", it) }
+        }
 
-        // 有新通知时清理：最近通知只保留 24 小时，超时的从存储
-        // 里真正删掉。只在勾选应用的通知后做，且十分钟最多一次，
-        // 不让每条通知都去扫一遍存储。
         val pruneNow = System.currentTimeMillis()
         if (pruneNow - lastPruneAt >= PRUNE_INTERVAL_MS) {
             lastPruneAt = pruneNow
@@ -464,20 +785,32 @@ class SpeakService : NotificationListenerService() {
 
         if (decision.alreadyAnnounced) return
 
-        val reason = decision.reason
-        if (reason != null) {
+        // Stale call from the disconnect window: record, never
+        // announce a call that already ended.
+        if (catchUp && isCallNotification && !decision.ringing) {
             Prefs.addHistory(
                 this,
-                Prefs.HistoryEntry(now, appLabel, title, body, "没念：$reason")
+                Prefs.HistoryEntry(
+                    entryAt, appLabel, title, body,
+                    "没念：断开期间来电，已结束"
+                )
+            )
+            return
+        }
+
+        val reason = decision.reason
+        val heldForCall = reason != null &&
+            decision.reasonWithoutCall == null &&
+            (reason == "通话中" || reason == "响铃中")
+        if (reason != null && !heldForCall) {
+            Prefs.addHistory(
+                this,
+                Prefs.HistoryEntry(entryAt, appLabel, title, body, "没念：$reason")
             )
             return
         }
 
         val speech = if (isCallNotification) {
-            // Announce who is calling, once, whatever the read mode.
-            synchronized(announcedCallKeys) {
-                announcedCallKeys[sbnKey(sbn)] = System.currentTimeMillis()
-            }
             Logic.composeCallSpeech(appLabel, title, body)
         } else {
             Logic.composeSpeech(
@@ -488,37 +821,162 @@ class SpeakService : NotificationListenerService() {
                 maxLength = Prefs.maxLength(this)
             )
         }
-        // Record the real outcome, not the intention: the entry
-        // starts as queued and is rewritten when speaking finishes,
-        // is stopped, or fails. Dedupe only counts finished speech.
         val historyId = Prefs.addHistory(
             this,
-            Prefs.HistoryEntry(now, appLabel, title, body, "排队中")
+            Prefs.HistoryEntry(
+                entryAt, appLabel, title, body,
+                when {
+                    heldForCall -> "通话中，挂断后补念"
+                    catchUp -> "断开期间收到，排队中"
+                    else -> "排队中"
+                }
+            )
         )
+        if (isCallNotification) {
+            synchronized(announcedCallKeys) {
+                pendingCallKeys[sbnKey(sbn)] = System.currentTimeMillis()
+            }
+        }
         val appContext = applicationContext
+        val key = sbnKey(sbn)
         SpeakEngine.speak(
             this, speech,
             dedupeHash = hash,
             isCallAnnouncement = isCallNotification,
-            // 岛点按按通知 key 停朗读，显示与朗读对得上才停。
-            notificationKey = sbnKey(sbn),
+            notificationKey = key,
+            priority = Logic.queuePriority(
+                category = decision.category,
+                channelImportance = decision.channelImportance,
+                hasVerificationCode =
+                    Logic.extractVerificationCode("$title $body") != null,
+                isCallAnnouncement = isCallNotification,
+                isManual = false
+            ),
+            holdForCall = true,
+            allowInCommunication = decision.voipIncoming,
+            recheck = {
+                // Call announcements are time-critical and already
+                // passed every rule; ordinary items recheck.
+                if (isCallNotification) {
+                    null
+                } else {
+                    recheckReason(
+                        packageName, title, body, decision.category,
+                        decision.channelImportance,
+                        decision.canBypassDnd, isCallNotification
+                    )
+                }
+            },
+            onDropped = { droppedReason ->
+                if (isCallNotification) {
+                    synchronized(announcedCallKeys) {
+                        pendingCallKeys.remove(key)
+                    }
+                }
+                Prefs.updateHistoryResult(
+                    appContext, historyId, "没念：$droppedReason"
+                )
+            }
         ) { outcome ->
             when (outcome) {
                 SpeakEngine.Outcome.DONE -> {
+                    if (isCallNotification) {
+                        // Only a finished announcement is remembered;
+                        // a failed/stopped one may retry on repost.
+                        synchronized(announcedCallKeys) {
+                            pendingCallKeys.remove(key)
+                            announcedCallKeys[key] =
+                                System.currentTimeMillis()
+                        }
+                    }
                     Prefs.recordSpoken(appContext, hash, System.currentTimeMillis())
                     Prefs.updateHistoryResult(appContext, historyId, "已朗读")
                 }
-                SpeakEngine.Outcome.STOPPED ->
+                SpeakEngine.Outcome.STOPPED -> {
+                    if (isCallNotification) {
+                        synchronized(announcedCallKeys) {
+                            pendingCallKeys.remove(key)
+                        }
+                    }
                     Prefs.updateHistoryResult(appContext, historyId, "没念完：被停下")
-                SpeakEngine.Outcome.FAILED ->
-                    Prefs.updateHistoryResult(appContext, historyId, "没念成：语音引擎出错")
-                SpeakEngine.Outcome.FAILED_NO_CHINESE_VOICE ->
+                }
+                SpeakEngine.Outcome.FAILED -> {
+                    if (isCallNotification) {
+                        synchronized(announcedCallKeys) {
+                            pendingCallKeys.remove(key)
+                        }
+                    }
+                    val detail = SpeakEngine.lastFailureDetail
+                    Prefs.updateHistoryResult(
+                        appContext, historyId,
+                        if (detail != null) "没念成：$detail"
+                        else "没念成：语音引擎出错"
+                    )
+                }
+                SpeakEngine.Outcome.FAILED_NO_CHINESE_VOICE -> {
+                    if (isCallNotification) {
+                        synchronized(announcedCallKeys) {
+                            pendingCallKeys.remove(key)
+                        }
+                    }
                     Prefs.updateHistoryResult(
                         appContext, historyId,
                         "没念成：手机里没有可用的中文语音"
                     )
+                }
             }
         }
+    }
+
+    /** Throttled alive stamp: proves the listener was working. */
+    private fun touchAlive() {
+        val now = System.currentTimeMillis()
+        if (now - lastAliveTouchAt < 30_000L) return
+        lastAliveTouchAt = now
+        runCatching { Prefs.setLastListenerAliveAt(this, now) }
+    }
+
+    // Cached label/default-SMS facts for the diagnostic, refreshed
+    // at most once a minute so unticked notifications stay cheap.
+    private var diagnosticCacheAt = 0L
+    private var diagnosticSelectedLabels: Set<String> = emptySet()
+    private var diagnosticDefaultSms: String? = null
+
+    private fun maybeRecordPackageDiagnostic(
+        packageName: String,
+        selected: Set<String>
+    ) {
+        if (selected.isEmpty() || !Prefs.masterEnabled(this)) return
+        val now = System.currentTimeMillis()
+        if (now - diagnosticCacheAt >= 60_000L) {
+            diagnosticCacheAt = now
+            diagnosticSelectedLabels =
+                selected.map { appLabel(it) }.toSet()
+            diagnosticDefaultSms = runCatching {
+                Telephony.Sms.getDefaultSmsPackage(this)
+            }.getOrNull()
+        }
+        val label = appLabel(packageName)
+        val should = Logic.shouldRecordPackageDiagnostic(
+            isDefaultSmsPackage = packageName == diagnosticDefaultSms,
+            sameLabelAsTicked = label in diagnosticSelectedLabels,
+            anyTicked = selected.isNotEmpty(),
+            masterEnabled = true,
+            lastDiagnosticAtMs =
+                Prefs.lastPackageDiagnosticAt(this, packageName),
+            nowMs = now
+        )
+        if (!should) return
+        Prefs.setLastPackageDiagnosticAt(this, packageName, now)
+        // No title/body stored: only which package was not ticked.
+        Prefs.addHistory(
+            this,
+            Prefs.HistoryEntry(
+                now, label, "",
+                "包名 $packageName 未勾选，这个应用的通知不会朗读",
+                "没念：勾选的不是这个应用"
+            )
+        )
     }
 
     /**
@@ -534,14 +992,20 @@ class SpeakService : NotificationListenerService() {
             return false
         }
         return try {
+            // Only children posted around the same time carry this
+            // summary's content. Old children still in the shade
+            // must not suppress a fresh summary, or the new
+            // content is lost from both sides.
             activeNotifications?.any { other ->
                 sbnKey(other) != sbnKey(sbn) &&
                     other.packageName == sbn.packageName &&
                     other.groupKey == sbn.groupKey &&
                     (other.notification.flags and
-                        Notification.FLAG_GROUP_SUMMARY) == 0
+                        Notification.FLAG_GROUP_SUMMARY) == 0 &&
+                    other.postTime >= sbn.postTime - 60_000L
             } ?: false
         } catch (e: Exception) {
+            Log.w(TAG, "group children lookup failed", e)
             false
         }
     }
@@ -553,37 +1017,105 @@ class SpeakService : NotificationListenerService() {
         packageName
     }
 
+    private data class Extracted(
+        val title: String,
+        val body: String,
+        val messageTimeMs: Long = 0L
+    )
+
     /**
-     * Pull a title and body out of a notification, covering the styles chat
-     * apps such as WeChat use: plain text, big text, inbox lines and the
-     * messaging style with per-message sender and text.
+     * Pull title/body out of a notification: MessagingStyle (every
+     * new message, group name as title, own messages skipped),
+     * InboxStyle lines, big text, plain text. Messaging seen-state
+     * is tracked per notification key so an updated conversation
+     * speaks only the messages that are actually new.
      */
-    private fun extractText(notification: Notification): Pair<String, String> {
-        val extras = notification.extras ?: return "" to ""
+    private fun extractText(
+        notification: Notification,
+        notificationKey: String,
+        updateMessagingSeen: Boolean = true
+    ): Extracted {
+        val extras = notification.extras ?: return Extracted("", "")
         var title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?.trim().orEmpty()
         var body = ""
+        var messageTimeMs = 0L
 
-        // Messaging style: speak the newest message. Chat apps such as
-        // WeChat put each message in EXTRA_MESSAGES as a bundle with
-        // sender and text entries.
         val messageBundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
         if (!messageBundles.isNullOrEmpty()) {
-            val last = messageBundles.last() as? android.os.Bundle
-            if (last != null) {
+            val selfPerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                extras.getParcelable<android.app.Person>(
+                    Notification.EXTRA_MESSAGING_PERSON
+                )
+            } else {
+                null
+            }
+            val selfName = selfPerson?.name?.toString()?.trim()
+                ?: extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)
+                    ?.toString()?.trim()
+            val messages = messageBundles.mapNotNull { raw ->
+                val bundle = raw as? android.os.Bundle ?: return@mapNotNull null
                 val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    last.getParcelable<android.app.Person>("sender_person")
+                    bundle.getParcelable<android.app.Person>("sender_person")
                 } else {
                     null
                 }
                 val sender = person?.name?.toString()?.trim()
-                    ?: last.getCharSequence("sender")?.toString()?.trim().orEmpty()
-                val text = last.getCharSequence("text")?.toString()?.trim().orEmpty()
-                if (sender.isNotEmpty()) title = sender
-                if (text.isNotEmpty()) body = text
+                    ?: bundle.getCharSequence("sender")?.toString()?.trim()
+                        .orEmpty()
+                val text = bundle.getCharSequence("text")?.toString()?.trim()
+                    .orEmpty()
+                val time = bundle.getLong("time", 0L)
+                val isSelf = when {
+                    person?.key != null && selfPerson?.key != null ->
+                        person.key == selfPerson.key
+                    sender.isNotEmpty() && !selfName.isNullOrEmpty() ->
+                        sender == selfName
+                    else -> false
+                }
+                Logic.ChatMessage(sender, text, time, isSelf)
+            }
+            if (messages.isNotEmpty()) {
+                val conversationTitle =
+                    extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+                        ?.toString()?.trim().orEmpty()
+                val isGroup = extras.getBoolean(
+                    Notification.EXTRA_IS_GROUP_CONVERSATION, false
+                ) || conversationTitle.isNotEmpty()
+                val lastSeen = synchronized(messagingSeen) {
+                    messagingSeen[notificationKey] ?: 0L
+                }
+                val (msgTitle, msgBody, newestSeen) = Logic.composeMessaging(
+                    conversationTitle = conversationTitle.ifEmpty { title },
+                    isGroup = isGroup,
+                    messages = messages,
+                    lastSeenTimeMs = lastSeen
+                )
+                if (updateMessagingSeen && newestSeen > lastSeen) {
+                    synchronized(messagingSeen) {
+                        messagingSeen[notificationKey] = newestSeen
+                        // Bound the map; oldest entries go first.
+                        while (messagingSeen.size > 100) {
+                            messagingSeen.remove(messagingSeen.keys.first())
+                        }
+                    }
+                }
+                if (msgTitle.isNotEmpty()) title = msgTitle
+                body = msgBody
+                messageTimeMs = newestSeen
             }
         }
 
+        if (body.isEmpty()) {
+            // InboxStyle: the lines are the content; EXTRA_TEXT is
+            // usually just a count summary.
+            val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            if (!lines.isNullOrEmpty()) {
+                body = lines.map { it.toString().trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("；")
+            }
+        }
         if (body.isEmpty()) {
             body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
                 ?.trim().orEmpty()
@@ -593,12 +1125,6 @@ class SpeakService : NotificationListenerService() {
                 ?.trim().orEmpty()
         }
         if (body.isEmpty()) {
-            val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-            if (!lines.isNullOrEmpty()) {
-                body = lines.joinToString("，") { it.toString().trim() }
-            }
-        }
-        if (body.isEmpty()) {
             body = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
@@ -606,7 +1132,7 @@ class SpeakService : NotificationListenerService() {
             title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
                 ?.trim().orEmpty()
         }
-        return title to body
+        return Extracted(title, body, messageTimeMs)
     }
 
     /** 当前活跃媒体会话；查不到/没权限返回 null 表示未知，不清常驻。 */
@@ -670,46 +1196,75 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        onNotificationRemovedInternal(sbn, reason = 0)
+    }
+
+    override fun onNotificationRemoved(
+        sbn: StatusBarNotification?,
+        rankingMap: NotificationListenerService.RankingMap?,
+        reason: Int
+    ) {
+        onNotificationRemovedInternal(sbn, reason)
+    }
+
+    private fun onNotificationRemovedInternal(
+        sbn: StatusBarNotification?,
+        reason: Int
+    ) {
         // 移除一律转发给岛按 key 删（岛关着时内部零成本返回；
         // 权限撤销期间也要清抑制/已见，恢复后不弹旧条目）。
         runCatching {
-            // key 为 null 也要转发兜底 key，岛上那条才删得掉。
             sbn?.let { IslandController.onNotificationRemoved(this, sbnKey(it)) }
             forwardMediaSessions()
-        }
-        // The call is over (answered, rejected or missed); a later
-        // call reusing this key may announce again.
+        }.onFailure { Log.w(TAG, "island removal forward failed", it) }
         if (sbn != null) {
-            synchronized(announcedCallKeys) {
-                announcedCallKeys.remove(sbnKey(sbn))
+            val key = sbnKey(sbn)
+            pendingSummaries.remove(key)?.let { handler.removeCallbacks(it) }
+            // 划掉/点开/应用自取消：排队的这条不念，正在念的停下。
+            // 分组汇总的系统清理不误杀子通知。
+            if (Logic.shouldDropOnRemoval(reason)) {
+                runCatching {
+                    SpeakEngine.dropForNotification(key, "通知已划掉")
+                }.onFailure { Log.w(TAG, "drop on removal failed", it) }
             }
+            synchronized(announcedCallKeys) {
+                announcedCallKeys.remove(key)
+                pendingCallKeys.remove(key)
+            }
+            synchronized(messagingSeen) { messagingSeen.remove(key) }
         }
     }
 
     companion object {
-        /** Keys of call notifications already announced (key ->
-         *  when), so reposts of the same incoming call never
-         *  announce twice. Entries expire after
-         *  [Logic.ANNOUNCED_CALL_TTL_MS] and are pruned on
-         *  reconnect, so a missed removal cannot block later
-         *  calls forever. */
+        private const val TAG = "DustSkipSpeak"
+        private const val SUMMARY_DELAY_MS = 2_500L
+
+        /** Keys of call notifications whose announcement finished
+         *  (key -> when). Written only on DONE, so a failed or
+         *  stopped announcement can retry on repost. */
         private val announcedCallKeys: MutableMap<String, Long> =
             java.util.Collections.synchronizedMap(mutableMapOf())
+
+        /** Call announcements queued/speaking right now. */
+        private val pendingCallKeys: MutableMap<String, Long> =
+            java.util.Collections.synchronizedMap(mutableMapOf())
+
+        /** Newest chat message time handled per notification key. */
+        private val messagingSeen: MutableMap<String, Long> =
+            java.util.Collections.synchronizedMap(
+                java.util.LinkedHashMap()
+            )
 
         /** Last 24-hour history prune, throttled to 10 minutes. */
         @Volatile
         private var lastPruneAt = 0L
         private const val PRUNE_INTERVAL_MS = 10L * 60 * 1000
 
-        private const val MAX_REBIND_ATTEMPTS = 5
-        private const val REBIND_BASE_DELAY_MS = 2_000L
-
         /**
          * 监听代次：每次连上/断开/销毁都递增。岛的断开清理与
          * 重连对账都带当时代次排到主线程，执行前校验仍是最新
          * 代次才真正通知岛——快速断开重连时旧 post 作废，
-         * 不清新状态、不拿旧活跃名单对账。控制器暂无带代次
-         * API，先在 Speak 侧校验。
+         * 不清新状态、不拿旧活跃名单对账。
          */
         @Volatile
         private var listenerEpoch = 0
@@ -730,10 +1285,13 @@ class SpeakService : NotificationListenerService() {
             islandHandler.post {
                 if (capturedEpoch != listenerEpoch) return@post
                 runCatching { action() }
+                    .onFailure { Log.w(TAG, "island post failed", it) }
             }
         }
 
-        /** Whether the system currently has this listener bound. */
+        /** Whether the system currently has this listener bound.
+         *  Only set by onListenerConnected / cleared on disconnect,
+         *  destroy, or a failed liveness probe. */
         @Volatile
         var isConnected: Boolean = false
             private set
@@ -749,46 +1307,93 @@ class SpeakService : NotificationListenerService() {
         var instance: SpeakService? = null
             private set
 
-        private val recoveryHandler = Handler(Looper.getMainLooper())
-        @Volatile
-        private var recoveryPending = false
-
         /**
-         * Called every time the app is opened or returned to. Access
-         * can be granted while the binding is dead (vendor ROMs kill
-         * it), leaving the home screen looking normal but deaf.
-         * First ask for a rebind; if still disconnected shortly
-         * after, toggle the service component off and on, which
-         * forces the system to bind it again.
+         * Liveness probe: a bound listener can list active
+         * notifications; a dead binding throws or returns null.
+         * A failed probe clears the residual connected flags so
+         * recovery is never blocked by a stale "running" state.
          */
-        fun ensureListenerConnected(context: Context) {
-            val appContext = context.applicationContext
+        fun probeAlive(): Boolean {
+            val service = instance ?: return false
+            if (!isConnected) return false
+            val alive = try {
+                service.activeNotifications != null
+            } catch (e: Exception) {
+                Log.w(TAG, "listener probe failed", e)
+                false
+            }
+            if (!alive) {
+                isConnected = false
+                _isRunning.value = false
+            }
+            return alive
+        }
+
+        /** True/false when known, null when the listener is away. */
+        fun hasActiveCallNotification(): Boolean? {
+            val service = instance ?: return null
+            if (!isConnected) return null
+            return try {
+                service.activeNotifications?.any {
+                    Logic.isCallCategory(it.notification?.category)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "active call lookup failed", e)
+                null
+            }
+        }
+
+        // Recovery ladder lives on the companion handler, never on
+        // a service instance: destroying the instance (update,
+        // rebind, ROM kill) must not cancel the retries that bring
+        // the listener back. A generation counter invalidates a
+        // ladder once connected or superseded.
+        private val recoveryHandler = Handler(Looper.getMainLooper())
+
+        @Volatile
+        private var recoveryGeneration = 0
+
+        private fun cancelRecovery() {
+            recoveryGeneration += 1
+        }
+
+        private fun startRecovery(context: Context) {
+            val generation = ++recoveryGeneration
+            scheduleRecoveryStep(context.applicationContext, 0, generation)
+        }
+
+        private fun scheduleRecoveryStep(
+            appContext: Context,
+            attempt: Int,
+            generation: Int
+        ) {
+            if (generation != recoveryGeneration) return
+            if (probeAlive()) return
             val granted = NotificationManagerCompat
                 .getEnabledListenerPackages(appContext)
                 .contains(appContext.packageName)
-            when (Logic.listenerRecovery(granted, isConnected, false)) {
-                Logic.ListenerRecovery.NONE -> return
-                Logic.ListenerRecovery.TOGGLE_COMPONENT -> Unit
-                Logic.ListenerRecovery.REBIND -> Unit
+            if (!granted) {
+                Log.w(TAG, "listener recovery: access not granted")
+                return
             }
-            if (recoveryPending) return
-            recoveryPending = true
-            val component = ComponentName(appContext, SpeakService::class.java)
-            try {
-                requestRebind(component)
-            } catch (e: Exception) {
-                // Fall through to the component toggle below.
-            }
-            recoveryHandler.postDelayed({
-                recoveryPending = false
-                val stillGranted = NotificationManagerCompat
-                    .getEnabledListenerPackages(appContext)
-                    .contains(appContext.packageName)
-                if (Logic.listenerRecovery(
-                        stillGranted, isConnected, rebindAlreadyTried = true
-                    ) == Logic.ListenerRecovery.TOGGLE_COMPONENT
-                ) {
+            when (Logic.recoveryStep(attempt)) {
+                Logic.RecoveryStep.GIVE_UP -> {
+                    Log.e(TAG, "listener recovery gave up after $attempt tries")
+                    return
+                }
+                Logic.RecoveryStep.REBIND -> {
                     try {
+                        requestRebind(
+                            ComponentName(appContext, SpeakService::class.java)
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "requestRebind failed", e)
+                    }
+                }
+                Logic.RecoveryStep.TOGGLE_COMPONENT -> {
+                    try {
+                        val component =
+                            ComponentName(appContext, SpeakService::class.java)
                         val pm = appContext.packageManager
                         pm.setComponentEnabledSetting(
                             component,
@@ -801,11 +1406,39 @@ class SpeakService : NotificationListenerService() {
                             PackageManager.DONT_KILL_APP
                         )
                     } catch (e: Exception) {
-                        // Nothing more we can do from here; the guide
-                        // dialog remains the manual way back.
+                        Log.w(TAG, "component toggle failed", e)
                     }
                 }
-            }, REBIND_BASE_DELAY_MS)
+            }
+            // Verify, do not assume: only a live probe ends the
+            // ladder; otherwise back off and try the next rung.
+            recoveryHandler.postDelayed({
+                if (generation != recoveryGeneration) return@postDelayed
+                if (probeAlive()) return@postDelayed
+                scheduleRecoveryStep(appContext, attempt + 1, generation)
+            }, Logic.recoveryDelayMs(attempt))
+        }
+
+        /**
+         * Called when the app is opened/returned to, after boot
+         * and after an app update. Access can be granted while the
+         * binding is dead (vendor ROMs kill it, updates drop it),
+         * leaving the home screen looking normal but deaf. Probes
+         * first; a dead or residual state starts the recovery
+         * ladder (rebind, verify, toggle component, verify).
+         */
+        fun ensureListenerConnected(context: Context) {
+            val appContext = context.applicationContext
+            if (probeAlive()) return
+            val granted = NotificationManagerCompat
+                .getEnabledListenerPackages(appContext)
+                .contains(appContext.packageName)
+            if (!granted) return
+            // Residual flags from a dead binding must not make the
+            // UI claim reading is on while recovery runs.
+            isConnected = false
+            _isRunning.value = false
+            startRecovery(appContext)
         }
     }
 }

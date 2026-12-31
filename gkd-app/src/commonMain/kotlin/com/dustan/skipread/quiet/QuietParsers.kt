@@ -42,6 +42,23 @@ object QuietParsers {
     }
 
     /**
+     * Reads the force-stop (stopped) flag for user 0 out of
+     * `dumpsys package PKG`: the `User 0:` line carries
+     * `stopped=true|false`. Returns null when the user-0 line or
+     * the flag cannot be found (state unknown, never guessed).
+     */
+    fun parseUser0Stopped(dumpsys: String): Boolean? {
+        for (line in dumpsys.lines()) {
+            val trimmed = line.trimStart()
+            if (!trimmed.startsWith("User 0:")) continue
+            val match = Regex("""\bstopped=(true|false)\b""")
+                .find(trimmed) ?: return null
+            return match.groupValues[1] == "true"
+        }
+        return null
+    }
+
+    /**
      * Reads runtime-permission grant state for user 0 out of
      * `dumpsys package PKG`. Returns a map permission -> granted for the
      * permissions listed in the user-0 runtime section, or null when the

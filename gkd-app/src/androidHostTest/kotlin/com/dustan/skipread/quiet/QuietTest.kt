@@ -52,6 +52,7 @@ class QuietTest {
         val networking = mutableMapOf<String, Boolean>()
         val granted = mutableMapOf<String, MutableSet<String>>()
         val running = mutableSetOf<String>()
+        val stopped = mutableSetOf<String>()
         val failOn = mutableSetOf<List<String>>()
 
         fun executor(): CommandExecutor = CommandExecutor { command ->
@@ -75,6 +76,21 @@ class QuietTest {
                     if (chainEnabled) "chain:enabled" else "chain:disabled",
                     "",
                 )
+                command == listOf(
+                    "cmd", "connectivity", "set-chain3-enabled", "false",
+                ) -> {
+                    chainEnabled = false
+                    CommandResult(0, "", "")
+                }
+                command.size == 7 &&
+                    command[2] == "set-stopped-state" -> {
+                    if (command[6] == "false") {
+                        stopped.remove(command[5])
+                    } else {
+                        stopped += command[5]
+                    }
+                    CommandResult(0, "", "")
+                }
                 command.size == 5 &&
                     command[2] == "set-package-networking-enabled" -> {
                     networking[command[4]] = command[3] == "true"
@@ -100,6 +116,7 @@ class QuietTest {
                 }
                 command[0] == "am" -> {
                     running.remove(command[4])
+                    stopped += command[4]
                     CommandResult(0, "", "")
                 }
                 command[0] == "pidof" -> {
@@ -116,7 +133,8 @@ class QuietTest {
                     }
                     CommandResult(
                         0,
-                        "Package [$pkg]:\n  User 0: installed=true\n" +
+                        "Package [$pkg]:\n  User 0: installed=true " +
+                            "stopped=${pkg in stopped}\n" +
                             "    runtime permissions:\n$lines\n",
                         "",
                     )
@@ -186,6 +204,10 @@ class QuietTest {
         )
         assertNull(records.get(app.packageName))
         assertEquals(NetworkingState.ALLOW, restored.states[0].networking)
+        // Restore clears the force-stop stopped state too.
+        assertFalse(app.packageName in device.stopped)
+        assertEquals(false, restored.states[0].stopped)
+        assertEquals(0, restored.failedSteps)
         // Restore never turns the master switch off.
         assertFalse(
             device.commands.any {
@@ -311,10 +333,43 @@ class QuietTest {
                 listOf("cmd", "connectivity", "set-chain3-enabled", "true"),
             ),
         )
-        // chain3 can never be turned off through this feature.
-        assertFalse(
+        // chain3 off is allowed only as the explicit
+        // user-confirmed path; restore itself never sends it
+        // (asserted in the round trip above).
+        assertTrue(
             QuietValidator.isAllowed(
                 listOf("cmd", "connectivity", "set-chain3-enabled", "false"),
+            ),
+        )
+        assertEquals(
+            "quiet-chain3-off" to null,
+            QuietValidator.operationFor(
+                listOf("cmd", "connectivity", "set-chain3-enabled", "false"),
+            ),
+        )
+        // Unstop only for known packages, only user 0, only false.
+        assertTrue(
+            QuietValidator.isAllowed(
+                listOf(
+                    "cmd", "package", "set-stopped-state",
+                    "--user", "0", pkg, "false",
+                ),
+            ),
+        )
+        assertFalse(
+            QuietValidator.isAllowed(
+                listOf(
+                    "cmd", "package", "set-stopped-state",
+                    "--user", "0", pkg, "true",
+                ),
+            ),
+        )
+        assertFalse(
+            QuietValidator.isAllowed(
+                listOf(
+                    "cmd", "package", "set-stopped-state",
+                    "--user", "0", "com.example.other", "false",
+                ),
             ),
         )
         assertTrue(
@@ -442,6 +497,21 @@ class QuietTest {
         assertEquals(
             QuietStatus.NOT_SILENCED,
             quietStatus(state(NetworkingState.ALLOW, true, listOf(1))),
+        )
+        // Idle component: not running and permissions never
+        // granted, networking allowed. That is not 部分成功.
+        assertEquals(
+            QuietStatus.NOT_SILENCED,
+            quietStatus(state(NetworkingState.ALLOW, false, emptyList())),
+        )
+        assertEquals(
+            QuietStatus.NOT_SILENCED,
+            quietStatus(state(NetworkingState.ALLOW, true, emptyList())),
+        )
+        // Denied but still running / permission still on: partial.
+        assertEquals(
+            QuietStatus.PARTIAL,
+            quietStatus(state(NetworkingState.DENY, false, listOf(1))),
         )
         assertEquals(
             QuietStatus.UNKNOWN,
@@ -1246,9 +1316,11 @@ class QuietTest {
         assertTrue(quietRestoreRetryVisible(true, true, 1))
         assertFalse(quietRestoreRetryVisible(true, false, 1))
         assertFalse(quietRestoreRetryVisible(false, true, 1))
-        assertFalse(quietRestoreRetryVisible(true, true, 0))
-        // Only system-skipped components: no button.
-        assertFalse(quietRestoreRetryVisible(true, true, 1, 1))
+        // Component deleted / only system-skipped left: the retry
+        // button is the exit that writes the switch off, so it
+        // stays visible.
+        assertTrue(quietRestoreRetryVisible(true, true, 0))
+        assertTrue(quietRestoreRetryVisible(true, true, 1, 1))
 
         // Snapshot level: restore unfinished shows the retry
         // button and never the 重新执行 (re-silence) button.
@@ -1400,5 +1472,171 @@ class QuietTest {
             assertFalse(refreshed.isCompleted)
         }
         withTimeout(5_000) { refreshed.await() }
+    }
+
+    @Test
+    fun chainOffOnlyByExplicitPathAndReadBack() {
+        val device = FakeDevice()
+        val engine = QuietEngine(device.executor(), FakeRecords())
+        engine.silence(listOf(app))
+        assertTrue(device.chainEnabled)
+        // Turning the silence off leaves the master switch on.
+        engine.restore(listOf(app))
+        assertTrue(device.chainEnabled)
+        // The explicit path turns it off and reads it back.
+        val report = engine.chainOff(listOf(app))
+        assertFalse(device.chainEnabled)
+        assertEquals(false, report.chainEnabled)
+        assertEquals(0, report.failedSteps)
+        // Snapshot offers the path only after a completed
+        // restore with the master switch still on.
+        assertTrue(
+            CarrierQuietUiSnapshot(
+                enabled = false,
+                restoreIncomplete = false,
+                chainEnabled = true,
+            ).showChainOff,
+        )
+        assertFalse(
+            CarrierQuietUiSnapshot(
+                enabled = true,
+                chainEnabled = true,
+            ).showChainOff,
+        )
+        assertFalse(
+            CarrierQuietUiSnapshot(
+                enabled = false,
+                restoreIncomplete = true,
+                chainEnabled = true,
+            ).showChainOff,
+        )
+        assertFalse(
+            CarrierQuietUiSnapshot(
+                enabled = false,
+                chainEnabled = false,
+            ).showChainOff,
+        )
+    }
+
+    @Test
+    fun restoreStillStoppedIsNotSuccessAndKeepsRecord() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val records = FakeRecords()
+        // Unstop command silently does not apply (ROM without the
+        // subcommand): read-back still stopped=true.
+        var swallowUnstop = false
+        val executor = CommandExecutor { command ->
+            if (swallowUnstop && command.size == 7 &&
+                command[2] == "set-stopped-state"
+            ) {
+                CommandResult(0, "", "")
+            } else {
+                device.executor().exec(command)
+            }
+        }
+        val engine = QuietEngine(executor, records)
+        engine.silence(listOf(app))
+        assertTrue(app.packageName in device.stopped)
+
+        swallowUnstop = true
+        val failed = engine.restore(listOf(app))
+        assertTrue(failed.failedSteps > 0)
+        assertEquals(true, failed.states[0].stopped)
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+
+        // User launches the component by hand (stopped clears),
+        // retry then completes even though unstop still fails.
+        device.stopped.remove(app.packageName)
+        val retried = engine.restore(listOf(app))
+        assertEquals(0, retried.failedSteps)
+        assertNull(records.get(app.packageName))
+    }
+
+    @Test
+    fun recordNotPersistedSkipsSilence() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        // Records store that never actually persists.
+        val broken = object : PermissionRecords {
+            override fun get(packageName: String): Set<String>? = null
+            override fun putIfAbsent(
+                packageName: String,
+                granted: Set<String>,
+            ): Set<String> = granted
+            override fun clear(packageName: String) = Unit
+        }
+        val engine = QuietEngine(device.executor(), broken)
+        val report = engine.silence(listOf(app))
+        assertTrue(report.steps.any { !it.success })
+        // Nothing was revoked or restricted without a record.
+        assertFalse(
+            device.commands.any { it[0] == "pm" && it[1] == "revoke" },
+        )
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            device.granted[app.packageName],
+        )
+    }
+
+    @Test
+    fun backupOffAutoRerunAndReinstallDecisions() {
+        // Backup says off: a real restore is owed whenever a
+        // silence is in place, a restore is unfinished, or
+        // records exist; otherwise off is already true.
+        assertTrue(quietBackupOffNeedsRestore(true, false, false))
+        assertTrue(quietBackupOffNeedsRestore(false, true, false))
+        assertTrue(quietBackupOffNeedsRestore(false, false, true))
+        assertFalse(quietBackupOffNeedsRestore(false, false, false))
+
+        // A queued auto re-silence that lands after turn-off is
+        // dropped; while still on it may run.
+        assertTrue(
+            quietAutoRerunStillWanted(
+                QuietSwitchState(enabled = true, restoreIncomplete = false),
+            ),
+        )
+        assertFalse(
+            quietAutoRerunStillWanted(
+                QuietSwitchState(enabled = true, restoreIncomplete = true),
+            ),
+        )
+        assertFalse(
+            quietAutoRerunStillWanted(
+                QuietSwitchState(enabled = false, restoreIncomplete = false),
+            ),
+        )
+
+        // Record from before an uninstall+reinstall is dropped;
+        // same install or legacy no-marker keeps it.
+        assertTrue(quietRecordBelongsToInstall(100L, 100L))
+        assertFalse(quietRecordBelongsToInstall(100L, 200L))
+        assertTrue(quietRecordBelongsToInstall(null, 200L))
+    }
+
+    @Test
+    fun stoppedParserReadsUser0Only() {
+        assertEquals(
+            true,
+            QuietParsers.parseUser0Stopped(
+                "Package [x]:\n  User 0: installed=true stopped=true\n" +
+                    "  User 10: installed=true stopped=false\n",
+            ),
+        )
+        assertEquals(
+            false,
+            QuietParsers.parseUser0Stopped(
+                "  User 0: installed=true stopped=false notLaunched=false\n",
+            ),
+        )
+        assertNull(
+            QuietParsers.parseUser0Stopped("  User 0: installed=true\n"),
+        )
+        assertNull(QuietParsers.parseUser0Stopped("garbage"))
     }
 }

@@ -21,6 +21,11 @@ class IslandPowerReceiver : BroadcastReceiver() {
                     IslandController.onPowerConnected(context)
                 Intent.ACTION_POWER_DISCONNECTED ->
                     IslandController.onPowerDisconnected(context)
+                // 开机/更新：只开岛不开朗读时形象与充电常驻
+                // 靠这里回来，不等打开应用。
+                Intent.ACTION_BOOT_COMPLETED,
+                Intent.ACTION_MY_PACKAGE_REPLACED ->
+                    IslandController.onBootOrReplaced(context)
             }
         } catch (e: Exception) {
             // 岛出错只收岛，绝不影响其他功能与启动

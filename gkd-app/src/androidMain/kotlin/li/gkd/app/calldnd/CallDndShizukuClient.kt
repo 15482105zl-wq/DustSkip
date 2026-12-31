@@ -22,10 +22,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import li.gkd.aidl.ICallDndCommandService
 import li.gkd.app.META
 import li.gkd.app.app
 import li.gkd.app.ui.settings.CallDndShizukuStatus
+import li.gkd.app.ui.settings.callDndCommandSucceeded
 import org.json.JSONArray
 import rikka.shizuku.Shizuku
 
@@ -36,8 +39,10 @@ data class CallDndCommandResult(
     val stdout: String,
     val stderr: String,
 ) {
+    /** Exit 0 alone is not proof: an exception printed with exit
+     *  0 still counts as failure. */
     val success: Boolean
-        get() = exitCode == 0
+        get() = callDndCommandSucceeded(exitCode, stdout, stderr)
 }
 
 /**
@@ -60,7 +65,8 @@ object CallDndShizukuClient {
     private const val USER_SERVICE_PROCESS_SUFFIX = "call-dnd"
     // Bumped when the command whitelist grows so a stale user-service
     // process from an older build is not reused.
-    private const val USER_SERVICE_VERSION = 6
+    private const val USER_SERVICE_VERSION = 7
+    private const val EXECUTE_TIMEOUT_MILLIS = 20_000L
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
         .getOrDefault(CallDndShizukuStatus.NotRunning)
@@ -173,7 +179,21 @@ object CallDndShizukuClient {
         ): CallDndCommandResult {
             val json =
                 try {
-                    service.execute(operation, slot, argument)
+                    // A hung user service must not hold the feature
+                    // mutex forever: time out and report failure,
+                    // so restore stays retryable instead of frozen.
+                    val future = EXECUTE_THREADS.submit<String> {
+                        service.execute(operation, slot, argument)
+                    }
+                    try {
+                        future.get(
+                            EXECUTE_TIMEOUT_MILLIS,
+                            TimeUnit.MILLISECONDS,
+                        )
+                    } catch (timeout: Throwable) {
+                        future.cancel(true)
+                        throw timeout
+                    }
                 } catch (throwable: Throwable) {
                     val failed =
                         CallDndCommandResult(
@@ -222,12 +242,21 @@ object CallDndShizukuClient {
         if (!subscriptions.isNullOrEmpty()) {
             return subscriptions
                 .map { it.simSlotIndex to it.subscriptionId }
-                .filter { it.first in 0..3 }
+                .filter { it.first in 0..15 }
                 .distinctBy { it.first }
                 .sortedBy { it.first }
         }
         val telephony = app.getSystemService(TelephonyManager::class.java)
-        return (0..1)
+        // Slot count comes from the modem, not a hard-coded 0/1:
+        // multi-eSIM devices report more slots.
+        val modemCount = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                telephony.activeModemCount
+            } else {
+                @Suppress("DEPRECATION") telephony.phoneCount
+            }
+        }.getOrNull()?.coerceIn(1, 16) ?: 2
+        return (0 until modemCount)
             .filter { slot ->
                 runCatching { telephony.getSimState(slot) }.getOrNull() ==
                     TelephonyManager.SIM_STATE_READY
@@ -356,7 +385,7 @@ object CallDndShizukuClient {
                 }
                 .getOrNull()
         appendLine("activeModemCount: $modemCount")
-        for (slot in 0..1) {
+        for (slot in 0 until (modemCount ?: 2).coerceIn(1, 16)) {
             val state = runCatching { telephony.getSimState(slot) }.getOrNull()
             appendLine("slot $slot simState: ${state?.let { simStateName(it) } ?: "unknown"}")
         }
@@ -419,6 +448,11 @@ object CallDndShizukuClient {
 
     private fun String.redactPhoneNumbers(): String =
         PHONE_NUMBER.replace(this, "[redacted]")
+
+    private val EXECUTE_THREADS =
+        Executors.newCachedThreadPool { runnable ->
+            Thread(runnable).apply { isDaemon = true }
+        }
 
     private val PHONE_NUMBER = Regex("""(?<!\d)(\+?86[- ]?)?1[3-9]\d{9}(?!\d)""")
 }

@@ -1259,20 +1259,20 @@ class IslandLogicTest {
             0,
             IslandLogic.mascotTopReserveDp(IslandLogic.MASCOT_OFF, 0),
         )
-        // 负偏移 -44：期望胶囊顶 30-44=-14，窗口顶钳 0，
-        // 胶囊落在预留 22 处；闲置/内容同公式同位置不跳位，
-        // 形象头在窗口内不被屏幕顶裁。
-        assertEquals(0, IslandLogic.windowTopPx(-14, 22))
-        assertEquals(22, IslandLogic.capsuleTopPx(-14, 22))
+        // 负偏移 -44：期望胶囊顶 30-44=-14，窗口顶为负，
+        // 胶囊真的跟着上移（无死区：数值变岛就动）；
+        // 闲置/内容同公式同位置不跳位。
+        assertEquals(-36, IslandLogic.windowTopPx(-14, 22))
+        assertEquals(-14, IslandLogic.capsuleTopPx(-14, 22))
         // 偏移 -8：期望 22，窗口顶 0，胶囊正好 22
         assertEquals(0, IslandLogic.windowTopPx(22, 22))
         assertEquals(22, IslandLogic.capsuleTopPx(22, 22))
         // 默认偏移：期望 30，窗口上移预留，胶囊仍在 30
         assertEquals(8, IslandLogic.windowTopPx(30, 22))
         assertEquals(30, IslandLogic.capsuleTopPx(30, 22))
-        // 无预留（其余形象/关）：负偏移胶囊钳在屏幕顶 0
-        assertEquals(0, IslandLogic.windowTopPx(-14, 0))
-        assertEquals(0, IslandLogic.capsuleTopPx(-14, 0))
+        // 无预留（其余形象/关）：负偏移胶囊同样上移不钳制
+        assertEquals(-14, IslandLogic.windowTopPx(-14, 0))
+        assertEquals(-14, IslandLogic.capsuleTopPx(-14, 0))
         assertEquals(30, IslandLogic.capsuleTopPx(30, 0))
     }
 
@@ -1331,6 +1331,88 @@ class IslandLogicTest {
             IslandLogic.watchdogDelayMs(
                 hasCurrentOrPreview = false, hasMusic = false,
                 hasCharging = false,
+            ),
+        )
+    }
+
+    @Test
+    fun retainKeysProtectsJustArrived() {
+        val s = IslandLogic.State()
+        s.offer(event("old", at = 1000), 1000)
+        s.offer(event("fresh", at = 9000), 9000)
+        // 快照在 8000 拍的：fresh 不在名单里也不能误杀，
+        // old 不在名单且不新鲜才删。
+        val protected = s.recentKeysSince(8000 - 10_000L)
+        assertTrue("fresh" in protected)
+        assertEquals(
+            IslandLogic.RemoveResult.CURRENT,
+            s.retainKeys(emptySet(), 9500, protectedKeys = setOf("fresh")),
+        )
+        assertEquals("fresh", s.current?.key)
+    }
+
+    @Test
+    fun callUpdateRenewsCapAndBody() {
+        val s = IslandLogic.State()
+        s.offer(
+            event("call", IslandLogic.Kind.CALL, body = "00:01", at = 0),
+            0,
+        )
+        // 9 分钟时通话计时更新：正文刷新、10 分钟上限重算，
+        // 长通话到 10 分钟不消失。
+        val changed = s.updateCall(
+            event(
+                "call", IslandLogic.Kind.CALL, body = "09:00",
+                at = 540_000,
+            ),
+            540_000,
+        )
+        assertTrue(changed)
+        assertEquals("09:00", s.current?.body)
+        assertFalse(s.isCurrentExpired(600_000))
+        assertTrue(
+            s.isCurrentExpired(540_000 + IslandLogic.CALL_MAX_CURRENT_MS),
+        )
+        // 内容没变也续命但不要求重画；不在岛上返回 false。
+        assertFalse(
+            s.updateCall(
+                event(
+                    "call", IslandLogic.Kind.CALL, body = "09:00",
+                    at = 600_000,
+                ),
+                600_000,
+            ),
+        )
+        assertFalse(s.isCurrentExpired(600_000 + 599_999))
+        assertFalse(
+            s.updateCall(
+                event("other", IslandLogic.Kind.CALL, at = 0), 0,
+            ),
+        )
+    }
+
+    @Test
+    fun mediaThrottleAndWindowRetryAndAlbumClear() {
+        assertTrue(IslandLogic.mediaSessionsDue(0L, 100L))
+        assertFalse(IslandLogic.mediaSessionsDue(1000L, 1500L))
+        assertTrue(IslandLogic.mediaSessionsDue(1000L, 1800L))
+        assertEquals(2_000L, IslandLogic.windowRetryDelayMs(0))
+        assertEquals(5_000L, IslandLogic.windowRetryDelayMs(1))
+        assertEquals(60_000L, IslandLogic.windowRetryDelayMs(99))
+        // 无封面新歌清旧图；同歌没封面不清；有封面不清。
+        assertTrue(IslandLogic.shouldClearAlbum("music:a", "music:b", true))
+        assertFalse(IslandLogic.shouldClearAlbum("music:a", "music:a", true))
+        assertFalse(IslandLogic.shouldClearAlbum("music:a", "music:b", false))
+        assertFalse(IslandLogic.shouldClearAlbum(null, "music:b", true))
+    }
+
+    @Test
+    fun watchdogCallOnlyTier() {
+        assertEquals(
+            15_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = false, hasCallOnly = true,
             ),
         )
     }

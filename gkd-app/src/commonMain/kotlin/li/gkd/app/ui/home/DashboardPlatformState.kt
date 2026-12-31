@@ -41,8 +41,10 @@ data class DashboardPlatformState(
             // 主动关掉跳广告时直接显示“已关闭”，不再按授权状态细分，
             // 否则没配对过的用户会看到“无障碍未授权”，像缺权限要去补。
             when {
-                store.a11yKilledBySystem -> Res.string.a11y_killed_by_system
+                // 用户已主动关掉时状态行如实说已关闭，被清标记
+                // 不卡在状态行上冒充当前状态。
                 !store.enableAutomator -> Res.string.a11y_stopped
+                store.a11yKilledBySystem -> Res.string.a11y_killed_by_system
                 a11yEnabled -> Res.string.a11y_fault
                 !writeSecureSettings -> Res.string.a11y_unauthorized
                 partiallyDisabled -> Res.string.a11y_partially_disabled

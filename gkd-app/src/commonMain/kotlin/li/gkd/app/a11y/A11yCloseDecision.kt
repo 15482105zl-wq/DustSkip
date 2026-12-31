@@ -15,7 +15,10 @@ enum class A11yCloseDecision {
     UnknownFirst,
 }
 
-const val A11Y_UNKNOWN_REPEAT_WINDOW = 60_000L
+// 放宽到 10 分钟：系统清无障碍常在重开后几分钟再清，
+// 60 秒窗口太窄认不出来；用户自己连关两次间隔通常更短，
+// 且写入者读得到时根本不走这条未知分支。
+const val A11Y_UNKNOWN_REPEAT_WINDOW = 600_000L
 
 fun decideA11yClose(
     sourcePackage: String?,

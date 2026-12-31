@@ -76,11 +76,32 @@ class QuietBackupTest {
     }
 
     @Test
-    fun oldBackupWithoutQuietSectionIsSkipped() {
-        // Old backups have no quiet.json: BackupManager leaves the
-        // section result null, which is neither partial nor failed.
-        val result = BackupImportResult(skippedConfigs = 0)
+    fun oldBackupWithoutQuietSectionIsReportedMissing() {
+        // Old backups have no quiet.json: the section keeps its
+        // current setting and is named as not restored, so the
+        // import is partial instead of a plain success.
+        val result =
+            BackupImportResult(
+                skippedConfigs = 0,
+                missingExtras = listOf(BackupSection.Quiet),
+            )
         assertNull(result.quietResult)
-        assertFalse(result.hasPartialFailure)
+        assertTrue(result.hasPartialFailure)
+    }
+
+    @Test
+    fun unknownKeysDecodeAsCorrected() {
+        val decoded =
+            QuietBackup.decode(
+                """{"version":1,"enabled":true,"surprise":1}""",
+            )
+        assertEquals(QuietBackup.State(enabled = true), decoded?.state)
+        assertTrue(decoded?.corrected == true)
+        // Legacy records alone do not count as unknown.
+        val legacy =
+            QuietBackup.decode(
+                """{"version":1,"enabled":true,"records":{"a":1}}""",
+            )
+        assertFalse(legacy?.corrected == true)
     }
 }

@@ -99,6 +99,12 @@ object CarrierQuietController {
         prefs.edit().putBoolean(KEY_RESTORE_INCOMPLETE, value).commit()
     }
 
+    /** First-install time marker per component, so a record left
+     *  over from before an uninstall+reinstall is dropped instead
+     *  of granting the new install permissions it never had. */
+    private fun installMarkerKey(packageName: String): String =
+        "install_time_$packageName"
+
     private fun switchState(): QuietSwitchState = QuietSwitchState(
         enabled = enabled(),
         restoreIncomplete = restoreIncomplete(),
@@ -129,19 +135,64 @@ object CarrierQuietController {
      * silence on this phone always reads and records this phone's
      * real granted permissions. A restored switch that is on
      * re-runs the silence through the same merged auto re-run path
-     * as a Shizuku start; a switch restored off executes nothing.
+     * as a Shizuku start; a switch restored off runs the real
+     * restore first when this phone is still restricted, and only
+     * reports off once the read-back confirms it.
      *
      * The state writes run inside the operation mutex, strictly
      * serialized with a turn-off restore already in flight: the
      * switch is written first, then the snapshot is refreshed.
-     * This returns before the writes land; callers must not rely
-     * on the restored state being visible synchronously (the
-     * backup result reported to the user is unchanged).
+     * This fire-and-forget form returns before the writes land;
+     * backup import uses [restoreBackupStateAndAwait] instead so
+     * it only reports success after the restore is persisted.
      */
     fun restoreBackupState(state: QuietBackup.State) {
-        scope.launch {
+        scope.launch { restoreBackupStateAndAwait(state) }
+    }
+
+    /**
+     * Same restore, suspending until the switch write (and, for a
+     * restored-off switch that still has restrictions to lift,
+     * the real restore) has finished. Returns false when the
+     * restore could not complete, so the caller reports a partial
+     * restore instead of success.
+     */
+    suspend fun restoreBackupStateAndAwait(state: QuietBackup.State): Boolean {
+            var needsRestore = false
+            var completed = true
             runCatching {
                 mutex.withLock {
+                    if (!state.enabled) {
+                        // A backup that says off is not off until
+                        // the restrictions on this phone are truly
+                        // lifted. When a silence is in place (or a
+                        // restore is unfinished, or records exist),
+                        // mark the restore unfinished and run the
+                        // real restore below; never write the
+                        // switch off first and report 关 while the
+                        // components are still restricted.
+                        needsRestore = quietBackupOffNeedsRestore(
+                            wasEnabled = enabled(),
+                            restoreIncomplete = restoreIncomplete(),
+                            hasPermissionRecords =
+                                SharedPrefsRecords(app)
+                                    .hasAnyRecord(
+                                        QuietValidator
+                                            .TARGET_PACKAGES,
+                                    ),
+                        )
+                        if (needsRestore) {
+                            setRestoreIncomplete(true)
+                            setAttention(true)
+                            refreshInstalledLocked(
+                                keepReport = true,
+                            )
+                        } else {
+                            setEnabled(false)
+                            refreshInstalledLocked()
+                        }
+                        return@withLock
+                    }
                     setEnabled(state.enabled)
                     if (state.enabled) {
                         // A restored on-switch supersedes an
@@ -166,17 +217,20 @@ object CarrierQuietController {
                             setAttention(true)
                             refreshInstalledLocked(keepReport = true)
                         }
-                    } else {
-                        // Restored off executes nothing. An
-                        // unfinished restore on this phone stays
-                        // unfinished, so its records and the
-                        // 再次关闭恢复 entry survive the restore.
-                        refreshInstalledLocked()
                     }
                 }
+            }.onFailure { completed = false }
+            if (state.enabled) {
+                requestAutoRerun()
+            } else if (needsRestore) {
+                // Outside the mutex: runOperation takes it itself.
+                // If Shizuku is not ready the restore stays marked
+                // unfinished with the 再次关闭恢复 entry, instead
+                // of pretending the switch is already off.
+                completed =
+                    runCatching { turnOff() }.getOrNull()?.success == true
             }
-            if (state.enabled) requestAutoRerun()
-        }
+            return completed
     }
 
     /**
@@ -336,7 +390,7 @@ object CarrierQuietController {
         }
     }
 
-    private enum class Operation { Silence, Restore, Check }
+    private enum class Operation { Silence, Restore, Check, ChainOff }
 
     suspend fun turnOn(): CarrierQuietActionResult =
         runOperation(Operation.Silence)
@@ -356,6 +410,13 @@ object CarrierQuietController {
     suspend fun check(): CarrierQuietActionResult =
         runOperation(Operation.Check)
 
+    /**
+     * Explicit 关闭联网限制总开关， only after a completed
+     * restore. Turning the silence off never calls this.
+     */
+    suspend fun chainOff(): CarrierQuietActionResult =
+        runOperation(Operation.ChainOff)
+
     private suspend fun runOperation(
         operation: Operation,
         fromRerun: Boolean = false,
@@ -367,12 +428,56 @@ object CarrierQuietController {
                     false, CarrierQuietActionError.Unsupported,
                 )
             }
+            // Automatic re-silence race: the trigger was queued
+            // while the switch was on, but the user has since
+            // turned it off (or a restore is unfinished). Re-check
+            // inside the mutex, after any turn-off ahead of us has
+            // finished, and drop the stale trigger instead of
+            // re-silencing a just-restored phone.
+            if (fromRerun &&
+                !quietAutoRerunStillWanted(switchState())
+            ) {
+                refreshInstalledLocked(keepReport = true)
+                return@withLock CarrierQuietActionResult(
+                    false, CarrierQuietActionError.Cancelled,
+                )
+            }
+            // ChainOff is only for a completed restore: never
+            // while silenced or while a restore is unfinished.
+            if (operation == Operation.ChainOff &&
+                (displayEnabled() || restoreIncomplete())
+            ) {
+                refreshInstalledLocked(keepReport = true)
+                return@withLock CarrierQuietActionResult(
+                    false, CarrierQuietActionError.CommandFailed,
+                )
+            }
             // Installed refresh and the Shizuku status check run
             // under the same mutex as the operation itself, so a
             // page poll can never interleave with commands.
             refreshInstalledLocked(keepReport = true)
             val installed = installedApps()
-            if (installed.isEmpty()) {
+            val anyExecutable =
+                installed.any { !it.systemIdentity }
+            if (operation == Operation.Restore && !anyExecutable) {
+                // Every component was uninstalled (or only
+                // system-skipped ones remain, which were never
+                // restricted): nothing is left to restore, so the
+                // switch can always be turned off, with or
+                // without Shizuku. Records of absent components
+                // were already dropped by the refresh above.
+                setEnabled(false)
+                setRestoreIncomplete(false)
+                setAttention(false)
+                refreshInstalledLocked()
+                return@withLock CarrierQuietActionResult(true)
+            }
+            // Check and ChainOff still run with no component left:
+            // the chain3 master-switch state must stay readable
+            // (and closable) after every component is deleted.
+            if (installed.isEmpty() &&
+                operation == Operation.Silence
+            ) {
                 refreshInstalledLocked()
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.NoComponent,
@@ -404,7 +509,7 @@ object CarrierQuietController {
                     setRestoreIncomplete(false)
                 }
                 Operation.Restore -> setRestoreIncomplete(true)
-                Operation.Check -> Unit
+                Operation.Check, Operation.ChainOff -> Unit
             }
             refreshInstalledLocked(keepReport = true)
 
@@ -436,10 +541,15 @@ object CarrierQuietController {
                         Operation.Silence -> engine.silence(installed)
                         Operation.Restore -> engine.restore(installed)
                         Operation.Check -> engine.check(installed)
+                        Operation.ChainOff -> engine.chainOff(installed)
                     }
                 }
             } catch (error: Exception) {
-                setAttention(true)
+                if (operation == Operation.Silence ||
+                    operation == Operation.Restore
+                ) {
+                    setAttention(true)
+                }
                 if (operation == Operation.Restore) {
                     setRestoreIncomplete(true)
                 }
@@ -469,9 +579,12 @@ object CarrierQuietController {
                             }
                     Operation.Restore ->
                         executableStates.all {
-                            it.networking == NetworkingState.ALLOW
+                            it.networking == NetworkingState.ALLOW &&
+                                it.stopped == false
                         }
                     Operation.Check -> true
+                    Operation.ChainOff ->
+                        report.chainEnabled == false
                 }
             // Only a restore confirmed complete by the read-back
             // writes the switch off. Anything less keeps the
@@ -542,7 +655,14 @@ object CarrierQuietController {
                             }
                             appendLine("$name：$value")
                         }
-                        append(state.processDetail)
+                        appendLine(state.processDetail)
+                        append(
+                            when (state.stopped) {
+                                true -> "强制停止：是"
+                                false -> "强制停止：否"
+                                null -> "强制停止：读不到"
+                            },
+                        )
                     },
                 )
             }
@@ -572,12 +692,15 @@ object CarrierQuietController {
                 report.failedSteps > 0 ||
                     report.chainEnabled != true ||
                     silenced != executableCount
-            Operation.Restore ->
-                restoreIncomplete() || counts.systemSkipped > 0
+            // A completed restore clears attention even when a
+            // system-skipped component is present: skipped was
+            // never restricted and is not a failure.
+            Operation.Restore -> restoreIncomplete()
             Operation.Check ->
                 restoreIncomplete() ||
                     (displayEnabled() &&
                         silenced != executableCount)
+            Operation.ChainOff -> restoreIncomplete()
         }
         setAttention(attention)
         snapshot.value = CarrierQuietUiSnapshot(
@@ -717,8 +840,8 @@ object CarrierQuietController {
     private fun packageInfo(
         packageName: String,
         withPermissions: Boolean,
-    ): PackageInfo? =
-        runCatching {
+    ): PackageInfo? {
+        val info = try {
             @Suppress("DEPRECATION")
             app.packageManager.getPackageInfo(
                 packageName,
@@ -728,7 +851,45 @@ object CarrierQuietController {
                     0
                 },
             )
-        }.getOrNull()
+        } catch (absent: PackageManager.NameNotFoundException) {
+            // Truly uninstalled: its permissions were reset with
+            // it, so a leftover original-permission record must
+            // not grant anything to a later reinstall.
+            runCatching {
+                SharedPrefsRecords(app).clear(packageName)
+                prefs.edit()
+                    .remove(installMarkerKey(packageName))
+                    .commit()
+            }
+            return null
+        } catch (error: Exception) {
+            // Transient read failure: keep the record, just treat
+            // the component as not readable this time.
+            return null
+        }
+        runCatching {
+            val markerKey = installMarkerKey(packageName)
+            val recorded = if (prefs.contains(markerKey)) {
+                prefs.getLong(markerKey, 0L)
+            } else {
+                null
+            }
+            if (!quietRecordBelongsToInstall(
+                    recorded, info.firstInstallTime,
+                )
+            ) {
+                // Uninstalled and reinstalled since the record
+                // was taken: drop it instead of mis-granting.
+                SharedPrefsRecords(app).clear(packageName)
+            }
+            if (recorded != info.firstInstallTime) {
+                prefs.edit()
+                    .putLong(markerKey, info.firstInstallTime)
+                    .commit()
+            }
+        }
+        return info
+    }
 
     /** Config targets; a failed read or parse is not cached and
      *  is retried on the next call. */
@@ -761,15 +922,23 @@ class SharedPrefsRecords(context: Context) : PermissionRecords {
         get(packageName)?.let { return it }
         val clean = granted intersect QuietPermissions.TARGET.toSet()
         // commit(), not apply(): the record must survive even if the
-        // process dies right after silencing.
-        prefs.edit()
+        // process dies right after silencing. A failed commit is
+        // not hidden: the engine re-reads the record and skips
+        // the package instead of silencing without one.
+        val saved = prefs.edit()
             .putString(packageName, clean.joinToString("\n"))
             .commit()
+        if (!saved) {
+            prefs.edit().remove(packageName).commit()
+        }
         return clean
     }
 
     override fun clear(packageName: String) {
         prefs.edit().remove(packageName).commit()
     }
+
+    fun hasAnyRecord(packageNames: Set<String>): Boolean =
+        packageNames.any { prefs.contains(it) }
 
 }

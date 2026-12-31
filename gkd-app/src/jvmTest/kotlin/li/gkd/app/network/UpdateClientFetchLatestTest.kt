@@ -67,6 +67,74 @@ class UpdateClientFetchLatestTest {
     }
 
     @Test
+    fun slowRouteBeyondGraceMarksResultIncomplete() {
+        // 慢网新版在宽限外：先按已回来的旧清单返回，但必须标
+        // 不完整，调用方不能报已是最新并锁一天。
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/fast") { request ->
+            val body = manifest(2)
+            request.responseHeaders.add("Content-Type", "application/json")
+            request.sendResponseHeaders(200, body.size.toLong())
+            request.responseBody.use { it.write(body) }
+        }
+        server.createContext("/slow-newer") { request ->
+            Thread.sleep(4_000)
+            val body = manifest(3)
+            request.responseHeaders.add("Content-Type", "application/json")
+            runCatching {
+                request.sendResponseHeaders(200, body.size.toLong())
+                request.responseBody.use { it.write(body) }
+            }
+        }
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val started = System.currentTimeMillis()
+            val result = runBlocking {
+                UpdateClient.fetchLatestDetailed(
+                    listOf("$base/fast", "$base/slow-newer"),
+                )
+            }
+            val elapsed = System.currentTimeMillis() - started
+            assertEquals(2, result.version.versionCode)
+            assertTrue(result.partialFailure)
+            assertTrue(elapsed < 3_000, "elapsed ${elapsed}ms")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun allRoutesFastMarksResultComplete() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/a") { request ->
+            val body = manifest(2)
+            request.responseHeaders.add("Content-Type", "application/json")
+            request.sendResponseHeaders(200, body.size.toLong())
+            request.responseBody.use { it.write(body) }
+        }
+        server.createContext("/b") { request ->
+            val body = manifest(3)
+            request.responseHeaders.add("Content-Type", "application/json")
+            request.sendResponseHeaders(200, body.size.toLong())
+            request.responseBody.use { it.write(body) }
+        }
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val result = runBlocking {
+                UpdateClient.fetchLatestDetailed(listOf("$base/a", "$base/b"))
+            }
+            assertEquals(3, result.version.versionCode)
+            assertEquals(false, result.partialFailure)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun allFailureThrows() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/error") { request ->
@@ -201,6 +269,25 @@ class UpdateClientFetchLatestTest {
             assertTrue(java.io.File(dir, "keep.apk").exists())
             assertTrue(java.io.File(dir, "opensource-note.txt").exists())
             assertEquals(0, AppLinks.cleanupOpenSourceApkCache(dir))
+            // 弹窗打开后新建的下载文件不能被同一次清理删掉。
+            val fresh = java.io.File(dir, "opensource-DustGo-new.apk")
+            fresh.writeText("n")
+            val openedAt = fresh.lastModified()
+            assertEquals(
+                0,
+                AppLinks.cleanupOpenSourceApkCache(
+                    dir,
+                    beforeMillis = openedAt,
+                ),
+            )
+            assertTrue(fresh.exists())
+            assertEquals(
+                1,
+                AppLinks.cleanupOpenSourceApkCache(
+                    dir,
+                    beforeMillis = openedAt + 1,
+                ),
+            )
         } finally {
             dir.deleteRecursively()
         }

@@ -15,12 +15,11 @@ import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
 import org.json.JSONObject
 
-actual fun exportSpeakBackup(): String? =
-    runCatching { Prefs.exportBackupJson(app) }
-        .onFailure { LogUtils.d("export speak backup failed", it) }
-        .getOrNull()
+// Export failures throw: BackupManager names the failed section
+// instead of silently omitting it from a "successful" backup.
+actual fun exportSpeakBackup(): String? = Prefs.exportBackupJson(app)
 
-actual fun importSpeakBackup(text: String): BackupSectionResult {
+actual suspend fun importSpeakBackup(text: String): BackupSectionResult {
     // Reading settings go through the reading module's own storage
     // interface; a bad section never fails the rest of the import, but
     // it is reported instead of silently counting as restored.
@@ -42,6 +41,14 @@ actual fun importSpeakBackup(text: String): BackupSectionResult {
             SpeakEngine.stopAll()
         }
         SpeakEngine.refreshSettings(app)
+        // The setters above use apply(); a commit on the same
+        // preferences file waits for the queued writes, so success
+        // is only reported once the restore is on disk and
+        // survives the process being killed right after.
+        if (!Prefs.prefs(app).edit().commit()) {
+            LogUtils.d("speak backup restore did not persist")
+            return@runCatching BackupSectionResult.Failed
+        }
         if (sanitized.second) BackupSectionResult.Partial
         else BackupSectionResult.Restored
     }.onFailure {
@@ -50,11 +57,12 @@ actual fun importSpeakBackup(text: String): BackupSectionResult {
 }
 
 /**
- * Clamps numeric reading settings to the ranges the UI can produce and
- * drops wrongly typed values before they reach storage, where they
- * would otherwise be skipped silently or stored out of range.
+ * Clamps numeric reading settings to the ranges the UI can produce,
+ * resets missing or wrongly typed values to fresh-install defaults,
+ * and flags unknown keys, before anything reaches storage.
  * Returns the cleaned JSON plus whether anything had to be corrected,
- * or null when the section is not a readable object at all.
+ * or null when the section is not a readable object at all or its
+ * format version is newer than this build understands.
  */
 private fun sanitizeSpeakBackup(text: String): Pair<String, Boolean>? {
     val json = try {
@@ -63,64 +71,102 @@ private fun sanitizeSpeakBackup(text: String): Pair<String, Boolean>? {
         return null
     }
     var corrected = false
-    fun clamp(key: String, range: IntRange) {
-        if (!json.has(key) || json.isNull(key)) return
-        val value = json.opt(key) as? Number
+    // Version gate: a newer section format must fail loudly
+    // instead of half-applying; a missing version is read as the
+    // current format and reported as partial.
+    if (json.has("version") && !json.isNull("version")) {
+        val version = (json.opt("version") as? Number)?.toInt()
+        if (version == null || version < 1 || version > 1) return null
+    } else {
+        corrected = true
+    }
+    // Restore is not a merge: a missing or wrongly typed key goes
+    // back to the same default a fresh install has, never keeps
+    // the current value behind a plain success.
+    fun bool(key: String, default: Boolean) {
+        val value = if (json.has(key) && !json.isNull(key)) {
+            json.opt(key) as? Boolean
+        } else {
+            null
+        }
         if (value == null) {
-            json.remove(key)
+            json.put(key, default)
+            corrected = true
+        }
+    }
+    fun clamp(key: String, range: IntRange, default: Int) {
+        val value = if (json.has(key) && !json.isNull(key)) {
+            (json.opt(key) as? Number)?.toInt()
+        } else {
+            null
+        }
+        if (value == null) {
+            json.put(key, default)
             corrected = true
             return
         }
-        val clamped = value.toInt().coerceIn(range)
-        if (clamped != value.toInt()) {
+        val clamped = value.coerceIn(range)
+        if (clamped != value) {
             json.put(key, clamped)
             corrected = true
         }
     }
-    fun checkBoolean(key: String) {
-        if (!json.has(key) || json.isNull(key)) return
-        if (json.opt(key) !is Boolean) {
-            json.remove(key)
-            corrected = true
-        }
-    }
-    listOf(
-        "masterEnabled",
-        "volumeStop",
-        "shakeStop",
-        "notificationSwitch",
-        "screenOnSpeak",
-        "silentNoSpeak",
-        "dndNoSpeak",
-        "quietEnabled",
-        "dedupe",
-        "skipGroupSummary",
-        "duckMusic",
-    ).forEach(::checkBoolean)
-    clamp("readMode", 0..1)
+    bool("masterEnabled", true)
+    bool("volumeStop", true)
+    bool("shakeStop", true)
+    bool("notificationSwitch", false)
+    bool("screenOnSpeak", true)
+    bool("silentNoSpeak", true)
+    bool("dndNoSpeak", true)
+    bool("quietEnabled", false)
+    bool("dedupe", true)
+    bool("skipGroupSummary", false)
+    bool("duckMusic", true)
+    clamp("readMode", 0..1, 0)
     // 0 means no length limit; the UI offers up to 200 otherwise.
-    clamp("maxLength", 0..200)
-    clamp("quietStart", 0..1439)
-    clamp("quietEnd", 0..1439)
-    clamp("shakeLevel", 0..2)
-    clamp("shakeSensitivity", 0..100)
-    if (json.has("ignoreWords") && !json.isNull("ignoreWords") &&
-        json.opt("ignoreWords") !is String
-    ) {
-        json.remove("ignoreWords")
+    clamp("maxLength", 0..200, 60)
+    clamp("quietStart", 0..1439, 23 * 60)
+    clamp("quietEnd", 0..1439, 7 * 60)
+    clamp("shakeLevel", 0..2, 1)
+    clamp("shakeSensitivity", 0..100, 80)
+    if (json.opt("ignoreWords") !is String) {
+        json.put("ignoreWords", "")
         corrected = true
     }
-    if (json.has("selectedApps") && !json.isNull("selectedApps") &&
-        json.optJSONArray("selectedApps") == null
-    ) {
-        json.remove("selectedApps")
+    val selectedApps = json.optJSONArray("selectedApps")
+    if (selectedApps == null) {
+        json.put("selectedApps", org.json.JSONArray())
         corrected = true
+    } else {
+        // Non-string entries would be coerced into package names
+        // that were never selected; drop and report them.
+        val cleaned = org.json.JSONArray()
+        for (i in 0 until selectedApps.length()) {
+            val entry = selectedApps.opt(i)
+            if (entry is String && entry.isNotBlank()) {
+                cleaned.put(entry)
+            } else {
+                corrected = true
+            }
+        }
+        json.put("selectedApps", cleaned)
+    }
+    val knownKeys = setOf(
+        "version", "masterEnabled", "volumeStop", "shakeStop",
+        "notificationSwitch", "selectedApps", "readMode",
+        "maxLength", "ignoreWords", "screenOnSpeak",
+        "silentNoSpeak", "dndNoSpeak", "quietEnabled",
+        "quietStart", "quietEnd", "dedupe", "skipGroupSummary",
+        "duckMusic", "shakeLevel", "shakeSensitivity",
+    )
+    json.keys().forEach { key ->
+        if (key !in knownKeys) corrected = true
     }
     return json.toString() to corrected
 }
 
 actual fun exportCallDndBackup(): String? =
-    runCatching {
+    run {
         // Settings only: running state and per-slot snapshots are
         // deliberately not backed up, so restoring can never overwrite
         // a pending restore.
@@ -131,12 +177,28 @@ actual fun exportCallDndBackup(): String? =
             .put("autoOff", persisted.autoOff.name)
             .put("firstConfirmSeen", persisted.firstConfirmSeen)
             .toString()
-    }.onFailure { LogUtils.d("export call dnd backup failed", it) }.getOrNull()
+    }
 
-actual fun importCallDndBackup(text: String): BackupSectionResult =
+actual suspend fun importCallDndBackup(text: String): BackupSectionResult =
     runCatching {
         val json = JSONObject(text)
         var partial = false
+        // Version gate, same as the other sections: newer format
+        // fails loudly, missing version restores as partial.
+        if (json.has("version") && !json.isNull("version")) {
+            val version = (json.opt("version") as? Number)?.toInt()
+            if (version == null || version < 1 || version > 1) {
+                return@runCatching BackupSectionResult.Failed
+            }
+        } else {
+            partial = true
+        }
+        val knownKeys = setOf(
+            "version", "simSelection", "autoOff", "firstConfirmSeen",
+        )
+        json.keys().forEach { key ->
+            if (key !in knownKeys) partial = true
+        }
         val snapshot = CallDndController.snapshot.value
         // While call do-not-disturb is on (or waiting to restore), the
         // SIM selection is locked to the slots recorded at turn-on and
@@ -144,24 +206,36 @@ actual fun importCallDndBackup(text: String): BackupSectionResult =
         // Hold both back and report partial instead of silently
         // dropping the selection or extending the current session.
         val locked = snapshot.state != CallDndFeatureState.Off
+        // Restore is not a merge: a missing or unrecognized value
+        // goes back to the fresh-install default (both SIMs, one
+        // hour), reported as partial, instead of keeping the
+        // current choice behind a plain success.
         val simSelection =
             CallDndSimSelection.entries
-                .firstOrNull { it.name == json.optString("simSelection") }
-        if (json.has("simSelection") && simSelection == null) partial = true
-        if (simSelection != null && simSelection != snapshot.simSelection) {
+                .firstOrNull { it.name == json.opt("simSelection") }
+        if (simSelection == null) partial = true
+        val restoredSimSelection = simSelection ?: CallDndSimSelection.Both
+        if (restoredSimSelection != snapshot.simSelection) {
             if (locked) partial = true
-            else CallDndController.setSimSelection(simSelection)
+            else CallDndController.setSimSelection(restoredSimSelection)
         }
         val autoOff =
             CallDndAutoOff.entries
-                .firstOrNull { it.name == json.optString("autoOff") }
-        if (json.has("autoOff") && autoOff == null) partial = true
-        if (autoOff != null && autoOff != snapshot.autoOff) {
+                .firstOrNull { it.name == json.opt("autoOff") }
+        if (autoOff == null) partial = true
+        val restoredAutoOff = autoOff ?: CallDndAutoOff.OneHour
+        if (restoredAutoOff != snapshot.autoOff) {
             if (locked) partial = true
-            else CallDndController.setAutoOff(autoOff)
+            else CallDndController.setAutoOff(restoredAutoOff)
         }
-        if (json.optBoolean("firstConfirmSeen", false)) {
+        val firstConfirmSeen = json.opt("firstConfirmSeen") as? Boolean
+        if (firstConfirmSeen == null) partial = true
+        if (firstConfirmSeen == true) {
             CallDndController.markFirstConfirmSeen()
+        } else if (snapshot.firstConfirmSeen) {
+            // The seen flag cannot be un-seen; keeping it is a
+            // partial restore, not a silent merge.
+            partial = true
         }
         if (partial) BackupSectionResult.Partial else BackupSectionResult.Restored
     }.onFailure {
@@ -169,18 +243,20 @@ actual fun importCallDndBackup(text: String): BackupSectionResult =
     }.getOrElse { BackupSectionResult.Failed }
 
 actual fun exportQuietBackup(): String? =
-    runCatching { QuietBackup.encode(CarrierQuietController.backupState()) }
-        .onFailure { LogUtils.d("export carrier quiet backup failed", it) }
-        .getOrNull()
+    QuietBackup.encode(CarrierQuietController.backupState())
 
-actual fun importQuietBackup(text: String): BackupSectionResult {
+actual suspend fun importQuietBackup(text: String): BackupSectionResult {
     val decoded = QuietBackup.decode(text) ?: run {
         LogUtils.d("carrier quiet backup section unreadable, skipped")
         return BackupSectionResult.Failed
     }
     return runCatching {
-        CarrierQuietController.restoreBackupState(decoded.state)
-        if (decoded.corrected) BackupSectionResult.Partial
+        // Wait for the restore to land before reporting: the
+        // fire-and-forget form could lose the switch if the
+        // process is killed right after the success message.
+        val completed =
+            CarrierQuietController.restoreBackupStateAndAwait(decoded.state)
+        if (decoded.corrected || !completed) BackupSectionResult.Partial
         else BackupSectionResult.Restored
     }.onFailure {
         LogUtils.d("import carrier quiet backup failed, skipped", it)
@@ -188,7 +264,7 @@ actual fun importQuietBackup(text: String): BackupSectionResult {
 }
 
 actual fun exportIslandBackup(): String? =
-    runCatching {
+    run {
         val json = JSONObject()
         // 只导出已知设置键，类型与导入白名单一一对应。
         // 默认值也导出：源机没拨过的开关在备份里是明确的关，
@@ -223,7 +299,7 @@ actual fun exportIslandBackup(): String? =
             json.put("customMascotImageOmitted", true)
         }
         json.toString()
-    }.onFailure { LogUtils.d("export island backup failed", it) }.getOrNull()
+    }
 
 private const val MAX_BACKUP_IMAGE_BYTES = 4L * 1024 * 1024
 
@@ -247,7 +323,7 @@ private val islandIntKeys = listOf(
     "mascot",
 )
 
-actual fun importIslandBackup(text: String): BackupSectionResult =
+actual suspend fun importIslandBackup(text: String): BackupSectionResult =
     runCatching {
         val json = JSONObject(text)
         val p = app.getSharedPreferences(
@@ -255,12 +331,15 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
         )
         val editor = p.edit()
         var partial = false
+        var restoredMascot = 0
         // 类型安全解析：只认已知键且类型必须对，写坏类型会让
         // 设置页读偏好时崩；错类型/未知键丢弃并报部分恢复。
         // 数值夹到界面能产生的范围。
         islandBooleanKeys.forEach { key ->
             if (!json.has(key) || json.isNull(key)) {
-                // 缺席=源机默认值，恢复默认值不保留现状。
+                // 缺席=源机默认值，恢复默认值不保留现状；
+                // 导出恒写全键，缺键是旧备份，报部分恢复。
+                partial = true
                 editor.putBoolean(key, islandBooleanDefault(key))
                 return@forEach
             }
@@ -270,6 +349,7 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
         }
         islandIntKeys.forEach { key ->
             if (!json.has(key) || json.isNull(key)) {
+                partial = true
                 editor.putInt(key, 0)
                 return@forEach
             }
@@ -296,6 +376,7 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
                 else -> value
             }
             if (clamped != value) partial = true
+            if (key == "mascot") restoredMascot = clamped
             editor.putInt(key, clamped)
         }
         if (json.has("customQuip") && !json.isNull("customQuip")) {
@@ -303,6 +384,7 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             if (quip != null) editor.putString("customQuip", quip.take(20))
             else { partial = true; editor.putString("customQuip", "") }
         } else {
+            partial = true
             editor.putString("customQuip", "")
         }
         val knownKeys = islandBooleanKeys.toSet() + islandIntKeys +
@@ -312,6 +394,12 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             )
         json.keys().forEach { key ->
             if (key !in knownKeys) partial = true
+        }
+        // 先 commit 落盘再报结果：apply 异步写，报完成功就杀
+        // 进程会丢恢复。commit 失败整段报失败，不动自定义图。
+        if (!editor.commit()) {
+            LogUtils.d("island backup restore did not persist")
+            return@runCatching BackupSectionResult.Failed
         }
         // 自定义图：解码校验是真图才落盘，坏数据不覆盖现有图。
         if (json.has("customMascotImageBase64") &&
@@ -358,11 +446,18 @@ actual fun importIslandBackup(text: String): BackupSectionResult =
             partial = true
         } else {
             // 源机没自定义图：删掉本机旧图，恢复后不残留。
-            runCatching {
-                java.io.File(app.filesDir, "island_mascot_custom.img").delete()
+            // 但形象选的是自定义却没图，恢复后没形象可显示，
+            // 报部分恢复让用户重新选图。
+            if (restoredMascot ==
+                com.dustan.skipread.island.IslandLogic.MASCOT_CUSTOM
+            ) {
+                partial = true
             }
+            val stale = java.io.File(
+                app.filesDir, "island_mascot_custom.img",
+            )
+            if (stale.exists() && !stale.delete()) partial = true
         }
-        editor.apply()
         // 导入后按新设置对账：关岛必须拆窗（只 ensureStarted
         // 关岛时直接返回、旧窗还留着），开岛立即对账常驻，
         // 形象按新设置/新图重画。

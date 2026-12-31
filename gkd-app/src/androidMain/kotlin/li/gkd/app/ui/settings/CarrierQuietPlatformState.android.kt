@@ -24,5 +24,8 @@ actual suspend fun carrierQuietTurnOff(): CarrierQuietActionResult =
 actual suspend fun carrierQuietCheck(): CarrierQuietActionResult =
     CarrierQuietController.check()
 
+actual suspend fun carrierQuietChainOff(): CarrierQuietActionResult =
+    CarrierQuietController.chainOff()
+
 actual fun carrierQuietMarkFirstConfirmSeen() =
     CarrierQuietController.markFirstConfirmSeen()

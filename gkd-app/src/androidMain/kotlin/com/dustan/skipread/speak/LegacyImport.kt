@@ -20,6 +20,19 @@ object LegacyImport {
     private const val PREFS = "dustskip_speak_legacy"
     private const val KEY_DONE = "import_done"
     private const val KEY_FAILED = "import_failed"
+    private val lock = Any()
+
+    @Volatile
+    private var doneInProcess = false
+
+    /** User dismissed the failure banner; do not show it again. */
+    fun dismissFailure(context: Context) {
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_FAILED, false).apply()
+        }
+    }
 
     fun importFailed(context: Context): Boolean =
         try {
@@ -31,19 +44,23 @@ object LegacyImport {
         }
 
     fun importIfNeeded(context: Context) {
+        if (doneInProcess) return
+        synchronized(lock) { importIfNeededLocked(context) }
+    }
+
+    private fun importIfNeededLocked(context: Context) {
         try {
             val app = context.applicationContext
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_DONE, false)) return
-            // Already have a selection in the new storage: never overwrite.
-            if (Prefs.selectedApps(app).isNotEmpty()) {
-                prefs.edit().putBoolean(KEY_DONE, true).apply()
+            if (prefs.getBoolean(KEY_DONE, false)) {
+                doneInProcess = true
                 return
             }
             val dbFile: File = app.getDatabasePath("apps.db")
             if (!dbFile.exists()) {
                 // Fresh install: nothing to import, not a failure.
                 prefs.edit().putBoolean(KEY_DONE, true).apply()
+                doneInProcess = true
                 return
             }
             val packages = readCheckedPackages(dbFile)
@@ -55,12 +72,15 @@ object LegacyImport {
                 return
             }
             if (packages.isNotEmpty()) {
-                Prefs.setSelectedApps(app, packages)
+                // Merge, never overwrite: apps ticked just now
+                // (while the old database was being read) stay.
+                Prefs.mergeSelectedApps(app, packages)
             }
             prefs.edit()
                 .putBoolean(KEY_DONE, true)
                 .putBoolean(KEY_FAILED, false)
                 .apply()
+            doneInProcess = true
         } catch (e: Exception) {
             // Migration must never affect startup or reading.
             try {

@@ -46,6 +46,10 @@ data class CallDndPersistedState(
     val slots: List<CallDndSlotSnapshot> = emptyList(),
     val failures: List<String> = emptyList(),
     val log: String = "",
+    /** Explicit next-turn-on slots; null derives from simSelection. */
+    val selectedSlots: List<Int>? = null,
+    /** IMS read-back: true off, false still registered, null unknown. */
+    val imsVerifiedOff: Boolean? = null,
 )
 
 object CallDndStateStore {
@@ -112,6 +116,12 @@ object CallDndStateStore {
             )
             .put("failures", JSONArray(state.failures))
             .put("log", state.log)
+            .put(
+                "selectedSlots",
+                state.selectedSlots?.let { JSONArray(it) }
+                    ?: JSONObject.NULL,
+            )
+            .put("imsVerifiedOff", state.imsVerifiedOff ?: JSONObject.NULL)
 
     private fun decode(json: JSONObject): CallDndPersistedState {
         fun <T : Enum<T>> enumOr(name: String, values: Array<T>, fallback: T): T =
@@ -145,7 +155,7 @@ object CallDndStateStore {
             val array = json.optJSONArray(name) ?: return emptyList()
             return (0 until array.length())
                 .map { array.optInt(it, -1) }
-                .filter { it in 0..3 }
+                .filter { it in 0..15 }
                 .distinct()
                 .sorted()
         }
@@ -192,6 +202,18 @@ object CallDndStateStore {
                 (0 until failuresJson.length()).map { failuresJson.optString(it) }
                     .filter { it.isNotEmpty() },
             log = json.optString("log"),
+            selectedSlots =
+                if (json.isNull("selectedSlots")) {
+                    null
+                } else {
+                    intList("selectedSlots")
+                },
+            imsVerifiedOff =
+                if (json.isNull("imsVerifiedOff")) {
+                    null
+                } else {
+                    json.optBoolean("imsVerifiedOff")
+                },
         )
     }
 }

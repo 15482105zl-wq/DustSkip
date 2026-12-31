@@ -8,56 +8,7 @@ package com.dustan.skipread.speak
  */
 object Logic {
 
-    enum class HomeStatusLine { PERMISSION_OFF, MUTE_REASON, KEEP_ALIVE_HINT }
-
-    /**
-     * Home bottom line: permission off keeps the amber reopen-guide
-     * line; a current mute reason always wins; otherwise (permission
-     * on, nothing blocking speech) the line points at the keep-alive
-     * guide, since a phone killing the app in the background is the
-     * usual reason it "老不念".
-     */
-    fun homeStatusLine(
-        permissionGranted: Boolean,
-        muteReason: String?
-    ): HomeStatusLine = when {
-        !permissionGranted -> HomeStatusLine.PERMISSION_OFF
-        !muteReason.isNullOrEmpty() -> HomeStatusLine.MUTE_REASON
-        else -> HomeStatusLine.KEEP_ALIVE_HINT
-    }
-
-    /**
-     * The keep-alive guide auto-pops exactly once, right after the
-     * first completed permission guide (the all-done card queues it
-     * via [autoPending]). Never stacked over the celebration card,
-     * the guide itself or an update card, and never again once
-     * [autoShown] is marked. Users who finished setup before this
-     * existed have no pending flag, so they are never auto-popped.
-     */
-    fun shouldAutoShowKeepAlive(
-        autoShown: Boolean,
-        autoPending: Boolean,
-        onHome: Boolean,
-        celebrateShowing: Boolean,
-        keepAliveShowing: Boolean,
-        updateShowing: Boolean
-    ): Boolean =
-        !autoShown && autoPending && onHome &&
-            !celebrateShowing && !keepAliveShowing && !updateShowing
-
     // ---- Notification-bar switch (通知栏开关) ----
-
-    enum class NotificationSwitchAction { POST, CANCEL }
-
-    /**
-     * The switch decides whether the ongoing notification exists at
-     * all: on posts it (and keeps it, paused or not), off cancels
-     * it. The master switch only changes its wording, never whether
-     * it is there.
-     */
-    fun notificationSwitchAction(switchOn: Boolean): NotificationSwitchAction =
-        if (switchOn) NotificationSwitchAction.POST
-        else NotificationSwitchAction.CANCEL
 
     enum class NotificationSwitchMode { FOREGROUND, PLAIN, CANCEL }
 
@@ -84,29 +35,11 @@ object Logic {
         if (masterEnabled) "朗读中" to "暂停朗读"
         else "已暂停" to "继续朗读"
 
-    /** Theme mode: 0 follow system, 1 light, 2 dark. */
-    fun resolveDarkTheme(themeMode: Int, systemDark: Boolean): Boolean =
-        when (themeMode) {
-            1 -> false
-            2 -> true
-            else -> systemDark
-        }
-
     /** Shake sensitivity mapping kept from DustSkip / Voice Notify.
      *  DustSkip's middle setting is sensitivity 80 (threshold 20):
      *  one deliberate shake stops speech, low/high are unchanged. */
     fun shakeThresholdForSensitivity(sensitivity: Int): Int =
         (100 - sensitivity).coerceIn(15, 100)
-
-    /** DustSkip exposes shake strength as low / medium / high. */
-    fun shakeSensitivityForLevel(level: Int): Int = when (level) {
-        0 -> 40   // low: threshold 60, hard to trigger by accident
-        2 -> 85   // high: threshold 15
-        else -> 80 // medium: threshold 20, one shake stops
-    }
-
-    fun shakeThresholdForLevel(level: Int): Int =
-        shakeThresholdForSensitivity(shakeSensitivityForLevel(level))
 
     /** Repeat window: identical notifications re-spoken after 30s. */
     const val REPEAT_WINDOW_MS = 30_000L
@@ -236,7 +169,7 @@ object Logic {
         val caller = cleanSpeechText(title)
         val label = cleanSpeechText(body)
         return when {
-            caller.isNotEmpty() -> "$appLabel，${caller}来电"
+            caller.isNotEmpty() -> "$appLabel，${speakDigits(caller)}来电"
             label.isNotEmpty() -> "$appLabel，$label"
             else -> "$appLabel 来电"
         }
@@ -267,8 +200,26 @@ object Logic {
     fun shouldSkipGroupSummary(
         isGroupSummary: Boolean,
         skipSetting: Boolean,
-        hasChildInGroup: Boolean
-    ): Boolean = isGroupSummary && (hasChildInGroup || skipSetting)
+        hasChildInGroup: Boolean,
+        summaryHasRealContent: Boolean = false
+    ): Boolean = isGroupSummary &&
+        (hasChildInGroup || (skipSetting && !summaryHasRealContent))
+
+    /**
+     * A summary body that is only a count ("3条新消息", "[2条]") has
+     * nothing worth speaking on its own; anything else is real
+     * content that must not be lost when no child notification
+     * carries it.
+     */
+    fun summaryHasRealContent(body: String): Boolean {
+        val cleaned = cleanSpeechText(body)
+        if (cleaned.isEmpty()) return false
+        return !COUNT_ONLY_BODY.matches(cleaned)
+    }
+
+    private val COUNT_ONLY_BODY = Regex(
+        """^\d+\s*(条|则|个)?\s*(新)?(消息|通知|未读)?$"""
+    )
 
     /** True when [minuteOfDay] falls inside the quiet window, which may wrap
      *  past midnight (for example 22:00 to 07:00). */
@@ -281,14 +232,32 @@ object Logic {
         }
     }
 
+    /** Ignore-word caps: one entry at most this long, this many entries. */
+    const val IGNORE_WORD_MAX_LENGTH = 30
+    const val IGNORE_WORD_MAX_COUNT = 100
+
     /**
-     * Split on commas / semicolons / newlines only, so an English phrase
-     * such as "limited offer" stays one entry instead of two words.
+     * Split on commas / semicolons / newlines / 顿号, and on spaces
+     * between CJK entries (users write "广告 优惠" expecting two
+     * words). A purely ASCII entry keeps its spaces, so an English
+     * phrase such as "limited offer" stays one entry. Overlong
+     * entries are dropped (a truncated entry would match text the
+     * user never meant), duplicates removed, count capped.
      */
     fun parseIgnoreWords(raw: String): List<String> =
-        raw.split(',', '，', '\n', ';', '；')
+        raw.split(',', '，', '\n', ';', '；', '、')
+            .flatMap { part ->
+                val trimmed = part.trim()
+                if (trimmed.any { it.code >= 128 }) {
+                    trimmed.split(Regex("\\s+"))
+                } else {
+                    listOf(trimmed)
+                }
+            }
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && it.length <= IGNORE_WORD_MAX_LENGTH }
+            .distinct()
+            .take(IGNORE_WORD_MAX_COUNT)
 
     /**
      * ASCII words/phrases must match on word boundaries (so "ad" does
@@ -335,9 +304,21 @@ object Logic {
     fun isProgressLike(
         isOngoing: Boolean,
         category: String?,
-        hasProgress: Boolean
+        hasProgress: Boolean,
+        progress: Int = 0,
+        progressMax: Int = 0,
+        progressIndeterminate: Boolean = false
     ): Boolean {
-        if (hasProgress) return true
+        // A finished progress bar is a completion notification
+        // ("下载完成"), not an update: speak it. Progress extras
+        // left on a non-ongoing notification are likewise the
+        // finished state, never a reason to stay silent.
+        if (hasProgress && progressMax > 0 && !progressIndeterminate &&
+            progress >= progressMax
+        ) {
+            return false
+        }
+        if (hasProgress) return isOngoing
         if (!isOngoing) return false
         return category == "progress" || category == "transport" ||
             category == "service" || category == "navigation"
@@ -434,8 +415,64 @@ object Logic {
         if (count <= maxLength) return text
         if (maxLength == 1) return "…"
         val end = text.offsetByCodePoints(0, maxLength - 1)
-        return text.substring(0, end) + "…"
+        val truncated = text.substring(0, end) + "…"
+        // Never cut a verification code: if the code sits beyond
+        // (or across) the cut, append it whole after the ellipsis.
+        val code = extractVerificationCode(text) ?: return truncated
+        val codeStart = text.indexOf(code)
+        return if (codeStart >= 0 && codeStart + code.length <= end) {
+            truncated
+        } else {
+            truncated + "验证码" + spaceDigits(code)
+        }
     }
+
+    /**
+     * The verification code in a message: 4-8 digits next to a code
+     * keyword （验证码/校验码/动态码/确认码/OTP/code), before or after
+     * it. A bare long digit run without a keyword is not assumed
+     * to be a code (it may be an amount or an order number).
+     */
+    fun extractVerificationCode(text: String): String? {
+        val keyword = "(?:验证码|校验码|动态码|确认码|一次性密码|OTP|one[- ]time code)"
+        val after = Regex(
+            keyword + "[^0-9]{0,12}([0-9]{4,8})(?![0-9])",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (after != null) return after.groupValues[1]
+        val before = Regex(
+            "(?<![0-9])([0-9]{4,8})[^0-9]{0,12}" + keyword,
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        return before?.groupValues?.get(1)
+    }
+
+    /** "123456" -> "1 2 3 4 5 6", read digit by digit. */
+    fun spaceDigits(digits: String): String =
+        digits.toCharArray().joinToString(" ")
+
+    /**
+     * Long digit runs (codes, phone numbers, card tails) are read
+     * digit by digit; short numbers (amounts, counts, dates parts)
+     * stay as written for the TTS to read naturally. A run glued
+     * to a decimal point or a thousands comma is an amount, not
+     * a code, and is left alone.
+     */
+    fun speakDigits(text: String): String =
+        DIGIT_RUN.replace(text) { match ->
+            val run = match.value
+            val before = text.getOrNull(match.range.first - 1)
+            val after = text.getOrNull(match.range.last + 1)
+            if (run.length >= 4 && before != '.' && before != ',' &&
+                after != '.' && after != ','
+            ) {
+                spaceDigits(run)
+            } else {
+                run
+            }
+        }
+
+    private val DIGIT_RUN = Regex("[0-9]+")
 
     /**
      * Compose the sentence to speak.
@@ -471,35 +508,8 @@ object Logic {
             cleanBody.isNotEmpty() -> parts += truncateSpeech(cleanBody, maxLength)
             cleanTitle.isNotEmpty() -> parts += truncateSpeech(cleanTitle, maxLength)
         }
-        return parts.joinToString("。")
+        return speakDigits(parts.joinToString("。"))
     }
-
-    /**
-     * Compare dotted version numbers ("1.0.0", "v1.0.1", "1.2").
-     * A leading v/V is ignored, missing parts count as 0, and any
-     * non-numeric tail on a part (for example "1.0.0-beta") is cut.
-     * Returns negative / zero / positive like [Comparable.compareTo].
-     */
-    fun compareVersions(a: String, b: String): Int {
-        fun parts(version: String): List<Int> =
-            version.trim().removePrefix("v").removePrefix("V")
-                .split('.')
-                .map { part ->
-                    part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
-                }
-        val left = parts(a)
-        val right = parts(b)
-        for (i in 0 until maxOf(left.size, right.size)) {
-            val l = left.getOrElse(i) { 0 }
-            val r = right.getOrElse(i) { 0 }
-            if (l != r) return l.compareTo(r)
-        }
-        return 0
-    }
-
-    /** True when [remote] is strictly newer than [current]. */
-    fun isNewerVersion(remote: String, current: String): Boolean =
-        compareVersions(remote, current) > 0
 
     // ---- Announced incoming calls ----
 
@@ -572,7 +582,11 @@ object Logic {
         /** Category CALL: exempt from the ringing state only. */
         val isCallNotification: Boolean = false,
         /** Phone is ringing (MODE_RINGTONE), call not answered yet. */
-        val ringing: Boolean = false
+        val ringing: Boolean = false,
+        /** The notification's own channel is silent (low/min importance). */
+        val silentChannel: Boolean = false,
+        /** Group summary body carries real content, not just a count. */
+        val groupSummaryHasContent: Boolean = false
     )
 
     /** Returns null when the notification should be spoken, otherwise the
@@ -581,10 +595,12 @@ object Logic {
         !input.masterEnabled -> "总开关已暂停"
         !input.appSelected -> "不是勾选的应用"
         shouldSkipGroupSummary(
-            input.isGroupSummary, input.skipGroupSummary, input.groupHasChildren
+            input.isGroupSummary, input.skipGroupSummary,
+            input.groupHasChildren, input.groupSummaryHasContent
         ) -> "合并通知，已跳过"
         input.quietEnabled && input.inQuietWindow -> "夜里不打扰时段"
         input.dndNoSpeak && input.doNotDisturb -> "勿扰模式"
+        input.silentChannel && !input.isCallNotification -> "这条通知是静音的"
         input.mediaVolumeZero -> "媒体音量是 0"
         !input.screenOnSpeak && input.screenInteractiveAndUnlocked -> "亮屏时不念"
         input.silentNoSpeak && input.ringerSilentOrVibrate -> "手机静音或震动"
@@ -601,69 +617,351 @@ object Logic {
         else -> null
     }
 
-    /**
-     * Home-screen layout metrics in dp/sp factors. The home screen
-     * never scrolls: everything scales with the actual available
-     * width/height, the circle and gaps shrink first when space is
-     * tight, and the system font scale is capped so huge system
-     * fonts cannot overflow the one screen.
-     */
-    data class HomeMetrics(
-        val landscape: Boolean,
-        val contentMaxWidthDp: Float,
-        val scale: Float,
-        /** Multiply base sp sizes by this (already font-cap adjusted). */
-        val fontFactor: Float,
-        val circleDp: Float,
-        val rowDp: Float,
-        val buttonDp: Float,
-        val horizontalPadDp: Float
-    )
-
-    fun homeMetrics(widthDp: Float, heightDp: Float, systemFontScale: Float): HomeMetrics {
-        val landscape = widthDp > heightDp
-        val cappedFont = systemFontScale.coerceIn(0.85f, 1.15f)
-        val fontAdjust = cappedFont / systemFontScale.coerceAtLeast(0.5f)
-        return if (landscape) {
-            // Circle left, rows right; height drives the scale.
-            val scale = minOf(heightDp / 520f, widthDp / 900f).coerceIn(0.5f, 1f)
-            HomeMetrics(
-                landscape = true,
-                contentMaxWidthDp = 760f,
-                scale = scale,
-                fontFactor = Math.pow(scale.toDouble(), 0.7).toFloat() * fontAdjust,
-                circleDp = minOf(196f * scale, heightDp * 0.52f),
-                rowDp = 64f * scale,
-                buttonDp = maxOf(40f, 48f * scale),
-                horizontalPadDp = 24f * scale
-            )
-        } else {
-            val contentW = minOf(widthDp, 520f)
-            val scale = minOf(contentW / 393f, heightDp / 873f).coerceIn(0.45f, 1.25f)
-            val row = 72f * scale
-            val button = maxOf(40f, 52f * scale)
-            // Fixed height: top bar, caption, rows, button, status,
-            // minimum gaps. Whatever is left goes to the circle first
-            // (capped), then to elastic gaps in the UI.
-            val fixed = 60f * scale + 36f * scale + row * 4 + button +
-                44f * scale + 56f * scale
-            val circle = minOf(204f * scale, contentW * 0.52f, heightDp - fixed)
-                .coerceAtLeast(64f)
-            HomeMetrics(
-                landscape = false,
-                contentMaxWidthDp = 520f,
-                scale = scale,
-                fontFactor = Math.pow(scale.toDouble(), 0.7).toFloat() * fontAdjust,
-                circleDp = circle,
-                rowDp = row,
-                buttonDp = button,
-                horizontalPadDp = 28f * scale
-            )
-        }
-    }
-
     /** Portrait fixed height (everything except elastic gaps). */
     fun homePortraitFixedHeight(m: HomeMetrics): Float =
         60f * m.scale + m.circleDp + 36f * m.scale + m.rowDp * 4 +
             m.buttonDp + 44f * m.scale + 56f * m.scale
+
+    // ---- DND whitelist / silent channel / volume routing ----
+
+    // NotificationManager interruption filters, mirrored as ints.
+    const val FILTER_UNKNOWN = 0
+    const val FILTER_ALL = 1
+    const val FILTER_PRIORITY = 2
+    const val FILTER_NONE = 3
+    const val FILTER_ALARMS = 4
+
+    // NotificationManager channel importance, mirrored as ints.
+    const val IMPORTANCE_NONE = 0
+    const val IMPORTANCE_MIN = 1
+    const val IMPORTANCE_LOW = 2
+    const val IMPORTANCE_DEFAULT = 3
+    const val IMPORTANCE_HIGH = 4
+    const val IMPORTANCE_UNSPECIFIED = -1000
+
+    /**
+     * Whether Do Not Disturb blocks this notification. The whitelist
+     * is honoured: a channel that may bypass DND, or a high
+     * importance channel under priority-only DND, is allowed
+     * through; alarms pass the alarms-only filter. Total silence
+     * blocks everything except a bypass channel alarm/call.
+     */
+    fun dndBlocks(
+        interruptionFilter: Int,
+        canBypassDnd: Boolean,
+        channelImportance: Int,
+        category: String?
+    ): Boolean = when (interruptionFilter) {
+        FILTER_ALL, FILTER_UNKNOWN -> false
+        FILTER_PRIORITY ->
+            !(canBypassDnd || channelImportance >= IMPORTANCE_HIGH)
+        FILTER_ALARMS -> category != "alarm" && !canBypassDnd
+        FILTER_NONE ->
+            !(canBypassDnd && (category == "alarm" || category == "call"))
+        else -> true
+    }
+
+    /**
+     * The notification's own channel makes no sound (min/low
+     * importance): reading it aloud would defeat the silence the
+     * user set for that channel/conversation. Unspecified or
+     * default-and-above importance is not silent.
+     */
+    fun isSilentChannel(channelImportance: Int): Boolean =
+        channelImportance == IMPORTANCE_MIN ||
+            channelImportance == IMPORTANCE_LOW
+
+    /**
+     * Media volume 0 blocks speech only when it really means
+     * silence. With a Bluetooth output connected the phone stream
+     * index may not reflect the headset volume (non-absolute
+     * volume), so it must not silence reading by itself.
+     */
+    fun mediaVolumeBlocks(volumeZero: Boolean, bluetoothOutput: Boolean): Boolean =
+        volumeZero && !bluetoothOutput
+
+    // ---- VoIP calls ----
+
+    /**
+     * A VoIP incoming call often puts the audio mode in
+     * MODE_IN_COMMUNICATION before it is answered, which looks
+     * exactly like an answered call. It still counts as ringing
+     * when the call notification is fresh, has a full-screen
+     * intent and shows no call timer (chronometer); an answered
+     * call notification carries the timer. Without this the
+     * announcement is blocked and the queue held forever behind
+     * a mode the VoIP app may never reset.
+     */
+    fun isVoipIncomingCall(
+        audioMode: Int,
+        isCallNotification: Boolean,
+        usesChronometer: Boolean,
+        hasFullScreenIntent: Boolean,
+        notificationAgeMs: Long
+    ): Boolean =
+        audioMode == AUDIO_MODE_IN_COMMUNICATION && isCallNotification &&
+            !usesChronometer &&
+            (hasFullScreenIntent || notificationAgeMs in 0..15_000L)
+
+    /**
+     * A stuck MODE_IN_COMMUNICATION with no active call
+     * notification at all is a leftover from a VoIP app, not a
+     * call: held notifications are released instead of being
+     * blocked dead. Unknown (null) keeps holding.
+     */
+    fun stuckCommunicationMode(
+        audioMode: Int,
+        hasActiveCallNotification: Boolean?
+    ): Boolean =
+        audioMode == AUDIO_MODE_IN_COMMUNICATION &&
+            hasActiveCallNotification == false
+
+    // ---- Listener recovery / catch-up ----
+
+    enum class RecoveryStep { REBIND, TOGGLE_COMPONENT, GIVE_UP }
+
+    /**
+     * Self-recovery ladder after a disconnect or a dead binding:
+     * ask for a rebind a few times with backoff, then toggle the
+     * component once, then give up until the next trigger (app
+     * opened, boot, update). [attempt] counts from 0.
+     */
+    fun recoveryStep(attempt: Int): RecoveryStep = when {
+        attempt < 3 -> RecoveryStep.REBIND
+        attempt == 3 -> RecoveryStep.TOGGLE_COMPONENT
+        else -> RecoveryStep.GIVE_UP
+    }
+
+    fun recoveryDelayMs(attempt: Int): Long =
+        (2_000L shl attempt.coerceIn(0, 4)).coerceAtMost(30_000L)
+
+    /** Catch-up window: missed notifications older than this are
+     *  history only in the shade, never spoken late. */
+    const val CATCH_UP_MAX_AGE_MS = 2L * 60 * 60 * 1000
+    const val CATCH_UP_MAX_ITEMS = 10
+
+    /**
+     * On reconnect, an active notification is caught up (recorded,
+     * and spoken if ticked) only when it arrived while the
+     * listener was away: posted after the last moment the listener
+     * was known alive (minus a small slack for clock/order), not
+     * already recorded, and not stale. With no alive record at
+     * all (first connect), only the last few minutes count, so a
+     * shade full of old notifications is never read out.
+     */
+    fun shouldCatchUp(
+        postTimeMs: Long,
+        lastAliveAtMs: Long,
+        nowMs: Long,
+        alreadyRecorded: Boolean
+    ): Boolean {
+        if (alreadyRecorded) return false
+        if (postTimeMs > nowMs + 60_000L) return false
+        if (nowMs - postTimeMs > CATCH_UP_MAX_AGE_MS) return false
+        val since = if (lastAliveAtMs > 0) {
+            lastAliveAtMs - 60_000L
+        } else {
+            nowMs - 10L * 60 * 1000
+        }
+        return postTimeMs >= since
+    }
+
+    /**
+     * Package-mismatch diagnostic: an unticked package that shares
+     * its label with a ticked app, or is the default SMS app while
+     * some other app is ticked, is exactly how "信息勾了却不念"
+     * happens. Recorded (without body) at most once per package
+     * per hour so it explains without spamming the history.
+     */
+    fun shouldRecordPackageDiagnostic(
+        isDefaultSmsPackage: Boolean,
+        sameLabelAsTicked: Boolean,
+        anyTicked: Boolean,
+        masterEnabled: Boolean,
+        lastDiagnosticAtMs: Long,
+        nowMs: Long
+    ): Boolean =
+        masterEnabled && anyTicked &&
+            (isDefaultSmsPackage || sameLabelAsTicked) &&
+            nowMs - lastDiagnosticAtMs >= 60L * 60 * 1000
+
+    // ---- Queue priority / expiry / flood ----
+
+    const val PRIORITY_CALL = 100
+    const val PRIORITY_MANUAL = 80
+    const val PRIORITY_IMPORTANT = 50
+    const val PRIORITY_NORMAL = 0
+
+    /** Important = call/message/alarm category, high-importance
+     *  channel, or a verification code inside. */
+    fun queuePriority(
+        category: String?,
+        channelImportance: Int,
+        hasVerificationCode: Boolean,
+        isCallAnnouncement: Boolean,
+        isManual: Boolean
+    ): Int = when {
+        isCallAnnouncement -> PRIORITY_CALL
+        isManual -> PRIORITY_MANUAL
+        category == "msg" || category == "call" || category == "alarm" ||
+            channelImportance >= IMPORTANCE_HIGH || hasVerificationCode ->
+            PRIORITY_IMPORTANT
+        else -> PRIORITY_NORMAL
+    }
+
+    /** Queued items expire instead of speaking stale news. Held
+     *  for a call they get longer, but never forever. */
+    fun queueExpiryMs(heldForCall: Boolean): Long =
+        if (heldForCall) 15L * 60 * 1000 else 5L * 60 * 1000
+
+    fun isQueueItemExpired(
+        enqueuedAtMs: Long,
+        nowMs: Long,
+        heldForCall: Boolean
+    ): Boolean = nowMs - enqueuedAtMs > queueExpiryMs(heldForCall)
+
+    /**
+     * Insert position keeping higher priority ahead, FIFO inside
+     * one priority. [priorities] is the current queue order.
+     */
+    fun queueInsertIndex(priorities: List<Int>, newPriority: Int): Int {
+        val index = priorities.indexOfFirst { it < newPriority }
+        return if (index < 0) priorities.size else index
+    }
+
+    /**
+     * Flood control: when the queue is full, the victim is the
+     * oldest lowest-priority item, and only if the newcomer
+     * outranks it (or ties as normal traffic). An important item
+     * is never evicted by a normal one; -1 means the newcomer
+     * itself is dropped.
+     */
+    fun queueEvictionIndex(priorities: List<Int>, newPriority: Int): Int {
+        if (priorities.isEmpty()) return -1
+        val lowest = priorities.min()
+        if (newPriority < lowest) return -1
+        if (lowest >= PRIORITY_IMPORTANT && newPriority < PRIORITY_CALL) {
+            return -1
+        }
+        return priorities.indexOfFirst { it == lowest }
+    }
+
+    // ---- Shake debounce ----
+
+    /** One shake stops one item; the tail of the same shake must
+     *  not stop the next queued item too. */
+    fun shouldAcceptShake(
+        nowMs: Long,
+        lastShakeStopAtMs: Long,
+        debounceMs: Long = 1_200L
+    ): Boolean = nowMs - lastShakeStopAtMs >= debounceMs
+
+    // ---- Home circle honesty ----
+
+    enum class CircleState {
+        SPEAKING, NO_PERMISSION, NOT_CONNECTED, NO_APPS_TICKED, ON, PAUSED
+    }
+
+    /**
+     * The circle never claims reading is on when nothing is
+     * ticked: with zero ticked apps it points at choosing apps
+     * instead of showing a fake "on".
+     */
+    fun circleState(
+        speaking: Boolean,
+        permissionGranted: Boolean,
+        connected: Boolean,
+        masterEnabled: Boolean,
+        selectedCount: Int
+    ): CircleState = when {
+        speaking -> CircleState.SPEAKING
+        !permissionGranted -> CircleState.NO_PERMISSION
+        !connected -> CircleState.NOT_CONNECTED
+        selectedCount <= 0 -> CircleState.NO_APPS_TICKED
+        masterEnabled -> CircleState.ON
+        else -> CircleState.PAUSED
+    }
+
+    // ---- Messaging style ----
+
+    data class ChatMessage(
+        val sender: String,
+        val text: String,
+        val timeMs: Long,
+        val isSelf: Boolean
+    )
+
+    /**
+     * Compose title/body from MessagingStyle messages: every new
+     * message is spoken (not just the last), own messages never,
+     * group name stays the title with senders named in the body.
+     * Messages at or before [lastSeenTimeMs] were already handled
+     * on an earlier post of the same notification and are not
+     * repeated; on first sight at most the newest five are read.
+     * Returns (title, body, newest message time seen).
+     */
+    fun composeMessaging(
+        conversationTitle: String,
+        isGroup: Boolean,
+        messages: List<ChatMessage>,
+        lastSeenTimeMs: Long
+    ): Triple<String, String, Long> {
+        val usable = messages.filter { it.text.isNotBlank() && !it.isSelf }
+        val newestSeen = maxOf(
+            lastSeenTimeMs,
+            messages.maxOfOrNull { it.timeMs } ?: lastSeenTimeMs
+        )
+        val fresh = if (lastSeenTimeMs > 0) {
+            usable.filter { it.timeMs > lastSeenTimeMs }
+        } else {
+            usable.takeLast(5)
+        }
+        if (fresh.isEmpty()) return Triple(conversationTitle, "", newestSeen)
+        val title = when {
+            conversationTitle.isNotBlank() -> conversationTitle
+            fresh.first().sender.isNotBlank() -> fresh.first().sender
+            else -> ""
+        }
+        val body = fresh.joinToString("；") { message ->
+            if ((isGroup || fresh.size > 1) &&
+                message.sender.isNotBlank() &&
+                message.sender != title
+            ) {
+                "${message.sender}：${message.text}"
+            } else {
+                message.text
+            }
+        }
+        return Triple(title, body, newestSeen)
+    }
+
+    /**
+     * Dedupe identity: the same text in a different notification
+     * (different key) is a different message and must not be
+     * killed by the 30-second repeat window; the same notification
+     * reposted with the same content is a repeat. Messaging
+     * updates carry the newest message time so a second identical
+     * "好的" in the same conversation still speaks.
+     */
+    fun dedupeHash(
+        packageName: String,
+        notificationKey: String,
+        title: String,
+        body: String,
+        messageTimeMs: Long = 0L
+    ): Int =
+        listOf(packageName, notificationKey, title, body, messageTimeMs.toString())
+            .joinToString("|").hashCode()
+
+    /**
+     * Notification removal reasons (mirrored ints): user swipe /
+     * click / clear-all and app self-cancel mean the queued item
+     * must not speak. Group-summary optimisation removals are
+     * system bookkeeping and must not kill queued children.
+     */
+    fun shouldDropOnRemoval(reason: Int): Boolean = when (reason) {
+        1, 2, 3, 8, 9 -> true // click, cancel, cancel-all, app cancel(s)
+        12, 13 -> false // group summary canceled / group optimisation
+        else -> true
+    }
 }

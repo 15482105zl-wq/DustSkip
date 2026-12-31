@@ -2,6 +2,7 @@ package li.gkd.app.ui.platform
 
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.flow.StateFlow
+import com.dustan.skipread.island.IslandLogic
 import li.gkd.app.platform.PlatformResult
 
 @Composable expect fun privilegeAvailable(): Boolean
@@ -102,6 +103,13 @@ expect fun observeIslandOffset(): StateFlow<Pair<Int, Int>>
 expect fun setIslandOffset(xDp: Int, yDp: Int)
 /** 试弹一下预览岛；无悬浮窗权限或正有真实通知显示时返回 false，不干扰真实通知。 */
 expect fun islandPreview(title: String, body: String): Boolean
+/** 试弹并说明被挡原因（常驻占屏/抑制/没权限）。 */
+expect fun islandPreviewWithReason(
+    title: String,
+    body: String,
+): IslandLogic.PreviewResult
+/** 岛窗口真状态（实际建成的层级/失败），岛页与首页不假报已开启。 */
+expect fun observeIslandWindowStatus(): StateFlow<IslandLogic.WindowStatus>
 /** 充电时一直显示开关（默认关=插电弹一下）。 */
 expect fun observeIslandChargingResident(): StateFlow<Boolean>
 expect fun setIslandChargingResident(resident: Boolean)

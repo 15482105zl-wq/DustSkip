@@ -51,6 +51,7 @@ import li.gkd.app.ui.page.BackupDialog
 import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.home.saveAppBackup
 import li.gkd.app.ui.home.importAppBackup
+import li.gkd.app.ui.home.importPreImportAppBackup
 import li.gkd.app.ui.icon.GkDustanLogo
 import li.gkd.app.ui.navigation.CrashReportRoute
 import li.gkd.app.ui.navigation.PrivacyInfoRoute
@@ -79,6 +80,9 @@ fun AboutPage() {
         onImport = host::importAppBackup,
         onShare = host::shareAppBackup,
         onSaveDownloads = host::saveAppBackup,
+        hasPreImportBackup =
+            li.gkd.app.backup.BackupManager.hasPreImportBackup(),
+        onImportPreImportBackup = host::importPreImportAppBackup,
     )
     val showVersionInfoDialog by vm.showVersionInfoDialog.collectAsStateWithLifecycle()
     val showShareAppDialog by vm.showShareAppDialog.collectAsStateWithLifecycle()

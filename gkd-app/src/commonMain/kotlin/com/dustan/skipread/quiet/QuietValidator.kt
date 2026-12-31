@@ -4,7 +4,10 @@ package com.dustan.skipread.quiet
  * Allow-list for carrier-quiet commands, ported from DQuiet. The
  * privileged command service can only ever run the exact commands this
  * feature needs, only for user 0, only for the known carrier
- * packages, and can never turn the chain3 master switch off.
+ * packages. The chain3 master switch is turned on by silencing and
+ * is only ever turned off through the explicit user-confirmed
+ * 关闭联网限制总开关 path after a completed restore, never as part
+ * of turning the silence off.
  */
 object QuietValidator {
 
@@ -41,6 +44,21 @@ object QuietValidator {
             command == listOf(
                 "cmd", "connectivity", "get-chain3-enabled"
             ) -> true
+
+            // Explicit user-confirmed master-switch off, offered
+            // only after the silence restore is complete.
+            command == listOf(
+                "cmd", "connectivity", "set-chain3-enabled", "false"
+            ) -> true
+
+            // Undo the force-stop stopped state on restore, only
+            // for the known packages, only user 0.
+            command.size == 7 &&
+                command[0] == "cmd" && command[1] == "package" &&
+                command[2] == "set-stopped-state" &&
+                command[3] == "--user" && command[4] == "0" &&
+                command[5] in TARGET_PACKAGES &&
+                command[6] == "false" -> true
 
             command.size == 5 &&
                 command[0] == "cmd" && command[1] == "connectivity" &&
@@ -92,6 +110,13 @@ object QuietValidator {
             command == listOf(
                 "cmd", "connectivity", "get-chain3-enabled"
             ) -> "quiet-chain3-get" to null
+
+            command == listOf(
+                "cmd", "connectivity", "set-chain3-enabled", "false"
+            ) -> "quiet-chain3-off" to null
+
+            command.size == 7 && command[2] == "set-stopped-state" ->
+                "quiet-unstop" to command[5]
 
             command.size == 5 && command[2] == "set-package-networking-enabled" ->
                 (if (command[3] == "false") "quiet-pkg-net-off"

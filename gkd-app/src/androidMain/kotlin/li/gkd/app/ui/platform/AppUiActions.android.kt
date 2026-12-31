@@ -332,6 +332,16 @@ actual fun setIslandOffset(xDp: Int, yDp: Int) {
 actual fun islandPreview(title: String, body: String): Boolean =
     runCatching { IslandController.preview(app, title, body) }.getOrDefault(false)
 
+actual fun islandPreviewWithReason(
+    title: String,
+    body: String,
+): IslandLogic.PreviewResult =
+    runCatching { IslandController.previewWithReason(app, title, body) }
+        .getOrDefault(IslandLogic.PreviewResult.NO_PERMISSION)
+
+actual fun observeIslandWindowStatus(): StateFlow<IslandLogic.WindowStatus> =
+    IslandController.windowStatusFlow
+
 private val islandChargingFlow by lazy {
     MutableStateFlow(IslandPrefs.chargingResident(app))
 }

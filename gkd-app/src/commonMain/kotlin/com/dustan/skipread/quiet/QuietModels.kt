@@ -72,7 +72,11 @@ data class CommandResult(
             }
             if (stderrFailure) return false
             return stdout.lineSequence().none {
-                EXCEPTION_CLASS_LINE.containsMatchIn(it.trimStart())
+                val line = it.trimStart()
+                EXCEPTION_CLASS_LINE.containsMatchIn(line) ||
+                    STDOUT_FAILURE_PREFIXES.any { p ->
+                        line.startsWith(p, ignoreCase = true)
+                    }
             }
         }
 
@@ -82,6 +86,17 @@ data class CommandResult(
             "error:",
             "not allowed",
             "permission denial",
+            "failure calling service",
+            "unknown command",
+            "error",
+            "failed",
+        )
+
+        val STDOUT_FAILURE_PREFIXES = listOf(
+            "Failure calling service",
+            "Unknown command",
+            "Error:",
+            "Failed",
         )
 
         /** A line starting with an explicit exception class name,
@@ -135,6 +150,10 @@ data class PackageState(
     /** null = could not be read */
     val runningPids: List<Int>?,
     val processDetail: String,
+    /** Force-stop (stopped) state for user 0 as read back from
+     *  dumpsys package; null = could not be read. Restore is only
+     *  complete when this is false again. */
+    val stopped: Boolean? = null,
     /** True when the package runs under a system identity and was
      *  skipped without any command being sent for it. */
     val systemSkipped: Boolean = false,

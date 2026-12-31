@@ -34,11 +34,13 @@ object UpdateClient {
      * 多个清单地址并行查。第一份成功后只再等 800ms 宽限，
      * 宽限内回来的取版本号最高的一份，然后取消还没回来的，
      * 不再等最慢的一路（旧写法一路挂到超时整次检查就挂那么久）。
-     * 取舍：慢于宽限的边缘若恰好有更新的清单，这次可能先按旧清单判，
-     * 下次检查或手动再查能拿到；全失败才抛最后一个错误。
+     * 取舍：慢于宽限的边缘若恰好有更新的清单，这次先按已回来的
+     * 判；没等齐时 partialFailure 为真，调用方不能据此报已是
+     * 最新、也不能记为检查成功锁一天，下次切回前台会再查。
+     * 全失败才抛最后一个错误。
      */
-    /** fetchLatest 结果：partialFailure 表示已知有地址查失败，
-     *  成功的那份不能证明已是最新。 */
+    /** fetchLatest 结果：partialFailure 表示有地址失败或宽限内
+     *  没等齐，成功的那份不能证明已是最新。 */
     data class FetchLatestResult(
         val url: String,
         val version: NewVersion,
@@ -96,7 +98,12 @@ object UpdateClient {
                 FetchLatestResult(
                     url = best.first,
                     version = best.second,
-                    partialFailure = lastError != null,
+                    partialFailure =
+                        UpdateCheckPolicy.isIncomplete(
+                            received = received,
+                            total = urls.size,
+                            hasFailure = lastError != null,
+                        ),
                 )
             } finally {
                 jobs.forEach { it.cancel() }

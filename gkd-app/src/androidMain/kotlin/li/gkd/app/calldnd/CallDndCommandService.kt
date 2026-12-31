@@ -31,6 +31,12 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
     }
 
     override fun execute(operation: String?, slot: Int, argument: String?): String {
+        if (operation == "ims-registration" && slot in 0..15) {
+            // Read-only IMS registration read-back, filtered to
+            // registration-state tokens only (same whitelist the
+            // probe uses); no identifiers leave the service.
+            return runShell(IMS_REGISTRATION_COMMAND).toString()
+        }
         val command = buildCommand(operation, slot, argument)
             ?: return JSONObject()
                 .put("command", "rejected operation: $operation slot=$slot")
@@ -50,7 +56,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         slot: Int,
         argument: String?,
     ): List<String>? {
-        if (slot !in 0..3) return null
+        if (slot !in 0..15) return null
         val slotText = slot.toString()
         return when (operation) {
             "ims-disable" -> listOf("cmd", "phone", "ims", "disable", "-s", slotText)
@@ -78,11 +84,21 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                     ?.takeIf { PACKAGE_NAME.matches(it) }
                     ?.let { pkg -> listOf("pm", "enable", "--user", "0", pkg) }
             // Carrier quiet: only the known carrier packages, only
-            // user 0, and chain3 can be turned on but never off here.
+            // user 0. Chain3 off is reachable only through the
+            // explicit user-confirmed path after a completed
+            // restore; turning the silence off never sends it.
             "quiet-chain3-on" ->
                 listOf("cmd", "connectivity", "set-chain3-enabled", "true")
+            "quiet-chain3-off" ->
+                listOf("cmd", "connectivity", "set-chain3-enabled", "false")
             "quiet-chain3-get" ->
                 listOf("cmd", "connectivity", "get-chain3-enabled")
+            "quiet-unstop" -> quietPackage(argument)?.let { pkg ->
+                listOf(
+                    "cmd", "package", "set-stopped-state",
+                    "--user", "0", pkg, "false",
+                )
+            }
             "quiet-pkg-net-off" -> quietPackage(argument)?.let { pkg ->
                 listOf(
                     "cmd", "connectivity",
@@ -163,12 +179,18 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                     process.exitValue()
                 } else {
                     process.destroyForcibly()
+                    process.waitFor(
+                        STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS,
+                    )
                     EXIT_PROCESS_KILLED
                 }
+            // Reading the output must time out too: a grandchild
+            // holding the pipe open would otherwise block this
+            // thread (and every later command) forever.
             item
                 .put("exitCode", exitCode)
-                .put("stdout", stdout.get())
-                .put("stderr", stderr.get())
+                .put("stdout", readWithTimeout(stdout, process.inputStream))
+                .put("stderr", readWithTimeout(stderr, process.errorStream))
         } catch (error: VirtualMachineError) {
             throw error
         } catch (error: ThreadDeath) {
@@ -184,10 +206,31 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
     private fun readStreamAsync(stream: InputStream): Future<String> =
         STREAM_READERS.submit(Callable { stream.bufferedReader().use { it.readText() } })
 
+    private fun readWithTimeout(
+        future: Future<String>,
+        stream: InputStream,
+    ): String =
+        try {
+            future.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (error: VirtualMachineError) {
+            throw error
+        } catch (error: ThreadDeath) {
+            throw error
+        } catch (error: Throwable) {
+            future.cancel(true)
+            runCatching { stream.close() }
+            ""
+        }
+
     companion object {
         private const val COMMAND_TIMEOUT_MS = 10_000L
+        private const val STREAM_TIMEOUT_MS = 2_000L
         private const val EXIT_PROCESS_KILLED = -3
         private const val EXIT_FAILURE = -1
+
+        private const val IMS_REGISTRATION_COMMAND =
+            "dumpsys phone | grep -i -o -E " +
+                "\"ims[a-z_]*regist[a-z_]*[ ]?[=:][ ]?[a-z0-9_]+\" | sort -u"
 
         private val BINARY_MASK = Regex("[01]{16,32}")
         private val PACKAGE_NAME = Regex("[A-Za-z0-9._]+")
@@ -200,8 +243,9 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         /**
          * Fixed read-only probe commands. Every entry only queries state:
          * help text, getters, package listing and whitelist-filtered dumps.
-         * Slot-specific queries run for slot 0 and 1; an empty slot simply
-         * errors and is recorded as-is.
+         * Slot-specific queries run for slots 0 to 3 (multi-eSIM
+         * included); an empty slot simply errors and is recorded
+         * as-is.
          */
         private val PROBE_COMMANDS: List<String> =
             listOf(
@@ -216,7 +260,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                     "gsm.sim.operator.numeric gsm.sim.operator.alpha gsm.operator.numeric; " +
                     "do echo \"\$p=\$(getprop \$p)\"; done",
             ) +
-                (0..1).flatMap { slot ->
+                (0..3).flatMap { slot ->
                     listOf(
                         // Current allowed network types mask (getter).
                         "cmd phone get-allowed-network-types-for-users -s $slot",

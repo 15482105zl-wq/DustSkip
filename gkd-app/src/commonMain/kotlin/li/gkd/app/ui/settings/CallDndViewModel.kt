@@ -22,6 +22,8 @@ sealed interface CallDndMessage {
     data object RestoreFailed : CallDndMessage
     data object RestoreNoSim : CallDndMessage
     data object NoSim : CallDndMessage
+    data object SelectedSimUnavailable : CallDndMessage
+    data object ForceCleared : CallDndMessage
     data object CommandFailed : CallDndMessage
     data object PendingRestore : CallDndMessage
 
@@ -69,13 +71,18 @@ class CallDndViewModel : BaseViewModel() {
         }
     }
 
-    /** Round button: turn on when off, turn off when on, blocked when pending. */
+    /**
+     * Round button: turn on when off, restore when on or pending
+     * restore. Pending restore always has an in-app exit, even
+     * with no notification permission and auto-off set to never.
+     */
     fun onToggleClick(onMessage: (CallDndMessage) -> Unit) {
         if (busy.value) return
         refreshStatus()
         when (snapshot.value.state) {
-            CallDndFeatureState.On -> restore(onMessage)
-            CallDndFeatureState.PendingRestore -> onMessage(CallDndMessage.PendingRestore)
+            CallDndFeatureState.On,
+            CallDndFeatureState.PendingRestore,
+            -> restore(onMessage)
             CallDndFeatureState.Unsupported -> Unit
             CallDndFeatureState.Off -> {
                 when (val status = shizukuStatus.value) {
@@ -138,6 +145,8 @@ class CallDndViewModel : BaseViewModel() {
                     onMessage(
                         when (result.error) {
                             CallDndActionError.NoSim -> CallDndMessage.NoSim
+                            CallDndActionError.SelectedSimUnavailable ->
+                                CallDndMessage.SelectedSimUnavailable
                             CallDndActionError.PendingRestore ->
                                 CallDndMessage.PendingRestore
                             CallDndActionError.ShizukuNotReady -> {
@@ -200,6 +209,34 @@ class CallDndViewModel : BaseViewModel() {
 
     fun setSimSelection(selection: CallDndSimSelection) {
         callDndSetSimSelection(selection)
+    }
+
+    fun setSimSlots(slots: List<Int>) {
+        callDndSetSimSlots(slots)
+    }
+
+    /**
+     * Force-clear exit for a pending restore that cannot finish
+     * (damaged record, SIM removed). Confirmed on the page first.
+     */
+    fun forceClearPendingRestore(onMessage: (CallDndMessage) -> Unit) {
+        if (busy.value) return
+        if (!callDndForceClearAllowed(snapshot.value.state)) return
+        busy.value = true
+        scope.launch {
+            try {
+                if (callDndForceClearPendingRestore()) {
+                    onMessage(CallDndMessage.ForceCleared)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                onMessage(CallDndMessage.RestoreFailed)
+            } finally {
+                busy.value = false
+                refreshStatus()
+            }
+        }
     }
 
     fun setAutoOff(autoOff: CallDndAutoOff) {

@@ -5,12 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -27,13 +25,10 @@ class BootReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
-            try {
-                NotificationListenerService.requestRebind(
-                    ComponentName(context, SpeakService::class.java)
-                )
-            } catch (e: Exception) {
-                // Notification access may not be granted yet; nothing to do.
-            }
+            // Not a bare requestRebind: probe, rebind, verify,
+            // and toggle the component if the binding stays dead
+            // (the update case that left the listener deaf).
+            runCatching { SpeakService.ensureListenerConnected(context) }
             // Restoring the switch notification must never break
             // the boot / update path.
             runCatching { NotificationSwitch.refresh(context) }
@@ -69,11 +64,41 @@ object NotificationSwitch {
                 context, Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Whether the switch notification is really in the shade:
+     * switch on, permission granted, channel not blocked by the
+     * user, and the notification actually posted. The settings
+     * row shows this truth instead of the saved preference alone.
+     */
+    fun isActuallyShowing(context: Context): Boolean {
+        if (!Prefs.notificationSwitch(context)) return false
+        if (!hasPermission(context)) return false
+        return try {
+            val manager =
+                context.getSystemService(NotificationManager::class.java)
+                    ?: return false
+            val channel = manager.getNotificationChannel(CHANNEL_ID)
+            if (channel != null &&
+                channel.importance == NotificationManager.IMPORTANCE_NONE
+            ) {
+                return false
+            }
+            manager.activeNotifications.any { it.id == NOTIFICATION_ID }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** Show or remove to match the saved switch and master state. */
     fun refresh(context: Context) {
         val service = SpeakService.instance
+        // True state: foreground only when the listener is really
+        // connected, not merely created. A created-but-dead
+        // instance falls back to a plain notification and upgrades
+        // on reconnect.
+        val connected = SpeakService.isConnected && service != null
         when (Logic.notificationSwitchMode(
-            Prefs.notificationSwitch(context), service != null
+            Prefs.notificationSwitch(context), connected
         )) {
             Logic.NotificationSwitchMode.FOREGROUND -> {
                 // Refused (background-start limits, OEM quirk): fall
@@ -203,6 +228,7 @@ class ToggleMasterReceiver : BroadcastReceiver() {
         if (intent?.action != NotificationSwitch.ACTION_TOGGLE) return
         val nowEnabled = !Prefs.masterEnabled(context)
         Prefs.setMasterEnabled(context, nowEnabled)
+        SpeakState.onMasterChanged(nowEnabled)
         if (!nowEnabled) SpeakEngine.stopAll()
         NotificationSwitch.refresh(context)
     }

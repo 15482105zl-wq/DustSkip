@@ -118,12 +118,18 @@ object AppLinks {
     /**
      * 清理开源弹窗下载留在缓存里的安装包：只删本弹窗
      * 命名（opensource-*.apk）的普通文件，别的文件不动。
-     * 返回删掉的个数。
+     * [beforeMillis] 之前的才删：弹窗打开后新建的下载文件
+     * 不能被同一次打开的清理误删（清理是异步跑的，用户可能
+     * 已经点了下载）。返回删掉的个数。
      */
-    fun cleanupOpenSourceApkCache(dir: java.io.File): Int =
+    fun cleanupOpenSourceApkCache(
+        dir: java.io.File,
+        beforeMillis: Long = Long.MAX_VALUE,
+    ): Int =
         runCatching {
             dir.listFiles().orEmpty().count { file ->
                 file.isFile &&
+                    file.lastModified() < beforeMillis &&
                     file.name.startsWith("opensource-") &&
                     file.name.lowercase().endsWith(".apk") &&
                     file.delete()

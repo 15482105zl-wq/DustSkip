@@ -407,15 +407,25 @@ fun subsManagePage(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Spacer(Modifier.height(8.dp))
+                        // 没启用任何订阅时规则为空，圆圈不假开启：
+                        // 服务与匹配都开着也如实显示未启用订阅。
+                        // 订阅列表还没加载完（state 为空）不误报。
+                        val hasEnabledSubs =
+                            state == null || subItems.any { it.enable }
+                        val skipActive = platform.serviceEnabled &&
+                            store.enableMatch && hasEnabledSubs
                         GkStatusCircle(
                             text = stringResource(
-                                if (platform.serviceEnabled && store.enableMatch) {
-                                    Res.string.circle_on
-                                } else {
-                                    Res.string.circle_off
+                                when {
+                                    skipActive -> Res.string.circle_on
+                                    platform.serviceEnabled &&
+                                        store.enableMatch &&
+                                        !hasEnabledSubs ->
+                                        Res.string.skip_circle_no_subs
+                                    else -> Res.string.circle_off
                                 },
                             ),
-                            active = platform.serviceEnabled && store.enableMatch,
+                            active = skipActive,
                             circleSize = unifiedCircleSize(circleWidth, 1000.dp),
                             compact = false,
                             onClick = {
@@ -1079,6 +1089,8 @@ fun subsFailureText(
                 Res.string.subs_failure_request
             SubscriptionRepository.UpdateFailure.Parse ->
                 Res.string.subs_failure_parse
+            SubscriptionRepository.UpdateFailure.Seed ->
+                Res.string.subs_failure_seed
             else -> Res.string.subs_failure_other
         },
     )

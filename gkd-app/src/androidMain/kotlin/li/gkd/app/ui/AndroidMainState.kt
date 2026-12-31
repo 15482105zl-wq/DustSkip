@@ -72,14 +72,9 @@ class AndroidMainState(
             if (uri?.scheme == "gkd") {
                 handleGkdUri(uri)
             } else if (source == OpenFileActivity::class.java.name && uri != null) {
-                if (
-                    !mainVm.dialogRequests.confirm(
-                        title = Res.string.backup_import_label.getSync(),
-                        text = Res.string.backup_import_confirmation.getSync(),
-                    )
-                ) {
-                    return@launchUi
-                }
+                // Confirmation happens inside the import flow,
+                // after the file is judged; confirming here too
+                // would ask twice.
                 importBackupArchive(FileSource.Uri(uri.toString()))
             }
         }

@@ -112,6 +112,14 @@ actual fun openIslandOverlaySettings() {}
 actual fun observeIslandOffset(): StateFlow<Pair<Int, Int>> = MutableStateFlow(0 to 0)
 actual fun setIslandOffset(xDp: Int, yDp: Int) {}
 actual fun islandPreview(title: String, body: String): Boolean = false
+actual fun islandPreviewWithReason(
+    title: String,
+    body: String,
+): com.dustan.skipread.island.IslandLogic.PreviewResult =
+    com.dustan.skipread.island.IslandLogic.PreviewResult.NO_PERMISSION
+actual fun observeIslandWindowStatus():
+    StateFlow<com.dustan.skipread.island.IslandLogic.WindowStatus> =
+    MutableStateFlow(com.dustan.skipread.island.IslandLogic.WindowStatus.UNKNOWN)
 actual fun observeIslandChargingResident(): StateFlow<Boolean> = MutableStateFlow(false)
 actual fun setIslandChargingResident(resident: Boolean) {}
 actual fun observeIslandSize(): StateFlow<Int> = MutableStateFlow(0)

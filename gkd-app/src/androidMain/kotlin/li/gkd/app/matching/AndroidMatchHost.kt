@@ -1005,17 +1005,25 @@ class AndroidMatchHost(private val service: AndroidAutomationSession) {
                 },
                 correctApp = { appId -> scope.launch(eventDispatcher) { fixAppId(appId) } },
                 completed = { rule, target, result ->
-                    AndroidForegroundState.withTopActivityLock {
-                        if (
-                            page === AndroidForegroundState.currentPage &&
-                                !AndroidForegroundState.foregroundPending &&
-                                coordinator.canCommit(work.id, rule)
-                        ) {
+                    // 动作已经物理执行成功（点「跳过」正是靠它切页）：
+                    // 冷却、次数上限、前置规则链与累计数必须记账，
+                    // 不能因页面已切换/前台待确认/工作被取代就丢掉，
+                    // 否则同一条规则会立刻重复触发。canCommit 与
+                    // 页面一致性只决定还提不提示，不决定记不记账。
+                    val stillCurrent =
+                        AndroidForegroundState.withTopActivityLock {
+                            val current =
+                                page === AndroidForegroundState.currentPage &&
+                                    !AndroidForegroundState.foregroundPending &&
+                                    coordinator.canCommit(work.id, rule)
                             rule.trigger()
                             SettingsRepository.incrementActionCount()
-                            if (result.action != ActionPerformer.None.action)
-                                AndroidToastUtils.showAction(rule, work.id)
+                            current
                         }
+                    if (stillCurrent &&
+                        result.action != ActionPerformer.None.action
+                    ) {
+                        AndroidToastUtils.showAction(rule, work.id)
                     }
                     addActionLog(rule, activityRule.topActivity, target, result)
                 },

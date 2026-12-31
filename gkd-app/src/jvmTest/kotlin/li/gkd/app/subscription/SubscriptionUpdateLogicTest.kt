@@ -195,4 +195,58 @@ class SubscriptionUpdateLogicTest {
             subscriptionCompactDayTime(millis(25, 13, 19), now, zone),
         )
     }
+
+    @Test
+    fun versionDecisionStaleOnlyWhenRemoteOlder() {
+        assertEquals(
+            SubscriptionVersionDecision.NEWER,
+            subscriptionVersionDecision(10, 11),
+        )
+        assertEquals(
+            SubscriptionVersionDecision.EQUAL,
+            subscriptionVersionDecision(10, 10),
+        )
+        // 主源镜像滞后版本更旧：试后备，不算已是最新。
+        assertEquals(
+            SubscriptionVersionDecision.STALE,
+            subscriptionVersionDecision(10, 9),
+        )
+        assertEquals(
+            SubscriptionVersionDecision.NEWER,
+            subscriptionVersionDecision(null, 1),
+        )
+    }
+
+    @Test
+    fun backgroundRetryOnlyOnFailureUpToThreeAttempts() {
+        val failure = SubscriptionResult.Failure(
+            SubscriptionResult.FailureReason.UpdateFailed,
+        )
+        assertEquals(true, subscriptionBackgroundShouldRetry(failure, 0))
+        assertEquals(true, subscriptionBackgroundShouldRetry(failure, 2))
+        assertEquals(false, subscriptionBackgroundShouldRetry(failure, 3))
+        assertEquals(
+            false,
+            subscriptionBackgroundShouldRetry(SubscriptionResult.Busy, 0),
+        )
+        assertEquals(
+            true,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Success(count = 0, failedCount = 1), 0,
+            ),
+        )
+        // 部分成功不重试，下个周期再查。
+        assertEquals(
+            false,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Success(count = 1, failedCount = 1), 0,
+            ),
+        )
+        assertEquals(
+            false,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Success(count = 1), 0,
+            ),
+        )
+    }
 }

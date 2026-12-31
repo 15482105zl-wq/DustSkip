@@ -20,6 +20,7 @@ enum class BackupIssue(override val messageResource: StringResource) : FileOpera
     ArchiveTooLarge(Res.string.backup_archive_too_large),
     DuplicateSubscriptionId(Res.string.backup_duplicate_subscription_id),
     InvalidArchive(Res.string.backup_invalid_archive),
+    NotABackup(Res.string.backup_not_a_backup),
     SourceAccessDenied(Res.string.backup_reselect_file),
     UnknownRuleConfigType(Res.string.backup_unknown_rule_config_type),
     VersionUnsupported(Res.string.backup_version_unsupported),

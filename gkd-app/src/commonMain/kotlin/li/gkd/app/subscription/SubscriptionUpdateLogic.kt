@@ -99,3 +99,36 @@ fun subscriptionCompactDayTime(
         else "MM-dd HH:mm"
     return dateTime.format(java.time.format.DateTimeFormatter.ofPattern(pattern))
 }
+
+/** 远端版本相对本地的判定：更新/相同/更旧（镜像滞后）。 */
+enum class SubscriptionVersionDecision { NEWER, EQUAL, STALE }
+
+fun subscriptionVersionDecision(
+    currentVersion: Int?,
+    remoteVersion: Int,
+): SubscriptionVersionDecision = when {
+    currentVersion == null || remoteVersion > currentVersion ->
+        SubscriptionVersionDecision.NEWER
+    remoteVersion == currentVersion -> SubscriptionVersionDecision.EQUAL
+    else -> SubscriptionVersionDecision.STALE
+}
+
+/**
+ * 后台更新失败是否让 WorkManager 退避重试：整轮失败或
+ * 一条都没查成且有失败时重试，最多 3 次（runAttemptCount
+ * 从 0 数），之后等下一个周期，不无限重试耗电。Busy 是
+ * 前台正在更新，不重试。部分成功不重试，失败已留痕在
+ * 更新状态与日志里，下个周期再查。
+ */
+fun subscriptionBackgroundShouldRetry(
+    result: SubscriptionResult,
+    runAttemptCount: Int,
+): Boolean {
+    if (runAttemptCount >= 3) return false
+    return when (result) {
+        is SubscriptionResult.Failure -> true
+        is SubscriptionResult.Success ->
+            result.failedCount > 0 && result.count == 0
+        SubscriptionResult.Busy -> false
+    }
+}

@@ -115,7 +115,9 @@ import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeIslandA11yOverlay
 import li.gkd.app.ui.platform.observeIslandA11yRunning
+import com.dustan.skipread.island.IslandLogic
 import li.gkd.app.ui.platform.observeIslandEnabled
+import li.gkd.app.ui.platform.observeIslandWindowStatus
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
 import li.gkd.app.ui.platform.switchAutomator
@@ -294,8 +296,17 @@ fun dashboardPage(
         // 岛窗口可用口径与岛页一致：普通悬浮窗授权，或无障碍层
         // 开关开且无障碍在跑。计数与副标题共用这一份，
         // 无障碍层能显示时不再报还差悬浮窗。
-        val islandWindowGranted = islandOverlayGranted() ||
-            (islandA11yOverlay && islandA11yRunning)
+        val islandWindowStatus by observeIslandWindowStatus()
+            .collectAsStateWithLifecycle()
+        // 窗口真状态叠加：无障碍层建窗失败且没普通权限时
+        // 显示不了，不按权限推测假报可用。
+        val islandWindowGranted = (islandOverlayGranted() ||
+            (islandA11yOverlay && islandA11yRunning)) &&
+            islandWindowStatus !=
+            IslandLogic.WindowStatus.FAILED_NO_PERMISSION
+        val islandWindowFallback =
+            islandWindowStatus ==
+                IslandLogic.WindowStatus.FALLBACK_ORDINARY
         val animationsEnabled = remember(host) { host.animationsEnabled() }
         val playEntrance =
             remember { animationsEnabled && !HomeEntranceState.played }
@@ -395,9 +406,12 @@ fun dashboardPage(
                             HomeMainCard(
                                 enabledFeatureCount =
                                     listOf(
-                                        platform.serviceEnabled,
+                                        platform.serviceEnabled && store.enableMatch &&
+                                            !(subscriptionsState.value != null &&
+                                                enabledSubItems.isEmpty()),
                                         isRunning && masterEnabled,
-                                        islandEnabled && islandWindowGranted,
+                                        islandEnabled && islandWindowGranted &&
+                                            listenerEnabled,
                                         callDndSnapshot.state ==
                                             CallDndFeatureState.On,
                                         carrierQuietSnapshot.enabled,
@@ -477,6 +491,13 @@ fun dashboardPage(
                                         platform.serviceEnabled && !store.enableMatch ->
                                             stringResource(Res.string.rule_matching_paused) to
                                                 MaterialTheme.colorScheme.error
+                                        // 没启用任何订阅时没有规则在跳，
+                                        // 首页不假报已开启（列表未加载完不误报）。
+                                        platform.serviceEnabled &&
+                                            subscriptionsState.value != null &&
+                                            enabledSubItems.isEmpty() ->
+                                            stringResource(Res.string.subs_none_enabled) to
+                                                MaterialTheme.colorScheme.error
                                         platform.serviceEnabled ->
                                             stringResource(
                                                 if (automatorMode == AutomatorMode.Automation)
@@ -523,6 +544,7 @@ fun dashboardPage(
                                 },
                                 islandEnabled = islandEnabled,
                                 islandWindowGranted = islandWindowGranted,
+                                islandWindowFallback = islandWindowFallback,
                                 islandListenerEnabled = listenerEnabled,
                                 onOpenIsland = {
                                     mainVm.navigator.navigate(IslandRoute)
@@ -747,6 +769,7 @@ private fun HomeFeatureList(
     onOpenSpeak: () -> Unit,
     islandEnabled: Boolean,
     islandWindowGranted: Boolean,
+    islandWindowFallback: Boolean = false,
     islandListenerEnabled: Boolean,
     onOpenIsland: () -> Unit,
     callDndSnapshot: CallDndUiSnapshot,
@@ -789,6 +812,10 @@ private fun HomeFeatureList(
                     // 副标题如实说还差通知使用权，不冒充已开启能弹。
                     islandEnabled && !islandListenerEnabled ->
                         stringResource(Res.string.island_need_listener) to
+                            MaterialTheme.colorScheme.error
+                    // 退普通层能显示但盖不住横幅，首页如实标注。
+                    islandEnabled && islandWindowFallback ->
+                        stringResource(Res.string.island_status_fallback) to
                             MaterialTheme.colorScheme.error
                     islandEnabled ->
                         stringResource(Res.string.home_island_status_on) to

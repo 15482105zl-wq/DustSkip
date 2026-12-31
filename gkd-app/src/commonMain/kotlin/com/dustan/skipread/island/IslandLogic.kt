@@ -12,6 +12,23 @@ object IslandLogic {
 
     enum class Kind { CALL, NOTIFICATION, MUSIC, CHARGING }
 
+    /**
+     * 岛窗口真状态（岛页/首页显示用，不拿开关与权限推测冒充）：
+     * UNKNOWN 还没建过窗；ORDINARY 普通悬浮窗显示中；
+     * A11Y 无障碍层显示中（能盖横幅）；FALLBACK_ORDINARY
+     * 无障碍层建窗失败已退普通层（能显示、盖不住横幅）；
+     * FAILED_NO_PERMISSION 无障碍层建窗失败且没普通悬浮窗
+     * 权限，岛显示不了。
+     */
+    enum class WindowStatus {
+        UNKNOWN, ORDINARY, A11Y, FALLBACK_ORDINARY, FAILED_NO_PERMISSION
+    }
+
+    /** 试弹结果：被挡时说明原因，不给一句笼统失败。 */
+    enum class PreviewResult {
+        OK, NO_PERMISSION, SUPPRESSED, BLOCKED_BY_CONTENT, ALREADY_PREVIEWING
+    }
+
     data class Event(
         val key: String,
         val packageName: String,
@@ -35,8 +52,9 @@ object IslandLogic {
     /**
      * 当前条最长寿命硬上限（卡死自恢复兜底）：普通条从露面起
      * 最多 15 秒（续命封顶 13.5 秒以内，超了说明计时已丢/被
-     * 睡眠暂停，强制收）；来电最多 10 分钟（正常靠挂断移除与
-     * 活跃名单对账收，名单查不到/移除漏了也不永驻，收后同 key
+     * 睡眠暂停，强制收）；来电自最后一次更新/活跃对账确认起
+     * 最多 10 分钟（长通话靠通话计时更新与活跃名单对账续命，
+     * 不中途消失；名单查不到且更新停了也不永驻，收后同 key
      * 更新走手动抑制不重弹）。
      */
     const val NORMAL_MAX_CURRENT_MS = 15_000L
@@ -405,15 +423,18 @@ object IslandLogic {
         }
 
     /**
-     * 窗口顶位置（px）：期望胶囊顶减顶部预留，下限 0。
-     * 负偏移把期望胶囊顶推到屏幕外时窗口顶钳在 0，
-     * 胶囊顶落在预留高度处（见 capsuleTopPx），闲置与
-     * 内容同公式同结果，胶囊不跳位、形象头不裁。
+     * 窗口顶位置（px）：期望胶囊顶减顶部预留，可为负。
+     * 闲置与内容同公式同结果，胶囊不跳位；微调每变一格
+     * 胶囊都跟着动，没有死区。
      */
     fun windowTopPx(desiredCapsuleTopPx: Int, topReservePx: Int): Int =
-        maxOf(0, desiredCapsuleTopPx - topReservePx)
+        desiredCapsuleTopPx - topReservePx
 
-    /** 胶囊实际顶位置（px）：窗口顶加预留，恒不小于预留。 */
+    /**
+     * 胶囊实际顶位置（px）：恒等于期望位置。窗口顶允许为负
+     * （用户把上下微调调过头时胶囊真的跟着上移，预留区顶出
+     * 屏幕外），不留一段数值变了岛却不动的死区。
+     */
     fun capsuleTopPx(desiredCapsuleTopPx: Int, topReservePx: Int): Int =
         windowTopPx(desiredCapsuleTopPx, topReservePx) + topReservePx
 
@@ -522,12 +543,54 @@ object IslandLogic {
         hasCurrentOrPreview: Boolean,
         hasMusic: Boolean,
         hasCharging: Boolean,
+        hasCallOnly: Boolean = false,
     ): Long? = when {
         hasCurrentOrPreview -> 1_000L
+        // 只有来电当前条：挂断靠移除事件、续命靠活跃对账，
+        // 看门狗 15 秒一查足够，不必 1 秒一查耗电整通电话。
+        hasCallOnly -> 15_000L
         hasMusic -> 5_000L
         hasCharging -> 15_000L
         else -> null
     }
+
+    /** 来电活跃名单对账间隔：移除事件是主路，对账只兜底+续命。 */
+    const val CALL_RECONCILE_INTERVAL_MS = 15_000L
+
+    /**
+     * 媒体会话名单节流：通知洪泛时转发方每条都查一遍会话，
+     * 岛这边 800ms 内只处理一次（调用方保留最新名单尾随处理），
+     * 播放/暂停的即时性靠媒体回调本身，不靠名单轮询。
+     */
+    const val MEDIA_SESSIONS_THROTTLE_MS = 800L
+
+    fun mediaSessionsDue(lastProcessedAt: Long, now: Long): Boolean =
+        lastProcessedAt <= 0L || now - lastProcessedAt >= MEDIA_SESSIONS_THROTTLE_MS
+
+    /**
+     * 建窗失败自恢复重试间隔（attempt 从 0 数）：2/5/15/30 秒
+     * 后封顶 60 秒。常驻/形象还在等显示时按此重试，不一直
+     * 不显示；成功即清零。
+     */
+    fun windowRetryDelayMs(attempt: Int): Long = when {
+        attempt <= 0 -> 2_000L
+        attempt == 1 -> 5_000L
+        attempt == 2 -> 15_000L
+        attempt == 3 -> 30_000L
+        else -> 60_000L
+    }
+
+    /**
+     * 无封面新歌清旧封面：换了歌（key 变）且新歌没封面，
+     * 旧封面必须清掉不串图；同歌元数据一时没封面不清，
+     * 防封面迟到前闪一下应用图标。
+     */
+    fun shouldClearAlbum(
+        previousMusicKey: String?,
+        newMusicKey: String,
+        newAlbumMissing: Boolean,
+    ): Boolean = newAlbumMissing && previousMusicKey != null &&
+        previousMusicKey != newMusicKey
 
     /**
      * 插电弹一下去重门：Manifest 电源广播与动态电量广播两路都保留
@@ -603,6 +666,64 @@ object IslandLogic {
         fun kindOfKey(key: String): Kind? =
             current?.takeIf { it.key == key }?.kind
                 ?: queue.firstOrNull { it.event.key == key }?.event?.kind
+
+        /** 当前/排队里某 key 的事件；不在岛上返回 null。 */
+        fun eventOfKey(key: String): Event? =
+            current?.takeIf { it.key == key }
+                ?: queue.firstOrNull { it.event.key == key }?.event
+
+        /**
+         * since 之后刚到的当前/排队条 key：重连对账的活跃名单
+         * 是快照，快照之后刚到的通知不在名单里也不能误杀，
+         * 调用方把这些 key 作为 protectedKeys 传给 retainKeys。
+         */
+        fun recentKeysSince(since: Long): Set<String> {
+            val keys = mutableSetOf<String>()
+            current?.takeIf { it.at >= since }?.let { keys.add(it.key) }
+            queue.forEach {
+                if (it.event.at >= since) keys.add(it.event.key)
+            }
+            return keys
+        }
+
+        /**
+         * 来电更新（通话计时/正文变化/活跃对账确认还在通话）：
+         * 换上新标题正文并把 10 分钟硬上限从此刻重新算，
+         * 长通话不中途消失。willSpeak 保留旧值（对账回放
+         * 不带朗读标记，不能把声波标记冲掉）。不在岛上或
+         * 不是来电返回 false；内容没变也续命、返回 false
+         * 表示不用重画。
+         */
+        fun updateCall(event: Event, now: Long): Boolean {
+            val cur = current
+            if (cur != null && cur.key == event.key &&
+                cur.kind == Kind.CALL
+            ) {
+                val merged = event.copy(
+                    kind = Kind.CALL,
+                    willSpeak = cur.willSpeak,
+                    at = cur.at,
+                )
+                current = merged
+                currentStartedAt = now
+                currentDeadlineAt = null
+                return !sameContent(cur, merged)
+            }
+            val idx = queue.indexOfFirst {
+                it.event.key == event.key && it.event.kind == Kind.CALL
+            }
+            if (idx >= 0) {
+                val old = queue[idx]
+                val merged = event.copy(
+                    kind = Kind.CALL,
+                    willSpeak = old.event.willSpeak,
+                    at = old.event.at,
+                )
+                queue[idx] = Queued(merged, old.enqueuedAt, old.seq)
+                return !sameContent(old.event, merged)
+            }
+            return false
+        }
 
         /**
          * 当前条强制收起时刻：普通条取 deadline 与露面+15 秒
@@ -982,18 +1103,24 @@ object IslandLogic {
          * 已划掉/已结束的，删掉不弹；充电弹一下是本地条，保留。
          * 当前条被删则下一条顶上。手动收起的来电只保留仍活跃的。
          */
-        fun retainKeys(activeKeys: Set<String>, now: Long = 0L): RemoveResult {
+        fun retainKeys(
+            activeKeys: Set<String>,
+            now: Long = 0L,
+            protectedKeys: Set<String> = emptySet(),
+        ): RemoveResult {
             pruneQueue(now)
             pruneSuppressedCalls(now)
-            suppressedCallAt.keys.retainAll(activeKeys)
+            suppressedCallAt.keys.retainAll(activeKeys + protectedKeys)
             val cur = current
             val currentStale = cur != null &&
                 (cur.kind == Kind.CALL || cur.kind == Kind.NOTIFICATION) &&
-                cur.key != "charging-transient" && cur.key !in activeKeys
+                cur.key != "charging-transient" && cur.key !in activeKeys &&
+                cur.key !in protectedKeys
             val before = queue.size
             queue.removeAll {
                 it.event.key != "charging-transient" &&
-                    it.event.key !in activeKeys
+                    it.event.key !in activeKeys &&
+                    it.event.key !in protectedKeys
             }
             val queuedChanged = queue.size != before
             if (currentStale) {

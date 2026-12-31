@@ -41,6 +41,7 @@ import li.gkd.app.backup.BackupManager
 import li.gkd.app.error.displayMessage
 import li.gkd.app.network.AppLinks
 import li.gkd.app.network.NewVersion
+import li.gkd.app.network.UpdateCheckPolicy
 import li.gkd.app.network.UpdateClient
 import li.gkd.app.network.isNetworkRequestAllowed
 import li.gkd.app.network.logNetworkFailure
@@ -60,8 +61,6 @@ import li.gkd.app.ui.component.GkAlertDialog
 import li.gkd.app.ui.component.GkUpgradeDialogs
 import li.gkd.app.ui.component.UpdateDownloadState
 import li.gkd.app.ui.component.UpdateInstallState
-import li.gkd.app.ui.home.importAppBackup
-import li.gkd.app.ui.home.shareAppBackup
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.UiHost
 import li.gkd.app.util.ToastUtils
@@ -96,11 +95,34 @@ class UpdateStatus(
 
     private val ignoreMutex = Mutex()
 
-    private fun readIgnored(): Set<Int> =
-        storage
-            .read("ignore_version_list.json")
-            ?.let { Json.decodeFromString<Set<Int>>(it) }
-            .orEmpty()
+    /**
+     * A corrupt ignore list heals itself: it is rewritten empty
+     * (the ignored version may prompt once more) instead of
+     * failing every check and every ignore action forever.
+     * Entries that can never prompt again are pruned on read.
+     */
+    private fun readIgnored(): Set<Int> {
+        val text = storage.read("ignore_version_list.json")
+        val parsed =
+            UpdateCheckPolicy.parseIgnoredVersions(text, currentEffectiveCode)
+        if (parsed == null) {
+            runCatching {
+                storage.writeAtomically("ignore_version_list.json", "[]")
+            }
+            return emptySet()
+        }
+        if (text != null && parsed !=
+            runCatching { Json.decodeFromString<Set<Int>>(text) }.getOrNull()
+        ) {
+            runCatching {
+                storage.writeAtomically(
+                    "ignore_version_list.json",
+                    Json.encodeToString(parsed),
+                )
+            }
+        }
+        return parsed
+    }
 
     // 测试清单比 test 序号、正式清单比 versionCode，分开比不混：
     // 忽略/稍后键测试版用 900000+testCode，正式版用 versionCode，
@@ -120,14 +142,21 @@ class UpdateStatus(
         }
 
     // 稍后提示：versionCode -> 到期时间（毫秒），到期前自动检查不弹这个版本
-    private fun readSnoozed(): Map<Int, Long> =
-        runCatching {
-            storage
-                .read("update_snooze.json")
-                ?.let { Json.decodeFromString<Map<Int, Long>>(it) }
+    private fun readSnoozed(): Map<Int, Long> {
+        val text = storage.read("update_snooze.json") ?: return emptyMap()
+        val parsed =
+            runCatching { Json.decodeFromString<Map<Int, Long>>(text) }
+                .getOrNull()
+        if (parsed == null) {
+            // Same self-heal as the ignore list: a corrupt file
+            // must not poison every later check.
+            runCatching {
+                storage.writeAtomically("update_snooze.json", "{}")
+            }
+            return emptyMap()
         }
-            .getOrNull()
-            .orEmpty()
+        return parsed
+    }
 
     // 自动检查每天中午 12 点后查一次：上次成功检查时间落盘，进程被杀重启也认
     private fun readLastCheckTime(): Long =
@@ -264,15 +293,21 @@ class UpdateStatus(
                     ?: throw IllegalStateException("update check failed")
                 val (url, result) = chosen
                 if (!isNewer(result) && partialError != null) {
-                    // 一路失败、另一路没新版：不能报已是最新，
-                    // 也不记检查时间，下次切回前台重试。
+                    // 有一路失败或宽限内没等齐、已回来的没新版：
+                    // 不能报已是最新，也不记检查时间锁一天，
+                    // 下次切回前台重试；状态回到未知，不冒充
+                    // 检查失败（毕竟有地址查成功了）。
                     logNetworkFailure(
                         "Update check partially failed",
                         partialError as? Exception
                             ?: IllegalStateException(partialError),
                     )
-                    checkStateFlow.value = UpdateCheckState.Failed
-                    if (manual) ToastUtils.show(partialError.displayMessage())
+                    checkStateFlow.value = UpdateCheckState.Unknown
+                    if (manual) {
+                        ToastUtils.show(
+                            getString(Res.string.update_check_incomplete),
+                        )
+                    }
                     return@launch
                 }
                 if (!manual) {
@@ -416,18 +451,42 @@ class UpdateStatus(
             try {
                 if (!manualBackupSaved && canSaveToDownloadsWithoutPermissionRequest()) {
                     try {
+                        var failedSections =
+                            emptyList<li.gkd.app.backup.BackupSection>()
                         FileExports.withTemporaryFile(
-                            create = BackupManager::exportData,
+                            create = {
+                                BackupManager.exportDataWithReport().also {
+                                    failedSections = it.failedSections
+                                }.file
+                            },
                             delete = { StorageMaintenance.deleteSharedFile(appStorage(), it) },
                             consume = { backup ->
                                 when (val saved = saveToDownloads(backup)) {
                                     is PlatformResult.Success -> {
+                                        // One pre-update backup per
+                                        // version: retrying the
+                                        // install must not pile up
+                                        // another copy each time.
+                                        manualBackupSaved = true
                                         ToastUtils.show(
                                             getString(
                                                 Res.string.file_saved_to_downloads,
                                                 saved.value,
                                             ),
                                         )
+                                        if (failedSections.isNotEmpty()) {
+                                            ToastUtils.show(
+                                                getString(
+                                                    Res.string
+                                                        .backup_export_section_failed,
+                                                    li.gkd.app.ui.share
+                                                        .backupSectionNames(
+                                                            failedSections,
+                                                        ),
+                                                ),
+                                                forced = true,
+                                            )
+                                        }
                                     }
                                     PlatformResult.Unsupported -> Unit
                                 }

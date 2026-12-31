@@ -59,7 +59,9 @@ import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.islandOverlayGranted
 import li.gkd.app.ui.platform.islandSupported
-import li.gkd.app.ui.platform.islandPreview
+import com.dustan.skipread.island.IslandLogic
+import li.gkd.app.ui.platform.islandPreviewWithReason
+import li.gkd.app.ui.platform.observeIslandWindowStatus
 import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeIslandA11yOverlay
 import li.gkd.app.ui.platform.observeIslandA11yRunning
@@ -112,7 +114,16 @@ fun IslandPage() {
     val mascotAnimation by observeIslandMascotAnimation()
         .collectAsStateWithLifecycle()
     // 窗口可用：普通悬浮窗授权，或无障碍层开关开且无障碍在跑。
-    val windowGranted = overlayGranted || (a11yOverlay && a11yRunning)
+    // 再叠窗口真状态：无障碍层建窗失败退普通层/显示不了时
+    // 如实显示，不拿权限推测报已开启、能盖横幅。
+    val windowStatus by observeIslandWindowStatus()
+        .collectAsStateWithLifecycle()
+    val windowFailed =
+        windowStatus == IslandLogic.WindowStatus.FAILED_NO_PERMISSION
+    val windowFallback =
+        windowStatus == IslandLogic.WindowStatus.FALLBACK_ORDINARY
+    val windowGranted = (overlayGranted || (a11yOverlay && a11yRunning)) &&
+        !windowFailed
     val listenerEnabled = notificationListenerEnabled()
     if (!islandSupported()) {
         // Desktop 仅为开发宿主：岛整页禁用，只说明仅安卓可用。
@@ -185,15 +196,25 @@ fun IslandPage() {
                 GkStatusCircle(
                     text = stringResource(
                         when {
+                            // 无障碍层失败且没普通权限：明说显示不了。
+                            enabled && windowFailed ->
+                                Res.string.island_status_no_window
                             // 开了但没悬浮窗权限：圆圈如实显示还差权限，
                             // 点圆圈关岛，授权走下面悬浮窗权限行。
                             enabled && !windowGranted ->
                                 Res.string.island_status_need_overlay
+                            // 没通知使用权岛看不到新消息，不假开启。
+                            enabled && !listenerEnabled ->
+                                Res.string.island_status_need_listener
+                            // 退普通层能显示但盖不住横幅，如实标注。
+                            enabled && windowFallback ->
+                                Res.string.island_status_fallback
                             enabled -> Res.string.circle_on
                             else -> Res.string.circle_off
                         },
                     ),
-                    active = enabled && windowGranted,
+                    active = enabled && windowGranted && listenerEnabled &&
+                        !windowFallback,
                     circleSize = circleSize,
                     compact = compact,
                     onClick = {
@@ -212,8 +233,14 @@ fun IslandPage() {
                 GkCircleHint(
                     text = stringResource(
                         when {
+                            enabled && windowFailed ->
+                                Res.string.island_no_window_subtitle
                             enabled && !windowGranted ->
                                 Res.string.island_need_overlay_subtitle
+                            enabled && !listenerEnabled ->
+                                Res.string.island_need_listener_subtitle
+                            enabled && windowFallback ->
+                                Res.string.island_fallback_subtitle
                             enabled -> Res.string.island_on_subtitle
                             else -> Res.string.island_off_subtitle
                         },
@@ -263,10 +290,16 @@ fun IslandPage() {
                     GkUnifiedSwitchRow(
                         title = stringResource(Res.string.island_a11y_overlay_title),
                         subtitle = stringResource(
-                            if (a11yRunning) {
-                                Res.string.island_a11y_overlay_subtitle
-                            } else {
-                                Res.string.island_a11y_overlay_need_subtitle
+                            when {
+                                // 建窗失败退普通层时不说能盖横幅。
+                                windowFallback ->
+                                    Res.string.island_fallback_subtitle
+                                windowFailed ->
+                                    Res.string.island_no_window_subtitle
+                                a11yRunning ->
+                                    Res.string.island_a11y_overlay_subtitle
+                                else ->
+                                    Res.string.island_a11y_overlay_need_subtitle
                             },
                         ),
                         checked = a11yOverlay,
@@ -533,9 +566,24 @@ fun IslandPage() {
                 GkBottomPillButton(
                     text = stringResource(Res.string.island_preview),
                     onClick = {
-                        if (!islandPreview(previewTitle, previewBody)) {
+                        val result = islandPreviewWithReason(
+                            previewTitle, previewBody,
+                        )
+                        if (result != IslandLogic.PreviewResult.OK) {
                             ToastUtils.show(
-                                Res.string.island_preview_failed.getSync(),
+                                when (result) {
+                                    IslandLogic.PreviewResult
+                                        .BLOCKED_BY_CONTENT ->
+                                        Res.string
+                                            .island_preview_blocked_content
+                                    IslandLogic.PreviewResult.SUPPRESSED ->
+                                        Res.string.island_preview_suppressed
+                                    IslandLogic.PreviewResult
+                                        .ALREADY_PREVIEWING ->
+                                        Res.string.island_preview_already
+                                    else ->
+                                        Res.string.island_preview_no_permission
+                                }.getSync(),
                             )
                         }
                     },

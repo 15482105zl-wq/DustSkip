@@ -56,7 +56,27 @@ object CallDndNotifications {
         actionLabel: String? = null,
         action: String? = null,
     ) {
-        if (!PermissionStates.notification.updateAndGet()) return
+        // No notification permission (or a ROM refusing the post)
+        // must never crash the feature: the in-app page always
+        // carries the restore exit.
+        if (!runCatching {
+                PermissionStates.notification.updateAndGet()
+            }.getOrDefault(false)
+        ) {
+            return
+        }
+        runCatching { postChecked(key, title, text, ongoing, actionLabel, action) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postChecked(
+        key: PostedNotificationKey,
+        title: String,
+        text: String,
+        ongoing: Boolean,
+        actionLabel: String? = null,
+        action: String? = null,
+    ) {
         val builder =
             NotificationCompat.Builder(app, AppNotificationChannel.CallDnd.id)
                 .setSmallIcon(app.notificationSmallIcon)
@@ -109,7 +129,17 @@ object CallDndNotifications {
     }
 
     fun cancelOngoing() {
-        NotificationManagerCompat.from(app).cancel(PostedNotificationKey.CallDndOngoing.id)
+        runCatching {
+            NotificationManagerCompat.from(app)
+                .cancel(PostedNotificationKey.CallDndOngoing.id)
+        }
+    }
+
+    fun cancelRestorePrompt() {
+        runCatching {
+            NotificationManagerCompat.from(app)
+                .cancel(PostedNotificationKey.CallDndRestore.id)
+        }
     }
 
     fun showRestorePrompt(simLabel: String) {
@@ -125,7 +155,10 @@ object CallDndNotifications {
 
     fun showRestoreResult(success: Boolean, simLabel: String) {
         if (success) {
-            NotificationManagerCompat.from(app).cancel(PostedNotificationKey.CallDndRestore.id)
+            runCatching {
+                NotificationManagerCompat.from(app)
+                    .cancel(PostedNotificationKey.CallDndRestore.id)
+            }
             post(
                 key = PostedNotificationKey.CallDndResult,
                 title = Res.string.call_dnd_title.getSync(),

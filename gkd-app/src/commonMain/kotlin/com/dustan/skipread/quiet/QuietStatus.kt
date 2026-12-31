@@ -18,33 +18,36 @@ enum class QuietStatus {
 
 /**
  * One-glance status, derived from the real state read back from the
- * system. Three things count: networking denied, every requested
- * target permission off, and the process not running.
+ * system. Silenced means networking denied, every requested target
+ * permission off, and the process not running. Partial is reserved
+ * for a real restriction that is in place but incomplete: the
+ * networking denial is the restriction this feature applies, so
+ * only a denied package can be partial. An idle component that
+ * simply is not running, or one whose permissions were never
+ * granted, with networking allowed is not silenced at all — never
+ * 部分成功. Unreadable networking is unknown, not a guess.
  */
 fun quietStatus(state: PackageState?): QuietStatus {
     if (state == null) return QuietStatus.UNKNOWN
 
-    val networking: Boolean? = when (state.networking) {
-        NetworkingState.DENY -> true
-        NetworkingState.ALLOW -> false
-        NetworkingState.UNKNOWN -> null
-    }
     val requested = state.permissions.filter { it.requested }
     val permissionsOff: Boolean? = when {
         requested.any { it.granted == true } -> false
         requested.any { it.granted == null } -> null
         else -> true
     }
-    val stopped: Boolean? = state.runningPids?.let { it.isEmpty() }
+    val processStopped: Boolean? =
+        state.runningPids?.let { it.isEmpty() }
 
-    val criteria = listOf(networking, permissionsOff, stopped)
-    val trueCount = criteria.count { it == true }
-    val falseCount = criteria.count { it == false }
-    return when {
-        trueCount == criteria.size -> QuietStatus.SILENCED
-        trueCount > 0 -> QuietStatus.PARTIAL
-        falseCount == criteria.size -> QuietStatus.NOT_SILENCED
-        else -> QuietStatus.UNKNOWN
+    return when (state.networking) {
+        NetworkingState.DENY ->
+            if (permissionsOff == true && processStopped == true) {
+                QuietStatus.SILENCED
+            } else {
+                QuietStatus.PARTIAL
+            }
+        NetworkingState.ALLOW -> QuietStatus.NOT_SILENCED
+        NetworkingState.UNKNOWN -> QuietStatus.UNKNOWN
     }
 }
 
@@ -288,16 +291,51 @@ data class QuietSwitchState(
 
 /**
  * Whether the feature page shows the “再次关闭恢复” button: a
- * restore is unfinished and at least one executable component is
- * installed to retry on. Skipped-only devices get no button; the
- * master circle still retries there.
+ * restore is unfinished. The button stays even when every
+ * component was uninstalled or only system-skipped ones remain:
+ * retrying then is exactly how the switch gets written off, so
+ * hiding it would leave no exit.
  */
 fun quietRestoreRetryVisible(
     supported: Boolean,
     restoreIncomplete: Boolean,
-    installedCount: Int,
+    installedCount: Int = 0,
     systemSkippedCount: Int = 0,
-): Boolean {
-    val executableCount = installedCount - systemSkippedCount
-    return supported && restoreIncomplete && executableCount > 0
-}
+): Boolean = supported && restoreIncomplete
+
+/**
+ * Whether a backup switch restored to off still owes a real
+ * restore before anything may report 关： the switch was on, a
+ * restore was already unfinished, or original-permission records
+ * exist (a silence happened on this phone). Only when none of
+ * those hold is off already true and nothing needs to run.
+ */
+fun quietBackupOffNeedsRestore(
+    wasEnabled: Boolean,
+    restoreIncomplete: Boolean,
+    hasPermissionRecords: Boolean,
+): Boolean = wasEnabled || restoreIncomplete || hasPermissionRecords
+
+/**
+ * Whether an automatic re-silence may still run once it reaches
+ * the operation mutex. The user turning the switch off (or a
+ * restore becoming unfinished) after the trigger was queued wins:
+ * a just-finished turn-off is never re-silenced by a stale trigger.
+ */
+fun quietAutoRerunStillWanted(state: QuietSwitchState): Boolean =
+    state.shouldAutoSilence
+
+/**
+ * Whether a stored original-permission record still belongs to
+ * the installed package. A changed first-install time means the
+ * component was uninstalled and reinstalled since the record was
+ * taken; its permissions were reset by the reinstall, so the old
+ * record must be dropped instead of granting permissions the new
+ * install never had. No marker yet (legacy record) keeps it.
+ */
+fun quietRecordBelongsToInstall(
+    recordedFirstInstallTime: Long?,
+    currentFirstInstallTime: Long,
+): Boolean =
+    recordedFirstInstallTime == null ||
+        recordedFirstInstallTime == currentFirstInstallTime

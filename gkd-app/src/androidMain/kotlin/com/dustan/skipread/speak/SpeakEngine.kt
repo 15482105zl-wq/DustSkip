@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -64,6 +65,8 @@ import kotlin.math.sqrt
  */
 object SpeakEngine {
 
+    private const val TAG = "DustSkipSpeak"
+
     enum class Outcome {
         DONE, STOPPED, FAILED,
 
@@ -84,10 +87,20 @@ object SpeakEngine {
         val isCallAnnouncement: Boolean = false,
         /** 来源通知 key，岛点按按 key 停朗读用；试听等无来源为 null。 */
         val notificationKey: String? = null,
+        val priority: Int = Logic.PRIORITY_NORMAL,
+        /** 通话/响铃期间挂起，挂断后补念，不清队列。 */
+        var holdForCall: Boolean = false,
+        /** VoIP 来电：MODE_IN_COMMUNICATION 下也允许播报。 */
+        val allowInCommunication: Boolean = false,
+        /** 开念前复查（安静时段/勿扰/静音/音量/总开关），返回不念理由。 */
+        val recheck: (() -> String?)? = null,
+        /** 没进朗读就被放弃（过期/划掉/复查不通过）时的理由回调。 */
+        val onDropped: (String) -> Unit = {},
         val onResult: (Outcome) -> Unit
     ) {
         /** Already spoken once more after a pre-start failure. */
         var retried = false
+        var enqueuedAtMs: Long = SystemClock.elapsedRealtime()
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -102,6 +115,23 @@ object SpeakEngine {
      */
     private var chineseVoiceDetected = true
     private var ttsInitAttempts = 0
+
+    /** Engine packages known on this phone and ones already tried
+     *  in this failure run, for the alternate-engine fallback. */
+    private var knownEnginePackages: List<String> = emptyList()
+    private var defaultEnginePackage: String? = null
+    private val triedEnginePackages = mutableSetOf<String>()
+    private var pendingEnginePackage: String? = null
+
+    /** Detail of the most recent engine failure, for history. */
+    @Volatile
+    var lastFailureDetail: String? = null
+        private set
+
+    private fun alternateEnginePackage(): String? =
+        knownEnginePackages.firstOrNull {
+            it != defaultEnginePackage && it !in triedEnginePackages
+        }
 
     /**
      * Bumped on every engine creation and shutdown. Callbacks carry
@@ -133,6 +163,7 @@ object SpeakEngine {
     private var accelLast = 0f
     private var volumeObserver: ContentObserver? = null
     private var baselineVolume = -1
+    private var lastShakeStopAtMs = 0L
 
     private val audioAttributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -145,29 +176,110 @@ object SpeakEngine {
     private val callPoll = object : Runnable {
         override fun run() {
             val ctx = appContext ?: return
-            val item = current
-            if (item == null) {
-                // Engine rebuilding between utterances: keep polling
-                // so an answered call still drops the queue instead
-                // of speaking after it. Ringing alone leaves the
-                // queue to speakNext, which drops ordinary items and
-                // keeps a call announcement.
-                if (isQueueEmpty()) return
-                if (Logic.isAnsweredCallAudioMode(audioMode(ctx))) {
-                    stopAll()
-                    return
+            synchronized(this@SpeakEngine) {
+                val mode = effectiveAudioMode(ctx)
+                val item = current
+                if (item != null) {
+                    val stop = when {
+                        item.isCallAnnouncement ->
+                            Logic.isAnsweredCallAudioMode(mode) &&
+                                !(item.allowInCommunication &&
+                                    mode == Logic.AUDIO_MODE_IN_COMMUNICATION)
+                        else -> Logic.shouldStopForAudioMode(
+                            mode, isCallAnnouncement = false
+                        )
+                    }
+                    if (stop) {
+                        // 响铃/通话打断普通朗读：挂起补念，不清队列；
+                        // 来电播报被接听打断：只停播报，队列保留。
+                        if (item.isCallAnnouncement) {
+                            finishCurrent(Outcome.STOPPED, stopEngine = true)
+                        } else {
+                            interruptCurrentForCall()
+                        }
+                    }
                 }
-                mainHandler.postDelayed(this, CALL_POLL_MS)
-                return
+                pruneExpiredQueue()
+                if (current == null && queue.isNotEmpty()) {
+                    if (!Logic.isCallAudioMode(mode) ||
+                        queue.any { it.isCallAnnouncement }
+                    ) {
+                        ensureTts(ctx)
+                        if (ttsReady) speakNext()
+                    }
+                }
+                if (current != null || queue.isNotEmpty()) {
+                    mainHandler.postDelayed(this, CALL_POLL_MS)
+                }
             }
-            // Ringing stops ordinary speech but not the call
-            // announcement; answering the call stops everything.
-            if (Logic.shouldStopForAudioMode(audioMode(ctx), item.isCallAnnouncement)) {
-                stopAll()
-                return
-            }
-            mainHandler.postDelayed(this, CALL_POLL_MS)
         }
+    }
+
+    /**
+     * Audio mode with a stuck VoIP MODE_IN_COMMUNICATION folded
+     * back to normal when no call notification is active, so held
+     * notifications are never blocked dead by a leftover mode.
+     */
+    private fun effectiveAudioMode(ctx: Context): Int {
+        val mode = audioMode(ctx)
+        if (mode != Logic.AUDIO_MODE_IN_COMMUNICATION) return mode
+        val hasCall = runCatching {
+            SpeakService.hasActiveCallNotification()
+        }.getOrNull()
+        return if (Logic.stuckCommunicationMode(mode, hasCall)) 0 else mode
+    }
+
+    /** Drop queued items that waited too long, with their reason. */
+    private fun pruneExpiredQueue() {
+        val now = SystemClock.elapsedRealtime()
+        val expired = queue.filter {
+            Logic.isQueueItemExpired(it.enqueuedAtMs, now, it.holdForCall)
+        }
+        if (expired.isEmpty()) return
+        queue.removeAll(expired.toSet())
+        expired.forEach { it.onDropped("排队太久，已过期") }
+        if (current == null && queue.isEmpty()) shutdownEngineIfIdle()
+    }
+
+    /**
+     * Current ordinary speech interrupted by ringing / a call:
+     * notification items go back to the queue held for after the
+     * call instead of being reported stopped and lost. Manual
+     * items (test playback) simply stop.
+     */
+    private fun interruptCurrentForCall() {
+        val item = current ?: return
+        current = null
+        currentUtteranceId = null
+        currentStarted = false
+        mainHandler.removeCallbacks(watchdog)
+        startTimeout?.let { mainHandler.removeCallbacks(it) }
+        startTimeout = null
+        try {
+            tts?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "tts stop on call interrupt failed", e)
+        }
+        if (item.holdForCall || item.notificationKey != null) {
+            item.holdForCall = true
+            insertQueued(item)
+            _speakingState.value = true
+            startCallPoll()
+        } else {
+            if (queue.isEmpty()) {
+                _speakingState.value = false
+                onSpeakingEnded()
+            }
+            item.onResult(Outcome.STOPPED)
+        }
+    }
+
+    /** Insert keeping priority order, FIFO inside one priority. */
+    private fun insertQueued(item: Item) {
+        val index = Logic.queueInsertIndex(
+            queue.map { it.priority }, item.priority
+        )
+        queue.add(index, item)
     }
 
     @Synchronized
@@ -177,6 +289,11 @@ object SpeakEngine {
         dedupeHash: Int? = null,
         isCallAnnouncement: Boolean = false,
         notificationKey: String? = null,
+        priority: Int? = null,
+        holdForCall: Boolean = false,
+        allowInCommunication: Boolean = false,
+        recheck: (() -> String?)? = null,
+        onDropped: (String) -> Unit = {},
         onResult: (Outcome) -> Unit = {}
     ) {
         if (text.isBlank()) {
@@ -185,36 +302,107 @@ object SpeakEngine {
         }
         val ctx = context.applicationContext
         appContext = ctx
+        // Manual items (test playback: no hash, no source key) jump
+        // ahead of queued notifications instead of waiting at the
+        // tail; the user asked for feedback now.
+        val isManual = dedupeHash == null && notificationKey == null &&
+            !isCallAnnouncement
+        val itemPriority = priority ?: Logic.queuePriority(
+            category = null,
+            channelImportance = Logic.IMPORTANCE_UNSPECIFIED,
+            hasVerificationCode = false,
+            isCallAnnouncement = isCallAnnouncement,
+            isManual = isManual
+        )
+        val item = Item(
+            text, dedupeHash, isCallAnnouncement, notificationKey,
+            itemPriority, holdForCall, allowInCommunication,
+            recheck, onDropped, onResult
+        )
         if (isCallAnnouncement) {
-            // The call announcement preempts ordinary speech: ringing
-            // is about to silence it anyway, and the announcement
-            // must not sit in the queue behind it (the call poll
-            // would drop it together with everything else). Queued
-            // ordinary items are dropped, not held until after the
-            // call. An announcement already speaking is left alone.
-            val queued = queue.filter { !it.isCallAnnouncement }
-            queue.removeAll(queued.toSet())
-            queued.forEach { it.onResult(Outcome.STOPPED) }
-            val item = current
-            if (item != null && !item.isCallAnnouncement) {
-                finishCurrent(Outcome.STOPPED, stopEngine = true)
+            // The announcement preempts ordinary speech, but the
+            // queue is NOT cleared: queued notifications are held
+            // and spoken after the call, and the interrupted item
+            // goes back held instead of being lost.
+            val speaking = current
+            if (speaking != null && !speaking.isCallAnnouncement) {
+                interruptCurrentForCall()
             }
-            queue.addFirst(Item(text, dedupeHash, true, notificationKey, onResult))
+            insertQueued(item)
         } else {
-            // Bound the queue so a notification flood cannot build up
-            // an endless backlog; the oldest waiting item is
-            // reported stopped.
-            while (queue.size >= MAX_QUEUE) {
-                queue.removeFirst().onResult(Outcome.STOPPED)
+            // Bound the queue so a flood cannot build an endless
+            // backlog. The victim is the oldest lowest-priority
+            // item; important items are never evicted by normal
+            // traffic, and a normal newcomer to a queue full of
+            // important items is itself dropped with a reason.
+            if (queue.size >= MAX_QUEUE) {
+                val victimIndex = Logic.queueEvictionIndex(
+                    queue.map { it.priority }, itemPriority
+                )
+                if (victimIndex < 0) {
+                    onDropped("排队太多，已跳过")
+                    return
+                }
+                queue.removeAt(victimIndex).onDropped("排队太多，已跳过")
             }
-            queue.addLast(Item(text, dedupeHash, false, notificationKey, onResult))
+            insertQueued(item)
         }
         // Speaking from the moment something is queued, including
         // while a fresh engine is still initialising, so the circle
         // shows "停下" and tap / long-press work during the rebuild.
         _speakingState.value = true
+        val mode = effectiveAudioMode(ctx)
+        if (Logic.isCallAudioMode(mode) && !isCallAnnouncement) {
+            // Held for the call: do not spin up TTS into a call;
+            // the poll wakes the queue when the call ends.
+            startCallPoll()
+            return
+        }
         ensureTts(ctx)
         if (ttsReady) speakNext()
+    }
+
+    /**
+     * The notification was dismissed: queued items from it must
+     * not speak, and if it is speaking now it stops. Reported
+     * through onDropped with the reason, exactly once.
+     */
+    @Synchronized
+    fun dropForNotification(notificationKey: String, reason: String): Boolean {
+        val (matching, remaining) = extractByNotificationKey(
+            queue.toList(), notificationKey
+        ) { it.notificationKey }
+        if (matching.isNotEmpty()) {
+            queue.clear()
+            queue.addAll(remaining)
+        }
+        val currentMatches = current?.notificationKey == notificationKey
+        if (currentMatches) {
+            val item = current
+            current = null
+            currentUtteranceId = null
+            currentStarted = false
+            mainHandler.removeCallbacks(watchdog)
+            startTimeout?.let { mainHandler.removeCallbacks(it) }
+            startTimeout = null
+            try {
+                tts?.stop()
+            } catch (e: Exception) {
+                Log.w(TAG, "tts stop on dismiss failed", e)
+            }
+            if (queue.isEmpty()) {
+                _speakingState.value = false
+                onSpeakingEnded()
+            }
+            item?.onDropped(reason)
+        }
+        matching.forEach { it.onDropped(reason) }
+        if (currentMatches) {
+            speakNext()
+        } else if (current == null && queue.isEmpty()) {
+            shutdownEngineIfIdle()
+        }
+        return currentMatches || matching.isNotEmpty()
     }
 
     /** Queue-empty check under the same lock as speak/stop, for
@@ -360,20 +548,23 @@ object SpeakEngine {
 
     private fun ensureTts(ctx: Context) {
         if (tts != null) return
+        val enginePackage = pendingEnginePackage
+        pendingEnginePackage = null
+        if (enginePackage != null) triedEnginePackages += enginePackage
         ttsReady = false
         val generation = ++engineGeneration
         lateinit var engine: TextToSpeech
         val timeout = Runnable {
             synchronized(this) {
                 if (generation == engineGeneration && !ttsReady) {
+                    Log.w(TAG, "tts init timed out, package=$enginePackage")
                     onInitFailure()
                 }
             }
         }
         initTimeout = timeout
         mainHandler.postDelayed(timeout, INIT_TIMEOUT_MS)
-        try {
-            engine = TextToSpeech(ctx) { status ->
+        val listener = TextToSpeech.OnInitListener { status ->
             mainHandler.post {
                 synchronized(this) {
                     // Late init callback from a shut-down engine:
@@ -385,6 +576,14 @@ object SpeakEngine {
                     initTimeout = null
                     if (status == TextToSpeech.SUCCESS) {
                         ttsInitAttempts = 0
+                        lastFailureDetail = null
+                        runCatching {
+                            defaultEnginePackage = engine.defaultEngine
+                            knownEnginePackages =
+                                engine.engines.map { it.name }
+                        }.onFailure {
+                            Log.w(TAG, "tts engine list failed", it)
+                        }
                         // Generous Chinese detection: try each
                         // spelling in turn, then the engine's
                         // available languages. Whatever the result,
@@ -413,12 +612,26 @@ object SpeakEngine {
                         chineseVoiceDetected = Logic.hasChineseVoice(
                             results, available.map { it.language }
                         )
+                        if (chineseVoiceDetected) {
+                            triedEnginePackages.clear()
+                        }
                         if (!chineseVoiceDetected) {
-                            // No Chinese detected: speak with the
-                            // phone's default voice anyway, exactly
-                            // as before 1.0.11. Only if speak()
-                            // then errors is the missing Chinese
-                            // voice named as the reason.
+                            // No Chinese on this engine: if another
+                            // engine exists and has not been tried,
+                            // switch to it before speaking; only
+                            // when no alternate exists speak with
+                            // the default voice anyway.
+                            val alternate = alternateEnginePackage()
+                            if (alternate != null && queue.isNotEmpty()) {
+                                Log.w(
+                                    TAG,
+                                    "no Chinese voice, trying engine $alternate"
+                                )
+                                pendingEnginePackage = alternate
+                                shutdownEngine()
+                                ensureTts(ctx)
+                                return@post
+                            }
                             try {
                                 engine.setLanguage(Locale.getDefault())
                             } catch (e: Exception) {
@@ -428,8 +641,6 @@ object SpeakEngine {
                                 it >= TextToSpeech.LANG_AVAILABLE
                             }
                         ) {
-                            // Chinese only showed up in the available
-                            // list; point the engine at it.
                             available.firstOrNull {
                                 it.language.equals("zh", ignoreCase = true)
                             }?.let { zh ->
@@ -488,15 +699,23 @@ object SpeakEngine {
                         ttsReady = true
                         speakNext()
                     } else {
+                        Log.w(TAG, "tts init failed status=$status")
                         onInitFailure()
                     }
                 }
             }
+        }
+        try {
+            engine = if (enginePackage != null) {
+                TextToSpeech(ctx, listener, enginePackage)
+            } else {
+                TextToSpeech(ctx, listener)
             }
             tts = engine
         } catch (e: Exception) {
             // Constructor itself blew up: same path as init failure,
             // never crash the notification service over it.
+            Log.e(TAG, "tts constructor failed", e)
             onInitFailure()
         }
     }
@@ -560,12 +779,29 @@ object SpeakEngine {
      */
     @Synchronized
     private fun onInitFailure() {
+        // Remember the engine list from the dying engine so the
+        // retry can fall back to another installed engine.
+        runCatching {
+            tts?.let { dying ->
+                if (knownEnginePackages.isEmpty()) {
+                    knownEnginePackages = dying.engines.map { it.name }
+                }
+                if (defaultEnginePackage == null) {
+                    defaultEnginePackage = dying.defaultEngine
+                }
+            }
+        }
         shutdownEngine()
         val ctx = appContext
         if (ctx != null && (queue.isNotEmpty() || current != null) &&
             ttsInitAttempts < MAX_INIT_ATTEMPTS
         ) {
             ttsInitAttempts += 1
+            // Second try goes to an alternate engine when one
+            // exists; the default engine may be the broken part.
+            if (pendingEnginePackage == null) {
+                pendingEnginePackage = alternateEnginePackage()
+            }
             mainHandler.postDelayed(
                 {
                     synchronized(this) {
@@ -581,6 +817,9 @@ object SpeakEngine {
             return
         }
         ttsInitAttempts = 0
+        triedEnginePackages.clear()
+        lastFailureDetail = "语音引擎启动失败"
+        Log.e(TAG, "tts init failed after retries")
         // The engine never initialised. That is a plain failure,
         // not proof of a missing Chinese voice.
         failAll()
@@ -626,21 +865,51 @@ object SpeakEngine {
             return
         }
         if (!ttsReady) return // init callback speaks next
-        // Nothing ordinary may start while ringing, and nothing at
-        // all once the call is answered. Items queued before the
-        // phone started ringing are dropped here instead of speaking
-        // over the ringtone; a queued call announcement behind them
-        // still gets its turn. A call announcement whose ringing
-        // already ended is dropped too, never announced late.
+        // Queue head gates, in order: expiry, call state, and the
+        // pre-start recheck (quiet hours / DND / silent / volume /
+        // master may all have changed while it waited). Ordinary
+        // items are held through ringing and calls, never dropped
+        // for them; a call announcement whose ringing already
+        // ended is dropped, never announced late.
         while (true) {
             val head = queue.firstOrNull() ?: break
-            if (!Logic.shouldDropQueuedItem(
-                    audioMode(ctx), head.isCallAnnouncement
+            val nowElapsed = SystemClock.elapsedRealtime()
+            if (Logic.isQueueItemExpired(
+                    head.enqueuedAtMs, nowElapsed, head.holdForCall
                 )
             ) {
-                break
+                queue.removeFirst().onDropped("排队太久，已过期")
+                continue
             }
-            queue.removeFirst().onResult(Outcome.STOPPED)
+            val mode = effectiveAudioMode(ctx)
+            if (head.isCallAnnouncement) {
+                val voipOk = head.allowInCommunication &&
+                    mode == Logic.AUDIO_MODE_IN_COMMUNICATION
+                if (!Logic.isRingingAudioMode(mode) && !voipOk) {
+                    queue.removeFirst().onDropped("来电已结束")
+                    continue
+                }
+            } else if (Logic.isCallAudioMode(mode)) {
+                if (head.holdForCall || head.notificationKey != null) {
+                    head.holdForCall = true
+                    _speakingState.value = true
+                    startCallPoll()
+                    return
+                }
+                queue.removeFirst().onResult(Outcome.STOPPED)
+                continue
+            }
+            val recheckReason = try {
+                head.recheck?.invoke()
+            } catch (e: Exception) {
+                Log.w(TAG, "pre-start recheck failed", e)
+                null
+            }
+            if (recheckReason != null) {
+                queue.removeFirst().onDropped(recheckReason)
+                continue
+            }
+            break
         }
         val next = queue.removeFirstOrNull()
         if (next == null) {
@@ -744,7 +1013,10 @@ object SpeakEngine {
         startTimeout = null
         if (action == Logic.PreStartFailureAction.RETRY_ONCE) {
             item.retried = true
-            queue.addFirst(item)
+            if (!chineseVoiceDetected && pendingEnginePackage == null) {
+                pendingEnginePackage = alternateEnginePackage()
+            }
+            insertQueued(item)
             _speakingState.value = true
             rebuildEngineAndContinue()
         } else {
@@ -923,8 +1195,15 @@ object SpeakEngine {
             accelCurrent = sqrt((x * x + y * y + z * z).toDouble()).toFloat()
             val jerk = if (accelLast != 0f) abs(accelCurrent - accelLast) * 10 else 0f
             val threshold = Logic.shakeThresholdForSensitivity(Prefs.shakeSensitivity(ctx))
-            if (jerk >= threshold) {
+            if (jerk >= threshold &&
+                Logic.shouldAcceptShake(
+                    SystemClock.elapsedRealtime(), lastShakeStopAtMs
+                )
+            ) {
+                lastShakeStopAtMs = SystemClock.elapsedRealtime()
+                accelLast = 0f
                 stopCurrent()
+                return
             }
             accelLast = accelCurrent
         }

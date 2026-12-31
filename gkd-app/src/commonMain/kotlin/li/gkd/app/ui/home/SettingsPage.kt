@@ -301,10 +301,14 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     }
     // 上次下载装完留在缓存的安装包，下次打开弹窗时清掉，
     // 不在缓存里一直堆着。
+    // 只清打开弹窗之前留下的包：清理异步执行，用户可能已经
+    // 点了下载，新文件不能被这次清理删掉。
+    val dialogOpenedAt = remember { System.currentTimeMillis() }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             AppLinks.cleanupOpenSourceApkCache(
                 li.gkd.app.storage.appStorage().sharedCache,
+                beforeMillis = dialogOpenedAt,
             )
         }
     }

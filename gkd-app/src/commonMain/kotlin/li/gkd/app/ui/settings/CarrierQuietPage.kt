@@ -98,6 +98,7 @@ fun CarrierQuietPage() {
     val showFirstConfirm by vm.showFirstConfirm.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
+    var showChainOffConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.refreshStatus()
@@ -126,6 +127,8 @@ fun CarrierQuietPage() {
                     Res.string.carrier_quiet_no_component
                 CarrierQuietMessage.Unsupported ->
                     Res.string.carrier_quiet_unsupported
+                CarrierQuietMessage.ChainTurnedOff ->
+                    Res.string.carrier_quiet_chain_turned_off
             },
         )
         ToastUtils.show(text)
@@ -179,18 +182,22 @@ fun CarrierQuietPage() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val isOn = snapshot.enabled
+            // Turning off always has an exit: the circle stays
+            // tappable while on or restore-unfinished even when
+            // every component was uninstalled meanwhile.
             val buttonEnabled = !busy && snapshot.supported &&
-                snapshot.anyInstalled
+                (snapshot.anyInstalled || isOn ||
+                    snapshot.restoreIncomplete)
             // 大圆圈与朗读页同大小同样式：只显示状态，开关在大卡行里。
             GkStatusCircle(
                 text = stringResource(
                     when {
                         !snapshot.supported ->
                             Res.string.carrier_quiet_status_unsupported
-                        !snapshot.anyInstalled ->
-                            Res.string.carrier_quiet_no_component
                         snapshot.restoreIncomplete ->
                             Res.string.carrier_quiet_restore_incomplete_status
+                        !snapshot.anyInstalled && !isOn ->
+                            Res.string.carrier_quiet_no_component
                         isOn && snapshot.allSilenced ->
                             Res.string.carrier_quiet_status_silenced
                         isOn && snapshot.attention ->
@@ -220,10 +227,10 @@ fun CarrierQuietPage() {
                     when {
                         !snapshot.supported ->
                             Res.string.carrier_quiet_unsupported_subtitle
-                        !snapshot.anyInstalled ->
-                            Res.string.carrier_quiet_no_component_subtitle
                         snapshot.restoreIncomplete ->
                             Res.string.carrier_quiet_restore_incomplete_subtitle
+                        !snapshot.anyInstalled && !isOn ->
+                            Res.string.carrier_quiet_no_component_subtitle
                         isOn && snapshot.attention ->
                             Res.string.carrier_quiet_attention_subtitle
                         isOn -> Res.string.carrier_quiet_status_on_subtitle
@@ -526,6 +533,27 @@ fun CarrierQuietPage() {
                 }
             }
 
+            // 关闭静默后总开关仍开着：给一个明确的关闭路径，
+            // 确认框里保留不影响其他程序的原口径说明。
+            if (snapshot.showChainOff) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = { showChainOffConfirm = true },
+                    enabled = !busy,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .height(52.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_chain_off,
+                        ),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
             GkBottomPillButton(
                 text = stringResource(Res.string.carrier_quiet_check),
                 enabled = !busy && snapshot.supported && snapshot.anyInstalled,
@@ -669,6 +697,42 @@ fun CarrierQuietPage() {
             },
             dismissButton = {
                 TextButton(onClick = vm::dismissFirstConfirm) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_confirm_not_now,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    if (showChainOffConfirm) {
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = { showChainOffConfirm = false },
+            title = {
+                Text(stringResource(Res.string.carrier_quiet_chain_off_title))
+            },
+            text = {
+                Text(stringResource(Res.string.carrier_quiet_chain_off_body))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showChainOffConfirm = false
+                        vm.chainOff(::showMessage)
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_chain_off_confirm,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChainOffConfirm = false }) {
                     Text(
                         stringResource(
                             Res.string.carrier_quiet_confirm_not_now,

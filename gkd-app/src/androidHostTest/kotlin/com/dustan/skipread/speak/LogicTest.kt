@@ -12,11 +12,9 @@ class LogicTest {
     fun shakeThresholdKeepsOriginalMapping() {
         // Middle setting is sensitivity 80 -> threshold 20, so one
         // deliberate shake stops; low/high unchanged.
-        assertEquals(80, Logic.shakeSensitivityForLevel(1))
         assertEquals(20, Logic.shakeThresholdForSensitivity(80))
-        assertEquals(20, Logic.shakeThresholdForLevel(1))
-        assertEquals(60, Logic.shakeThresholdForLevel(0))
-        assertEquals(15, Logic.shakeThresholdForLevel(2))
+        assertEquals(60, Logic.shakeThresholdForSensitivity(40))
+        assertEquals(15, Logic.shakeThresholdForSensitivity(85))
     }
 
     @Test
@@ -268,9 +266,19 @@ class LogicTest {
         // Children present: summary always skipped, setting or not.
         assertTrue(Logic.shouldSkipGroupSummary(true, skipSetting = false, hasChildInGroup = true))
         assertTrue(Logic.shouldSkipGroupSummary(true, skipSetting = true, hasChildInGroup = true))
-        // Lone summary follows the setting.
+        // Lone summary follows the setting, unless it carries real
+        // content no child carries: then it must not be lost.
         assertFalse(Logic.shouldSkipGroupSummary(true, skipSetting = false, hasChildInGroup = false))
         assertTrue(Logic.shouldSkipGroupSummary(true, skipSetting = true, hasChildInGroup = false))
+        assertFalse(
+            Logic.shouldSkipGroupSummary(
+                true, skipSetting = true, hasChildInGroup = false,
+                summaryHasRealContent = true
+            )
+        )
+        assertTrue(Logic.summaryHasRealContent("张三：晚上一起吃饭吗"))
+        assertFalse(Logic.summaryHasRealContent("3条新消息"))
+        assertFalse(Logic.summaryHasRealContent(""))
         // Children themselves are never skipped by this rule.
         assertFalse(Logic.shouldSkipGroupSummary(false, skipSetting = true, hasChildInGroup = true))
         assertEquals(
@@ -287,7 +295,20 @@ class LogicTest {
     @Test
     fun progressLikeFiltering() {
         assertTrue(Logic.isProgressLike(isOngoing = true, category = "progress", hasProgress = false))
-        assertTrue(Logic.isProgressLike(isOngoing = false, category = null, hasProgress = true))
+        assertFalse(Logic.isProgressLike(isOngoing = false, category = null, hasProgress = true))
+        // Finished progress is a completion notification: speak it.
+        assertFalse(
+            Logic.isProgressLike(
+                isOngoing = true, category = "progress", hasProgress = true,
+                progress = 100, progressMax = 100
+            )
+        )
+        assertTrue(
+            Logic.isProgressLike(
+                isOngoing = true, category = "progress", hasProgress = true,
+                progress = 40, progressMax = 100
+            )
+        )
         assertTrue(Logic.isProgressLike(isOngoing = true, category = "transport", hasProgress = false))
         assertFalse(Logic.isProgressLike(isOngoing = true, category = "msg", hasProgress = false))
         assertFalse(Logic.isProgressLike(isOngoing = false, category = "msg", hasProgress = false))
@@ -295,30 +316,6 @@ class LogicTest {
             "进行中的通知，已跳过",
             Logic.ignoreReason(baseInput().copy(isProgressLike = true))
         )
-    }
-
-    @Test
-    fun versionCompare() {
-        // Plain newer / older / same.
-        assertTrue(Logic.isNewerVersion("1.0.1", "1.0.0"))
-        assertFalse(Logic.isNewerVersion("1.0.0", "1.0.1"))
-        assertFalse(Logic.isNewerVersion("1.0.0", "1.0.0"))
-        assertEquals(0, Logic.compareVersions("1.0.0", "1.0.0"))
-        // v prefix on either side, as GitHub tags usually carry it.
-        assertTrue(Logic.isNewerVersion("v1.0.1", "1.0.0"))
-        assertTrue(Logic.isNewerVersion("V2.0.0", "v1.9.9"))
-        assertFalse(Logic.isNewerVersion("v1.0.0", "1.0.0"))
-        // Different part counts: missing parts count as 0.
-        assertTrue(Logic.isNewerVersion("1.1", "1.0.9"))
-        assertTrue(Logic.isNewerVersion("1.0.0.1", "1.0.0"))
-        assertFalse(Logic.isNewerVersion("1.0", "1.0.0"))
-        assertFalse(Logic.isNewerVersion("1.0.0", "1.0"))
-        assertTrue(Logic.isNewerVersion("2", "1.9.9"))
-        // Numeric, not lexicographic: 10 beats 9.
-        assertTrue(Logic.isNewerVersion("1.10.0", "1.9.0"))
-        // Non-numeric tails are cut, blanks never count as newer.
-        assertFalse(Logic.isNewerVersion("1.0.0-beta", "1.0.0"))
-        assertFalse(Logic.isNewerVersion("", "1.0.0"))
     }
 
     private fun baseInput() = Logic.Input(
@@ -374,44 +371,6 @@ class LogicTest {
                 baseInput().copy(isGroupSummary = true, skipGroupSummary = true)
             )
         )
-    }
-
-    @Test
-    fun homeFitsOneScreenAtTestSizes() {
-        // Small phone, common phone, tablet: fixed height (incl.
-        // minimum gaps) must leave room, so nothing scrolls and the
-        // test button is never covered by the status line.
-        for ((w, h) in listOf(360f to 640f, 393f to 873f, 800f to 1280f)) {
-            val m = Logic.homeMetrics(w, h, 1f)
-            assertFalse(m.landscape)
-            assertTrue(
-                "fixed ${Logic.homePortraitFixedHeight(m)} > $h",
-                Logic.homePortraitFixedHeight(m) <= h
-            )
-            assertTrue(m.circleDp >= 64f)
-        }
-        // Tablet content is centred and width-capped, not stretched.
-        assertEquals(520f, Logic.homeMetrics(800f, 1280f, 1f).contentMaxWidthDp, 0.01f)
-        // Small screen scales down instead of clipping.
-        assertTrue(Logic.homeMetrics(360f, 640f, 1f).scale < 1f)
-        assertTrue(
-            Logic.homeMetrics(360f, 640f, 1f).circleDp <
-                Logic.homeMetrics(393f, 873f, 1f).circleDp
-        )
-    }
-
-    @Test
-    fun homeLandscapeAndHugeFonts() {
-        val land = Logic.homeMetrics(873f, 393f, 1f)
-        assertTrue(land.landscape)
-        assertEquals(760f, land.contentMaxWidthDp, 0.01f)
-        // Right column (4 rows + button + gaps) fits the height
-        // left after top bar and status line.
-        assertTrue(land.rowDp * 4 + land.buttonDp + 60f <= 393f)
-        // Huge system font is capped at 1.15x effective.
-        val huge = Logic.homeMetrics(393f, 873f, 1.3f)
-        assertEquals(1.15f, huge.fontFactor * 1.3f, 0.02f)
-        assertTrue(Logic.homePortraitFixedHeight(huge) <= 873f)
     }
 
     @Test
@@ -527,59 +486,6 @@ class LogicTest {
     }
 
     @Test
-    fun homeStatusLineSelection() {
-        // Permission off: amber reopen-guide line, reason or not.
-        assertEquals(
-            Logic.HomeStatusLine.PERMISSION_OFF,
-            Logic.homeStatusLine(false, null)
-        )
-        assertEquals(
-            Logic.HomeStatusLine.PERMISSION_OFF,
-            Logic.homeStatusLine(false, "手机静音或震动")
-        )
-        // Permission on with a mute reason: the reason wins.
-        assertEquals(
-            Logic.HomeStatusLine.MUTE_REASON,
-            Logic.homeStatusLine(true, "媒体音量是 0，调大后才能听见")
-        )
-        // Permission on, nothing blocking: keep-alive hint.
-        assertEquals(
-            Logic.HomeStatusLine.KEEP_ALIVE_HINT,
-            Logic.homeStatusLine(true, null)
-        )
-        assertEquals(
-            Logic.HomeStatusLine.KEEP_ALIVE_HINT,
-            Logic.homeStatusLine(true, "")
-        )
-    }
-
-    @Test
-    fun keepAliveAutoShowOnlyOnceAfterFirstCompletion() {
-        fun auto(
-            shown: Boolean = false,
-            pending: Boolean = true,
-            home: Boolean = true,
-            celebrate: Boolean = false,
-            keepAlive: Boolean = false,
-            update: Boolean = false
-        ) = Logic.shouldAutoShowKeepAlive(
-            shown, pending, home, celebrate, keepAlive, update
-        )
-        // Queued by the first completed guide, card closed: pop.
-        assertTrue(auto())
-        // Already popped once: never again, even if still pending.
-        assertFalse(auto(shown = true))
-        // Existing user (setup finished long ago, nothing queued).
-        assertFalse(auto(pending = false))
-        // Not stacked over the all-done card, the guide or an update.
-        assertFalse(auto(celebrate = true))
-        assertFalse(auto(keepAlive = true))
-        assertFalse(auto(update = true))
-        // Only on the home screen.
-        assertFalse(auto(home = false))
-    }
-
-    @Test
     fun notificationSwitchTextFollowsMaster() {
         assertEquals(
             "朗读中" to "暂停朗读",
@@ -588,20 +494,6 @@ class LogicTest {
         assertEquals(
             "已暂停" to "继续朗读",
             Logic.notificationSwitchText(masterEnabled = false)
-        )
-    }
-
-    @Test
-    fun notificationSwitchOnPostsOffCancels() {
-        // Switch on: the notification stays, master paused or not.
-        assertEquals(
-            Logic.NotificationSwitchAction.POST,
-            Logic.notificationSwitchAction(switchOn = true)
-        )
-        // Switch off: cancel it, whatever the master state.
-        assertEquals(
-            Logic.NotificationSwitchAction.CANCEL,
-            Logic.notificationSwitchAction(switchOn = false)
         )
     }
 
@@ -799,11 +691,320 @@ class LogicTest {
     }
 
     @Test
-    fun themeModeResolution() {
-        assertTrue(Logic.resolveDarkTheme(0, systemDark = true))
-        assertFalse(Logic.resolveDarkTheme(0, systemDark = false))
-        assertFalse(Logic.resolveDarkTheme(1, systemDark = true))
-        assertTrue(Logic.resolveDarkTheme(2, systemDark = false))
-        assertTrue(Logic.resolveDarkTheme(9, systemDark = true))
+    fun dndWhitelistAndSilentChannel() {
+        // Priority DND: bypass channel and high importance pass.
+        assertFalse(Logic.dndBlocks(Logic.FILTER_PRIORITY, true, 2, "msg"))
+        assertFalse(
+            Logic.dndBlocks(
+                Logic.FILTER_PRIORITY, false, Logic.IMPORTANCE_HIGH, "msg"
+            )
+        )
+        assertTrue(
+            Logic.dndBlocks(
+                Logic.FILTER_PRIORITY, false, Logic.IMPORTANCE_DEFAULT, "msg"
+            )
+        )
+        assertFalse(Logic.dndBlocks(Logic.FILTER_ALL, false, 1, "msg"))
+        assertFalse(Logic.dndBlocks(Logic.FILTER_ALARMS, false, 3, "alarm"))
+        assertTrue(Logic.dndBlocks(Logic.FILTER_ALARMS, false, 3, "msg"))
+        assertTrue(Logic.dndBlocks(Logic.FILTER_NONE, false, 4, "msg"))
+        assertFalse(Logic.dndBlocks(Logic.FILTER_NONE, true, 4, "call"))
+        // Silent channel blocks ordinary, never a call.
+        assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_LOW))
+        assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_MIN))
+        assertFalse(Logic.isSilentChannel(Logic.IMPORTANCE_DEFAULT))
+        assertFalse(Logic.isSilentChannel(Logic.IMPORTANCE_UNSPECIFIED))
+        assertEquals(
+            "这条通知是静音的",
+            Logic.ignoreReason(baseInput().copy(silentChannel = true))
+        )
+        assertNull(
+            Logic.ignoreReason(
+                baseInput().copy(
+                    silentChannel = true, isCallNotification = true
+                )
+            )
+        )
+        // Silent-ringer and DND switches are independent.
+        assertNull(
+            Logic.ignoreReason(
+                baseInput().copy(
+                    silentNoSpeak = false, ringerSilentOrVibrate = true,
+                    dndNoSpeak = true, doNotDisturb = false
+                )
+            )
+        )
+        assertEquals(
+            "勿扰模式",
+            Logic.ignoreReason(
+                baseInput().copy(
+                    silentNoSpeak = false, ringerSilentOrVibrate = true,
+                    dndNoSpeak = true, doNotDisturb = true
+                )
+            )
+        )
+        // Bluetooth output: phone stream 0 does not silence.
+        assertTrue(Logic.mediaVolumeBlocks(true, bluetoothOutput = false))
+        assertFalse(Logic.mediaVolumeBlocks(true, bluetoothOutput = true))
+        assertFalse(Logic.mediaVolumeBlocks(false, bluetoothOutput = false))
+    }
+
+    @Test
+    fun voipIncomingAndStuckMode() {
+        assertTrue(
+            Logic.isVoipIncomingCall(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, true,
+                usesChronometer = false, hasFullScreenIntent = true,
+                notificationAgeMs = 60_000
+            )
+        )
+        // Answered VoIP call carries the timer: not incoming.
+        assertFalse(
+            Logic.isVoipIncomingCall(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, true,
+                usesChronometer = true, hasFullScreenIntent = true,
+                notificationAgeMs = 1_000
+            )
+        )
+        assertFalse(
+            Logic.isVoipIncomingCall(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, false,
+                usesChronometer = false, hasFullScreenIntent = true,
+                notificationAgeMs = 1_000
+            )
+        )
+        assertTrue(
+            Logic.stuckCommunicationMode(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, false
+            )
+        )
+        assertFalse(
+            Logic.stuckCommunicationMode(
+                Logic.AUDIO_MODE_IN_COMMUNICATION, null
+            )
+        )
+        assertFalse(Logic.stuckCommunicationMode(0, false))
+    }
+
+    @Test
+    fun recoveryLadderAndCatchUp() {
+        assertEquals(Logic.RecoveryStep.REBIND, Logic.recoveryStep(0))
+        assertEquals(Logic.RecoveryStep.REBIND, Logic.recoveryStep(2))
+        assertEquals(
+            Logic.RecoveryStep.TOGGLE_COMPONENT, Logic.recoveryStep(3)
+        )
+        assertEquals(Logic.RecoveryStep.GIVE_UP, Logic.recoveryStep(4))
+        assertTrue(Logic.recoveryDelayMs(3) > Logic.recoveryDelayMs(0))
+
+        val now = 10_000_000L
+        // Posted while away: catch up. Posted before last alive: no.
+        assertTrue(Logic.shouldCatchUp(now - 60_000, now - 300_000, now, false))
+        assertFalse(Logic.shouldCatchUp(now - 600_000, now - 300_000, now, false))
+        // Already recorded never repeats; stale never speaks late.
+        assertFalse(Logic.shouldCatchUp(now - 60_000, now - 300_000, now, true))
+        assertFalse(
+            Logic.shouldCatchUp(
+                now - Logic.CATCH_UP_MAX_AGE_MS - 1, now - 300_000, now, false
+            )
+        )
+        // First connect: only the last few minutes.
+        assertTrue(Logic.shouldCatchUp(now - 60_000, 0, now, false))
+        assertFalse(Logic.shouldCatchUp(now - 3_600_000, 0, now, false))
+    }
+
+    @Test
+    fun packageDiagnosticThrottled() {
+        val now = 10_000_000L
+        assertTrue(
+            Logic.shouldRecordPackageDiagnostic(
+                isDefaultSmsPackage = true, sameLabelAsTicked = false,
+                anyTicked = true, masterEnabled = true,
+                lastDiagnosticAtMs = 0, nowMs = now
+            )
+        )
+        assertTrue(
+            Logic.shouldRecordPackageDiagnostic(
+                isDefaultSmsPackage = false, sameLabelAsTicked = true,
+                anyTicked = true, masterEnabled = true,
+                lastDiagnosticAtMs = 0, nowMs = now
+            )
+        )
+        // Within the hour: no spam. Nothing ticked: no diagnostic.
+        assertFalse(
+            Logic.shouldRecordPackageDiagnostic(
+                true, false, true, true, now - 60_000, now
+            )
+        )
+        assertFalse(
+            Logic.shouldRecordPackageDiagnostic(
+                true, true, false, true, 0, now
+            )
+        )
+        assertFalse(
+            Logic.shouldRecordPackageDiagnostic(
+                false, false, true, true, 0, now
+            )
+        )
+    }
+
+    @Test
+    fun queuePriorityExpiryAndFlood() {
+        assertEquals(
+            Logic.PRIORITY_CALL,
+            Logic.queuePriority("call", 4, false, true, false)
+        )
+        assertEquals(
+            Logic.PRIORITY_MANUAL,
+            Logic.queuePriority(null, -1000, false, false, true)
+        )
+        assertEquals(
+            Logic.PRIORITY_IMPORTANT,
+            Logic.queuePriority("msg", 3, false, false, false)
+        )
+        assertEquals(
+            Logic.PRIORITY_IMPORTANT,
+            Logic.queuePriority(null, 3, true, false, false)
+        )
+        assertEquals(
+            Logic.PRIORITY_NORMAL,
+            Logic.queuePriority(null, 3, false, false, false)
+        )
+        // Insert: important ahead of normal, FIFO inside priority.
+        assertEquals(1, Logic.queueInsertIndex(listOf(50, 0, 0), 50))
+        assertEquals(0, Logic.queueInsertIndex(listOf(0, 0), 80))
+        assertEquals(2, Logic.queueInsertIndex(listOf(50, 50), 0))
+        // Flood: oldest lowest evicted; important never by normal.
+        assertEquals(1, Logic.queueEvictionIndex(listOf(50, 0, 0), 0))
+        assertEquals(-1, Logic.queueEvictionIndex(listOf(50, 50), 0))
+        assertEquals(0, Logic.queueEvictionIndex(listOf(50, 50), 100))
+        assertEquals(-1, Logic.queueEvictionIndex(listOf(80, 80), 50))
+        // Expiry: held-for-call lasts longer, never forever.
+        assertFalse(Logic.isQueueItemExpired(0, 4 * 60_000, false))
+        assertTrue(Logic.isQueueItemExpired(0, 6 * 60_000, false))
+        assertFalse(Logic.isQueueItemExpired(0, 6 * 60_000, true))
+        assertTrue(Logic.isQueueItemExpired(0, 16 * 60_000, true))
+    }
+
+    @Test
+    fun messagingSpeaksAllNewSkipsSelfAndOld() {
+        val messages = listOf(
+            Logic.ChatMessage("张三", "第一条", 100, false),
+            Logic.ChatMessage("我", "我发的", 200, true),
+            Logic.ChatMessage("李四", "第二条", 300, false)
+        )
+        val (title, body, seen) = Logic.composeMessaging(
+            "家人群", isGroup = true, messages, lastSeenTimeMs = 0
+        )
+        assertEquals("家人群", title)
+        assertEquals("张三：第一条；李四：第二条", body)
+        assertEquals(300L, seen)
+        // Update of the same notification: only the new message.
+        val (_, body2, _) = Logic.composeMessaging(
+            "家人群", true,
+            messages + Logic.ChatMessage("张三", "第三条", 400, false),
+            lastSeenTimeMs = seen
+        )
+        assertEquals("张三：第三条", body2)
+        // One-to-one: sender is the title, body is just the text.
+        val (title3, body3, _) = Logic.composeMessaging(
+            "", false,
+            listOf(Logic.ChatMessage("张三", "在吗", 100, false)), 0
+        )
+        assertEquals("张三", title3)
+        assertEquals("在吗", body3)
+    }
+
+    @Test
+    fun verificationCodeNeverTruncatedAndDigitsSpaced() {
+        val text = "【银行】您正在登录，验证码 482913，5分钟内有效，请勿泄露给任何人"
+        assertEquals("482913", Logic.extractVerificationCode(text))
+        assertEquals(
+            "1234",
+            Logic.extractVerificationCode("1234是您的校验码")
+        )
+        assertNull(Logic.extractVerificationCode("订单金额123456元"))
+        val truncated = Logic.truncateSpeech(text, 10)
+        assertTrue(truncated.contains("4 8 2 9 1 3"))
+        // Long digit runs spaced, amounts and short numbers left.
+        assertEquals(
+            "电话 1 3 8 0 0 1 3 8 0 0 0",
+            Logic.speakDigits("电话13800138000")
+        )
+        assertEquals("金额1234.56元", Logic.speakDigits("金额1234.56元"))
+        assertEquals("3条消息", Logic.speakDigits("3条消息"))
+        assertEquals(
+            "信息。验证码是 4 8 2 9 1 3",
+            Logic.composeSpeech("信息", "", "验证码是482913", 0, 0)
+        )
+        assertEquals(
+            "电话，1 3 8 0 0 1 3 8 0 0 0来电",
+            Logic.composeCallSpeech("电话", "13800138000", "")
+        )
+    }
+
+    @Test
+    fun ignoreWordsSpaceDunhaoAndCaps() {
+        assertEquals(
+            listOf("广告", "优惠", "抽奖", "返利"),
+            Logic.parseIgnoreWords("广告 优惠、抽奖，返利")
+        )
+        // English phrase keeps its space.
+        assertEquals(
+            listOf("limited offer"),
+            Logic.parseIgnoreWords("limited offer")
+        )
+        // Overlong entries dropped, duplicates removed, count capped.
+        val long = "广".repeat(Logic.IGNORE_WORD_MAX_LENGTH + 1)
+        assertEquals(
+            listOf("广告"),
+            Logic.parseIgnoreWords("广告，广告，$long")
+        )
+        val many = (1..200).joinToString("，") { "词$it" }
+        assertEquals(
+            Logic.IGNORE_WORD_MAX_COUNT,
+            Logic.parseIgnoreWords(many).size
+        )
+    }
+
+    @Test
+    fun dedupeIdentityDistinguishesNotifications() {
+        val a = Logic.dedupeHash("pkg", "key1", "张三", "好的")
+        val b = Logic.dedupeHash("pkg", "key2", "张三", "好的")
+        val c = Logic.dedupeHash("pkg", "key1", "张三", "好的", 200)
+        // Same text, different notification: not a repeat.
+        assertTrue(a != b)
+        // Same conversation, newer identical message: not a repeat.
+        assertTrue(a != c)
+        assertEquals(a, Logic.dedupeHash("pkg", "key1", "张三", "好的"))
+    }
+
+    @Test
+    fun circleNeverFakeOnAndShakeDebounce() {
+        assertEquals(
+            Logic.CircleState.NO_APPS_TICKED,
+            Logic.circleState(
+                speaking = false, permissionGranted = true,
+                connected = true, masterEnabled = true, selectedCount = 0
+            )
+        )
+        assertEquals(
+            Logic.CircleState.ON,
+            Logic.circleState(false, true, true, true, 3)
+        )
+        assertEquals(
+            Logic.CircleState.NOT_CONNECTED,
+            Logic.circleState(false, true, false, true, 3)
+        )
+        assertFalse(Logic.shouldAcceptShake(1_000, 500))
+        assertTrue(Logic.shouldAcceptShake(2_000, 500))
+    }
+
+    @Test
+    fun removalReasonsDropQueued() {
+        assertTrue(Logic.shouldDropOnRemoval(2)) // user swipe
+        assertTrue(Logic.shouldDropOnRemoval(1)) // click
+        assertTrue(Logic.shouldDropOnRemoval(8)) // app cancel
+        assertFalse(Logic.shouldDropOnRemoval(12)) // group summary
+        assertFalse(Logic.shouldDropOnRemoval(13)) // group optimisation
     }
 }

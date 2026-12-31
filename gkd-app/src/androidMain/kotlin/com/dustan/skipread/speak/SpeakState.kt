@@ -43,10 +43,18 @@ object SpeakState {
             return cachedInstalledCount
         }
         val pm = context.packageManager
-        val count = selected.count { pkg ->
+        // Ghost ticks (uninstalled apps) are removed from storage,
+        // not just hidden from the count.
+        runCatching {
+            Prefs.pruneGhostSelectedApps(context) { pkg ->
+                runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
+            }
+        }
+        val kept = Prefs.selectedApps(context)
+        val count = kept.count { pkg ->
             runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
         }
-        cachedSelected = selected
+        cachedSelected = kept
         cachedInstalledCount = count
         cachedAtMillis = now
         return count

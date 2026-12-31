@@ -37,18 +37,23 @@ class A11yCloseDecisionTest {
             A11yCloseDecision.UnknownFirst,
             decideA11yClose(null, own, now, 0L),
         )
-        // 距上一次外部关闭已满 60 秒，同样按首次处理。
+        // 距上一次外部关闭已满 10 分钟，同样按首次处理。
         assertEquals(
             A11yCloseDecision.UnknownFirst,
-            decideA11yClose(null, own, now, now - 60_000L),
+            decideA11yClose(null, own, now, now - 600_000L),
         )
     }
 
     @Test
-    fun unknownWriterSecondTimeWithin60sIsKilledBySystem() {
+    fun unknownWriterSecondTimeWithin10MinIsKilledBySystem() {
         assertEquals(
             A11yCloseDecision.KilledBySystem,
-            decideA11yClose(null, own, now, now - 59_999L),
+            decideA11yClose(null, own, now, now - 599_999L),
+        )
+        // 旧 60 秒窗口外、10 分钟内也认被清（放宽）。
+        assertEquals(
+            A11yCloseDecision.KilledBySystem,
+            decideA11yClose(null, own, now, now - 300_000L),
         )
     }
 }

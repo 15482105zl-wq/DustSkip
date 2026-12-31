@@ -1,6 +1,7 @@
 package li.gkd.app.subscription
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -39,11 +40,30 @@ class SubscriptionUpdateWorker(
             withTimeoutOrNull(60_000L) {
                 SubscriptionRepository.snapshotFlow.first { it !is Loadable.Loading }
             }
-            SubscriptionRepository.refresh()
+            val result = SubscriptionRepository.refresh()
+            // 失败留痕（日志文件持久）+ 退避重试：不再一律
+            // success 把失败吞掉等下一个周期（可能一天后）。
+            if (subscriptionBackgroundShouldRetry(result, runAttemptCount)) {
+                LogUtils.w(
+                    "订阅后台更新失败将重试 attempt=$runAttemptCount result=$result",
+                )
+                return Result.retry()
+            }
+            if (result is SubscriptionResult.Failure ||
+                (result is SubscriptionResult.Success &&
+                    result.failedCount > 0)
+            ) {
+                LogUtils.w(
+                    "订阅后台更新部分/全部失败 attempt=$runAttemptCount result=$result",
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            LogUtils.w("订阅后台更新失败: ${e.message}")
+            LogUtils.w(
+                "订阅后台更新异常 attempt=$runAttemptCount: ${e.message}",
+            )
+            if (runAttemptCount < 3) return Result.retry()
         }
         return Result.success()
     }
@@ -63,6 +83,11 @@ fun scheduleSubscriptionUpdateWork(
     }
     val request =
         PeriodicWorkRequestBuilder<SubscriptionUpdateWorker>(interval, TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(
+                BackoffPolicy.EXPONENTIAL,
+                30,
+                TimeUnit.MINUTES,
+            )
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)

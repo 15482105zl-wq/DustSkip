@@ -90,6 +90,16 @@ class QuietEngine(
                 return false
             }
             val recorded = records.putIfAbsent(pkg, granted)
+            // The record must actually be persisted before anything
+            // is revoked: without it restore could not know what
+            // to grant back and would falsely report success.
+            if (records.get(pkg) != recorded) {
+                steps += StepResult(
+                    pkg, app.label, "记录原始权限", false,
+                    "原始权限记录没能保存，为避免恢复时出错，已跳过这个组件，其余继续。",
+                )
+                return false
+            }
             steps += StepResult(
                 pkg, app.label, "记录原始权限", true,
                 if (recorded.isEmpty()) "静默前没有已授予的目标权限"
@@ -151,6 +161,7 @@ class QuietEngine(
             val app: SelectedApp,
             val recorded: Set<String>?,
             val commandsOk: Boolean,
+            val unstop: CommandResult,
         )
         val pending = mutableListOf<PendingRestore>()
 
@@ -215,17 +226,30 @@ class QuietEngine(
                 }
             }
 
+            // Undo the force-stop stopped state, so the component
+            // can run again without the user having to launch it.
+            // The step is judged by the read-back below, not by
+            // this command alone: a ROM without the subcommand
+            // must not brick the restore when the component is
+            // already unstopped (e.g. launched by hand).
+            val unstop = safeExec(
+                listOf(
+                    "cmd", "package", "set-stopped-state",
+                    "--user", "0", pkg, "false",
+                )
+            )
+
             // The record is not dropped here: a command reporting
             // success is not proof the state came back. The
             // read-back below decides, so a partial restore keeps
             // the record and can be retried with it. The chain3
             // master switch is deliberately left alone.
-            pending += PendingRestore(app, recorded, allOk)
+            pending += PendingRestore(app, recorded, allOk, unstop)
         }
 
         val (chainEnabled, chainDetail, states) = readStates(apps)
         val statesByPackage = states.associateBy { it.packageName }
-        for ((app, recorded, commandsOk) in pending) {
+        for ((app, recorded, commandsOk, unstop) in pending) {
             val pkg = app.packageName
             val state = statesByPackage[pkg]
             val networkingOk =
@@ -236,7 +260,27 @@ class QuietEngine(
                         ?.firstOrNull { it.permission == permission }
                         ?.granted == true
             }
-            if (commandsOk && networkingOk && permissionsOk) {
+            // Permissions truly back and the force-stop state truly
+            // cleared: anything unreadable or still stopped is not
+            // a completed restore.
+            val stoppedOk = state?.stopped == false
+            steps += StepResult(
+                pkg, app.label, "解除强制停止", stoppedOk,
+                when {
+                    stoppedOk && unstop.succeeded -> unstop.describe()
+                    stoppedOk ->
+                        "命令没成功（${unstop.describe()}），" +
+                            "但回读确认已不在强制停止状态"
+                    state?.stopped == true ->
+                        "回读仍是强制停止状态（${unstop.describe()}），" +
+                            "可手动打开一次该组件后再点关闭重试"
+                    else ->
+                        "读不到强制停止状态（${unstop.describe()}）"
+                },
+            )
+            if (commandsOk && networkingOk && permissionsOk &&
+                stoppedOk
+            ) {
                 if (recorded != null) records.clear(pkg)
             } else {
                 steps += StepResult(
@@ -247,6 +291,38 @@ class QuietEngine(
         }
         return OperationReport(
             title = "恢复结果",
+            chainEnabled = chainEnabled,
+            chainDetail = chainDetail,
+            steps = steps,
+            states = states,
+        )
+    }
+
+    /**
+     * Explicit user-confirmed 关闭联网限制总开关， offered only
+     * after a completed restore. Turning the silence off never
+     * calls this: the master switch stays on so other programs'
+     * networking restrictions keep working. Success is judged by
+     * reading the switch back, not by the command alone.
+     */
+    fun chainOff(apps: List<SelectedApp>): OperationReport {
+        val steps = mutableListOf<StepResult>()
+        val chain = safeExec(
+            listOf("cmd", "connectivity", "set-chain3-enabled", "false")
+        )
+        val (chainEnabled, chainDetail, states) = readStates(apps)
+        steps += StepResult(
+            packageName = null, label = null,
+            action = "关闭联网限制总开关",
+            success = chainEnabled == false,
+            detail = if (chainEnabled == false) {
+                "已关闭并回读确认"
+            } else {
+                "没能确认已关闭（${chain.describe()}）"
+            },
+        )
+        return OperationReport(
+            title = "关闭总开关结果",
             chainEnabled = chainEnabled,
             chainDetail = chainDetail,
             steps = steps,
@@ -356,6 +432,13 @@ class QuietEngine(
                 )
             }
 
+            val stopped =
+                if (dumpResult.exitCode == 0) {
+                    QuietParsers.parseUser0Stopped(dumpResult.stdout)
+                } else {
+                    null
+                }
+
             val pidResult = safeExec(listOf("pidof", pkg))
             val pids = QuietParsers.parsePidof(pidResult)
             val processDetail = when {
@@ -372,6 +455,7 @@ class QuietEngine(
                 permissions = permissions,
                 runningPids = pids,
                 processDetail = processDetail,
+                stopped = stopped,
             )
         }
         return Triple(chainEnabled, chainDetail, states)

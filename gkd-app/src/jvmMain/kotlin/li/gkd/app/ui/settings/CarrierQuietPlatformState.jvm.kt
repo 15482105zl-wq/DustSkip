@@ -25,4 +25,7 @@ actual suspend fun carrierQuietTurnOff(): CarrierQuietActionResult =
 actual suspend fun carrierQuietCheck(): CarrierQuietActionResult =
     CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
 
+actual suspend fun carrierQuietChainOff(): CarrierQuietActionResult =
+    CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
+
 actual fun carrierQuietMarkFirstConfirmSeen() = Unit

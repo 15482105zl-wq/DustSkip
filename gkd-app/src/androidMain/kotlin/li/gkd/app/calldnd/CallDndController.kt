@@ -24,6 +24,9 @@ import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndShizukuStatus
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
+import li.gkd.app.ui.settings.callDndForceClearAllowed
+import li.gkd.app.ui.settings.callDndParseImsRegistered
+import li.gkd.app.ui.settings.callDndTurnOnSlots
 
 /**
  * State machine for call do-not-disturb: Off / On / PendingRestore.
@@ -62,6 +65,8 @@ object CallDndController {
             firstConfirmSeen = state.firstConfirmSeen,
             exactAlarmGranted = exactAlarmGranted(),
             log = state.log,
+            selectedSlots = state.selectedSlots,
+            imsVerifiedOff = state.imsVerifiedOff,
         )
 
     @Synchronized
@@ -134,6 +139,7 @@ object CallDndController {
     fun checkExpiredOnOpen() {
         refreshAvailableSlots()
         snapshot.value = toSnapshot(persisted)
+        refreshImsRegistration()
         if (
             persisted.state != CallDndFeatureState.On &&
                 persisted.state != CallDndFeatureState.PendingRestore
@@ -165,8 +171,22 @@ object CallDndController {
         // Locked while on or pending restore: restore must follow the
         // slots recorded at turn-on, never a changed choice.
         if (persisted.state != CallDndFeatureState.Off) return
-        update { it.copy(simSelection = selection) }
+        update { it.copy(simSelection = selection, selectedSlots = null) }
         appendLog("sim selection set to $selection slots=${selection.slots}")
+    }
+
+    /** Explicit slot choice, including eSIM slots beyond 0/1. */
+    fun setSimSlots(slots: List<Int>) {
+        if (persisted.state != CallDndFeatureState.Off) return
+        val clean = slots.filter { it in 0..15 }.distinct().sorted()
+        if (clean.isEmpty()) return
+        val selection = when (clean) {
+            listOf(0) -> CallDndSimSelection.Sim1
+            listOf(1) -> CallDndSimSelection.Sim2
+            else -> CallDndSimSelection.Both
+        }
+        update { it.copy(simSelection = selection, selectedSlots = clean) }
+        appendLog("sim slots set to $clean")
     }
 
     fun setAutoOff(autoOff: CallDndAutoOff) {
@@ -207,20 +227,27 @@ object CallDndController {
             return CallDndActionResult(false, CallDndActionError.NoSim)
         }
         val selection = persisted.simSelection
-        // A single active SIM is used as-is (the choice is hidden then);
-        // with several, only the selected slots are ever touched.
+        // Only the selected slots are ever touched. A single
+        // remaining SIM is never substituted for a removed
+        // selected SIM: 选卡2、卡2拔了，不关卡1. Both means every
+        // active slot, eSIM slots beyond 0/1 included.
+        val wantedSlots = callDndTurnOnSlots(
+            selection = selection,
+            selectedSlots = persisted.selectedSlots,
+            availableSlots = allActiveSlots.map { it.first },
+        )
         val selectedSlots =
-            if (allActiveSlots.size == 1) {
-                allActiveSlots
-            } else {
-                allActiveSlots.filter { it.first in selection.slots }
-            }
+            allActiveSlots.filter { it.first in wantedSlots }
         if (selectedSlots.isEmpty()) {
             appendLog(
                 "turn on aborted: selected SIM slot unavailable, " +
-                    "selection=$selection wanted=${selection.slots}",
+                    "selection=$selection " +
+                    "selectedSlots=${persisted.selectedSlots} " +
+                    "active=${allActiveSlots.map { it.first }}",
             )
-            return CallDndActionResult(false, CallDndActionError.NoSim)
+            return CallDndActionResult(
+                false, CallDndActionError.SelectedSimUnavailable,
+            )
         }
         appendLog(
             "turn on requested, selection=$selection " +
@@ -271,33 +298,35 @@ object CallDndController {
             )
         }
 
-        // 2. Enable: IMS off per selected slot.
-        val changed = mutableListOf<CallDndSlotSnapshot>()
+        // 2. Enable: IMS off per selected slot. Every attempted
+        // slot joins the rollback list before its result is
+        // judged: a disable that took effect but returned a
+        // non-zero exit must still be rolled back, never left
+        // disabled behind a false Off.
+        val attempted = mutableListOf<CallDndSlotSnapshot>()
         var failure: String? = null
         for (slot in slots) {
+            attempted += slot.copy(imsDisabled = true)
             val ims = session.execute("ims-disable", slot.slot)
-            if (!ims.success) {
-                failure = "ims disable failed on slot ${slot.slot}"
-                break
-            }
-            changed += slot.copy(imsDisabled = true)
             update { state ->
                 state.copy(
                     slots =
                         state.slots.map { saved ->
-                            changed.firstOrNull { it.slot == saved.slot } ?: saved
+                            attempted.firstOrNull {
+                                it.slot == saved.slot
+                            } ?: saved
                         },
                 )
             }
+            if (!ims.success) {
+                failure = "ims disable failed on slot ${slot.slot}"
+                break
+            }
         }
-
-        // 3. IMS registration cannot be read back per slot here; the
-        // command results in the log are the record, nothing is
-        // reported as verified beyond them.
 
         if (failure != null) {
             appendLog("turn on failed: $failure, rolling back")
-            val rolledBack = restoreSlots(session, changed).second.isEmpty()
+            val rolledBack = restoreSlots(session, attempted).second.isEmpty()
             return if (rolledBack) {
                 update {
                     it.copy(
@@ -307,6 +336,7 @@ object CallDndController {
                         slots = emptyList(),
                         autoOffAtMillis = null,
                         enabledAtMillis = null,
+                        imsVerifiedOff = null,
                     )
                 }
                 appendLog("rollback complete, state off")
@@ -323,6 +353,26 @@ object CallDndController {
             }
         }
 
+        // 3. Read IMS registration back. Only IMS is turned off;
+        // CS fallback is untouched, so even a verified IMS-off
+        // is never reported as fully blocked. An unreadable or
+        // still-registered read-back is recorded as such and the
+        // page says 未全拦 instead of claiming 已拦.
+        val verifiedOff = readImsVerifiedOff(session, slots.first().slot)
+        appendLog(
+            when (verifiedOff) {
+                true ->
+                    "ims read-back: not registered; CS fallback " +
+                        "calls may still come through, not fully blocked"
+                false ->
+                    "ims read-back: still registered; calls are " +
+                        "not fully blocked"
+                null ->
+                    "ims read-back: unreadable, unverified; calls " +
+                        "may still come through, not fully blocked"
+            },
+        )
+
         val now = System.currentTimeMillis()
         val deadline = persisted.autoOff.minutes?.let { now + it * 60_000L }
         update {
@@ -331,12 +381,76 @@ object CallDndController {
                 enabledAtMillis = now,
                 autoOffAtMillis = deadline,
                 failures = emptyList(),
+                imsVerifiedOff = verifiedOff,
             )
         }
         scheduleAlarm()
         CallDndNotifications.showOngoing(deadline, simLabel())
         appendLog("turned on, autoOff=${persisted.autoOff} deadline=$deadline")
         return CallDndActionResult(true)
+    }
+
+    /**
+     * IMS registration read-back: true = not registered,
+     * false = still registered, null = unreadable.
+     */
+    private fun readImsVerifiedOff(
+        session: CallDndShizukuClient.CommandSession,
+        slot: Int,
+    ): Boolean? {
+        val result = session.execute("ims-registration", slot)
+        if (result.exitCode != 0 && result.stdout.isBlank()) return null
+        return callDndParseImsRegistered(result.stdout)?.let { !it }
+    }
+
+    @Volatile private var lastImsReadBackAt: Long = 0L
+
+    /**
+     * Live read-back while the page is open (throttled): refresh
+     * the IMS verification from the system instead of showing the
+     * turn-on snapshot forever.
+     */
+    private fun refreshImsRegistration() {
+        if (
+            persisted.state != CallDndFeatureState.On &&
+                persisted.state != CallDndFeatureState.PendingRestore
+        ) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastImsReadBackAt < IMS_READBACK_THROTTLE_MS) return
+        lastImsReadBackAt = now
+        scope.launch {
+            mutex.withLock {
+                if (
+                    persisted.state != CallDndFeatureState.On &&
+                        persisted.state !=
+                        CallDndFeatureState.PendingRestore
+                ) {
+                    return@withLock
+                }
+                if (CallDndShizukuClient.status() !=
+                    CallDndShizukuStatus.Ready
+                ) {
+                    return@withLock
+                }
+                val slot = recordedSlots().firstOrNull() ?: 0
+                val verifiedOff = runCatching {
+                    CallDndShizukuClient.withCommandService(
+                        log = {},
+                    ) { session ->
+                        readImsVerifiedOff(session, slot)
+                    }
+                }.getOrNull()
+                if (verifiedOff != persisted.imsVerifiedOff) {
+                    update { it.copy(imsVerifiedOff = verifiedOff) }
+                    appendLog(
+                        "ims read-back refreshed: " +
+                            "verifiedOff=$verifiedOff",
+                    )
+                }
+            }
+        }
     }
 
     /** Normal turn-off, emergency restore and alarm expiry share this. */
@@ -347,8 +461,14 @@ object CallDndController {
         var attempted = false
         val result = mutex.withLock {
             if (
-                persisted.state != CallDndFeatureState.On &&
-                    persisted.state != CallDndFeatureState.PendingRestore
+                (persisted.state != CallDndFeatureState.On &&
+                    persisted.state != CallDndFeatureState.PendingRestore) ||
+                    // Stale alarm from a previous turn-on: the user
+                    // turned off and on again with a later
+                    // deadline, so this firing must not restore
+                    // the new restriction early.
+                    (persisted.state == CallDndFeatureState.On &&
+                        !isOverdue())
             ) {
                 CallDndActionResult(true)
             } else {
@@ -400,7 +520,14 @@ object CallDndController {
                 }
             } else {
                 persisted.slots.ifEmpty {
-                    recorded.map { slot ->
+                    // No snapshot (damaged state file): enabling
+                    // IMS on every active SIM is the safe real
+                    // recovery attempt; with no active SIM the
+                    // force-clear exit below remains.
+                    val fallbackSlots = recorded.ifEmpty {
+                        refreshAvailableSlots().map { it.first }
+                    }
+                    fallbackSlots.map { slot ->
                         CallDndSlotSnapshot(
                             slot = slot,
                             subscriptionId = null,
@@ -422,16 +549,24 @@ object CallDndController {
             return CallDndActionResult(false, CallDndActionError.RestoreFailed)
         }
         if (wasOff) {
-            // Record the forced-restore slots before running commands,
-            // so a failure lands in pending restore with a retry record.
+            // Persist pending-restore with the forced-restore
+            // slots BEFORE running commands: if the process is
+            // killed mid-emergency-restore, the next start finds
+            // the trace and prompts to restore instead of
+            // pretending nothing happened.
             update {
                 it.copy(
+                    state = CallDndFeatureState.PendingRestore,
                     maskRestoreRequired = false,
                     activeSlots = slots.map { slot -> slot.slot },
                     slots = slots,
                     failures = emptyList(),
                 )
             }
+            appendLog(
+                "emergency restore started, slots=" +
+                    slots.map { it.slot },
+            )
         }
         appendLog("restore requested, slots=${slots.map { it.slot }}")
         val (restoredSlots, failedSlots) =
@@ -456,6 +591,7 @@ object CallDndController {
                     autoOffAtMillis = null,
                     enabledAtMillis = null,
                     failures = emptyList(),
+                    imsVerifiedOff = null,
                 )
             }
             CallDndNotifications.cancelOngoing()
@@ -479,6 +615,39 @@ object CallDndController {
                 failedSlots = failedSlots,
             )
         }
+    }
+
+    /**
+     * Force-clear exit for a pending restore that cannot finish:
+     * damaged state record, SIM removed, restore keeps failing.
+     * Clears only this feature's record (no app-data clear, no
+     * phone setting changed), so the feature is usable again
+     * instead of bricked in pending-restore. Needs no Shizuku.
+     */
+    suspend fun forceClearPendingRestore(): Boolean = mutex.withLock {
+        if (!callDndForceClearAllowed(persisted.state)) {
+            return@withLock false
+        }
+        cancelAlarm()
+        update {
+            it.copy(
+                state = CallDndFeatureState.Off,
+                maskRestoreRequired = false,
+                activeSlots = emptyList(),
+                slots = emptyList(),
+                autoOffAtMillis = null,
+                enabledAtMillis = null,
+                failures = emptyList(),
+                imsVerifiedOff = null,
+            )
+        }
+        runCatching { CallDndNotifications.cancelOngoing() }
+        runCatching { CallDndNotifications.cancelRestorePrompt() }
+        appendLog(
+            "pending restore record force-cleared by user; " +
+                "no phone setting was changed",
+        )
+        true
     }
 
     /**
@@ -563,40 +732,65 @@ object CallDndController {
     private var lastAlarmExact: Boolean? = null
 
     private fun scheduleAlarm() {
-        val manager = app.getSystemService(AlarmManager::class.java)
-        val deadline = persisted.autoOffAtMillis
-        if (persisted.state != CallDndFeatureState.On || deadline == null) {
-            manager.cancel(alarmPendingIntent())
-            lastAlarmExact = null
-            return
+        // Exact-alarm permission can be revoked between the check
+        // and the schedule call (SecurityException), and the
+        // service itself can be unavailable: never crash, fall
+        // back to the inexact alarm, and opening the app still
+        // checks expiry.
+        runCatching {
+            val manager = app.getSystemService(AlarmManager::class.java)
+                ?: return
+            val deadline = persisted.autoOffAtMillis
+            if (persisted.state != CallDndFeatureState.On ||
+                deadline == null
+            ) {
+                runCatching { manager.cancel(alarmPendingIntent()) }
+                lastAlarmExact = null
+                return
+            }
+            val exactScheduled = exactAlarmGranted() &&
+                runCatching {
+                    manager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        deadline,
+                        alarmPendingIntent(),
+                    )
+                }.isSuccess
+            if (exactScheduled) {
+                lastAlarmExact = true
+                appendLog("exact alarm scheduled at $deadline")
+            } else {
+                val inexactScheduled = runCatching {
+                    manager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        deadline,
+                        alarmPendingIntent(),
+                    )
+                }.isSuccess
+                lastAlarmExact = false
+                appendLog(
+                    if (inexactScheduled) {
+                        "exact alarm not granted, inexact fallback " +
+                            "scheduled at $deadline"
+                    } else {
+                        "alarm scheduling failed; opening the app " +
+                            "will check expiry"
+                    },
+                )
+            }
+            snapshot.value = toSnapshot(persisted)
         }
-        if (exactAlarmGranted()) {
-            manager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                deadline,
-                alarmPendingIntent(),
-            )
-            lastAlarmExact = true
-            appendLog("exact alarm scheduled at $deadline")
-        } else {
-            // No exact-alarm permission: inexact fallback, never pretend
-            // it is exact; opening the app also checks expiry.
-            manager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                deadline,
-                alarmPendingIntent(),
-            )
-            lastAlarmExact = false
-            appendLog("exact alarm not granted, inexact fallback scheduled at $deadline")
-        }
-        snapshot.value = toSnapshot(persisted)
     }
 
     private fun cancelAlarm() {
-        app.getSystemService(AlarmManager::class.java).cancel(alarmPendingIntent())
+        runCatching {
+            app.getSystemService(AlarmManager::class.java)
+                ?.cancel(alarmPendingIntent())
+        }
         lastAlarmExact = null
     }
 
     private const val ALARM_REQUEST_CODE = 1201
     private const val MAX_LOG_CHARS = 30_000
+    private const val IMS_READBACK_THROTTLE_MS = 60_000L
 }

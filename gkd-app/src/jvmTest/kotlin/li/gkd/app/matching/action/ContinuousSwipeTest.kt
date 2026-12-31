@@ -215,4 +215,12 @@ class ContinuousSwipeTest {
         assertEquals(3, submissions)
         assertTrue(result.exceptionOrNull()?.message?.contains("release is unconfirmed") == true)
     }
+
+    @Test
+    fun gestureWaitTimeoutBounded() {
+        // 回调永不到达时超时放行车道：时长+3秒，下限3秒上限30秒。
+        assertEquals(3_000L, gestureWaitTimeoutMs(0L))
+        assertEquals(3_500L, gestureWaitTimeoutMs(500L))
+        assertEquals(30_000L, gestureWaitTimeoutMs(60_000L))
+    }
 }

@@ -43,24 +43,37 @@ class InterfaceSettingsViewModel : ViewModel() {
     fun setTheme(value: Boolean?) {
         selectedTheme.value = value
         themeUpdateJob?.cancel()
+        val base = SettingsRepository.settings.value.enableDarkTheme
         themeUpdateJob =
             MainViewModel.requireCurrent().scope.launch {
                 // 给菜单关闭动画和用户感知留出时间，避免退场中立刻切换主题产生卡顿感。
                 // 使用主界面作用域，离开此页也会完成已选设置的写入。
                 delay(300)
-                SettingsRepository.updateSettings { it.copy(enableDarkTheme = value) }
+                // 延迟期间设置被别处改过（如刚导入备份）时，
+                // 这次旧选择作废，不能覆盖刚导入的主题。
+                if (SettingsRepository.settings.value.enableDarkTheme == base) {
+                    SettingsRepository.updateSettings {
+                        it.copy(enableDarkTheme = value)
+                    }
+                }
             }
     }
 
     fun setLanguage(value: String?) {
         selectedLanguage.value = value
         languageUpdateJob?.cancel()
+        val base = SettingsRepository.settings.value.languageTag
         languageUpdateJob =
             MainViewModel.requireCurrent().scope.launch {
                 // 给菜单关闭动画和用户感知留出时间，避免退场中立刻切换语言产生卡顿感。
                 // 使用主界面作用域，离开此页也会完成已选设置的写入。
                 delay(300)
-                SettingsRepository.updateSettings { it.copy(languageTag = value) }
+                // 同主题：延迟期间导入过备份就以导入的为准。
+                if (SettingsRepository.settings.value.languageTag == base) {
+                    SettingsRepository.updateSettings {
+                        it.copy(languageTag = value)
+                    }
+                }
             }
     }
 }

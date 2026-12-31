@@ -16,6 +16,7 @@ enum class CarrierQuietMessage {
     Failed,
     NoComponent,
     Unsupported,
+    ChainTurnedOff,
 }
 
 class CarrierQuietViewModel : BaseViewModel() {
@@ -42,6 +43,37 @@ class CarrierQuietViewModel : BaseViewModel() {
     fun refreshStatus() {
         shizukuStatus.value = callDndShizukuStatus()
         carrierQuietRefreshInstalled()
+        liveCheck()
+    }
+
+    private var liveCheckRunning = false
+
+    /**
+     * Page poll read-back: while the page is open, re-read the
+     * real component state from the system instead of showing
+     * the last operation's snapshot forever. Silent (no toast, no
+     * busy spinner) and merged: a poll that lands while a check
+     * or a manual action is running is dropped.
+     */
+    private fun liveCheck() {
+        if (busy.value || liveCheckRunning) return
+        if (shizukuStatus.value != CallDndShizukuStatus.Ready) return
+        val current = snapshot.value
+        if (!current.supported) return
+        liveCheckRunning = true
+        scope.launch {
+            try {
+                carrierQuietCheck()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Read-back failure keeps the last snapshot; the
+                // next poll tries again.
+            } finally {
+                liveCheckRunning = false
+                shizukuStatus.value = callDndShizukuStatus()
+            }
+        }
     }
 
     /** Suspending refresh for click decisions: the snapshot read
@@ -95,15 +127,15 @@ class CarrierQuietViewModel : BaseViewModel() {
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.anyInstalled ->
-                    message(CarrierQuietMessage.NoComponent)
-                // Switch already displays off but the restore is
-                // unfinished: tapping it retries the restore
-                // instead of turning back on.
+                // Turning off always has an exit, even when every
+                // component was uninstalled meanwhile: the
+                // controller writes the switch off then.
                 current.restoreIncomplete ->
                     return@decideAfterRefresh turnOff(message)
                 current.enabled ->
                     return@decideAfterRefresh turnOff(message)
+                !current.anyInstalled ->
+                    message(CarrierQuietMessage.NoComponent)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready ->
                     if (current.firstConfirmSeen) {
@@ -146,7 +178,11 @@ class CarrierQuietViewModel : BaseViewModel() {
     private fun turnOff(
         onMessage: (CarrierQuietMessage) -> Unit,
     ): Boolean {
-        if (shizukuStatus.value != CallDndShizukuStatus.Ready) {
+        // Nothing executable left to restore (all uninstalled or
+        // system-skipped): turning off needs no Shizuku.
+        if (snapshot.value.anyExecutableInstalled &&
+            shizukuStatus.value != CallDndShizukuStatus.Ready
+        ) {
             notReadyDialog.value = shizukuStatus.value
             return false
         }
@@ -200,9 +236,11 @@ class CarrierQuietViewModel : BaseViewModel() {
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.anyInstalled ->
-                    message(CarrierQuietMessage.NoComponent)
                 !current.restoreIncomplete -> Unit
+                // Retry stays available with no component left:
+                // that is how the switch gets written off.
+                !current.anyExecutableInstalled ->
+                    return@decideAfterRefresh turnOff(message)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready ->
                     return@decideAfterRefresh turnOff(message)
@@ -228,6 +266,36 @@ class CarrierQuietViewModel : BaseViewModel() {
                     runAction(
                         action = { carrierQuietCheck() },
                         success = CarrierQuietMessage.Checked,
+                        onMessage = message,
+                    )
+                    return@decideAfterRefresh true
+                }
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Unsupported ->
+                    message(CarrierQuietMessage.Unsupported)
+                else -> notReadyDialog.value = shizukuStatus.value
+            }
+            false
+        }
+    }
+
+    /**
+     * 关闭联网限制总开关： only offered after a completed
+     * restore while the master switch is still on. The page
+     * confirms first, with the other-programs explanation.
+     */
+    fun chainOff(onMessage: (CarrierQuietMessage) -> Unit) {
+        decideAfterRefresh(onMessage) { message ->
+            val current = snapshot.value
+            when {
+                !current.supported ->
+                    message(CarrierQuietMessage.Unsupported)
+                !current.showChainOff -> Unit
+                shizukuStatus.value ==
+                    CallDndShizukuStatus.Ready -> {
+                    runAction(
+                        action = { carrierQuietChainOff() },
+                        success = CarrierQuietMessage.ChainTurnedOff,
                         onMessage = message,
                     )
                     return@decideAfterRefresh true

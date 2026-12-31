@@ -24,7 +24,9 @@ object QuietBackup {
     data class State(val enabled: Boolean)
 
     /** [corrected] is true when the section had no version and
-     *  had to be read as the current format. */
+     *  had to be read as the current format, or carried unknown
+     *  keys that were skipped; either way the restore is partial,
+     *  not a plain success. Legacy "records" does not count. */
     data class Decoded(val state: State, val corrected: Boolean)
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -43,9 +45,14 @@ object QuietBackup {
             json.parseToJsonElement(text).jsonObject
         }.getOrNull() ?: return null
         val version = (root["version"] as? JsonPrimitive)?.intOrNull
-        if (version != null && version > VERSION) return null
+        if (version != null && (version > VERSION || version < 1)) return null
         val enabled = (root["enabled"] as? JsonPrimitive)?.booleanOrNull
             ?: return null
-        return Decoded(State(enabled), corrected = version == null)
+        val hasUnknownKeys =
+            root.keys.any { it !in setOf("version", "enabled", "records") }
+        return Decoded(
+            State(enabled),
+            corrected = version == null || hasUnknownKeys,
+        )
     }
 }

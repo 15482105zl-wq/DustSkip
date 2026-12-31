@@ -43,7 +43,7 @@ object SubscriptionRepository {
     /** Visible subscription update state for home and subscription pages. */
     enum class UpdateStatus { Idle, Updating, Success, Failure }
 
-    enum class UpdateFailure { None, Network, Request, Parse, Other }
+    enum class UpdateFailure { None, Network, Request, Parse, Seed, Other }
 
     data class UpdateState(
         val status: UpdateStatus = UpdateStatus.Idle,
@@ -166,32 +166,99 @@ object SubscriptionRepository {
      * 落盘并启用，开箱即跳广告。之后每天按 updateUrl 自动同步（运行时已有机制）。
      * 用户明确删掉 667 后不再重种（那时表里已有本地订阅，不是首次安装）。
      */
+    /** 首次种子失败标记：有它下次启动/点重试继续种，用户删 667 时清掉。 */
+    private fun seedFailureMarker() =
+        appStorage().subscription.resolve(".667-seed-failed")
+
     private suspend fun ensureEmbeddedSubscription(isFirstInstall: Boolean) =
         withContext(Dispatchers.IO) {
             updateMutex.withStateLock {
-                try {
-                    if (!isFirstInstall) return@withStateLock
-                    val items = Db.subsItemDao.queryAll()
-                    if (items.any { it.id == 667L }) return@withStateLock
-                    val text = loadEmbeddedSubscriptionText() ?: return@withStateLock
-                    val subscription = RawSubscriptionParser.parse(text)
-                    if (subscription.id != 667L) return@withStateLock
-                    saveLocked(
-                        subscription = subscription,
-                        newItem =
-                            SubsItem(
-                                id = 667L,
-                                updateUrl = SUBS_667_PRIMARY_URL,
-                                order = 1,
-                                enable = true,
-                            ),
-                        insertItem = true,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    LogUtils.i("内嵌订阅 seeding 失败: ${e.message}")
+                val marker = seedFailureMarker()
+                if (!isFirstInstall && !marker.exists()) {
+                    return@withStateLock
                 }
+                // 首次种子失败重试：同一次启动内试 3 次（资产读/
+                // 解析/落盘的瞬时失败），仍失败写标记+页面提示，
+                // 下次启动或点重试再种，不再一次失败永久没订阅。
+                var lastError: Exception? = null
+                repeat(3) {
+                    try {
+                        val items = Db.subsItemDao.queryAll()
+                        if (items.any { it.id == 667L }) {
+                            marker.delete()
+                            return@withStateLock
+                        }
+                        val text = loadEmbeddedSubscriptionText()
+                            ?: throw IllegalStateException(
+                                "embedded subscription missing",
+                            )
+                        val subscription = RawSubscriptionParser.parse(text)
+                        if (subscription.id != 667L) {
+                            throw IllegalStateException(
+                                "embedded subscription id mismatch",
+                            )
+                        }
+                        saveLocked(
+                            subscription = subscription,
+                            newItem =
+                                SubsItem(
+                                    id = 667L,
+                                    updateUrl = SUBS_667_PRIMARY_URL,
+                                    order = 1,
+                                    enable = true,
+                                ),
+                            insertItem = true,
+                        )
+                        marker.delete()
+                        if (updateStates.value[667L]?.failure ==
+                            UpdateFailure.Seed
+                        ) {
+                            setUpdateState(
+                                667L,
+                                UpdateState(
+                                    status = UpdateStatus.Success,
+                                    atMillis = System.currentTimeMillis(),
+                                    version = subscription.version,
+                                    synced = true,
+                                ),
+                            )
+                            if (updateState.value.failedId == 667L) {
+                                updateState.value = updateState.value.copy(
+                                    status = UpdateStatus.Success,
+                                    failure = UpdateFailure.None,
+                                    failedCount = 0,
+                                    failedId = null,
+                                )
+                            }
+                        }
+                        return@withStateLock
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lastError = e
+                        LogUtils.w("内嵌订阅 seeding 失败将重试: ${e.message}")
+                    }
+                }
+                // 提示：跳广告页顶部失败状态+重试按钮（重试走
+                // refresh(667)，那里会再种一次），日志留痕。
+                try {
+                    marker.parentFile?.mkdirs()
+                    marker.writeText(
+                        "${System.currentTimeMillis()} ${lastError?.message}",
+                    )
+                } catch (e: Exception) {
+                    LogUtils.w("内嵌订阅 seeding 标记写入失败: ${e.message}")
+                }
+                val failed = UpdateState(
+                    status = UpdateStatus.Failure,
+                    atMillis = System.currentTimeMillis(),
+                    failedCount = 1,
+                    failure = UpdateFailure.Seed,
+                    failedId = 667L,
+                )
+                setUpdateState(667L, failed)
+                updateState.value = failed
+                LogUtils.w("内嵌订阅 seeding 最终失败: ${lastError?.message}")
             }
         }
 
@@ -557,6 +624,10 @@ object SubscriptionRepository {
                             ),
                         )
                 }
+                if (667L in deletion.ids) {
+                    // 用户明确删掉 667：清种子失败标记，不再重种。
+                    seedFailureMarker().delete()
+                }
                 updateStates.value = updateStates.value - deletion.ids
                 if (updateState.value.failedId in deletion.ids) {
                     updateState.value = UpdateState()
@@ -725,6 +796,13 @@ object SubscriptionRepository {
         withContext(Dispatchers.IO) {
             if (snapshotFlow.value is Loadable.Loading) {
                 return@withContext SubscriptionResult.Busy
+            }
+            // 种子失败后点重试（failedId=667 但条目还不存在）：
+            // 先再种一次，种上了下面的正常刷新照常走。
+            if (id == 667L && seedFailureMarker().exists() &&
+                Db.subsItemDao.queryAll().none { it.id == 667L }
+            ) {
+                ensureEmbeddedSubscription(isFirstInstall = false)
             }
             var result: SubscriptionResult = SubscriptionResult.Busy
             val acquired = updateMutex.tryWithStateLock {
@@ -1163,16 +1241,27 @@ object SubscriptionRepository {
                 listOf(itemUpdateUrl)
             }
         var lastError: Exception? = null
+        var sawStale = false
         for (url in candidates) {
             try {
                 return fetchUpdateFromUrl(item, current, url)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: StaleSubscriptionVersion) {
+                // 主源镜像滞后（版本比本地还旧）：不算已是最新，
+                // 继续试后备，后备可能已有新版。全部都旧才按
+                // 无更新返回，不报错。
+                sawStale = true
+                LogUtils.w(
+                    "Subscription source stale subsId=${item.id} url=$url " +
+                        "remote=${e.remoteVersion} current=${e.currentVersion}",
+                )
             } catch (e: Exception) {
                 lastError = e
                 LogUtils.w("Subscription update fallback subsId=${item.id} url=$url: ${e.message}")
             }
         }
+        if (sawStale && lastError == null) return null
         throw lastError
             ?: SubscriptionException(SubscriptionFailureReason.SubscriptionUpdateUrlRequestFailed)
     }
@@ -1193,8 +1282,23 @@ object SubscriptionRepository {
                     fetchRemoteSubscription(checkUrl, operation) {
                         SubscriptionJson.json.decodeFromJson5String<SubsVersion>(it)
                     }
-                if (version.id == current.id && version.version <= current.version) return null
+                if (version.id == current.id) {
+                    when (
+                        subscriptionVersionDecision(
+                            current.version, version.version,
+                        )
+                    ) {
+                        SubscriptionVersionDecision.EQUAL -> return null
+                        SubscriptionVersionDecision.STALE -> throw
+                            StaleSubscriptionVersion(
+                                version.version, current.version,
+                            )
+                        SubscriptionVersionDecision.NEWER -> Unit
+                    }
+                }
             } catch (e: CancellationException) {
+                throw e
+            } catch (e: StaleSubscriptionVersion) {
                 throw e
             } catch (_: SubscriptionException) {
                 // A failed version check falls back to fetching the full subscription.
@@ -1212,18 +1316,37 @@ object SubscriptionRepository {
                 listOf(subscription.id.toString(), item.id.toString()),
             )
         }
-        if (current != null && subscription.version <= current.version) {
-            LogUtils.i(
-                "Subscription version did not advance: ${item.id}",
-                "${current.version} -> ${subscription.version}",
-            )
-            return null
+        if (current != null) {
+            when (
+                subscriptionVersionDecision(
+                    current.version, subscription.version,
+                )
+            ) {
+                SubscriptionVersionDecision.EQUAL -> {
+                    LogUtils.i(
+                        "Subscription version did not advance: ${item.id}",
+                        "${current.version} -> ${subscription.version}",
+                    )
+                    return null
+                }
+                SubscriptionVersionDecision.STALE -> throw
+                    StaleSubscriptionVersion(
+                        subscription.version, current.version,
+                    )
+                SubscriptionVersionDecision.NEWER -> Unit
+            }
         }
         return subscription
     }
 }
 
 private data class UpdateEntry(val subsItem: SubsItem, val subscription: RawSubscription?)
+
+/** 远端源版本比本地还旧（镜像滞后）：换下一个后备源试。 */
+private class StaleSubscriptionVersion(
+    val remoteVersion: Int,
+    val currentVersion: Int,
+) : Exception("stale subscription version $remoteVersion < $currentVersion")
 
 private suspend fun <T> fetchRemoteSubscription(
     url: String,

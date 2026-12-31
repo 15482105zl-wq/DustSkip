@@ -9,7 +9,7 @@ import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
 import androidx.room3.migration.AutoMigrationSpec
 
-internal const val AppDbVersion = 20
+internal const val AppDbVersion = 21
 
 @Database(
     version = AppDbVersion,
@@ -21,6 +21,7 @@ internal const val AppDbVersion = 20
             SubsGlobalGroupConfig::class,
             SubsCategoryConfig::class,
             ActionLog::class,
+            ActionDailyCount::class,
             RuleTriggerStats::class,
             ActivityLog::class,
             SubsAppConfig::class,
@@ -48,6 +49,7 @@ internal const val AppDbVersion = 20
             AutoMigration(from = 17, to = 18),
             AutoMigration(from = 18, to = 19),
             AutoMigration(from = 19, to = 20, spec = Migration19To20Spec::class),
+            AutoMigration(from = 20, to = 21),
         ],
 )
 @ConstructedBy(AppDbConstructor::class)
@@ -67,6 +69,8 @@ abstract class AppDb : RoomDatabase() {
     abstract fun subsCategoryConfigDao(): SubsCategoryConfig.SubsCategoryConfigDao
 
     abstract fun actionLogDao(): ActionLog.ActionLogDao
+
+    abstract fun actionDailyCountDao(): ActionDailyCountDao
 
     abstract fun ruleTriggerStatsDao(): RuleTriggerStatsDao
 

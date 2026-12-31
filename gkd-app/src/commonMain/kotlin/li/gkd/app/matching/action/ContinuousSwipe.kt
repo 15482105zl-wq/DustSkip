@@ -95,3 +95,10 @@ suspend fun <S : Any> continuousSwipe(
         }
     }
 }
+
+/**
+ * 无障碍手势回调等待超时：手势时长 + 3 秒缓冲，下限 3 秒、
+ * 上限 30 秒。回调永不到达时按取消放行，不永久占输入车道。
+ */
+fun gestureWaitTimeoutMs(gestureDurationMs: Long): Long =
+    (gestureDurationMs + 3_000L).coerceIn(3_000L, 30_000L)

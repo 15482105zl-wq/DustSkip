@@ -115,6 +115,14 @@ data class CarrierQuietUiSnapshot(
             },
         )
 
+    /** Restore is complete and the networking master switch is
+     *  still on: offer the explicit 关闭联网限制总开关 path.
+     *  Never offered while silenced or while a restore is
+     *  unfinished, so it cannot unrestrict components early. */
+    val showChainOff: Boolean
+        get() = supported && !enabled && !restoreIncomplete &&
+            chainEnabled == true
+
     val showRerun: Boolean
         get() = quietRerunVisible(
             supported = supported,
@@ -141,6 +149,10 @@ enum class CarrierQuietActionError {
     /** Turn-off ran but the read-back did not confirm everything
      *  is restored; the user is told 未完全恢复，请再点一次关闭. */
     RestoreIncomplete,
+
+    /** An automatic re-silence trigger that arrived after the
+     *  user turned the switch off; dropped without running. */
+    Cancelled,
 }
 
 data class CarrierQuietActionResult(
@@ -176,5 +188,11 @@ expect suspend fun carrierQuietTurnOff(): CarrierQuietActionResult
 
 /** Reads the real state back without changing anything. */
 expect suspend fun carrierQuietCheck(): CarrierQuietActionResult
+
+/**
+ * Explicit 关闭联网限制总开关 after a completed restore. Turning
+ * the silence off itself never does this.
+ */
+expect suspend fun carrierQuietChainOff(): CarrierQuietActionResult
 
 expect fun carrierQuietMarkFirstConfirmSeen()

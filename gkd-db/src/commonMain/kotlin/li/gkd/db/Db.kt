@@ -28,6 +28,9 @@ object Db {
     val actionLogDao
         get() = database.actionLogDao()
 
+    val actionDailyCountDao
+        get() = database.actionDailyCountDao()
+
     val ruleTriggerStatsDao
         get() = database.ruleTriggerStatsDao()
 

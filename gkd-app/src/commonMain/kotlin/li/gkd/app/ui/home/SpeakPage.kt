@@ -28,12 +28,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import li.gkd.app.ui.component.GkTopAppBar
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -128,6 +130,7 @@ fun speakPage(): ScaffoldExt {
         // 与首页同一状态源：已授权但服务没绑上算未连接，不算朗读中。
         val isRunning by observeSpeakRunning().collectAsStateWithLifecycle()
         val notConnected = permissionGranted && !isRunning
+        var legacyBannerDismissed by remember { mutableStateOf(false) }
         val store by SettingsRepository.settings.collectAsStateWithLifecycle()
         val masterEnabled by observeSpeakMasterEnabled().collectAsStateWithLifecycle()
         val speaking by observeSpeakSpeaking().collectAsStateWithLifecycle()
@@ -154,17 +157,22 @@ fun speakPage(): ScaffoldExt {
             ) {
             // 大圆圈：正在念显示停下；没开通知读取显示未开启，
             // 点它去授权页，不偷偷翻总开关。
+            // 没勾应用不假开启：圆圈不显示已开启，点它去勾应用。
+            val noAppsTicked = permissionGranted && !notConnected &&
+                !speaking && selectedCount == 0
             GkStatusCircle(
                 text = stringResource(
                     when {
                         speaking -> Res.string.speak_circle_stop
                         !permissionGranted -> Res.string.circle_off
                         notConnected -> Res.string.speak_circle_not_connected
+                        noAppsTicked -> Res.string.circle_off
                         masterEnabled -> Res.string.circle_on
                         else -> Res.string.circle_off
                     },
                 ),
-                active = speaking || (isRunning && masterEnabled),
+                active = speaking ||
+                    (isRunning && masterEnabled && selectedCount > 0),
                 circleSize = circleSize,
                 compact = compact,
                 clickLabel = stringResource(
@@ -172,6 +180,7 @@ fun speakPage(): ScaffoldExt {
                         speaking -> Res.string.speak_circle_hint_speaking
                         !permissionGranted -> Res.string.speak_circle_hint_no_permission
                         notConnected -> Res.string.speak_circle_hint_not_connected
+                        noAppsTicked -> Res.string.speak_choose_apps_none
                         masterEnabled -> Res.string.speak_circle_hint_on
                         else -> Res.string.speak_circle_hint_off
                     },
@@ -199,6 +208,8 @@ fun speakPage(): ScaffoldExt {
                                 Res.string.speak_status_starting.getSync(),
                             )
                         }
+                        noAppsTicked ->
+                            mainVm.navigator.navigate(SpeakAppsRoute)
                         else -> toggleSpeakMaster()
                     }
                 },
@@ -215,18 +226,27 @@ fun speakPage(): ScaffoldExt {
                         speaking -> Res.string.speak_circle_hint_speaking
                         !permissionGranted -> Res.string.speak_circle_hint_no_permission
                         notConnected -> Res.string.speak_circle_hint_not_connected
+                        noAppsTicked -> Res.string.speak_choose_apps_none
                         masterEnabled -> Res.string.speak_circle_hint_on
                         else -> Res.string.speak_circle_hint_off
                     },
                 ),
             )
-            if (speakLegacyImportFailed()) {
-                Text(
-                    text = stringResource(Res.string.speak_legacy_import_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                )
+            if (!legacyBannerDismissed && speakLegacyImportFailed()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(
+                            Res.string.speak_legacy_import_failed,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { legacyBannerDismissed = true }) {
+                        Text(stringResource(Res.string.action_close))
+                    }
+                }
             }
             // 朗读权限一行，放在朗读卡片上面：只通知使用权，保活引导留首页不重复。
             GkPermissionPillRow(

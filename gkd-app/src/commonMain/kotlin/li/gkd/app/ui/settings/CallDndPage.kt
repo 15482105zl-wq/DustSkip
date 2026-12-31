@@ -104,6 +104,7 @@ fun CallDndPage() {
     val showFirstConfirm by vm.showFirstConfirm.collectAsStateWithLifecycle()
     val showExactAlarmGuide by vm.showExactAlarmGuide.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
+    var showForceClearConfirm by remember { mutableStateOf(false) }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -134,6 +135,10 @@ fun CallDndPage() {
                 CallDndMessage.RestoreNoSim ->
                     Res.string.calldnd_restore_no_sim.getSync()
                 CallDndMessage.NoSim -> Res.string.call_dnd_error_no_sim.getSync()
+                CallDndMessage.SelectedSimUnavailable ->
+                    Res.string.calldnd_selected_sim_unavailable.getSync()
+                CallDndMessage.ForceCleared ->
+                    Res.string.calldnd_force_cleared.getSync()
                 CallDndMessage.CommandFailed ->
                     Res.string.call_dnd_error_command.getSync()
                 CallDndMessage.PendingRestore ->
@@ -206,7 +211,9 @@ fun CallDndPage() {
                 active = isOn,
                 circleSize = circleSize,
                 compact = compact,
-                enabled = buttonEnabled && !isPending,
+                // Pending restore: the circle itself is a restore
+                // exit, never disabled into a dead end.
+                enabled = buttonEnabled,
                 onClick = { vm.onToggleClick(::showMessage) },
                 content = if (busy) {
                     {
@@ -231,6 +238,22 @@ fun CallDndPage() {
             if (isOn) {
                 GkCircleHint(
                     text = stringResource(Res.string.call_dnd_status_on_caller_line),
+                )
+                // Only IMS is off; CS fallback may still ring.
+                // Never present this as fully blocked.
+                GkCircleHint(
+                    text = stringResource(
+                        Res.string.calldnd_ims_only_cs_warning,
+                    ),
+                )
+                GkCircleHint(
+                    text = stringResource(
+                        if (snapshot.imsVerifiedOff == true) {
+                            Res.string.calldnd_ims_verified_off
+                        } else {
+                            Res.string.calldnd_ims_unverified
+                        },
+                    ),
                 )
                 GkCircleHint(text = autoOffLine(snapshot, nowMillis))
             }
@@ -337,23 +360,31 @@ fun CallDndPage() {
                     textAlign = TextAlign.Center,
                 )
             }
-            // 拦截哪张卡：只有一张卡（或取不到卡槽信息）时不显示；
-            // 开启/待还原期间锁定，显示开启时记录的卡槽。
-            val simSlotsShown =
-                (snapshot.availableSlots + snapshot.activeSlots).distinct()
-            if (simSlotsShown.size > 1) {
-                val simLocked = isOn || isPending
-                val displayedSelection =
-                    if (simLocked) {
-                        when (snapshot.activeSlots) {
-                            listOf(0) -> CallDndSimSelection.Sim1
-                            listOf(1) -> CallDndSimSelection.Sim2
-                            listOf(0, 1) -> CallDndSimSelection.Both
-                            else -> snapshot.simSelection
-                        }
-                    } else {
-                        snapshot.simSelection
-                    }
+            // 拦截哪张卡：卡槽按实际在用的卡动态显示（多 eSIM
+            // 含 0/1 之外的槽位）；只有一张卡且选的正是它时不
+            // 显示，选的卡被拔掉时必须显示出来让用户改选，绝不
+            // 拿剩下的卡顶替。开启/待还原期间锁定。
+            val simLocked = isOn || isPending
+            val effectiveSelected = when {
+                simLocked -> snapshot.activeSlots
+                snapshot.selectedSlots != null ->
+                    snapshot.selectedSlots.orEmpty()
+                snapshot.simSelection == CallDndSimSelection.Both ->
+                    snapshot.availableSlots
+                else -> snapshot.simSelection.slots
+            }
+            val simSlotsShown = (
+                snapshot.availableSlots + snapshot.activeSlots +
+                    effectiveSelected
+                ).distinct().sorted()
+            val selectionMismatch = !simLocked &&
+                snapshot.availableSlots.isNotEmpty() &&
+                callDndTurnOnSlots(
+                    snapshot.simSelection,
+                    snapshot.selectedSlots,
+                    snapshot.availableSlots,
+                ).isEmpty()
+            if (simSlotsShown.size > 1 || selectionMismatch) {
                 Row(
                     modifier = Modifier.fillMaxWidth().titleItemPadding(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -372,26 +403,58 @@ fun CallDndPage() {
                         )
                     }
                 }
-                Row(
-                    modifier =
-                        Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                val allSelected = !simLocked &&
+                    snapshot.selectedSlots == null &&
+                    snapshot.simSelection == CallDndSimSelection.Both
+                for (chunk in (listOf<Int?>(null) + simSlotsShown)
+                    .chunked(4)
                 ) {
-                    for (option in CallDndSimSelection.entries) {
-                        OptionButton(
-                            modifier = Modifier.weight(1f),
-                            title =
-                                stringResource(
-                                    when (option) {
-                                        CallDndSimSelection.Sim1 -> Res.string.call_dnd_sim_1
-                                        CallDndSimSelection.Sim2 -> Res.string.call_dnd_sim_2
-                                        CallDndSimSelection.Both -> Res.string.call_dnd_sim_both
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        for (slot in chunk) {
+                            if (slot == null) {
+                                OptionButton(
+                                    modifier = Modifier.weight(1f),
+                                    title = stringResource(
+                                        Res.string.calldnd_sim_all,
+                                    ),
+                                    selected = allSelected,
+                                    enabled = !busy && !simLocked,
+                                    onClick = {
+                                        vm.setSimSelection(
+                                            CallDndSimSelection.Both,
+                                        )
                                     },
-                                ),
-                            selected = displayedSelection == option,
-                            enabled = !busy && !simLocked,
-                            onClick = { vm.setSimSelection(option) },
-                        )
+                                )
+                            } else {
+                                OptionButton(
+                                    modifier = Modifier.weight(1f),
+                                    title = stringResource(
+                                        Res.string.call_dnd_sim_number,
+                                        (slot + 1).toString(),
+                                    ),
+                                    selected = slot in effectiveSelected,
+                                    enabled = !busy && !simLocked,
+                                    onClick = {
+                                        val next = if (
+                                            slot in effectiveSelected
+                                        ) {
+                                            effectiveSelected - slot
+                                        } else {
+                                            effectiveSelected + slot
+                                        }
+                                        if (next.isNotEmpty()) {
+                                            vm.setSimSlots(next)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        repeat(4 - chunk.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -501,14 +564,23 @@ fun CallDndPage() {
                 }
             }
 
-            // 紧急恢复：底部胶囊大按钮（红），关闭和开启都显示，待还原不显示。
-            if (!isPending) {
+            // 紧急恢复：底部胶囊大按钮（红），任何状态都显示，
+            // 待还原时更不能藏——没通知权限、自动关闭选从不时，
+            // 这是应用内唯一的还原出口。
+            GkBottomPillButton(
+                text = stringResource(Res.string.call_dnd_emergency_restore_link),
+                enabled = !busy,
+                containerColor = EmergencyRed,
+                contentColor = Color.White,
+                onClick = { vm.restore(::showMessage) },
+            )
+            // 待还原强制清除出口：状态损坏、卡拔出、还原一直
+            // 失败时清记录脱困，不用清应用数据。
+            if (isPending) {
                 GkBottomPillButton(
-                    text = stringResource(Res.string.call_dnd_emergency_restore_link),
+                    text = stringResource(Res.string.calldnd_force_clear),
                     enabled = !busy,
-                    containerColor = EmergencyRed,
-                    contentColor = Color.White,
-                    onClick = { vm.restore(::showMessage) },
+                    onClick = { showForceClearConfirm = true },
                 )
             }
 
@@ -588,7 +660,15 @@ fun CallDndPage() {
             onDismissRequest = vm::dismissFirstConfirm,
             title = { Text(stringResource(Res.string.call_dnd_confirm_title)) },
             text = {
-                Text(stringResource(Res.string.call_dnd_confirm_body))
+                Column {
+                    Text(stringResource(Res.string.call_dnd_confirm_body))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        stringResource(
+                            Res.string.calldnd_ims_only_cs_warning,
+                        ),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = { vm.confirmFirstTurnOn(::showMessage) }) {
@@ -598,6 +678,40 @@ fun CallDndPage() {
             dismissButton = {
                 TextButton(onClick = vm::dismissFirstConfirm) {
                     Text(stringResource(Res.string.call_dnd_confirm_not_now))
+                }
+            },
+        )
+    }
+
+    if (showForceClearConfirm) {
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = { showForceClearConfirm = false },
+            title = {
+                Text(stringResource(Res.string.calldnd_force_clear_title))
+            },
+            text = {
+                Text(stringResource(Res.string.calldnd_force_clear_body))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showForceClearConfirm = false
+                        vm.forceClearPendingRestore(::showMessage)
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.calldnd_force_clear_confirm,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showForceClearConfirm = false },
+                ) {
+                    Text(stringResource(Res.string.call_dnd_got_it))
                 }
             },
         )

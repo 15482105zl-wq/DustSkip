@@ -39,27 +39,12 @@ object Prefs {
     fun setShakeStop(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("shake_stop", value).apply()
 
-    /** 后台隐藏：多任务列表里不显示，默认关。 */
-    fun hideFromRecents(context: Context): Boolean =
-        prefs(context).getBoolean("hide_from_recents", false)
-
-    fun setHideFromRecents(context: Context, value: Boolean) =
-        prefs(context).edit().putBoolean("hide_from_recents", value).apply()
-
     /** 通知栏开关：下拉通知栏里常驻一条，可暂停/继续，默认关。 */
     fun notificationSwitch(context: Context): Boolean =
         prefs(context).getBoolean("notification_switch", false)
 
     fun setNotificationSwitch(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("notification_switch", value).apply()
-
-    /** Appearance: 0 = follow system (default), 1 = light, 2 = dark.
-     *  Existing installs have no key, so they follow the system. */
-    fun themeMode(context: Context): Int =
-        prefs(context).getInt("theme_mode", 0).coerceIn(0, 2)
-
-    fun setThemeMode(context: Context, value: Int) =
-        prefs(context).edit().putInt("theme_mode", value.coerceIn(0, 2)).apply()
 
     // Selected apps (default: none selected)
     fun selectedApps(context: Context): Set<String> =
@@ -76,72 +61,61 @@ object Prefs {
     }
 
     fun setSelectedApps(context: Context, packages: Set<String>) {
-        prefs(context).edit().putStringSet("selected_apps", packages).apply()
+        synchronized(lock) {
+            prefs(context).edit().putStringSet("selected_apps", packages).apply()
+        }
     }
 
-    // Step-1 guide flow persisted, so returning from the app-info
-    // page still earns its tick even if the process was killed
-    // while the user was in system settings.
-    fun awaitingStep1Since(context: Context): Long =
-        prefs(context).getLong("awaiting_step1_since", 0L)
+    /**
+     * Union into the ticked set, never replace it: the legacy
+     * import must not overwrite apps the user ticked while the
+     * import was still reading the old database.
+     */
+    fun mergeSelectedApps(context: Context, packages: Set<String>) {
+        synchronized(lock) {
+            val merged = selectedApps(context) + packages
+            prefs(context).edit().putStringSet("selected_apps", merged).apply()
+        }
+    }
 
-    fun setAwaitingStep1Since(context: Context, value: Long) =
-        prefs(context).edit().putLong("awaiting_step1_since", value).apply()
+    /**
+     * Drop ticked packages that are no longer installed (ghost
+     * ticks from an uninstall or a legacy import). Returns how
+     * many were removed; writes only when something changed.
+     */
+    fun pruneGhostSelectedApps(
+        context: Context,
+        isInstalled: (String) -> Boolean
+    ): Int {
+        synchronized(lock) {
+            val current = selectedApps(context)
+            val kept = current.filter(isInstalled).toSet()
+            if (kept.size == current.size) return 0
+            prefs(context).edit().putStringSet("selected_apps", kept).apply()
+            return current.size - kept.size
+        }
+    }
 
-    // Permission celebration: last known notification-access state, so
-    // an off -> on flip is noticed even if the process was killed
-    // while the user was in system settings. Null until first run.
-    fun lastKnownPermission(context: Context): Boolean? =
-        if (prefs(context).contains("last_known_permission"))
-            prefs(context).getBoolean("last_known_permission", false)
-        else null
+    // Last moment the notification listener was known alive
+    // (connected, or a notification arrived). On reconnect,
+    // active notifications posted after this were missed while
+    // disconnected and are caught up. Survives process death and
+    // app updates, which is exactly when the binding dies.
+    fun lastListenerAliveAt(context: Context): Long =
+        prefs(context).getLong("last_listener_alive_at", 0L)
 
-    fun setLastKnownPermission(context: Context, value: Boolean) =
-        prefs(context).edit().putBoolean("last_known_permission", value).apply()
+    fun setLastListenerAliveAt(context: Context, value: Long) =
+        prefs(context).edit().putLong("last_listener_alive_at", value).apply()
 
-    // The "全部完成" card is shown once ever, not on every selection.
-    fun allDoneCelebrated(context: Context): Boolean =
-        prefs(context).getBoolean("all_done_celebrated", false)
+    // Package-mismatch diagnostics are throttled per package.
+    fun lastPackageDiagnosticAt(context: Context, packageName: String): Long =
+        prefs(context).getLong("pkg_diag_$packageName", 0L)
 
-    fun setAllDoneCelebrated(context: Context, value: Boolean) =
-        prefs(context).edit().putBoolean("all_done_celebrated", value).apply()
-
-    // Keep-alive guide auto-pop: queued when the permission guide is
-    // first completed, shown once when the all-done card closes, then
-    // marked shown forever. Existing users who finished setup before
-    // this existed have neither flag, so nothing auto-pops for them.
-    fun keepAliveAutoShown(context: Context): Boolean =
-        prefs(context).getBoolean("keepalive_auto_shown", false)
-
-    fun setKeepAliveAutoShown(context: Context, value: Boolean) =
-        prefs(context).edit().putBoolean("keepalive_auto_shown", value).apply()
-
-    fun keepAliveAutoPending(context: Context): Boolean =
-        prefs(context).getBoolean("keepalive_auto_pending", false)
-
-    fun setKeepAliveAutoPending(context: Context, value: Boolean) =
-        prefs(context).edit().putBoolean("keepalive_auto_pending", value).apply()
-
-    // In-app update: automatic check at most once a day, "稍后提示"
-    // snoozes the prompt for a day, "不再提示" skips that one version
-    // only (the next newer version prompts again).
-    fun lastUpdateCheckAt(context: Context): Long =
-        prefs(context).getLong("last_update_check_at", 0L)
-
-    fun setLastUpdateCheckAt(context: Context, value: Long) =
-        prefs(context).edit().putLong("last_update_check_at", value).apply()
-
-    fun updateSnoozeUntil(context: Context): Long =
-        prefs(context).getLong("update_snooze_until", 0L)
-
-    fun setUpdateSnoozeUntil(context: Context, value: Long) =
-        prefs(context).edit().putLong("update_snooze_until", value).apply()
-
-    fun updateSkipVersion(context: Context): String =
-        prefs(context).getString("update_skip_version", "") ?: ""
-
-    fun setUpdateSkipVersion(context: Context, value: String) =
-        prefs(context).edit().putString("update_skip_version", value).apply()
+    fun setLastPackageDiagnosticAt(
+        context: Context,
+        packageName: String,
+        value: Long
+    ) = prefs(context).edit().putLong("pkg_diag_$packageName", value).apply()
 
     // What to speak
     /** 0 = full content, 1 = only who sent it */
@@ -158,7 +132,8 @@ object Prefs {
         prefs(context).getString("ignore_words", "") ?: ""
 
     fun setIgnoreWords(context: Context, value: String) =
-        prefs(context).edit().putString("ignore_words", value).apply()
+        prefs(context).edit()
+            .putString("ignore_words", value.take(2000)).apply()
 
     // When to speak
     fun screenOnSpeak(context: Context): Boolean =
@@ -408,23 +383,51 @@ object Prefs {
         }
     }
 
-    /** Clear every history record from storage (the 清空 button). */
+    /**
+     * Clear every history record from storage (the 清空 button),
+     * and the repeat-tracking records with it: after clearing, an
+     * identical notification must not still be swallowed as a
+     * "repeat" of something the user just erased.
+     */
     fun clearHistory(context: Context) {
         synchronized(lock) {
-            prefs(context).edit().remove(HISTORY_KEY).apply()
+            prefs(context).edit()
+                .remove(HISTORY_KEY)
+                .remove("spoken_records")
+                .apply()
         }
     }
 
-    /** Delete one history record, matched by id (older records by time). */
+    /** True when an identical entry was already recorded at or
+     *  after [sinceMillis] (catch-up must not record twice). */
+    fun hasRecentHistory(
+        context: Context,
+        appLabel: String,
+        title: String,
+        body: String,
+        sinceMillis: Long
+    ): Boolean = history(context).any {
+        it.atMillis >= sinceMillis && it.appLabel == appLabel &&
+            it.title == title && it.body == body
+    }
+
+    /**
+     * Delete exactly one history record, matched by id (older
+     * records by time/label/title). Two entries in the same
+     * millisecond are distinct records; deleting one must not
+     * take the other with it.
+     */
     fun deleteHistoryEntry(context: Context, entry: HistoryEntry) {
         synchronized(lock) {
-            val kept = history(context).filterNot {
+            val entries = history(context).toMutableList()
+            val index = entries.indexOfFirst {
                 if (entry.id.isNotEmpty()) it.id == entry.id
                 else it.atMillis == entry.atMillis &&
                     it.appLabel == entry.appLabel && it.title == entry.title
             }
+            if (index >= 0) entries.removeAt(index)
             prefs(context).edit()
-                .putString(HISTORY_KEY, encodeHistory(kept))
+                .putString(HISTORY_KEY, encodeHistory(entries))
                 .apply()
         }
     }

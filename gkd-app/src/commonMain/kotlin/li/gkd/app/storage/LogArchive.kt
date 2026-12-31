@@ -15,6 +15,21 @@ object LogArchive {
         privilegeCrashFiles: List<File> = emptyList(),
         diagnosticDirectories: List<File> = emptyList(),
     ): File {
+        // Previous log packages are temporary copies full of
+        // private data; a new export deletes the old ones instead
+        // of letting them pile up in the shared cache. The copy
+        // being shared right now is deleted after a grace period
+        // by the share flow, and expired-cache cleanup is the
+        // backstop if the process dies first.
+        layout.sharedCache
+            .listFiles()
+            .orEmpty()
+            .filter { file ->
+                file.isFile &&
+                    file.name.startsWith("gkd-log-") &&
+                    file.name.lowercase().endsWith(".zip")
+            }
+            .forEach { it.delete() }
         val directory = StorageMaintenance.temporaryDirectory(layout)
         val database = directory.resolve("db")
         captureDatabaseLogSnapshot().writeJsonFiles(database)
@@ -47,11 +62,17 @@ object LogArchive {
                 }
                 listOf(target)
             }
-        return buildArchive(
-            metadataDirectory,
-            logs,
-            listOf(database, privilegeCrashes) + diagnostics,
-        )
+        try {
+            return buildArchive(
+                metadataDirectory,
+                logs,
+                listOf(database, privilegeCrashes) + diagnostics,
+            )
+        } finally {
+            // The staging directory holds copies of the same
+            // private data; it must not outlive the archive.
+            directory.deleteRecursively()
+        }
     }
 
     private fun buildArchive(metadata: File, logs: File, additionalDirectories: List<File>): File {

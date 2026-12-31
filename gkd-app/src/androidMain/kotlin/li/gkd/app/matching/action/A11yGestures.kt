@@ -8,6 +8,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+import li.gkd.app.logging.LogUtils
 import kotlinx.coroutines.withContext
 import li.gkd.app.matching.diagnostics.observeActionOperation
 
@@ -47,7 +49,19 @@ private suspend fun AccessibilityService.dispatchAndAwaitGesture(
             )
         }
     if (!submitted) return GestureSegmentResult.Rejected
-    return observeActionOperation("GestureCallbackWait") { finished.await() }
+    // 回调永不到达（系统手势通道卡死/服务半死）时不能永久
+    // 占住输入车道：按手势时长+3 秒超时，按取消处理放行
+    // 后续匹配。手势本身已提交给系统，超时只是不再等它。
+    val timeoutMs = gestureWaitTimeoutMs(gestureDurationMs(gesture))
+    return observeActionOperation("GestureCallbackWait") {
+        withTimeoutOrNull(timeoutMs) { finished.await() }
+            ?: run {
+                LogUtils.w(
+                    "Accessibility gesture callback timeout ${timeoutMs}ms",
+                )
+                GestureSegmentResult.Cancelled
+            }
+    }
 }
 
 suspend fun AccessibilityService.awaitSwipe(
@@ -80,3 +94,14 @@ suspend fun AccessibilityService.awaitSwipe(
         },
         dispatch = { dispatchAndAwaitGesture(GestureDescription.Builder().addStroke(it).build()) },
     )
+
+/** 手势总时长（各笔画 startTime+duration 的最大值，取不到按 0）。 */
+private fun gestureDurationMs(gesture: GestureDescription): Long =
+    try {
+        (0 until gesture.strokeCount).maxOfOrNull { i ->
+            val stroke = gesture.getStroke(i)
+            stroke.startTime + stroke.duration
+        } ?: 0L
+    } catch (e: Exception) {
+        0L
+    }

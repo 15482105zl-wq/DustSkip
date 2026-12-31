@@ -1,5 +1,6 @@
 package li.gkd.app.ui.settings
 
+import com.dustan.skipread.quiet.CommandResult
 import kotlinx.coroutines.flow.StateFlow
 
 /** Shizuku readiness for the call do-not-disturb page. */
@@ -41,6 +42,9 @@ enum class CallDndActionError {
     None,
     ShizukuNotReady,
     NoSim,
+
+    /** The selected SIM is not present; no other SIM was touched. */
+    SelectedSimUnavailable,
     CommandFailed,
     RestoreFailed,
     PendingRestore,
@@ -68,7 +72,79 @@ data class CallDndUiSnapshot(
     val firstConfirmSeen: Boolean = false,
     val exactAlarmGranted: Boolean = true,
     val log: String = "",
+    /**
+     * Explicitly selected slots for the next turn-on (multi-eSIM
+     * slots beyond 0/1 included); null means derive from
+     * [simSelection], where Both means every active slot.
+     */
+    val selectedSlots: List<Int>? = null,
+    /**
+     * IMS read-back after turn-on: true = read back as not
+     * registered, false = still registered, null = could not be
+     * read back. Never a claim that CS-fallback calls are blocked.
+     */
+    val imsVerifiedOff: Boolean? = null,
 )
+
+/**
+ * Slots a turn-on may touch: only active slots the user actually
+ * selected. A single remaining SIM is never substituted for a
+ * removed selected SIM （选卡2、卡2拔了，不关卡1); Both means all
+ * active slots, including eSIM slots beyond 0/1.
+ */
+fun callDndTurnOnSlots(
+    selection: CallDndSimSelection,
+    selectedSlots: List<Int>?,
+    availableSlots: List<Int>,
+): List<Int> {
+    val available = availableSlots.distinct().sorted()
+    val wanted = when {
+        selectedSlots != null -> selectedSlots
+        selection == CallDndSimSelection.Both -> available
+        else -> selection.slots
+    }
+    return available.filter { it in wanted }
+}
+
+/**
+ * A shell command only counts as succeeded when the exit code is
+ * 0 and the output carries no real failure signal; some commands
+ * print an exception yet still return 0.
+ */
+fun callDndCommandSucceeded(
+    exitCode: Int,
+    stdout: String,
+    stderr: String,
+): Boolean = CommandResult(exitCode, stdout, stderr).succeeded
+
+/**
+ * Parses IMS registration tokens (`ims...regist...=value`) out of
+ * a filtered `dumpsys phone` read-back. True = registered,
+ * false = not registered, null = nothing recognisable. Any
+ * registered token wins, so a still-registered slot is never
+ * reported as off.
+ */
+fun callDndParseImsRegistered(stdout: String): Boolean? {
+    var sawNotRegistered = false
+    val token = Regex(
+        """ims[a-z_]*regist[a-z_]*\s*[=:]\s*([A-Za-z0-9_]+)""",
+        RegexOption.IGNORE_CASE,
+    )
+    for (match in token.findAll(stdout)) {
+        when (match.groupValues[1].lowercase().replace("-", "_")) {
+            "true", "1", "registered", "reg_state_registered" ->
+                return true
+            "false", "0", "not_registered", "unregistered",
+            "deregistered", "notregistered",
+            -> sawNotRegistered = true
+        }
+    }
+    return if (sawNotRegistered) false else null
+}
+
+/** Force-clear is the pending-restore exit, and only that. */
+fun callDndForceClearAllowed(state: CallDndFeatureState): Boolean =
+    state == CallDndFeatureState.PendingRestore
 
 expect fun callDndShizukuStatus(): CallDndShizukuStatus
 
@@ -87,6 +163,16 @@ expect suspend fun callDndTurnOn(): CallDndActionResult
 expect suspend fun callDndRestore(): CallDndActionResult
 
 expect fun callDndSetSimSelection(selection: CallDndSimSelection)
+
+/** Explicit slot selection, including eSIM slots beyond 0/1. */
+expect fun callDndSetSimSlots(slots: List<Int>)
+
+/**
+ * Force-clears a pending-restore record (damaged state, SIM
+ * removed, restore keeps failing) without clearing app data.
+ * Only the record is cleared; no phone setting is changed.
+ */
+expect suspend fun callDndForceClearPendingRestore(): Boolean
 
 expect fun callDndSetAutoOff(autoOff: CallDndAutoOff)
 
