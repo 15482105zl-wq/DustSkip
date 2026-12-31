@@ -48,8 +48,9 @@ fun shouldDeferTickedSummaryIslandForward(
 /** 汇总岛转发到期动作：汇总已不在活跃名单不弹；
  *  子通知已到不弹汇总；还没子且轮次未满再等一轮
  *  （子通知可能超 2.5 秒才到）；轮满汇总作唯一载体弹。
- *  名单瞬时查不到（null）不等于已移除：先再等一轮，
- *  轮满仍查不到才转发，不因一次查不到漏弹。 */
+ *  名单瞬时查不到（null）不等于已移除：先再等一轮；
+ *  轮满仍查不到就丢弃，不拿可能已变/已移除的旧帖
+ *  转发（内容可能已变，旧文比漏弹更误导）。 */
 enum class SummaryForwardAction { Drop, WaitMore, Forward }
 
 fun summaryForwardAction(
@@ -61,20 +62,28 @@ fun summaryForwardAction(
     summaryStillActive == false -> SummaryForwardAction.Drop
     groupHasChildren -> SummaryForwardAction.Drop
     attempt < maxAttempts -> SummaryForwardAction.WaitMore
+    summaryStillActive == null -> SummaryForwardAction.Drop
     else -> SummaryForwardAction.Forward
 }
 
 /**
- * 子通知是否算这条汇总的子：只认汇总前后近时间到的子。
- * 窗口收窄到汇总前 10 秒——上一条消息留下的旧子
- * （几十秒前）不能误杀新汇总，把新内容两边都吞掉；
- * 子比汇总早到超过 10 秒的极慢应用，汇总可能与子
- * 各弹一遍，属取舍（漏内容比重复弹更糟）。
+ * 子通知是否算这条汇总的子：近时间到的子直接算
+ * （汇总前 10 秒内）。更早的旧子只在两种情况下算：
+ * 这是已处理子通知之后的第一条汇总（极慢应用子先
+ * 弹、汇总迟到，汇总只是同一内容的聚合），或汇总
+ * 正文与上一条已处理汇总相同（重发）。汇总正文已
+ * 变说明有新内容，旧子不误杀新汇总。有效时间取
+ * 子通知 postTime / when / 最新消息时间的较大者，
+ * 子通知被新消息更新时不因 postTime 旧被误判。
  */
 fun groupChildCounts(
-    childPostTime: Long,
+    childEffectiveTime: Long,
     summaryPostTime: Long,
-): Boolean = childPostTime >= summaryPostTime - 10_000L
+    firstSummaryAfterHandledChild: Boolean = false,
+    summaryUnchanged: Boolean = false,
+): Boolean = childEffectiveTime >= summaryPostTime - 10_000L ||
+    ((firstSummaryAfterHandledChild || summaryUnchanged) &&
+        childEffectiveTime >= summaryPostTime - 120_000L)
 
 /** 来电回放勿扰判定：有到达时记录按记录，没有才按此刻。 */
 fun resolveReplayDndBlocked(
@@ -96,6 +105,29 @@ class SpeakService : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastAliveTouchAt = 0L
     private val pendingSummaries = mutableMapOf<String, Runnable>()
+
+    /** 同组已处理子/汇总的时刻与汇总正文（进程内）：
+     *  区分极慢应用的迟到聚合汇总与带新内容的汇总，
+     *  见 groupChildCounts。进程重启后为空，退回 10 秒窗。 */
+    private val lastChildHandledAtByGroup =
+        mutableMapOf<String, Long>()
+    private val lastSummaryHandledAtByGroup =
+        mutableMapOf<String, Long>()
+    private val lastSummaryBodyByGroup =
+        mutableMapOf<String, String>()
+
+    private fun boundGroupMaps() {
+        while (lastChildHandledAtByGroup.size > 100) {
+            lastChildHandledAtByGroup.remove(
+                lastChildHandledAtByGroup.keys.first()
+            )
+        }
+        while (lastSummaryHandledAtByGroup.size > 100) {
+            val oldest = lastSummaryHandledAtByGroup.keys.first()
+            lastSummaryHandledAtByGroup.remove(oldest)
+            lastSummaryBodyByGroup.remove(oldest)
+        }
+    }
 
     /** 本实例连上时领到的代次；断开/重连都换新代次，
      *  旧代次排的岛通知/重绑回调到点直接作废不执行。 */
@@ -940,9 +972,11 @@ class SpeakService : NotificationListenerService() {
     private fun forwardUntickedToIsland(
         sbn: StatusBarNotification,
         notification: Notification,
-        packageName: String
+        packageName: String,
+        childFlags: Pair<Boolean, Boolean>? = null
     ) {
-        val groupHasChildren = groupHasChildren(sbn, notification)
+        val groupHasChildren =
+            groupHasChildren(sbn, notification, childFlags)
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary && groupHasChildren) return
@@ -977,7 +1011,8 @@ class SpeakService : NotificationListenerService() {
         sbn: StatusBarNotification,
         notification: Notification,
         decision: SpeakDecision,
-        attempt: Int = 1
+        attempt: Int = 1,
+        childFlags: Pair<Boolean, Boolean>? = null
     ) {
         val key = sbnKey(sbn)
         pendingSummaries.remove(key)?.let {
@@ -988,14 +1023,16 @@ class SpeakService : NotificationListenerService() {
             runCatching {
                 when (summaryForwardAction(
                     summaryStillActive(sbn),
-                    groupHasChildren(sbn, notification),
+                    groupHasChildren(
+                        sbn, notification, childFlags
+                    ),
                     attempt, SUMMARY_MAX_ATTEMPTS,
                 )) {
                     SummaryForwardAction.Drop -> Unit
                     SummaryForwardAction.WaitMore ->
                         scheduleDelayedTickedSummaryIsland(
                             sbn, notification, decision,
-                            attempt + 1,
+                            attempt + 1, childFlags,
                         )
                     SummaryForwardAction.Forward -> if (
                         isConnected && instance === this &&
@@ -1068,6 +1105,15 @@ class SpeakService : NotificationListenerService() {
                 handler.removeCallbacks(it)
             }
         }
+        val groupId = packageName + "|" + (sbn.groupKey ?: "")
+        if (!catchUp && sbn.groupKey != null) {
+            val flags = notification.flags
+            if ((flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
+                lastChildHandledAtByGroup[groupId] =
+                    System.currentTimeMillis()
+                boundGroupMaps()
+            }
+        }
         if (!appSelected) {
             // Unticked: never stored, never spoken. Two cheap
             // things only: a throttled package-mismatch diagnostic
@@ -1089,8 +1135,15 @@ class SpeakService : NotificationListenerService() {
                     // the summary is the only carrier and pops.
                     val isGroupSummary = (notification.flags and
                         Notification.FLAG_GROUP_SUMMARY) != 0
+                    val childFlags = if (isGroupSummary) {
+                        summaryChildFlags(sbn, notification)
+                    } else {
+                        null
+                    }
                     if (isGroupSummary && !catchUp &&
-                        !groupHasChildren(sbn, notification)
+                        !groupHasChildren(
+                            sbn, notification, childFlags
+                        )
                     ) {
                         val key = sbnKey(sbn)
                         pendingSummaries.remove(key)?.let {
@@ -1104,7 +1157,8 @@ class SpeakService : NotificationListenerService() {
                                 when (summaryForwardAction(
                                     summaryStillActive(sbn),
                                     groupHasChildren(
-                                        sbn, notification
+                                        sbn, notification,
+                                        childFlags
                                     ),
                                     attempt, SUMMARY_MAX_ATTEMPTS,
                                 )) {
@@ -1127,7 +1181,7 @@ class SpeakService : NotificationListenerService() {
                                         ) {
                                             forwardUntickedToIsland(
                                                 sbn, notification,
-                                                packageName
+                                                packageName, childFlags
                                             )
                                             forwardMediaSessions()
                                         }
@@ -1145,8 +1199,18 @@ class SpeakService : NotificationListenerService() {
                         handler.postDelayed(runnable, SUMMARY_DELAY_MS)
                     } else {
                         forwardUntickedToIsland(
-                            sbn, notification, packageName
+                            sbn, notification, packageName,
+                            childFlags
                         )
+                    }
+                    if (isGroupSummary && !catchUp &&
+                        sbn.groupKey != null
+                    ) {
+                        lastSummaryHandledAtByGroup[groupId] =
+                            System.currentTimeMillis()
+                        lastSummaryBodyByGroup[groupId] =
+                            extractText(notification, sbnKey(sbn)).body
+                        boundGroupMaps()
                     }
                     forwardMediaSessions()
                 }.onFailure { Log.w(TAG, "island forward failed", it) }
@@ -1221,12 +1285,18 @@ class SpeakService : NotificationListenerService() {
                                 )
                             active == null ->
                                 // Rounds exhausted and the list
-                                // is still unreadable: judge the
-                                // original post rather than lose
-                                // the content silently.
-                                handleNotificationPosted(
-                                    sbn, catchUp = false,
-                                    summaryDelayed = true
+                                // is still unreadable: drop the
+                                // stale post instead of judging
+                                // possibly-changed old content,
+                                // and leave a history trace.
+                                Prefs.addHistory(
+                                    this,
+                                    Prefs.HistoryEntry(
+                                        System.currentTimeMillis(),
+                                        appLabel(packageName),
+                                        peek.title, peek.body,
+                                        "没念：活跃通知名单查不到，汇总已丢弃"
+                                    )
                                 )
                             else -> Unit
                         }
@@ -1285,7 +1355,10 @@ class SpeakService : NotificationListenerService() {
                         )
                     ) {
                         scheduleDelayedTickedSummaryIsland(
-                            sbn, notification, decision
+                            sbn, notification, decision,
+                            childFlags = summaryChildFlags(
+                                sbn, notification
+                            ),
                         )
                     } else {
                         // 立即转发取代同 key 待延迟转发，
@@ -1311,6 +1384,15 @@ class SpeakService : NotificationListenerService() {
                     forwardMediaSessions()
                 }
             }.onFailure { Log.w(TAG, "island forward failed", it) }
+        }
+
+        if (isGroupSummary && !catchUp &&
+            sbn.groupKey != null
+        ) {
+            lastSummaryHandledAtByGroup[groupId] =
+                System.currentTimeMillis()
+            lastSummaryBodyByGroup[groupId] = decision.body
+            boundGroupMaps()
         }
 
         val pruneNow = System.currentTimeMillis()
@@ -1542,25 +1624,59 @@ class SpeakService : NotificationListenerService() {
      * alongside it. The children carry the real content, so the
      * summary would only repeat them.
      */
-    private fun groupHasChildren(
+    /** 旧子是否算数的两面旗：已处理子之后的第一条
+     *  汇总、汇总正文与上一条相同。必须在记录本条
+     *  汇总之前算，延迟复查用算好的旗，不重算。 */
+    private fun summaryChildFlags(
         sbn: StatusBarNotification,
         notification: Notification
+    ): Pair<Boolean, Boolean> {
+        val groupId = sbn.packageName + "|" +
+            (sbn.groupKey ?: "")
+        val summaryBody =
+            extractText(notification, sbnKey(sbn)).body
+        val lastChildAt =
+            lastChildHandledAtByGroup[groupId] ?: 0L
+        val lastSummaryAt =
+            lastSummaryHandledAtByGroup[groupId] ?: 0L
+        return (lastChildAt > 0L &&
+            lastChildAt > lastSummaryAt) to
+            (summaryBody.isNotBlank() &&
+                lastSummaryBodyByGroup[groupId] == summaryBody)
+    }
+
+    private fun groupHasChildren(
+        sbn: StatusBarNotification,
+        notification: Notification,
+        childFlags: Pair<Boolean, Boolean>? = null
     ): Boolean {
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
             return false
         }
         return try {
-            // Only children posted around the same time carry this
-            // summary's content (see groupChildCounts). Old
-            // children still in the shade must not suppress a
-            // fresh summary, or the new content is lost.
+            val (firstAfterChild, unchanged) = childFlags
+                ?: summaryChildFlags(sbn, notification)
             activeNotifications?.any { other ->
-                sbnKey(other) != sbnKey(sbn) &&
-                    other.packageName == sbn.packageName &&
-                    other.groupKey == sbn.groupKey &&
+                if (sbnKey(other) == sbnKey(sbn) ||
+                    other.packageName != sbn.packageName ||
+                    other.groupKey != sbn.groupKey ||
                     (other.notification.flags and
-                        Notification.FLAG_GROUP_SUMMARY) == 0 &&
-                    groupChildCounts(other.postTime, sbn.postTime)
+                        Notification.FLAG_GROUP_SUMMARY) != 0
+                ) {
+                    false
+                } else {
+                    val effective = maxOf(
+                        other.postTime,
+                        other.notification.`when`,
+                        extractText(
+                            other.notification, sbnKey(other),
+                        ).messageTimeMs,
+                    )
+                    groupChildCounts(
+                        effective, sbn.postTime,
+                        firstAfterChild, unchanged,
+                    )
+                }
             } ?: false
         } catch (e: Exception) {
             Log.w(TAG, "group children lookup failed", e)

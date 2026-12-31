@@ -1751,31 +1751,31 @@ class IslandLogicTest {
         val stored = mergeCallDndDecisions(
             "", key, now, blocked = true, now = now,
         )
-        assertEquals(true, findCallDndDecision(stored, key))
+        assertEquals(true, findCallDndDecision(stored, key, now))
         // First sight wins: a call update with a different
         // postTime and flipped DND must not overwrite.
         val updated = mergeCallDndDecisions(
             stored, key, now + 30_000L,
             blocked = false, now = now + 30_000L,
         )
-        assertEquals(true, findCallDndDecision(updated, key))
+        assertEquals(true, findCallDndDecision(updated, key, now + 30_000L))
         // Hangup cleanup: next call with the same key is
         // judged fresh.
         val cleared = removeCallDndDecision(updated, key)
-        assertNull(findCallDndDecision(cleared, key))
+        assertNull(findCallDndDecision(cleared, key, now + 30_000L))
         val next = mergeCallDndDecisions(
             cleared, key, now + 60_000L,
             blocked = false, now = now + 60_000L,
         )
-        assertEquals(false, findCallDndDecision(next, key))
+        assertEquals(false, findCallDndDecision(next, key, now + 60_000L))
         // Encode/decode round trip with the real key shape.
         val record = CallDndRecord(key, now, blocked = true)
         assertEquals(record, decodeCallDndRecord(
             encodeCallDndRecord(record),
         ))
         // Old-format and garbage lines read as absent, not crash.
-        assertNull(findCallDndDecision("$key|$now|1", key))
-        assertNull(findCallDndDecision("garbage", key))
+        assertNull(findCallDndDecision("$key|$now|1", key, now))
+        assertNull(findCallDndDecision("garbage", key, now))
         // Cap keeps the newest, not the oldest.
         var many = ""
         for (i in 0 until 25) {
@@ -1784,12 +1784,31 @@ class IslandLogicTest {
                 now + i, blocked = i % 2 == 0, now = now + i,
             )
         }
-        assertNull(findCallDndDecision(many, "0|pkg0|1|null|10123"))
+        assertNull(findCallDndDecision(many, "0|pkg0|1|null|10123", now + 24))
         assertEquals(
             true,
-            findCallDndDecision(many, "0|pkg24|1|null|10123"),
+            findCallDndDecision(many, "0|pkg24|1|null|10123", now + 24),
         )
         assertEquals(20, many.lines().size)
+        // Lookup itself judges expiry: a record whose hangup
+        // cleanup was missed must not govern the next call
+        // with the same key an hour later.
+        assertEquals(
+            true,
+            findCallDndDecision(
+                stored, key, now + 3_599_999L,
+            ),
+        )
+        assertNull(
+            findCallDndDecision(
+                stored, key, now + 3_600_000L,
+            ),
+        )
+        assertNull(
+            findCallDndDecision(
+                stored, key, now + 7_200_000L,
+            ),
+        )
     }
 
     @Test

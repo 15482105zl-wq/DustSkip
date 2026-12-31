@@ -1239,10 +1239,16 @@ class LogicTest {
             SummaryForwardAction.WaitMore,
             summaryForwardAction(null, false, 2, 3),
         )
-        // Rounds exhausted: forward rather than lose it.
+        // Rounds exhausted and still unreadable: drop the
+        // stale post, never forward possibly-changed content.
+        assertEquals(
+            SummaryForwardAction.Drop,
+            summaryForwardAction(null, false, 3, 3),
+        )
+        // Readable and still active at the last round: forward.
         assertEquals(
             SummaryForwardAction.Forward,
-            summaryForwardAction(null, false, 3, 3),
+            summaryForwardAction(true, false, 3, 3),
         )
         // Children already present still drop the summary.
         assertEquals(
@@ -1257,6 +1263,43 @@ class LogicTest {
         assertTrue(groupChildCounts(summaryAt - 5_000L, summaryAt))
         assertTrue(groupChildCounts(summaryAt, summaryAt))
         assertTrue(groupChildCounts(summaryAt + 7_000L, summaryAt))
+        // Slow app: child handled first, summary arrives
+        // 30-120s later as the same content's aggregate --
+        // counts, so the summary does not pop a second time.
+        assertTrue(
+            groupChildCounts(
+                summaryAt - 30_000L, summaryAt,
+                firstSummaryAfterHandledChild = true,
+            )
+        )
+        assertTrue(
+            groupChildCounts(
+                summaryAt - 120_000L, summaryAt,
+                firstSummaryAfterHandledChild = true,
+            )
+        )
+        assertFalse(
+            groupChildCounts(
+                summaryAt - 121_000L, summaryAt,
+                firstSummaryAfterHandledChild = true,
+            )
+        )
+        // Unchanged summary repost: old child still counts.
+        assertTrue(
+            groupChildCounts(
+                summaryAt - 60_000L, summaryAt,
+                summaryUnchanged = true,
+            )
+        )
+        // Changed summary body (new content) with only an
+        // old child: does not count, summary must pop.
+        assertFalse(
+            groupChildCounts(
+                summaryAt - 30_000L, summaryAt,
+                firstSummaryAfterHandledChild = false,
+                summaryUnchanged = false,
+            )
+        )
     }
 
 }

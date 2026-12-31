@@ -46,6 +46,7 @@ object IslandPrefs {
         context: Context, key: String,
     ): Boolean? = findCallDndDecision(
         safeString(context, "callDndDecisions"), key,
+        System.currentTimeMillis(),
     )
 
     /** 挂断/移除后清掉首见记录，下一通同 key 重新判定。 */
@@ -203,8 +204,12 @@ private fun callDndRecords(stored: String): List<CallDndRecord> =
     stored.lineSequence().mapNotNull(::decodeCallDndRecord).toList()
 
 /** 按 key 认首见，不看 postTime（跨更新不保证稳定）。 */
-fun findCallDndDecision(stored: String, key: String): Boolean? =
-    callDndRecords(stored).firstOrNull { it.key == key }?.blocked
+fun findCallDndDecision(
+    stored: String, key: String, now: Long,
+): Boolean? = callDndRecords(stored)
+    .firstOrNull {
+        it.key == key && it.postTime > now - 3_600_000L
+    }?.blocked
 
 /**
  * 记首见：同 key 已有未过期记录时不覆盖（通话更新不翻案）；
