@@ -2,6 +2,8 @@ package li.gkd.app.ui.settings
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 
 private val unsupportedSnapshot =
     MutableStateFlow(CarrierQuietUiSnapshot(supported = false))
@@ -39,7 +41,7 @@ actual suspend fun carrierQuietLookupCustom(
 
 actual suspend fun carrierQuietAddCustom(
     packageName: String,
-): com.dustan.skipread.quiet.QuietCustomReject =
+): com.dustan.skipread.quiet.QuietCustomReject? =
     com.dustan.skipread.quiet.QuietCustomReject.Unreadable
 
 actual suspend fun carrierQuietSetCustomEnabled(
@@ -61,10 +63,10 @@ actual fun CarrierQuietAppIcon(
 ) {
     androidx.compose.foundation.layout.Box(
         modifier = modifier
-            .androidx.compose.ui.draw.clip(
+            .clip(
                 androidx.compose.foundation.shape.CircleShape,
             )
-            .androidx.compose.foundation.background(
+            .background(
                 androidx.compose.material3.MaterialTheme
                     .colorScheme.primaryContainer,
             ),
