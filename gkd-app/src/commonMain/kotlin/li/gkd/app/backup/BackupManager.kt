@@ -395,15 +395,10 @@ object BackupManager {
                 SettingsRepository.backupFilenames.mapNotNull { filename ->
                     val file = unzipDir.resolve("store/$filename")
                     if (!file.exists() || !file.isFile) return@mapNotNull null
-                    val text = file.readText()
-                    // A blank or empty-object settings file carries
-                    // no settings; counting it as present would
-                    // reset everything to defaults behind a plain
-                    // success. It counts as missing instead.
-                    if (text.isBlank() || isEmptyJsonObject(text)) {
-                        return@mapNotNull null
-                    }
-                    filename to text
+                    // 空名单/空对象是自家导出的合法编码（名单为空、
+                    // 悬浮位置为空），算 present 并照常还原清零，
+                    // 不能判不完整更不能保留现状合并。
+                    filename to file.readText()
                 }
             val subsDir = unzipDir.resolve("subscription")
             val hasSubscriptionDir = subsDir.isDirectory
@@ -455,9 +450,10 @@ object BackupManager {
             val callDndBackup = extraSection("calldnd.json")
             val quietBackup = extraSection("quiet.json")
             val islandBackup = extraSection("island.json")
+            val effectiveDbData = if (hasSubscriptionDir) dbData else null
             val contents =
                 BackupContents(
-                    hasDatabase = dbData != null,
+                    hasDatabase = effectiveDbData != null,
                     storeFilesPresent = storeEntries.size,
                     storeFilesExpected = SettingsRepository.backupFilenames.size,
                     hasSubscriptionDir = hasSubscriptionDir,
@@ -472,8 +468,9 @@ object BackupManager {
             // pointing at dropped subscriptions go with them.
             var skippedConfigs = 0
             var keptSubscriptions = subscriptions
-            var keptDbData = dbData
-            if (dbData != null) {
+            var keptDbData = effectiveDbData
+            if (effectiveDbData != null) {
+                val dbData = effectiveDbData
                 val reconciliation =
                     reconcileBackupSubscriptions(
                         dbData.subsItems.map { it.id },

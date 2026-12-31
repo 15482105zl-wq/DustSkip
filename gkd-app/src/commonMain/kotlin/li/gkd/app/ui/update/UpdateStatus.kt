@@ -310,8 +310,8 @@ class UpdateStatus(
                     }
                     return@launch
                 }
-                if (!manual) {
-                    // 查成功才记时间；断网没查成不记，下次切回前台重试。
+                if (!manual && partialError == null) {
+                    // 查完整才记时间；partial 不锁一天，断网没查成不记，下次切回前台重试。
                     // 稍后未到期也不回拨：到期后靠 autoCheckDue 的补查在当天弹出
                     withContext(Dispatchers.IO) { writeLastCheckTime(now) }
                 }
