@@ -925,18 +925,18 @@ class LogicTest {
             Logic.ChatMessage("我", "我发的", 200, true),
             Logic.ChatMessage("李四", "第二条", 300, false)
         )
-        val (title, body, seen) = Logic.composeMessaging(
-            "家人群", isGroup = true, messages, lastSeenTimeMs = 0
+        val firstResult = Logic.composeMessaging(
+            "家人群", isGroup = true, messages, lastSeen = null
         )
-        assertEquals("家人群", title)
-        assertEquals("张三：第一条；李四：第二条", body)
-        assertEquals(300L, seen)
+        assertEquals("家人群", firstResult.title)
+        assertEquals("张三：第一条；李四：第二条", firstResult.body)
+        assertEquals(300L, firstResult.seen.timeMs)
         // Update of the same notification: only the new message.
-        val (_, body2, _) = Logic.composeMessaging(
+        val body2 = Logic.composeMessaging(
             "家人群", true,
             messages + Logic.ChatMessage("张三", "第三条", 400, false),
-            lastSeenTimeMs = seen
-        )
+            lastSeen = firstResult.seen
+        ).body
         assertEquals("张三：第三条", body2)
         // One-to-one: sender is the title, body is just the text.
         val (title3, body3, _) = Logic.composeMessaging(
