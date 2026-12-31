@@ -952,7 +952,7 @@ class LogicTest {
             listOf(Logic.ChatMessage("张三", "好的", 500, false)),
             lastSeen = null
         )
-        assertEquals("好的", first.body)
+        assertEquals("张三：好的", first.body)
         val repost = Logic.composeMessaging(
             "家人群", true,
             listOf(Logic.ChatMessage("张三", "好的", 500, false)),
