@@ -173,7 +173,7 @@ class CarrierQuietViewModel : BaseViewModel() {
                     return@decideAfterRefresh turnOff(message)
                 current.enabled ->
                     return@decideAfterRefresh turnOff(message)
-                !current.anyInstalled ->
+                !current.anyPresetInstalled ->
                     message(CarrierQuietMessage.NoComponent)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready ->
@@ -219,7 +219,7 @@ class CarrierQuietViewModel : BaseViewModel() {
     ): Boolean {
         // Nothing executable left to restore (all uninstalled or
         // system-skipped): turning off needs no Shizuku.
-        if (snapshot.value.anyExecutableInstalled &&
+        if (snapshot.value.anyPresetExecutableInstalled &&
             shizukuStatus.value != CallDndShizukuStatus.Ready
         ) {
             notReadyDialog.value = shizukuStatus.value
@@ -243,7 +243,7 @@ class CarrierQuietViewModel : BaseViewModel() {
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.anyInstalled ->
+                !current.anyPresetInstalled ->
                     message(CarrierQuietMessage.NoComponent)
                 !current.enabled -> Unit
                 shizukuStatus.value ==
@@ -278,7 +278,7 @@ class CarrierQuietViewModel : BaseViewModel() {
                 !current.restoreIncomplete -> Unit
                 // Retry stays available with no component left:
                 // that is how the switch gets written off.
-                !current.anyExecutableInstalled ->
+                !current.anyPresetExecutableInstalled ->
                     return@decideAfterRefresh turnOff(message)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready ->

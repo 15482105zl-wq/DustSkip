@@ -405,6 +405,7 @@ object IslandController {
                     scheduleWindowRetry(ctx)
                 }
             } catch (e: Exception) {
+                logSwallowed("scheduleWindowRetry#empty1", e)
                 scheduleWindowRetry(ctx)
             }
         }
@@ -615,6 +616,7 @@ object IslandController {
             try {
                 provider?.invoke()
             } catch (e: Exception) {
+                logSwallowed("seedActiveNotifications#empty1", e)
                 null
             }
         }
@@ -679,6 +681,7 @@ object IslandController {
         val list = seeds ?: try {
             activeNotificationsProvider?.invoke()
         } catch (e: Exception) {
+            logSwallowed("replayActiveCalls#empty1", e)
             null
         } ?: return false
         var shown = false
@@ -761,6 +764,7 @@ object IslandController {
         val sessions = try {
             provider()
         } catch (e: Exception) {
+            logSwallowed("pullMediaSessions#empty1", e)
             null
         } ?: return false
         processMediaSessions(context, sessions)
@@ -802,6 +806,7 @@ object IslandController {
                     renderBubble(resize = true)
                 }
             } catch (e: Exception) {
+                logSwallowed("onListenerDisconnected#empty1", e)
                 hide()
             }
         }
@@ -841,6 +846,7 @@ object IslandController {
                 val freshSeeds = try {
                     activeNotificationsProvider?.invoke()
                 } catch (e: Exception) {
+                    logSwallowed("onListenerReconnected#empty1", e)
                     null
                 }
                 val effectiveSeeds = freshSeeds ?: activeSeeds
@@ -913,6 +919,7 @@ object IslandController {
                 ensureCurrentTimer(context)
                 scheduleWatchdog(context)
             } catch (e: Exception) {
+                logSwallowed("onListenerReconnected#empty2", e)
                 hide()
             }
         }
@@ -935,6 +942,7 @@ object IslandController {
         val seeds = try {
             provider()
         } catch (e: Exception) {
+            logSwallowed("reconcileCallEntries#empty1", e)
             null
         } ?: return
         lastCallReconcileAt = t
@@ -1478,10 +1486,12 @@ object IslandController {
                     // 新通知进队不能堵在一条没计时的当前条后面。
                     ensureCurrentTimer(context)
                 } catch (e: Exception) {
+                    logSwallowed("onNotification#empty1", e)
                     hide()
                 }
             }
         } catch (e: Exception) {
+            logSwallowed("onNotification#empty2", e)
             // 岛出错只收岛
         }
     }
@@ -1592,6 +1602,7 @@ object IslandController {
                                         lastMediaSessionsAt = now()
                                         processMediaSessions(context, pending)
                                     } catch (e: Exception) {
+                                        logSwallowed("onMediaSessions#empty1", e)
                                         hide()
                                     }
                                 }
@@ -1715,6 +1726,7 @@ object IslandController {
                 pm.getApplicationInfo(controller.packageName, 0),
             ).toString()
         } catch (e: Exception) {
+            logSwallowed("refreshMusic#empty1", e)
             controller.packageName
         }
         val event = IslandLogic.Event(
@@ -1812,6 +1824,7 @@ object IslandController {
                 true,
             )
         } catch (e: Exception) {
+            logSwallowed("downsampleAlbum#empty1", e)
             bitmap
         }
     }
@@ -1885,6 +1898,7 @@ object IslandController {
                     scheduleWatchdog(context)
                 }
             } catch (e: Exception) {
+                logSwallowed("previewWithReason#empty1", e)
                 if (previewEvent === event && previewDismissRunnable == null) {
                     previewEvent = null
                     previewDeadlineAt = null
@@ -1915,6 +1929,7 @@ object IslandController {
                 hide()
             }
         } catch (e: Exception) {
+            logSwallowed("endPreview#empty1", e)
             hide()
         }
     }
@@ -1999,6 +2014,7 @@ object IslandController {
                     reconcileResidents(context)
                 }
             } catch (e: Exception) {
+                logSwallowed("onEnabledChanged#empty1", e)
                 hide()
             }
         }
@@ -2043,6 +2059,7 @@ object IslandController {
                 }
                 scheduleQueuePrune(context)
             } catch (e: Exception) {
+                logSwallowed("onChargingResidentChanged#empty1", e)
                 hide()
             }
         }
@@ -2256,6 +2273,7 @@ object IslandController {
         try {
             onBatteryIntentInternal(context, intent, initial)
         } catch (e: Exception) {
+            logSwallowed("onBatteryIntent#empty1", e)
             // 电量 sticky/广播回调异常只丢这一次电量更新，不拖岛。
         }
     }
@@ -2275,6 +2293,7 @@ object IslandController {
                 IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             )
         } catch (e: Exception) {
+            logSwallowed("onBatteryIntentInternal#empty1", e)
             null
         }
         val effective = sticky ?: intent
@@ -2373,12 +2392,14 @@ object IslandController {
     private fun isLocked(context: Context): Boolean = try {
         (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
     } catch (e: Exception) {
+        logSwallowed("isLocked#empty1", e)
         false
     }
 
     private fun isScreenOff(context: Context): Boolean = try {
         !(context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
     } catch (e: Exception) {
+        logSwallowed("isScreenOff#empty1", e)
         false
     }
 
@@ -2400,6 +2421,7 @@ object IslandController {
             else -> @Suppress("DEPRECATION") insets.systemWindowInsetTop > 0
         }
     } catch (e: Exception) {
+        logSwallowed("statusBarVisibleNow#empty1", e)
         false
     }
 
@@ -2547,6 +2569,7 @@ object IslandController {
             it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
         }
     } catch (e: Exception) {
+        logSwallowed("isPluggedNow#empty1", e)
         null
     }
 
@@ -2583,7 +2606,8 @@ object IslandController {
             return
         }
         // 纯音乐常驻也要看门狗：会话停了回调漏掉时靠它收残留。
-        // 闲置形象不进看门狗：趴着不唤醒对账。
+        // 闲置形象进慢档：被系统摘掉后靠对账重画回来，
+        // 纯闲置不 1 秒常查。
         val delay = IslandLogic.watchdogDelayMs(
             hasCurrentOrPreview = previewEvent != null ||
                 (state.current != null &&
@@ -2595,6 +2619,7 @@ object IslandController {
                 "charging-transient" in state.queuedKeys(),
             hasVisibleWindow = root?.visibility == View.VISIBLE ||
                 orphanWindows.any { it.visibility == View.VISIBLE },
+            hasIdleMascot = idleMascotWanted(context),
         ) ?: return
         val existingDelay = watchdogScheduledDelayMs
         if (watchdogRunnable != null && existingDelay != null) {
@@ -2619,8 +2644,8 @@ object IslandController {
         watchdogRunnable = r
         watchdogScheduledDelayMs = delay
         // 轮询降档：当前条/预览 1 秒对账；音乐常驻 5 秒查
-        // 会话；只有充电常驻 15 秒查电量真值（拔电广播是
-        // 主路，看门狗只是兜底），常驻几小时不频繁唤醒。
+        // 会话；只有充电常驻/闲置形象 15 秒对账（拔电广播
+        // 是主路、形象被摘靠慢档重画），常驻几小时不频繁唤醒。
         handler.postDelayed(r, delay)
     }
 
@@ -2738,6 +2763,7 @@ object IslandController {
                 val playback = try {
                     mediaController?.playbackState?.state
                 } catch (e: Exception) {
+                    logSwallowed("watchdogTick#empty1", e)
                     null
                 }
                 if (playback != null &&
@@ -2846,6 +2872,7 @@ object IslandController {
             try {
                 advanceCurrent(context)
             } catch (e: Exception) {
+                logSwallowed("scheduleDismiss#empty1", e)
                 hide()
             }
         }
@@ -2863,6 +2890,7 @@ object IslandController {
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .isPowerSaveMode
     } catch (e: Exception) {
+        logSwallowed("powerSaveMode#empty1", e)
         false
     }
 
@@ -2874,6 +2902,7 @@ object IslandController {
     private fun animationsEnabled(): Boolean = try {
         ValueAnimator.areAnimatorsEnabled()
     } catch (e: Exception) {
+        logSwallowed("animationsEnabled#empty1", e)
         true
     }
 
@@ -3488,6 +3517,7 @@ object IslandController {
             try {
                 wm.addView(frame, lp)
             } catch (e: Exception) {
+                logSwallowed("ensureWindow#addView", e)
                 if (type == WindowManager.LayoutParams
                         .TYPE_ACCESSIBILITY_OVERLAY
                 ) {
@@ -3525,6 +3555,7 @@ object IslandController {
             params = lp
             true
         } catch (e: Exception) {
+            logSwallowed("ensureWindow#empty1", e)
             // addView 半失败可能已挂上：先藏尽力移除，不留孤儿。
             removeWindowBestEffort(frame)
             root = null
@@ -3583,6 +3614,7 @@ object IslandController {
                 dismissShown(context)
             }
         } catch (e: Exception) {
+            logSwallowed("openShownApp#empty1", e)
             dismissShown(context)
         }
     }
@@ -3593,6 +3625,7 @@ object IslandController {
             intent.send()
             true
         } catch (e: Exception) {
+            logSwallowed("sendPending#empty1", e)
             false
         }
     }
@@ -3605,6 +3638,7 @@ object IslandController {
             context.startActivity(intent)
             true
         } catch (e: Exception) {
+            logSwallowed("launchPackage#empty1", e)
             false
         }
     }
@@ -3619,6 +3653,7 @@ object IslandController {
             context.startActivity(intent)
             true
         } catch (e: Exception) {
+            logSwallowed("openOwnIslandPage#empty1", e)
             launchPackage(context, context.packageName)
         }
     }
@@ -3671,6 +3706,7 @@ object IslandController {
             scheduleQueuePrune(context)
             scheduleWatchdog(context)
         } catch (e: Exception) {
+            logSwallowed("dismissShown#empty1", e)
             hide()
         }
     }
@@ -3738,6 +3774,7 @@ object IslandController {
             }
             iconView?.visibility = View.VISIBLE
         } catch (e: PackageManager.NameNotFoundException) {
+            logSwallowed("updateIcon#empty1", e)
             iconView?.visibility = View.GONE
         }
     }
@@ -4337,6 +4374,7 @@ object IslandController {
                 ).use { BitmapFactory.decodeStream(it) }
             }
         } catch (e: Exception) {
+            logSwallowed("mascotBitmapFor#empty1", e)
             null
         }
         val bitmap = decoded?.takeIf { it.width > 0 && it.height > 0 }
@@ -4560,6 +4598,9 @@ object IslandController {
                     ) + " animatorScale=" + animatorDurationScale(ctx),
             )
         }
+        // 闲置形象排慢档看门狗链：窗口被系统摘掉
+        // （detached）后靠对账重画回来，不等下一条通知。
+        scheduleWatchdog(ctx)
     }
 
     /**
@@ -4609,6 +4650,7 @@ object IslandController {
                 }
                 retryOrphanRemoval()
             } catch (e: Exception) {
+                logSwallowed("hide#empty1", e)
                 // render 持续抛异常时旧视图藏不掉会永驻：
                 // 异常兜底与正常 hide 同一套清理（动画/声波/
                 // 闲置布局/签名），不留形象布局残留挤下一条

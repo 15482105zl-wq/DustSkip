@@ -126,37 +126,68 @@ data class CarrierQuietUiSnapshot(
     val attention: Boolean = false,
     val firstConfirmSeen: Boolean = false,
 ) {
-    val anyInstalled: Boolean get() = targets.any { it.installed }
+    /** Any component installed at all, preset or user-added:
+     *  a phone with only user-added components must not read
+     *  as 没有组件. Preset-only questions (the known-components
+     *  card, the master switch) use [anyPresetInstalled]. */
+    val anyInstalled: Boolean
+        get() = anyPresetInstalled || custom.any { it.installed }
 
-    /** At least one installed component can actually be silenced
-     *  (system-identity components are always skipped). */
-    val anyExecutableInstalled: Boolean
+    /** At least one known preset component installed. */
+    val anyPresetInstalled: Boolean
+        get() = targets.any { it.installed }
+
+    /** At least one installed preset component can actually be
+     *  silenced (system-identity components are always skipped). */
+    val anyPresetExecutableInstalled: Boolean
         get() = targets.any {
             it.installed &&
                 it.state != CarrierQuietTargetState.SystemSkipped
         }
 
-    /** Every executable installed component is silenced, and
-     *  every switched-on installed user-added component too.
-     *  This is the one judgement both the home row and the
-     *  quiet-page circle use, so the two can never disagree.
-     *  System-identity preset components are skipped and never
+    /** At least one component the user wants silenced is
+     *  installed and can actually be silenced: an executable
+     *  preset component, or a switched-on installed user-added
+     *  one. A phone with only user-added components counts. */
+    val anyExecutableInstalled: Boolean
+        get() = anyPresetExecutableInstalled || custom.any {
+            it.enabled && !it.restoreIncomplete && it.installed &&
+                it.state != CarrierQuietTargetState.SystemSkipped
+        }
+
+    /** Everything the user wants silenced is read back as
+     *  silenced: with the master switch on, every executable
+     *  installed preset component; and every switched-on
+     *  installed user-added component either way. A phone with
+     *  only user-added components can reach this. System-
+     *  identity preset components are skipped and never
      *  counted, so silenced + skipped still reads as all
-     *  silenced, while skipped-only never does. A user-added
-     *  component that is on and installed but not read back as
-     *  silenced — partial, not silenced, system-skipped, or not
-     *  checked yet (Unknown) — makes this false: 已静默 is only
-     *  claimed on a real read-back. Switched-off, mid-restore
-     *  and uninstalled user-added entries do not count. */
+     *  silenced, while skipped-only never does. A component
+     *  that is on and installed but not read back as silenced
+     *  — partial, not silenced, system-skipped, or not checked
+     *  yet (Unknown) — makes this false: 已静默 is only claimed
+     *  on a real read-back. Switched-off, mid-restore and
+     *  uninstalled user-added entries do not count. */
     val allSilenced: Boolean
         get() = anyExecutableInstalled &&
-            targets.filter {
+            (!enabled || targets.filter {
                 it.installed &&
                     it.state != CarrierQuietTargetState.SystemSkipped
-            }.all { it.state == CarrierQuietTargetState.Silenced } &&
+            }.all { it.state == CarrierQuietTargetState.Silenced }) &&
             custom.filter {
                 it.enabled && !it.restoreIncomplete && it.installed
             }.all { it.state == CarrierQuietTargetState.Silenced }
+
+    /** The one 已静默 judgement both the home row and the
+     *  quiet-page circle display, so the two can never
+     *  disagree: everything wanted is silenced, something is
+     *  actually switched on (master switch or a user-added
+     *  component), and no restore is unfinished. */
+    val displaySilenced: Boolean
+        get() = allSilenced && !restoreIncomplete &&
+            (enabled || custom.any {
+                it.enabled && !it.restoreIncomplete && it.installed
+            })
 
     /** Switch on but an executable component is not silenced yet:
      *  offer 重新执行 directly. Skipped-only devices get no button. */

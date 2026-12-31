@@ -243,20 +243,41 @@ fun quietRerunVisible(
 
 /**
  * Merges automatic re-run triggers (Shizuku binder received, reboot
- * polling) so they never run the silence twice at the same time:
- * the first trigger wins, later ones while it runs are dropped.
- * Manual operations stay serialized by the controller mutex.
+ * polling, install callbacks) so they never run the silence twice
+ * at the same time. A trigger that arrives while a run is going
+ * is not dropped: it marks a pending flag, and the finishing run
+ * takes it and runs once more — an install that lands mid-run
+ * (its component may not have been installed when the running
+ * pass read the list) still gets its re-silence. Manual
+ * operations stay serialized by the controller mutex.
  */
 class QuietRerunGate {
-    private val running = atomic(false)
+    private val lock = Any()
+    private var running = false
+    private var pending = false
 
-    val isRunning: Boolean get() = running.value
+    val isRunning: Boolean get() = synchronized(lock) { running }
 
-    fun tryAcquire(): Boolean =
-        running.compareAndSet(expect = false, update = true)
+    /** True when the caller may start a run now; false when a
+     *  run is already going, in which case a pending re-run is
+     *  remembered for when it finishes. */
+    fun tryAcquireOrMarkPending(): Boolean = synchronized(lock) {
+        if (running) {
+            pending = true
+            false
+        } else {
+            running = true
+            true
+        }
+    }
 
-    fun release() {
-        running.value = false
+    /** Ends the current run; true when a trigger arrived during
+     *  it and one more run is owed. */
+    fun releaseAndTakePending(): Boolean = synchronized(lock) {
+        running = false
+        val owed = pending
+        pending = false
+        owed
     }
 }
 

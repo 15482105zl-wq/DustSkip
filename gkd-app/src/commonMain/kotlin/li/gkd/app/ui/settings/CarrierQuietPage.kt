@@ -225,7 +225,7 @@ fun CarrierQuietPage() {
                             // 本机未发现已知组件 stays in the card
                             // below, where it is not truncated.
                             Res.string.circle_no_component
-                        isOn && snapshot.allSilenced ->
+                        snapshot.displaySilenced ->
                             Res.string.carrier_quiet_status_silenced
                         isOn && (snapshot.attention ||
                             snapshot.customAttention) ->
@@ -234,7 +234,7 @@ fun CarrierQuietPage() {
                         else -> Res.string.circle_off
                     },
                 ),
-                active = isOn && snapshot.allSilenced,
+                active = snapshot.displaySilenced,
                 circleSize = circleSize,
                 compact = compact,
                 enabled = buttonEnabled,
@@ -259,6 +259,8 @@ fun CarrierQuietPage() {
                             Res.string.carrier_quiet_restore_incomplete_subtitle
                         !snapshot.anyInstalled && !isOn ->
                             Res.string.carrier_quiet_no_component_subtitle
+                        snapshot.displaySilenced ->
+                            Res.string.carrier_quiet_status_on_subtitle
                         isOn && (snapshot.attention ||
                             snapshot.customAttention) ->
                             Res.string.carrier_quiet_attention_subtitle
@@ -375,7 +377,7 @@ fun CarrierQuietPage() {
             )
             GkUnifiedCard {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    if (!snapshot.anyInstalled) {
+                    if (!snapshot.anyPresetInstalled) {
                         Text(
                             text = stringResource(
                                 Res.string.carrier_quiet_no_component,

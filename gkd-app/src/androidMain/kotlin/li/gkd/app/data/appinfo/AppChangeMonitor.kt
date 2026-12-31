@@ -21,22 +21,38 @@ import li.gkd.app.app
 object AppChangeMonitor {
     private val listeners =
         mutableListOf<(String, String) -> Unit>()
-    private var registered = false
+
+    // The two paths register independently: if one fails, the
+    // other stays registered and a later register() retries
+    // only the failed path, never re-registering the live one
+    // (which would double every callback).
+    private var receiverRegistered = false
+    private var launcherRegistered = false
 
     @Synchronized
     fun register(onChanged: (String, String) -> Unit) {
         listeners += onChanged
-        if (registered) return
-        registered = true
-        try {
-            registerCallbacks()
-        } catch (error: Exception) {
-            registered = false
-            throw error
+        var failure: Exception? = null
+        if (!receiverRegistered) {
+            try {
+                registerReceiver()
+                receiverRegistered = true
+            } catch (error: Exception) {
+                failure = error
+            }
         }
+        if (!launcherRegistered) {
+            try {
+                registerLauncherCallback()
+                launcherRegistered = true
+            } catch (error: Exception) {
+                if (failure == null) failure = error
+            }
+        }
+        failure?.let { throw it }
     }
 
-    private fun registerCallbacks() {
+    private fun registerReceiver() {
         ContextCompat.registerReceiver(
             app,
             object : BroadcastReceiver() {
@@ -58,6 +74,9 @@ object AppChangeMonitor {
             ContextCompat.RECEIVER_EXPORTED,
         )
 
+    }
+
+    private fun registerLauncherCallback() {
         // 某些设备 ACTION_PACKAGE_ADDED 接收不到，使用 LauncherApps.Callback 作为补充。
         app.launcherApps.registerCallback(
             object : LauncherApps.Callback() {

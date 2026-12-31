@@ -160,11 +160,14 @@ fun quietCustomKeyRoleReject(roles: QuietKeyRoles): QuietCustomReject? =
 
 /**
  * Whether [packageName] counts as holding a default role
- * (home / dialer) from the platform readings. A concrete holder
- * decides outright. When there is no holder to read — the
- * resolution came back empty, or it resolved to the system
- * chooser ("android", shown when no default is set) — the
- * holder is unconfirmed, so the candidate list decides: a
+ * (home / dialer / SMS) from the platform readings, or null
+ * when that cannot be confirmed (callers fail closed).
+ *
+ * A holder that is itself one of the candidates decides
+ * outright. A holder that is empty, or that is not among the
+ * candidates at all — the system chooser ("android") or a
+ * vendor's own selector activity, shown when no default is
+ * set — confirms nothing, so the candidate list decides: a
  * package that could be picked as the default is refused,
  * while a package that is not even a candidate is not refused
  * just because the default is unset. Refusing every user-added
@@ -172,15 +175,25 @@ fun quietCustomKeyRoleReject(roles: QuietKeyRoles): QuietCustomReject? =
  * on phones that never chose a launcher/dialer; letting a
  * candidate through could force-stop the very app the user is
  * about to pick (or already uses via the chooser).
+ *
+ * An empty candidate list confirms nothing either: when
+ * [candidatesRequired] (always for home; for dialer/SMS only
+ * on devices with telephony, so tablets are not all refused)
+ * the answer is unconfirmed. The one exception is the holder
+ * reading back as the package itself, which is a key role
+ * whatever the candidate query returned.
  */
-fun quietKeyRoleHolderMatches(
+fun quietKeyRoleHolderDecision(
     packageName: String,
     holder: String?,
     candidates: Collection<String>,
-): Boolean = if (holder.isNullOrBlank() || holder == "android") {
-    packageName in candidates
-} else {
-    holder == packageName
+    candidatesRequired: Boolean,
+): Boolean? = when {
+    holder == packageName -> true
+    candidates.isEmpty() ->
+        if (candidatesRequired) null else false
+    !holder.isNullOrBlank() && holder in candidates -> false
+    else -> packageName in candidates
 }
 
 /**

@@ -898,8 +898,7 @@ private fun HomeFeatureList(
                         stringResource(
                             Res.string.carrier_quiet_no_component,
                         ) to null
-                    carrierQuietSnapshot.enabled &&
-                        carrierQuietSnapshot.allSilenced ->
+                    carrierQuietSnapshot.displaySilenced ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_silenced,
                         ) to MaterialTheme.colorScheme.primary
@@ -908,7 +907,8 @@ private fun HomeFeatureList(
                             Res.string
                                 .carrier_quiet_restore_incomplete_subtitle,
                         ) to MaterialTheme.colorScheme.error
-                    carrierQuietSnapshot.attention ->
+                    carrierQuietSnapshot.attention ||
+                        carrierQuietSnapshot.customAttention ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_attention,
                         ) to MaterialTheme.colorScheme.error

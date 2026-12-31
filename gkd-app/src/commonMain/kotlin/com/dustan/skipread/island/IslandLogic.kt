@@ -556,8 +556,10 @@ object IslandLogic {
 
     /**
      * 看门狗轮询档位：当前条/预览 1 秒，音乐常驻 5 秒，
-     * 只有充电常驻/排队弹一下 15 秒；什么都不在返回 null
-     * 自停。闲置形象不进看门狗，趴着不唤醒对账。
+     * 只有充电常驻/排队弹一下/闲置形象 15 秒；什么都不在
+     * 返回 null 自停。闲置形象进慢档：形象被系统摘掉
+     * （detached）后靠慢档对账重画回来，不必 1 秒常跑；
+     * 窗口可见且只有闲置形象时也走慢档，不按孤儿快档。
      * 新当前条/预览进来时档位变小，调用方据此把已排的
      * 慢档计时提前重排，不等慢档到点才对账。
      */
@@ -567,16 +569,20 @@ object IslandLogic {
         hasCharging: Boolean,
         hasCallOnly: Boolean = false,
         hasVisibleWindow: Boolean = false,
+        hasIdleMascot: Boolean = false,
     ): Long? = when {
         hasCurrentOrPreview -> 1_000L
-        // 状态已空但窗口还可见（孤儿/冻结帧）：看门狗不自停，
-        // 1 秒对账把可见窗口收掉。
-        hasVisibleWindow -> 1_000L
         // 只有来电当前条：挂断靠移除事件、续命靠活跃对账，
         // 看门狗 15 秒一查足够，不必 1 秒一查耗电整通电话。
         hasCallOnly -> 15_000L
         hasMusic -> 5_000L
         hasCharging -> 15_000L
+        // 纯闲置形象（窗口可见或已被摘掉都一样）：慢档
+        // 对账，detached 后 15 秒内重画回来，不 1 秒常查。
+        hasIdleMascot -> 15_000L
+        // 状态已空但窗口还可见（孤儿/冻结帧）：看门狗不自停，
+        // 1 秒对账把可见窗口收掉。
+        hasVisibleWindow -> 1_000L
         else -> null
     }
 

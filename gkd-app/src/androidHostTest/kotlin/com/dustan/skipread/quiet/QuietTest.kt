@@ -599,17 +599,22 @@ class QuietTest {
     fun rerunGateMergesDuplicateTriggers() {
         val gate = QuietRerunGate()
         assertFalse(gate.isRunning)
-        // First trigger (binder) wins; polling/manual duplicates
-        // while it runs are dropped, not queued.
-        assertTrue(gate.tryAcquire())
+        // First trigger (binder) wins; a trigger while it runs
+        // (e.g. an install landing mid-pass) is not dropped: it
+        // marks pending and the finishing run owes one more.
+        assertTrue(gate.tryAcquireOrMarkPending())
         assertTrue(gate.isRunning)
-        assertFalse(gate.tryAcquire())
-        assertFalse(gate.tryAcquire())
-        gate.release()
+        assertFalse(gate.tryAcquireOrMarkPending())
+        assertFalse(gate.tryAcquireOrMarkPending())
+        assertTrue(gate.releaseAndTakePending())
         assertFalse(gate.isRunning)
+        // The owed re-run acquires; no trigger during it, so
+        // finishing owes nothing.
+        assertTrue(gate.tryAcquireOrMarkPending())
+        assertFalse(gate.releaseAndTakePending())
         // After it finishes, a later Shizuku start can run again.
-        assertTrue(gate.tryAcquire())
-        gate.release()
+        assertTrue(gate.tryAcquireOrMarkPending())
+        assertFalse(gate.releaseAndTakePending())
     }
 
     @Test
@@ -2401,34 +2406,130 @@ class QuietTest {
     @Test
     fun keyRoleHolderFallsBackToCandidates() {
         val candidates = listOf("com.example.launcher", "com.other.home")
-        // Concrete holder decides outright.
-        assertTrue(
-            quietKeyRoleHolderMatches(
+        // Holder among the candidates decides outright.
+        assertEquals(
+            true,
+            quietKeyRoleHolderDecision(
+                "com.example.launcher",
+                "com.example.launcher",
+                candidates,
+                candidatesRequired = true,
+            ),
+        )
+        assertEquals(
+            false,
+            quietKeyRoleHolderDecision(
+                "com.example.data", "com.example.launcher",
+                candidates, candidatesRequired = true,
+            ),
+        )
+        // Holder reading back as the package itself is a key
+        // role even when the candidate query came back empty.
+        assertEquals(
+            true,
+            quietKeyRoleHolderDecision(
                 "com.example.launcher",
                 "com.example.launcher",
                 emptyList(),
+                candidatesRequired = true,
             ),
         )
-        assertFalse(
-            quietKeyRoleHolderMatches(
-                "com.example.data", "com.example.launcher", candidates,
-            ),
-        )
-        // No default set (null / blank / system chooser): a
-        // candidate is refused, a non-candidate is not refused
-        // just because the default is unset.
-        for (holder in listOf(null, "", "android")) {
-            assertTrue(
-                quietKeyRoleHolderMatches(
+        // No default set (null / blank / system chooser / vendor
+        // selector not among the candidates): a candidate is
+        // refused, a non-candidate is not refused just because
+        // the default is unset.
+        for (holder in listOf(
+            null, "", "android", "com.vendor.selector",
+        )) {
+            assertEquals(
+                true,
+                quietKeyRoleHolderDecision(
                     "com.example.launcher", holder, candidates,
+                    candidatesRequired = true,
                 ),
             )
-            assertFalse(
-                quietKeyRoleHolderMatches(
+            assertEquals(
+                false,
+                quietKeyRoleHolderDecision(
                     "com.example.data", holder, candidates,
+                    candidatesRequired = true,
                 ),
             )
         }
+        // Empty candidates: unconfirmed where candidates are
+        // required (home always; dialer/SMS on telephony
+        // devices), not a refusal where they are not (tablet).
+        assertNull(
+            quietKeyRoleHolderDecision(
+                "com.example.data", null, emptyList(),
+                candidatesRequired = true,
+            ),
+        )
+        assertNull(
+            quietKeyRoleHolderDecision(
+                "com.example.data", "com.vendor.selector",
+                emptyList(), candidatesRequired = true,
+            ),
+        )
+        assertEquals(
+            false,
+            quietKeyRoleHolderDecision(
+                "com.example.data", null, emptyList(),
+                candidatesRequired = false,
+            ),
+        )
+    }
+
+    @Test
+    fun customOnlySnapshotCountsInstalledAndSilenced() {
+        fun snapshot(
+            customState: CarrierQuietTargetState,
+            customEnabled: Boolean = true,
+            customInstalled: Boolean = true,
+        ) = CarrierQuietUiSnapshot(
+            enabled = false,
+            targets = emptyList(),
+            custom = listOf(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.data",
+                    label = "示例",
+                    installed = customInstalled,
+                    enabled = customEnabled,
+                    state = customState,
+                ),
+            ),
+        )
+        // Only user-added components on this phone: installed
+        // counts, and silenced is reachable on home and circle.
+        val silenced = snapshot(CarrierQuietTargetState.Silenced)
+        assertTrue(silenced.anyInstalled)
+        assertFalse(silenced.anyPresetInstalled)
+        assertTrue(silenced.anyExecutableInstalled)
+        assertTrue(silenced.allSilenced)
+        assertTrue(silenced.displaySilenced)
+        // Not read back yet / not silenced: never 已静默.
+        assertFalse(
+            snapshot(CarrierQuietTargetState.Unknown)
+                .displaySilenced,
+        )
+        assertFalse(
+            snapshot(CarrierQuietTargetState.NotSilenced)
+                .displaySilenced,
+        )
+        // Switched off or uninstalled: nothing wanted, no claim.
+        val off = snapshot(
+            CarrierQuietTargetState.Silenced,
+            customEnabled = false,
+        )
+        assertTrue(off.anyInstalled)
+        assertFalse(off.anyExecutableInstalled)
+        assertFalse(off.displaySilenced)
+        val gone = snapshot(
+            CarrierQuietTargetState.NotInstalled,
+            customInstalled = false,
+        )
+        assertFalse(gone.anyInstalled)
+        assertFalse(gone.displaySilenced)
     }
 
     @Test

@@ -101,6 +101,17 @@ object CarrierQuietController {
      *  seeing an uninstalled row first. Guarded by [mutex]. */
     private val installChangedPackages = mutableSetOf<String>()
 
+    /** Packages an install/update callback just reported: their
+     *  previous read-back state belongs to the old install, so
+     *  the next refresh must not carry it over — the row goes
+     *  back to Unknown until the re-silence reads it back.
+     *  Guarded by [mutex] for the refresh side; the callback
+     *  side only adds (concurrent set). */
+    private val installUnknownPackages =
+        java.util.Collections.newSetFromMap(
+            java.util.concurrent.ConcurrentHashMap<String, Boolean>(),
+        )
+
     /** One install arrives through several running-process
      *  callbacks at once; only the first re-silences. */
     private val installDedup = QuietInstallDedup()
@@ -547,9 +558,49 @@ object CarrierQuietController {
             ) {
                 return
             }
+            // The old read-back belongs to the old install: drop
+            // it now, not after the queued refresh, so a dead
+            // Shizuku cannot leave a stale 已静默 on screen. The
+            // pending set stops the refresh itself from carrying
+            // the old state over (an update keeps firstInstallTime,
+            // so the marker alone would not notice).
+            installUnknownPackages += packageName
+            markPackageUnknown(packageName)
             refreshInstalled(keepReport = true)
             requestAutoRerun()
         }
+    }
+
+    /** Drops one package's read-back state to Unknown in the
+     *  live snapshot (install/update just invalidated it). */
+    private fun markPackageUnknown(packageName: String) {
+        val current = snapshot.value
+        snapshot.value = current.copy(
+            targets = current.targets.map {
+                if (it.packageName == packageName &&
+                    it.state != CarrierQuietTargetState.SystemSkipped
+                ) {
+                    it.copy(
+                        state = CarrierQuietTargetState.Unknown,
+                        detail = "",
+                    )
+                } else {
+                    it
+                }
+            },
+            custom = current.custom.map {
+                if (it.packageName == packageName &&
+                    it.state != CarrierQuietTargetState.SystemSkipped
+                ) {
+                    it.copy(
+                        state = CarrierQuietTargetState.Unknown,
+                        detail = "",
+                    )
+                } else {
+                    it
+                }
+            },
+        )
     }
 
     /**
@@ -609,7 +660,10 @@ object CarrierQuietController {
         // Everything the user wants on is off (or mid-restore):
         // never re-silence automatically.
         if (!supported() || !autoWanted()) return
-        if (!autoRerunGate.tryAcquire()) return
+        // A trigger during a run (e.g. an install landing
+        // mid-pass) marks the gate pending instead of being
+        // dropped; the finishing run runs once more below.
+        if (!autoRerunGate.tryAcquireOrMarkPending()) return
         scope.launch {
             try {
                 runCatching {
@@ -633,7 +687,9 @@ object CarrierQuietController {
                     }
                 }
             } finally {
-                autoRerunGate.release()
+                if (autoRerunGate.releaseAndTakePending()) {
+                    requestAutoRerun()
+                }
             }
         }
     }
@@ -650,7 +706,8 @@ object CarrierQuietController {
                 CallDndShizukuStatus.Ready -> {
                     // Same merged path as the binder listener; if a
                     // binder-triggered run is already going, this
-                    // polling trigger is dropped, not queued.
+                    // polling trigger marks the gate pending and
+                    // runs once more after it, not dropped.
                     requestAutoRerun()
                     return
                 }
@@ -764,13 +821,18 @@ object CarrierQuietController {
      *
      * Fail-open traps closed here: the default dialer comes from
      * TelecomManager (the ACTION_DIAL resolution can land on the
-     * system chooser instead of the real dialer); when the home
-     * or dialer holder reads back empty or as the system chooser
-     * ("android", no default set), the candidate list decides —
-     * a candidate is refused, a non-candidate is not refused
-     * just because no default is set; and an unreadable or empty
-     * default-input-method setting is unconfirmed, never "not
-     * the keyboard".
+     * system chooser instead of the real dialer); a holder that
+     * reads back empty or is not among the role candidates at
+     * all (the system chooser "android" or a vendor selector,
+     * shown when no default is set) confirms nothing, so the
+     * candidate list decides — a candidate is refused, a
+     * non-candidate is not refused just because no default is
+     * set. That candidate fallback covers SMS too. An empty
+     * candidate list is unconfirmed: always for home, and for
+     * dialer/SMS only on devices with telephony (a tablet with
+     * no phone function must not refuse everything). An
+     * unreadable or empty default-input-method setting is
+     * unconfirmed, never "not the keyboard".
      */
     private fun keyRoles(
         packageName: String,
@@ -800,25 +862,20 @@ object CarrierQuietController {
         // RoleManager.getRoleHolders is gone from the API 37
         // stubs; resolve the default holders via intents and
         // TelecomManager instead.
-        fun holderAndCandidates(
+        fun holderDecision(
             intents: List<Intent>,
             holder: String?,
-        ): Boolean {
-            val candidates = if (holder.isNullOrBlank() ||
-                holder == "android"
-            ) {
-                intents.flatMap { intent ->
-                    @Suppress("DEPRECATION")
-                    app.packageManager.queryIntentActivities(
-                        intent,
-                        PackageManager.MATCH_DEFAULT_ONLY,
-                    ).mapNotNull { it.activityInfo?.packageName }
-                }
-            } else {
-                emptyList()
+            candidatesRequired: Boolean,
+        ): Boolean? {
+            val candidates = intents.flatMap { intent ->
+                @Suppress("DEPRECATION")
+                app.packageManager.queryIntentActivities(
+                    intent,
+                    PackageManager.MATCH_DEFAULT_ONLY,
+                ).mapNotNull { it.activityInfo?.packageName }
             }
-            return quietKeyRoleHolderMatches(
-                packageName, holder, candidates,
+            return quietKeyRoleHolderDecision(
+                packageName, holder, candidates, candidatesRequired,
             )
         }
         val roles = runCatching {
@@ -830,6 +887,14 @@ object CarrierQuietController {
                 Intent(Intent.ACTION_DIAL),
                 Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
             )
+            // SMS candidates handle sms:/smsto: send-to intents.
+            val smsIntents = listOf(
+                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+                Intent(Intent.ACTION_SENDTO, Uri.parse("sms:")),
+            )
+            val hasTelephony = app.packageManager.hasSystemFeature(
+                PackageManager.FEATURE_TELEPHONY,
+            )
             @Suppress("DEPRECATION")
             val homeHolder = app.packageManager.resolveActivity(
                 homeIntent,
@@ -838,17 +903,21 @@ object CarrierQuietController {
             val dialerHolder = app.getSystemService(
                 TelecomManager::class.java,
             )?.defaultDialerPackage
+            val smsHolder = android.provider.Telephony.Sms
+                .getDefaultSmsPackage(app)
             Triple(
-                holderAndCandidates(listOf(homeIntent), homeHolder),
-                holderAndCandidates(dialIntents, dialerHolder),
-                android.provider.Telephony.Sms
-                    .getDefaultSmsPackage(app) == packageName,
+                holderDecision(listOf(homeIntent), homeHolder, true),
+                holderDecision(dialIntents, dialerHolder, hasTelephony),
+                holderDecision(smsIntents, smsHolder, hasTelephony),
             )
         }.getOrNull() ?: return null
+        val home = roles.first ?: return null
+        val dialer = roles.second ?: return null
+        val sms = roles.third ?: return null
         return QuietKeyRoles(
-            defaultHome = roles.first,
-            defaultDialer = roles.second,
-            defaultSms = roles.third,
+            defaultHome = home,
+            defaultDialer = dialer,
+            defaultSms = sms,
             defaultInputMethod = imePackage == packageName,
             persistent = persistent,
         )
@@ -857,7 +926,9 @@ object CarrierQuietController {
     /** True when the package holds a key role, or when that
      *  cannot be read (fail closed before silencing). */
     private fun isKeyRole(packageName: String): Boolean {
-        val info = rawPackageInfo(packageName) ?: return false
+        // Unreadable package info is unconfirmed, not safe:
+        // refuse rather than guess it holds no key role.
+        val info = rawPackageInfo(packageName) ?: return true
         return keyRoles(packageName, info.applicationInfo)
             ?.isKeyRole ?: true
     }
@@ -1456,9 +1527,18 @@ object CarrierQuietController {
         val statesByPackage = report.states.associateBy { it.packageName }
         val customPackages =
             customEntries().map { it.packageName }.toSet()
+        val freshTargets = targetUis()
+        val freshCustom = customUis()
+        // Packages this report read back are fresh again; a
+        // package installed/updated but not covered keeps no
+        // old state (it belongs to the old install).
+        installChangedPackages.removeAll(statesByPackage.keys)
+        installUnknownPackages.removeAll(statesByPackage.keys)
+        val stalePackages = installChangedPackages.toSet() +
+            installUnknownPackages.toSet()
         // Rows not covered by this report keep their last real
         // state instead of resetting to 未检查.
-        val targets = targetUis().map { ui ->
+        val targets = freshTargets.map { ui ->
             val state = statesByPackage[ui.packageName]
             val old = previous.targets.firstOrNull {
                 it.packageName == ui.packageName
@@ -1466,6 +1546,7 @@ object CarrierQuietController {
             when {
                 state == null ->
                     if (old != null && old.installed == ui.installed &&
+                        ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
                     ) {
@@ -1483,7 +1564,7 @@ object CarrierQuietController {
                 )
             }
         }
-        val custom = customUis().map { ui ->
+        val custom = freshCustom.map { ui ->
             val state = statesByPackage[ui.packageName]
             val old = previous.custom.firstOrNull {
                 it.packageName == ui.packageName
@@ -1495,6 +1576,7 @@ object CarrierQuietController {
                 )
                 state == null ->
                     if (old != null && old.installed &&
+                        ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
                     ) {
@@ -1629,12 +1711,23 @@ object CarrierQuietController {
         runCatching {
             val previous = snapshot.value
             val fresh = targetUis()
+            val freshCustom = customUis()
+            // Packages installed/updated since the last read-back
+            // (callback-reported, or firstInstallTime marker
+            // changed — the startup fallback) keep no old state:
+            // the previous Silenced belongs to the old install.
+            // They read Unknown until the re-silence (or a check)
+            // reads the new install back.
+            val stalePackages = installChangedPackages.toSet() +
+                installUnknownPackages.toSet()
+            installUnknownPackages.clear()
             val merged = if (keepReport) {
                 val oldByPackage =
                     previous.targets.associateBy { it.packageName }
                 fresh.map { ui ->
                     val old = oldByPackage[ui.packageName]
                     if (old != null && ui.installed == old.installed &&
+                        ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
                     ) {
@@ -1646,13 +1739,13 @@ object CarrierQuietController {
             } else {
                 fresh
             }
-            val freshCustom = customUis()
             val mergedCustom = if (keepReport) {
                 val oldByPackage =
                     previous.custom.associateBy { it.packageName }
                 freshCustom.map { ui ->
                     val old = oldByPackage[ui.packageName]
                     if (old != null && ui.installed && old.installed &&
+                        ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
                     ) {

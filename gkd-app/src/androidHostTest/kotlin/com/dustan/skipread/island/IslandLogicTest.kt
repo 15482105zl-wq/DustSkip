@@ -1326,11 +1326,28 @@ class IslandLogicTest {
                 hasCharging = true,
             ),
         )
-        // 只有闲置形象时三项全假：看门狗不排，不唤醒对账
+        // 什么都不在：看门狗不排，不唤醒对账
         assertNull(
             IslandLogic.watchdogDelayMs(
                 hasCurrentOrPreview = false, hasMusic = false,
                 hasCharging = false,
+            ),
+        )
+        // 纯闲置形象：慢档 15 秒对账，被摘后靠它重画，
+        // 窗口可见也不走 1 秒孤儿快档
+        assertEquals(
+            15_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = false, hasIdleMascot = true,
+            ),
+        )
+        assertEquals(
+            15_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = false, hasVisibleWindow = true,
+                hasIdleMascot = true,
             ),
         )
     }

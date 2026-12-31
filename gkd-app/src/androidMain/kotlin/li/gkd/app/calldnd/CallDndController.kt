@@ -753,8 +753,11 @@ object CallDndController {
             } catch (interrupted: InterruptedException) {
                 // Restore the interrupt flag the sleep cleared:
                 // swallowing it would hide the interruption from
-                // every later blocking step on this thread. The
-                // re-read below still runs, structure unchanged.
+                // every later blocking step on this thread. With
+                // the flag set, the re-read below fails fast
+                // (its future.get throws at once), so the slot
+                // stays unconfirmed and lands in pending restore
+                // instead of a false 已恢复. Structure unchanged.
                 Thread.currentThread().interrupt()
             }
             for (slot in unconfirmed) {
