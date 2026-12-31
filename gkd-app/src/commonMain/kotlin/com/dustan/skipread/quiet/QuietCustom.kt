@@ -74,6 +74,11 @@ enum class QuietCustomReject {
     PresetDuplicate,
     AlreadyAdded,
     SystemIdentity,
+
+    /** Default home / dialer / SMS app, default input method,
+     *  or a persistent process: silencing it would break the
+     *  phone's basic use, so it is never let in. */
+    KeyRole,
     LimitReached,
     /** Package info could not be read, or the entry could not
      *  be saved; nothing was added. */
@@ -128,6 +133,69 @@ fun quietCustomIdentityReject(
 }
 
 /**
+ * Key-role facts about an installed package, gathered on the
+ * platform side: the default home (launcher), dialer and SMS
+ * role holders, the default input method, and a persistent
+ * process. Any one of them makes the package a key component
+ * that must never be silenced, whatever its UID: force-stopping
+ * the launcher or the keyboard leaves the phone unusable.
+ * Checked at add time, again before every silence (a package can
+ * become the default after it was added), and on backup import.
+ */
+data class QuietKeyRoles(
+    val defaultHome: Boolean = false,
+    val defaultDialer: Boolean = false,
+    val defaultSms: Boolean = false,
+    val defaultInputMethod: Boolean = false,
+    val persistent: Boolean = false,
+) {
+    val isKeyRole: Boolean
+        get() = defaultHome || defaultDialer || defaultSms ||
+            defaultInputMethod || persistent
+}
+
+/** KeyRole when any key-role fact holds, null when none does. */
+fun quietCustomKeyRoleReject(roles: QuietKeyRoles): QuietCustomReject? =
+    if (roles.isKeyRole) QuietCustomReject.KeyRole else null
+
+/**
+ * Whether a just-installed (or replaced) package should be
+ * re-silenced automatically: the preset master switch is on and
+ * it is a known component, or it is a user-added component whose
+ * own switch wants it on. Everything else is left alone.
+ */
+fun quietAutoSilenceOnInstall(
+    packageName: String,
+    presetOn: Boolean,
+    customEntries: List<QuietCustomEntry>,
+): Boolean =
+    (presetOn && packageName in QuietValidator.TARGET_PACKAGES) ||
+        customEntries.any {
+            it.packageName == packageName && it.shouldAutoSilence
+        }
+
+/**
+ * Original records a backup import must clear before anything
+ * re-silences: every recorded package that is not actively
+ * silenced (or mid-restore) on this phone right now. Such a
+ * record is an orphan snapshot — from a deleted entry, an
+ * earlier cycle, or a package the backup switches on here for
+ * the first time — and reusing it would make restore grant
+ * permissions this install never had. Records of components
+ * currently on or owing a restore are live and kept.
+ */
+fun quietCustomBackupRecordsToClear(
+    current: List<QuietCustomEntry>,
+    recordedPackages: Set<String>,
+): Set<String> {
+    val live = current
+        .filter { it.enabled || it.restoreIncomplete }
+        .map { it.packageName }
+        .toSet()
+    return recordedPackages - live
+}
+
+/**
  * Whether deleting (or backup-removing) this entry must run the
  * real restore first: it is switched on, a restore is unfinished,
  * or an original record exists (a silence happened on this
@@ -143,22 +211,50 @@ fun quietCustomDeleteNeedsRestore(
     (entry.enabled || entry.restoreIncomplete || hasRecord)
 
 /**
+ * Whether the force-stop state counts as cleared on restore.
+ * Read back as not stopped is proof; a running process is proof
+ * too (a stopped package cannot be running). When the stopped
+ * flag itself cannot be parsed on this ROM (null) but the
+ * un-stop command succeeded, that is the exit: without it the
+ * switch would stay restore-unfinished forever on a phone whose
+ * dumpsys simply has no stopped flag, even though networking
+ * and permissions already came back. A still-stopped read-back
+ * (true) is never talked away.
+ */
+fun quietStoppedCleared(
+    state: PackageState?,
+    unstopCommandSucceeded: Boolean,
+): Boolean = when {
+    state == null -> false
+    state.stopped == false -> true
+    state.runningPids?.isNotEmpty() == true -> true
+    state.stopped == null -> unstopCommandSucceeded
+    else -> false
+}
+
+/**
  * Whether a restore is confirmed complete from the read-back:
  * networking is back to what it was before the silence
  * ([expectedNetworking], ALLOW when no networking record exists),
  * every recorded permission that is still requested is granted
- * again, and the force-stop state is cleared. Anything unreadable
- * is not complete; the record is kept so the restore can retry.
+ * again, and the force-stop state is cleared (see
+ * [quietStoppedCleared] for the unreadable-flag exit, which
+ * additionally needs the networking and permission read-backs
+ * above to have passed). Anything else unreadable is not
+ * complete; the record is kept so the restore can retry.
  */
 fun quietRestoreConfirmed(
     state: PackageState?,
     recorded: Set<String>?,
     requestedPermissions: Set<String>,
     expectedNetworking: NetworkingState = NetworkingState.ALLOW,
+    unstopCommandSucceeded: Boolean = false,
 ): Boolean {
     if (state == null || state.systemSkipped) return false
     if (state.networking != expectedNetworking) return false
-    if (state.stopped != false) return false
+    if (!quietStoppedCleared(state, unstopCommandSucceeded)) {
+        return false
+    }
     return recorded.orEmpty().all { permission ->
         permission !in requestedPermissions ||
             state.permissions

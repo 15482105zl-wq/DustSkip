@@ -725,7 +725,16 @@ class LogicTest {
         assertFalse(Logic.dndBlocks(Logic.FILTER_ALARMS, false, 3, "alarm"))
         assertTrue(Logic.dndBlocks(Logic.FILTER_ALARMS, false, 3, "msg"))
         assertTrue(Logic.dndBlocks(Logic.FILTER_NONE, false, 4, "msg"))
-        assertFalse(Logic.dndBlocks(Logic.FILTER_NONE, true, 4, "call"))
+        // Total silence blocks everything: bypass channel,
+        // alarm/call category and ranking match included.
+        assertTrue(Logic.dndBlocks(Logic.FILTER_NONE, true, 4, "call"))
+        assertTrue(Logic.dndBlocks(Logic.FILTER_NONE, true, 4, "alarm"))
+        assertTrue(
+            Logic.dndBlocks(
+                Logic.FILTER_NONE, true, 4, "call",
+                matchesInterruptionFilter = true
+            )
+        )
         // Silent channel blocks ordinary, never a call.
         assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_LOW))
         assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_MIN))
@@ -806,6 +815,53 @@ class LogicTest {
                 notificationAgeMs = 1_000
             )
         )
+        // Pre-start re-judgement from fresh facts: still ringing
+        // speaks; answered while queued drops every way it shows.
+        assertTrue(
+            Logic.shouldSpeakVoipAnnouncement(
+                Logic.AUDIO_MODE_IN_COMMUNICATION,
+                activeCallNotificationPresent = true,
+                usesChronometer = false, hasFullScreenIntent = true,
+                notificationAgeMs = 5_000
+            )
+        )
+        // Answered: call timer now showing.
+        assertFalse(
+            Logic.shouldSpeakVoipAnnouncement(
+                Logic.AUDIO_MODE_IN_COMMUNICATION,
+                activeCallNotificationPresent = true,
+                usesChronometer = true, hasFullScreenIntent = true,
+                notificationAgeMs = 5_000
+            )
+        )
+        // Answered/ended: notification gone.
+        assertFalse(
+            Logic.shouldSpeakVoipAnnouncement(
+                Logic.AUDIO_MODE_IN_COMMUNICATION,
+                activeCallNotificationPresent = false,
+                usesChronometer = false, hasFullScreenIntent = true,
+                notificationAgeMs = 5_000
+            )
+        )
+        // Full-screen intent gone and past the no-FSI age cap.
+        assertFalse(
+            Logic.shouldSpeakVoipAnnouncement(
+                Logic.AUDIO_MODE_IN_COMMUNICATION,
+                activeCallNotificationPresent = true,
+                usesChronometer = false, hasFullScreenIntent = false,
+                notificationAgeMs =
+                    Logic.VOIP_INCOMING_NO_FSI_MAX_AGE_MS + 1
+            )
+        )
+        // Too old to still be ringing, FSI or not.
+        assertFalse(
+            Logic.shouldSpeakVoipAnnouncement(
+                Logic.AUDIO_MODE_IN_COMMUNICATION,
+                activeCallNotificationPresent = true,
+                usesChronometer = false, hasFullScreenIntent = true,
+                notificationAgeMs = Logic.VOIP_INCOMING_MAX_AGE_MS + 1
+            )
+        )
         assertTrue(
             Logic.stuckCommunicationMode(
                 Logic.AUDIO_MODE_IN_COMMUNICATION, false
@@ -828,6 +884,13 @@ class LogicTest {
         )
         assertEquals(Logic.RecoveryStep.GIVE_UP, Logic.recoveryStep(4))
         assertTrue(Logic.recoveryDelayMs(3) > Logic.recoveryDelayMs(0))
+        // A disconnect mid-ladder must not restart at attempt 0:
+        // no new ladder while one is climbing, so the running
+        // ladder keeps its attempt and can reach toggle/give-up.
+        assertNull(Logic.recoveryStartAttempt(recoveryInProgress = true))
+        assertEquals(
+            0, Logic.recoveryStartAttempt(recoveryInProgress = false)
+        )
 
         val now = 10_000_000L
         // Posted while away: catch up. Posted before last alive: no.
@@ -911,7 +974,12 @@ class LogicTest {
         assertEquals(-1, Logic.queueEvictionIndex(listOf(50, 50), 0))
         assertEquals(0, Logic.queueEvictionIndex(listOf(50, 50), 100))
         assertEquals(-1, Logic.queueEvictionIndex(listOf(80, 80), 50))
-        // Expiry: held-for-call lasts longer, never forever.
+        // Expiry tiers: 5 minutes unless the call gate really
+        // held the item (actuallyHeld), then 15, never forever.
+        // The hold policy alone (actuallyHeld=false, what every
+        // notification item enqueues with) stays on 5 minutes.
+        assertEquals(5L * 60_000, Logic.queueExpiryMs(false))
+        assertEquals(15L * 60_000, Logic.queueExpiryMs(true))
         assertFalse(Logic.isQueueItemExpired(0, 4 * 60_000, false))
         assertTrue(Logic.isQueueItemExpired(0, 6 * 60_000, false))
         assertFalse(Logic.isQueueItemExpired(0, 6 * 60_000, true))
@@ -931,6 +999,7 @@ class LogicTest {
         assertEquals("家人群", firstResult.title)
         assertEquals("张三：第一条；李四：第二条", firstResult.body)
         assertEquals(300L, firstResult.seen.timeMs)
+        assertTrue(firstResult.hasFresh)
         // Update of the same notification: only the new message.
         val body2 = Logic.composeMessaging(
             "家人群", true,
@@ -959,6 +1028,12 @@ class LogicTest {
             lastSeen = first.seen
         )
         assertEquals("", repost.body)
+        // No new message: hasFresh=false so the title is kept
+        // for island/history but never spoken on its own; the
+        // watermark still stands at the handled message.
+        assertFalse(repost.hasFresh)
+        assertEquals("家人群", repost.title)
+        assertEquals(500L, repost.seen.timeMs)
         val sameMsNew = Logic.composeMessaging(
             "家人群", true,
             listOf(
@@ -969,6 +1044,7 @@ class LogicTest {
             lastSeen = first.seen
         )
         assertEquals("张三：好的；李四：收到", sameMsNew.body)
+        assertTrue(sameMsNew.hasFresh)
         // Own message at the newest time: empty body, watermark
         // still advances past it (no EXTRA_TEXT resurrection is
         // the extraction layer's job, tested by construction).
@@ -979,6 +1055,10 @@ class LogicTest {
         )
         assertEquals("", selfOnly.body)
         assertEquals(600L, selfOnly.seen.timeMs)
+        // Own message only: nothing fresh to speak, title kept,
+        // watermark advanced past it as before.
+        assertFalse(selfOnly.hasFresh)
+        assertEquals("家人群", selfOnly.title)
     }
 
     @Test

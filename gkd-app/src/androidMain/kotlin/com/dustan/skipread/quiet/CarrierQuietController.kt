@@ -1,10 +1,13 @@
 package com.dustan.skipread.quiet
 
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +91,13 @@ object CarrierQuietController {
     /** Parsed config targets; only a successful non-empty parse
      *  is cached, a failed read is retried on the next call. */
     private val targetsCache = QuietTargetsCache()
+
+    /** Packages whose firstInstallTime changed since the marker
+     *  was recorded (uninstall + reinstall noticed on refresh):
+     *  the refresh that notices re-runs the silence for the ones
+     *  still wanted on, instead of relying on the page poll
+     *  seeing an uninstalled row first. Guarded by [mutex]. */
+    private val installChangedPackages = mutableSetOf<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshGate = QuietRefreshGate(mutex, scope)
 
@@ -237,12 +247,85 @@ object CarrierQuietController {
         var customImportedPackages: Set<String> = emptySet()
         runCatching {
             mutex.withLock {
-                if (state.custom != null) {
+                // Imported entries are re-validated on this
+                // phone: one that is installed here as a system
+                // identity or a key role (default launcher /
+                // dialer / SMS / keyboard, persistent) is
+                // downgraded to off instead of auto-silencing,
+                // and the import reports partial. Uninstalled
+                // entries keep their switch as intent; the
+                // silence-time check re-validates on install.
+                val importedCustom = state.custom?.map { entry ->
+                    if (!entry.enabled) return@map entry
+                    val info = rawPackageInfo(entry.packageName)
+                        ?: return@map entry
+                    val rejected =
+                        quietCustomIdentityReject(
+                            uid = info.applicationInfo?.uid,
+                            sharedUserId = info.sharedUserId,
+                            ownUid = app.applicationInfo.uid,
+                        ) != null ||
+                            keyRoles(
+                                entry.packageName,
+                                info.applicationInfo,
+                            )?.isKeyRole != false
+                    if (rejected) {
+                        completed = false
+                        entry.copy(enabled = false)
+                    } else {
+                        entry
+                    }
+                }
+                // Orphan snapshot sweep: original records of
+                // packages not actively silenced (or mid-restore)
+                // on this phone are dropped, so an imported-on
+                // component records this install's real state on
+                // its first silence instead of reusing a stale
+                // snapshot. Live records are kept untouched.
+                val currentEntries = customEntries()
+                val customToClear = quietCustomBackupRecordsToClear(
+                    currentEntries,
+                    customRecords().recordedPackages(),
+                )
+                val knownCustomPackages =
+                    (currentEntries.map { it.packageName } +
+                        importedCustom.orEmpty()
+                            .map { it.packageName }).toSet()
+                for (pkg in customToClear) {
+                    customRecords().clear(pkg)
+                    customRecords().clearNetworking(pkg)
+                    if (pkg !in knownCustomPackages) {
+                        prefs.edit()
+                            .remove(installMarkerKey(pkg))
+                            .commit()
+                    }
+                }
+                val presetRecorded =
+                    presetRecords().recordedPackages()
+                val presetToClear =
+                    (presetRecorded -
+                        QuietValidator.TARGET_PACKAGES) +
+                        if (state.enabled && !enabled() &&
+                            !restoreIncomplete()
+                        ) {
+                            // Backup switches the preset on while
+                            // nothing is silenced here: any record
+                            // is an orphan snapshot, not live.
+                            presetRecorded intersect
+                                QuietValidator.TARGET_PACKAGES
+                        } else {
+                            emptySet()
+                        }
+                for (pkg in presetToClear) {
+                    presetRecords().clear(pkg)
+                    presetRecords().clearNetworking(pkg)
+                }
+                if (importedCustom != null) {
                     val plan = quietCustomBackupPlan(
-                        customEntries(), state.custom,
+                        customEntries(), importedCustom,
                     )
                     customImportedPackages =
-                        state.custom.map { it.packageName }.toSet()
+                        importedCustom.map { it.packageName }.toSet()
                     customToRestore = plan.toRestore.filter { entry ->
                         quietCustomDeleteNeedsRestore(
                             entry,
@@ -396,6 +479,31 @@ object CarrierQuietController {
                     rerunWhenReady()
                 }
             }
+        }
+    }
+
+    /**
+     * PACKAGE_ADDED / PACKAGE_REPLACED for some package (via the
+     * manifest BootReceiver, so it also fires while our process
+     * was dead): a component whose switch is still on silences
+     * itself again right away instead of waiting for a page
+     * refresh to notice. The re-run refreshes first, which drops
+     * any record from before the reinstall (firstInstallTime
+     * marker) before the fresh silence records this install.
+     */
+    fun onPackageInstalled(packageName: String) {
+        runCatching {
+            if (packageName == app.packageName) return
+            // Every install on the phone reaches here; anything
+            // not wanted on costs one prefs read and nothing else.
+            if (!quietAutoSilenceOnInstall(
+                    packageName, shouldAutoSilence(), customEntries(),
+                )
+            ) {
+                return
+            }
+            refreshInstalled(keepReport = true)
+            requestAutoRerun()
         }
     }
 
@@ -602,6 +710,65 @@ object CarrierQuietController {
             null
         }
 
+    /**
+     * Key-role facts for an installed package: default home /
+     * dialer / SMS role holders, default input method, persistent
+     * process. Null when the role holders cannot be read at all —
+     * callers fail closed (refuse to add, refuse to silence)
+     * rather than guess that a package is safe to force-stop.
+     */
+    private fun keyRoles(
+        packageName: String,
+        appInfo: ApplicationInfo?,
+    ): QuietKeyRoles? {
+        val imePackage = runCatching {
+            Settings.Secure.getString(
+                app.contentResolver,
+                Settings.Secure.DEFAULT_INPUT_METHOD,
+            )?.let { ComponentName.unflattenFromString(it)?.packageName }
+        }.getOrNull()
+        val persistent = appInfo != null &&
+            (appInfo.flags and ApplicationInfo.FLAG_PERSISTENT) != 0
+        if (Build.VERSION.SDK_INT <
+            Build.VERSION_CODES.TIRAMISU
+        ) {
+            // Below Android 13 this feature never silences; the
+            // backup-import downgrade still sees IME/persistent,
+            // and RoleManager is never touched.
+            return QuietKeyRoles(
+                defaultInputMethod = imePackage == packageName,
+                persistent = persistent,
+            )
+        }
+        val roleManager =
+            app.getSystemService(RoleManager::class.java)
+                ?: return null
+        fun holds(role: String): Boolean =
+            roleManager.getRoleHolders(role).contains(packageName)
+        val roles = runCatching {
+            Triple(
+                holds(RoleManager.ROLE_HOME),
+                holds(RoleManager.ROLE_DIALER),
+                holds(RoleManager.ROLE_SMS),
+            )
+        }.getOrNull() ?: return null
+        return QuietKeyRoles(
+            defaultHome = roles.first,
+            defaultDialer = roles.second,
+            defaultSms = roles.third,
+            defaultInputMethod = imePackage == packageName,
+            persistent = persistent,
+        )
+    }
+
+    /** True when the package holds a key role, or when that
+     *  cannot be read (fail closed before silencing). */
+    private fun isKeyRole(packageName: String): Boolean {
+        val info = rawPackageInfo(packageName) ?: return false
+        return keyRoles(packageName, info.applicationInfo)
+            ?.isKeyRole ?: true
+    }
+
     /** lookupCustom without the mutex, for callers holding it. */
     private fun lookupCustomLocked(
         pkg: String,
@@ -627,6 +794,16 @@ object CarrierQuietController {
             sharedUserId = info.sharedUserId,
             ownUid = app.applicationInfo.uid,
         )?.let {
+            return CarrierQuietCustomLookup.Rejected(it)
+        }
+        // Key roles are refused whatever the UID: force-stopping
+        // the default launcher / dialer / SMS app / keyboard, or
+        // a persistent process, breaks basic phone use.
+        val roles = keyRoles(pkg, appInfo)
+            ?: return CarrierQuietCustomLookup.Rejected(
+                QuietCustomReject.Unreadable,
+            )
+        quietCustomKeyRoleReject(roles)?.let {
             return CarrierQuietCustomLookup.Rejected(it)
         }
         return CarrierQuietCustomLookup.Found(
@@ -739,6 +916,19 @@ object CarrierQuietController {
                     hasRecord)
                 when {
                     operation == Operation.CustomSilence &&
+                        customApp != null &&
+                        isKeyRole(customPackage) -> {
+                        // Became a key role after being added
+                        // (default launcher / dialer / SMS /
+                        // keyboard, or persistent): refuse to
+                        // silence it, switch stays as it was.
+                        refreshInstalledLocked(keepReport = true)
+                        return@withLock CarrierQuietActionResult(
+                            false,
+                            CarrierQuietActionError.CommandFailed,
+                        )
+                    }
+                    operation == Operation.CustomSilence &&
                         customApp == null -> {
                         // Not installed: record the intent only;
                         // it silences when installed again (the
@@ -788,25 +978,50 @@ object CarrierQuietController {
                 }
             }
 
+            // A component silenced here that has since become a
+            // system identity still gets its restorative commands
+            // on restore/delete (record proves we restricted it);
+            // without a record it stays skipped as before. Silence
+            // and check never carry the flag.
+            fun restoreOnly(app: SelectedApp): SelectedApp =
+                if (app.systemIdentity &&
+                    (if (app.custom) {
+                        customRecords().hasRecord(app.packageName)
+                    } else {
+                        presetRecords().hasRecord(app.packageName)
+                    })
+                ) {
+                    app.copy(restoreOnlySystemIdentity = true)
+                } else {
+                    app
+                }
             val installed: List<SelectedApp> = when (operation) {
-                Operation.Silence, Operation.Restore ->
-                    presetInstalled
+                Operation.Silence -> presetInstalled
+                Operation.Restore -> presetInstalled.map(::restoreOnly)
                 Operation.Check, Operation.ChainOff ->
                     presetInstalled + customInstalled
-                Operation.CustomSilence, Operation.CustomRestore,
-                Operation.CustomDelete ->
+                Operation.CustomSilence ->
                     listOfNotNull(customApp)
+                Operation.CustomRestore,
+                Operation.CustomDelete ->
+                    listOfNotNull(customApp?.let(::restoreOnly))
                 Operation.AutoSilence ->
                     (if (shouldAutoSilence()) presetInstalled
                     else emptyList()) +
                         customInstalled.filter { app ->
                             entries.firstOrNull {
                                 it.packageName == app.packageName
-                            }?.shouldAutoSilence == true
+                            }?.shouldAutoSilence == true &&
+                                // Became a key role since adding:
+                                // never re-silence it automatically.
+                                !isKeyRole(app.packageName)
                         }
             }
             val anyExecutable =
-                presetInstalled.any { !it.systemIdentity }
+                presetInstalled.any {
+                    !it.systemIdentity ||
+                        presetRecords().hasRecord(it.packageName)
+                }
             if (operation == Operation.Restore && !anyExecutable) {
                 // Every preset component was uninstalled (or only
                 // system-skipped ones remain, which were never
@@ -993,11 +1208,22 @@ object CarrierQuietController {
             val customState = customPackage?.let { pkg ->
                 report.states.firstOrNull { it.packageName == pkg }
             }
+            // The engine's 解除强制停止 step carries the un-stop
+            // verdict, including the unreadable-stopped-flag exit
+            // (command succeeded + networking/permissions back).
+            fun unstopStepOk(packageName: String): Boolean =
+                report.steps.any {
+                    it.packageName == packageName &&
+                        it.action == "解除强制停止" && it.success
+                }
             val customRestoreOk = customApp != null &&
                 quietRestoreConfirmed(
                     customState, customRecorded,
                     customApp.requestedPermissions,
                     customExpectedNetworking,
+                    unstopCommandSucceeded = customPackage?.let {
+                        unstopStepOk(it)
+                    } == true,
                 )
             val success = report.failedSteps == 0 &&
                 when (operation) {
@@ -1011,7 +1237,10 @@ object CarrierQuietController {
                     Operation.Restore ->
                         executableStates.all {
                             it.networking == NetworkingState.ALLOW &&
-                                it.stopped == false
+                                quietStoppedCleared(
+                                    it,
+                                    unstopStepOk(it.packageName),
+                                )
                         }
                     Operation.CustomRestore, Operation.CustomDelete ->
                         customRestoreOk
@@ -1368,7 +1597,17 @@ object CarrierQuietController {
                             !it.installed
                     }
             }
-            if (reinstalled) requestAutoRerun()
+            // firstInstallTime fallback: a reinstall noticed by
+            // the marker change re-silences even when no refresh
+            // ever saw the component uninstalled (app dead during
+            // the reinstall, broadcast missed).
+            val changedWanted = installChangedPackages.any { pkg ->
+                quietAutoSilenceOnInstall(
+                    pkg, shouldAutoSilence(), customEntries(),
+                )
+            }
+            installChangedPackages.clear()
+            if (reinstalled || changedWanted) requestAutoRerun()
         }
     }
 
@@ -1548,9 +1787,12 @@ object CarrierQuietController {
                 )
             ) {
                 // Uninstalled and reinstalled since the record
-                // was taken: drop it instead of mis-granting.
+                // was taken: drop it instead of mis-granting,
+                // and let the refresh re-silence it if its
+                // switch is still on.
                 records.clear(packageName)
                 records.clearNetworking(packageName)
+                installChangedPackages += packageName
             }
             if (recorded != info.firstInstallTime) {
                 prefs.edit()
@@ -1652,6 +1894,11 @@ class SharedPrefsRecords(
 
     fun hasAnyRecord(packageNames: Set<String>): Boolean =
         packageNames.any { hasRecord(it) }
+
+    /** Every package with a permission or networking record,
+     *  for the backup-import orphan sweep. */
+    fun recordedPackages(): Set<String> =
+        prefs.all.keys.map { it.removePrefix("net:") }.toSet()
 }
 
 /**

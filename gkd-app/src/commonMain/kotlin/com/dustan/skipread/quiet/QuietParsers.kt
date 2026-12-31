@@ -61,7 +61,10 @@ object QuietParsers {
                 break
             }
             if (!inUser0) continue
-            val match = Regex("""\bstopped=(true|false)\b""")
+            // Some ROMs spell the flag mStopped= / Stopped= in the
+            // user section; accept those spellings too instead of
+            // reporting the state unreadable forever.
+            val match = Regex("""\b[mM]?[Ss]topped=(true|false)\b""")
                 .find(trimmed) ?: continue
             return match.groupValues[1] == "true"
         }

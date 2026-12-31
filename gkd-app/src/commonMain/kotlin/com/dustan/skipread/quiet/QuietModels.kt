@@ -43,11 +43,24 @@ data class SelectedApp(
      *  networking state is recorded too, so restore puts back
      *  exactly what was there instead of always reopening. */
     val custom: Boolean = false,
+    /** Restore-only exception: this package was silenced here
+     *  (an original record exists) and has since become a system
+     *  identity. Silencing it stays forbidden, but the restorative
+     *  commands (networking back, recorded permissions back,
+     *  un-stop) may still run, so restore/delete always has an
+     *  exit instead of being skipped forever. Only ever set for
+     *  a restore operation, never for silence or check. */
+    val restoreOnlySystemIdentity: Boolean = false,
 ) {
     /** System-identity packages are skipped entirely: no command is
      *  ever sent for them. See isSystemIdentity. */
     val systemIdentity: Boolean
         get() = isSystemIdentity(uid, sharedUserId)
+
+    /** Skipped even on restore: system identity without the
+     *  restore-only exception above. */
+    val restoreSkipped: Boolean
+        get() = systemIdentity && !restoreOnlySystemIdentity
 }
 
 data class CommandResult(

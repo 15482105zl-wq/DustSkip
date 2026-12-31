@@ -133,6 +133,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
+            <!-- 运营商静默：组件装回/更新后开关还开着就自动再静默，
+                 不等页面刷新。PACKAGE_ADDED/REPLACED 在隐式广播
+                 豁免名单里，进程被杀也能拉起。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <data android:scheme="package" />
+            </intent-filter>
         </receiver>
 
         <!-- 通知栏开关的暂停/继续按钮，只收自己发的广播。 -->

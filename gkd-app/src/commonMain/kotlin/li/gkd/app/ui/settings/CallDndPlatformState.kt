@@ -142,6 +142,20 @@ fun callDndParseImsRegistered(stdout: String): Boolean? {
     return if (sawNotRegistered) false else null
 }
 
+/**
+ * Whether one slot's IMS restore is confirmed by its read-backs:
+ * the first reading after ims-enable, and — only when that was
+ * unreadable (null) — a delayed second reading. Registered on
+ * either reading confirms; explicitly not registered, or still
+ * unreadable after the delayed re-read, does not. An unreadable
+ * read-back must never be reported as restored: the slot stays
+ * pending-restore, where retry and the force-clear exit live.
+ */
+fun callDndImsRestoreConfirmed(
+    first: Boolean?,
+    delayedSecond: Boolean?,
+): Boolean = first == true || delayedSecond == true
+
 /** Force-clear is the pending-restore exit, and only that. */
 fun callDndForceClearAllowed(state: CallDndFeatureState): Boolean =
     state == CallDndFeatureState.PendingRestore

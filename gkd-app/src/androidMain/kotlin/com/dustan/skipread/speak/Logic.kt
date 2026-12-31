@@ -652,8 +652,10 @@ object Logic {
      * the user picked). High channel importance alone is NOT a
      * whitelist entry -- under priority-only DND it must not let
      * every loud app through. Alarms pass the alarms-only filter.
-     * Total silence blocks everything except a bypass channel
-     * alarm/call.
+     * Total silence (FILTER_NONE) blocks everything, bypass
+     * channel alarm/call included: the user asked for complete
+     * silence, and reading aloud would break it exactly like a
+     * ringtone would.
      */
     fun dndBlocks(
         interruptionFilter: Int,
@@ -668,8 +670,7 @@ object Logic {
         FILTER_ALARMS ->
             category != "alarm" && !canBypassDnd &&
                 !matchesInterruptionFilter
-        FILTER_NONE ->
-            !(canBypassDnd && (category == "alarm" || category == "call"))
+        FILTER_NONE -> true
         else -> true
     }
 
@@ -727,6 +728,31 @@ object Logic {
                 notificationAgeMs <= VOIP_INCOMING_NO_FSI_MAX_AGE_MS)
 
     /**
+     * Pre-start re-judgement for a queued VoIP announcement, from
+     * facts re-read at the moment speaking would start -- never
+     * the verdict frozen at enqueue. Answered while it waited:
+     * the notification is gone, or it now carries the call timer
+     * (chronometer), or its full-screen intent is gone past the
+     * no-FSI age cap, or it is simply too old to still be
+     * ringing. Any of those drops the announcement instead of
+     * reading it into the answered call.
+     */
+    fun shouldSpeakVoipAnnouncement(
+        audioMode: Int,
+        activeCallNotificationPresent: Boolean,
+        usesChronometer: Boolean,
+        hasFullScreenIntent: Boolean,
+        notificationAgeMs: Long
+    ): Boolean =
+        activeCallNotificationPresent && isVoipIncomingCall(
+            audioMode,
+            isCallNotification = true,
+            usesChronometer = usesChronometer,
+            hasFullScreenIntent = hasFullScreenIntent,
+            notificationAgeMs = notificationAgeMs
+        )
+
+    /**
      * A stuck MODE_IN_COMMUNICATION with no active call
      * notification at all is a leftover from a VoIP app, not a
      * call: held notifications are released instead of being
@@ -757,6 +783,18 @@ object Logic {
 
     fun recoveryDelayMs(attempt: Int): Long =
         (2_000L shl attempt.coerceIn(0, 4)).coerceAtMost(30_000L)
+
+    /**
+     * Attempt a new recovery trigger starts at, or null when a
+     * ladder is already climbing. A disconnect landing mid-ladder
+     * (each failed rebind can produce one) must not restart the
+     * ladder at attempt 0: that resets the backoff forever, the
+     * toggle rung is never reached and give-up never happens.
+     * Only a ladder that finished (connected, gave up, or never
+     * started) may start again from 0.
+     */
+    fun recoveryStartAttempt(recoveryInProgress: Boolean): Int? =
+        if (recoveryInProgress) null else 0
 
     /**
      * 绑着但聋了：活跃通知里有连上之后、且比最后一次投递
@@ -847,16 +885,22 @@ object Logic {
         else -> PRIORITY_NORMAL
     }
 
-    /** Queued items expire instead of speaking stale news. Held
-     *  for a call they get longer, but never forever. */
-    fun queueExpiryMs(heldForCall: Boolean): Long =
-        if (heldForCall) 15L * 60 * 1000 else 5L * 60 * 1000
+    /**
+     * Queued items expire instead of speaking stale news: 5
+     * minutes normally, 15 only when the call gate really held
+     * the item ([actuallyHeldForCall]). Merely being allowed to
+     * hold for a call (the enqueue policy every notification
+     * item carries) must not grant the long tier, or the
+     * 5-minute tier never applies to anything.
+     */
+    fun queueExpiryMs(actuallyHeldForCall: Boolean): Long =
+        if (actuallyHeldForCall) 15L * 60 * 1000 else 5L * 60 * 1000
 
     fun isQueueItemExpired(
         enqueuedAtMs: Long,
         nowMs: Long,
-        heldForCall: Boolean
-    ): Boolean = nowMs - enqueuedAtMs > queueExpiryMs(heldForCall)
+        actuallyHeldForCall: Boolean
+    ): Boolean = nowMs - enqueuedAtMs > queueExpiryMs(actuallyHeldForCall)
 
     /**
      * Insert position keeping higher priority ahead, FIFO inside
@@ -948,7 +992,16 @@ object Logic {
         val body: String,
         /** Watermark to commit AFTER the speak decision is made;
          *  extracting/peeking must never advance it by itself. */
-        val seen: MessagingSeen
+        val seen: MessagingSeen,
+        /**
+         * False when no message is actually new (plain repost,
+         * own messages only, all already seen). [title] still
+         * carries the conversation title for the island/history,
+         * but nothing may be spoken: without this flag the
+         * title alone counted as content and the app/group name
+         * was read aloud for a notification with no new message.
+         */
+        val hasFresh: Boolean
     )
 
     private fun messagingIdentity(message: ChatMessage): String =
@@ -1017,7 +1070,13 @@ object Logic {
             }
         }
         if (fresh.isEmpty()) {
-            return MessagingResult(conversationTitle, "", seen)
+            // No new message: keep the title for island/history
+            // and still hand back the (advanced) watermark, but
+            // flag hasFresh=false so the speak decision skips it
+            // instead of reading the title on its own.
+            return MessagingResult(
+                conversationTitle, "", seen, hasFresh = false
+            )
         }
         val title = when {
             conversationTitle.isNotBlank() -> conversationTitle
@@ -1034,7 +1093,7 @@ object Logic {
                 message.text
             }
         }
-        return MessagingResult(title, body, seen)
+        return MessagingResult(title, body, seen, hasFresh = true)
     }
 
     /** Time-only form kept for existing callers/tests. */

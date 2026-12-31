@@ -965,6 +965,7 @@
     <string name="subs_disabled_hint">此订阅已停用</string>
     <string name="subs_empty">暂无可用订阅</string>
     <string name="subs_local">本地订阅</string>
+    <string name="subs_loading">订阅加载中</string>
     <string name="subs_none_enabled">暂无启用的订阅</string>
     <string name="subs_rule_667">订阅规则 667</string>
     <string name="subs_update_line">%1$s · %2$s</string>
@@ -1595,6 +1596,7 @@
     <string name="carrier_quiet_custom_silenced_hint">已静默 · 点开关关闭并恢复原权限</string>
     <string name="carrier_quiet_custom_partial_hint">部分成功 · 点开关关闭恢复，或检查状态看原因</string>
     <string name="carrier_quiet_custom_not_silenced_hint">未静默</string>
+    <string name="carrier_quiet_custom_unknown_hint">未检查 · 点检查状态看真实状态</string>
     <string name="carrier_quiet_custom_uninstalled">未安装</string>
     <string name="carrier_quiet_custom_restore_incomplete_hint">未完全恢复 · 再点一次开关重试</string>
     <string name="carrier_quiet_custom_system_skipped_hint">系统身份，已跳过，不做任何处理</string>
@@ -1614,6 +1616,7 @@
     <string name="carrier_quiet_custom_error_preset">它已经在上面的已知组件里了，不用再添加</string>
     <string name="carrier_quiet_custom_error_added">这个组件已经添加过了</string>
     <string name="carrier_quiet_custom_error_system">这是关键系统组件，不让添加</string>
+    <string name="carrier_quiet_custom_error_key_role">这是默认桌面、电话、短信、输入法或常驻关键组件，不让添加</string>
     <string name="carrier_quiet_custom_error_limit">最多添加 20 个，先删掉一个再添加</string>
     <string name="carrier_quiet_custom_error_unreadable">没能读到这个应用的信息，请重试</string>
     <string name="carrier_quiet_custom_confirm_title">确认添加</string>

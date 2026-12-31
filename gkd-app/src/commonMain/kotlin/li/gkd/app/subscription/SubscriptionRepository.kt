@@ -792,7 +792,16 @@ object SubscriptionRepository {
             result
         }
 
-    suspend fun refresh(id: Long? = null): SubscriptionResult =
+    /**
+     * 刷新订阅：id 非空只刷该条；enabledOnly 只刷启用的
+     * （后台更新用，停用订阅不查、不计入成功/失败计数，
+     * 免得停用条失败触发后台重试）；默认全体（前台手动
+     * 刷新）。仓库未加载完（Loading）直接回 Busy。
+     */
+    suspend fun refresh(
+        id: Long? = null,
+        enabledOnly: Boolean = false,
+    ): SubscriptionResult =
         withContext(Dispatchers.IO) {
             if (snapshotFlow.value is Loadable.Loading) {
                 return@withContext SubscriptionResult.Busy
@@ -810,7 +819,10 @@ object SubscriptionRepository {
                 try {
                     val items =
                         try {
-                            Db.subsItemDao.queryAll().filter { id == null || it.id == id }
+                            Db.subsItemDao.queryAll().filter {
+                                (id == null || it.id == id) &&
+                                    (!enabledOnly || it.enable)
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {

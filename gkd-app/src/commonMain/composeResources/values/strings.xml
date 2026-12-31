@@ -965,6 +965,7 @@
     <string name="subs_disabled_hint">This subscription is disabled</string>
     <string name="subs_empty">No subscriptions available</string>
     <string name="subs_local">Local subscription</string>
+    <string name="subs_loading">Loading subscriptions</string>
     <string name="subs_none_enabled">No enabled subscriptions</string>
     <string name="subs_rule_667">Subscription 667</string>
     <string name="subs_update_line">%1$s · %2$s</string>
@@ -1601,6 +1602,7 @@
     <string name="carrier_quiet_custom_silenced_hint">Silenced · Turn the switch off to restore the original permissions</string>
     <string name="carrier_quiet_custom_partial_hint">Partial · Turn the switch off to restore, or check status for why</string>
     <string name="carrier_quiet_custom_not_silenced_hint">Not silenced</string>
+    <string name="carrier_quiet_custom_unknown_hint">Not checked yet · tap Check status for the real state</string>
     <string name="carrier_quiet_custom_uninstalled">Not installed</string>
     <string name="carrier_quiet_custom_restore_incomplete_hint">Not fully restored · Tap the switch again to retry</string>
     <string name="carrier_quiet_custom_system_skipped_hint">System identity, skipped, left completely alone</string>
@@ -1620,6 +1622,7 @@
     <string name="carrier_quiet_custom_error_preset">It is already in the known components above, no need to add it again</string>
     <string name="carrier_quiet_custom_error_added">This component has already been added</string>
     <string name="carrier_quiet_custom_error_system">That is a key system component and cannot be added</string>
+    <string name="carrier_quiet_custom_error_key_role">That is the default home, phone, SMS or keyboard app, or a persistent key component, and cannot be added</string>
     <string name="carrier_quiet_custom_error_limit">At most 20 can be added, delete one first</string>
     <string name="carrier_quiet_custom_error_unreadable">Could not read this app information, please try again</string>
     <string name="carrier_quiet_custom_confirm_title">Confirm adding</string>

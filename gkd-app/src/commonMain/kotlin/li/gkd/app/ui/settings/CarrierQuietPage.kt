@@ -221,16 +221,22 @@ fun CarrierQuietPage() {
                         snapshot.restoreIncomplete ->
                             Res.string.circle_not_restored
                         !snapshot.anyInstalled && !isOn ->
-                            Res.string.carrier_quiet_no_component
-                        isOn && snapshot.allSilenced ->
+                            // Short circle wording; the long
+                            // 本机未发现已知组件 stays in the card
+                            // below, where it is not truncated.
+                            Res.string.circle_no_component
+                        isOn && snapshot.allSilenced &&
+                            !snapshot.customAttention ->
                             Res.string.carrier_quiet_status_silenced
-                        isOn && snapshot.attention ->
+                        isOn && (snapshot.attention ||
+                            snapshot.customAttention) ->
                             Res.string.circle_partial
                         isOn -> Res.string.circle_on
                         else -> Res.string.circle_off
                     },
                 ),
-                active = isOn && snapshot.allSilenced,
+                active = isOn && snapshot.allSilenced &&
+                    !snapshot.customAttention,
                 circleSize = circleSize,
                 compact = compact,
                 enabled = buttonEnabled,
@@ -255,7 +261,8 @@ fun CarrierQuietPage() {
                             Res.string.carrier_quiet_restore_incomplete_subtitle
                         !snapshot.anyInstalled && !isOn ->
                             Res.string.carrier_quiet_no_component_subtitle
-                        isOn && snapshot.attention ->
+                        isOn && (snapshot.attention ||
+                            snapshot.customAttention) ->
                             Res.string.carrier_quiet_attention_subtitle
                         isOn -> Res.string.carrier_quiet_status_on_subtitle
                         else -> Res.string.carrier_quiet_status_off_subtitle
@@ -626,6 +633,13 @@ fun CarrierQuietPage() {
                                                     .Partial ->
                                                 Res.string
                                                     .carrier_quiet_custom_partial_hint
+                                            item.state ==
+                                                CarrierQuietTargetState
+                                                    .Unknown ->
+                                                // Not checked yet is
+                                                // not 未静默.
+                                                Res.string
+                                                    .carrier_quiet_custom_unknown_hint
                                             else -> Res.string
                                                 .carrier_quiet_custom_not_silenced_hint
                                         },
@@ -1076,6 +1090,9 @@ fun CarrierQuietPage() {
                                     QuietCustomReject.SystemIdentity ->
                                         Res.string
                                             .carrier_quiet_custom_error_system
+                                    QuietCustomReject.KeyRole ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_key_role
                                     QuietCustomReject.LimitReached ->
                                         Res.string
                                             .carrier_quiet_custom_error_limit

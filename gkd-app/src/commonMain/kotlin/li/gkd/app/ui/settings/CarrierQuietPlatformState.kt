@@ -182,6 +182,21 @@ data class CarrierQuietUiSnapshot(
     val anyCustomActive: Boolean
         get() = custom.any { it.enabled || it.restoreIncomplete }
 
+    /**
+     * A user-added component is switched on, installed, and read
+     * back as not (fully) silenced. [allSilenced] only counts the
+     * known components, so the page circle must consult this too
+     * before claiming 已静默 — otherwise a custom component that
+     * failed to silence hides behind the known ones. Unknown
+     * (not checked yet) and uninstalled intent do not count.
+     */
+    val customAttention: Boolean
+        get() = custom.any {
+            it.enabled && it.installed &&
+                it.state != CarrierQuietTargetState.Silenced &&
+                it.state != CarrierQuietTargetState.Unknown
+        }
+
     val showChainOff: Boolean
         get() = supported && !enabled && !restoreIncomplete &&
             !anyCustomActive &&

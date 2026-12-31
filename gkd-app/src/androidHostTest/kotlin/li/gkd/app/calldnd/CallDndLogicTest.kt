@@ -4,6 +4,7 @@ import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.callDndCommandSucceeded
 import li.gkd.app.ui.settings.callDndForceClearAllowed
+import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 import org.junit.Assert.assertEquals
@@ -115,6 +116,20 @@ class CallDndLogicTest {
                 0, "SecurityException: nope", "",
             ),
         )
+    }
+
+    @Test
+    fun imsRestoreNeedsRegisteredReadBack() {
+        // Registered on the first read-back: confirmed.
+        assertTrue(callDndImsRestoreConfirmed(true, null))
+        // Unreadable first, registered on the delayed re-read.
+        assertTrue(callDndImsRestoreConfirmed(null, true))
+        // Explicitly not registered never confirms.
+        assertFalse(callDndImsRestoreConfirmed(false, null))
+        assertFalse(callDndImsRestoreConfirmed(null, false))
+        // Still unreadable after the delayed re-read is not a
+        // restore: it lands in pending-restore, never fake-off.
+        assertFalse(callDndImsRestoreConfirmed(null, null))
     }
 
     @Test

@@ -122,10 +122,16 @@ fun IslandPage() {
         windowStatus == IslandLogic.WindowStatus.FAILED_NO_PERMISSION
     val windowFallback =
         windowStatus == IslandLogic.WindowStatus.FALLBACK_ORDINARY
-    // 普通悬浮窗已授权时，无障碍层失败记录不一票否决：
-    // 普通层能显示就算窗口可用，失败只作说明。
-    val windowGranted = overlayGranted ||
-        ((a11yOverlay && a11yRunning) && !windowFailed)
+    // 与首页同一口径：建窗失败态一票否决。无障碍层失败
+    // 退普通层成功时状态是 FALLBACK 不是失败态；失败态
+    // 还在说明普通窗也建不起来（或没普通权限），有授权
+    // 也显示不了，不报可用。
+    val windowGranted = IslandLogic.windowUsable(
+        overlayGranted = overlayGranted,
+        a11yOverlay = a11yOverlay,
+        a11yRunning = a11yRunning,
+        status = windowStatus,
+    )
     val listenerEnabled = notificationListenerEnabled()
     if (!islandSupported()) {
         // Desktop 仅为开发宿主：岛整页禁用，只说明仅安卓可用。

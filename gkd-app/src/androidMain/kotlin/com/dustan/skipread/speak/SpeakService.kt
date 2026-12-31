@@ -411,6 +411,9 @@ class SpeakService : NotificationListenerService() {
         /** Messaging watermark from extraction; committed only
          *  after this decision exists, never during extraction. */
         val pendingMessagingSeen: Logic.MessagingSeen?,
+        /** False for a MessagingStyle post with no new message:
+         *  title stays for island/history, nothing is spoken. */
+        val hasFresh: Boolean,
     )
 
     /** Channel facts from the listener ranking, when available:
@@ -582,8 +585,12 @@ class SpeakService : NotificationListenerService() {
             ),
             dedupeEnabled = Prefs.dedupe(this),
             isRepeat = isRepeat,
-            hasContent = title.isNotBlank() || body.isNotBlank() ||
-                Prefs.readMode(this) == 1,
+            // No fresh message: the conversation title alone is
+            // not content, in either read mode. It still shows
+            // on the island and in history; it is just not read.
+            hasContent = extracted.hasFresh &&
+                (title.isNotBlank() || body.isNotBlank() ||
+                    Prefs.readMode(this) == 1),
             isProgressLike = isProgressLike,
             groupHasChildren = groupHasChildren(sbn, notification),
             mediaVolumeZero = mediaVolumeZero,
@@ -613,6 +620,7 @@ class SpeakService : NotificationListenerService() {
             voipIncoming = voipIncoming,
             ringing = ringing,
             pendingMessagingSeen = extracted.pendingMessagingSeen,
+            hasFresh = extracted.hasFresh,
         )
     }
 
@@ -711,6 +719,43 @@ class SpeakService : NotificationListenerService() {
         )
         return Logic.ignoreReason(input)
     }
+
+    /**
+     * Fresh VoIP-incoming judgement for a queued announcement,
+     * re-read from the live notification at the moment speaking
+     * would start (and polled while it speaks): chronometer,
+     * full-screen intent and age as they are NOW, not as they
+     * were at enqueue. Answered meanwhile -- timer showing,
+     * full-screen intent gone, notification gone or too old --
+     * returns false and the announcement is dropped/stopped
+     * instead of being read into the call. Any lookup failure
+     * fails closed the same way.
+     */
+    private fun voipStillIncoming(notificationKey: String): Boolean =
+        try {
+            val active = activeNotifications?.firstOrNull {
+                sbnKey(it) == notificationKey
+            }
+            val notification = active?.notification
+            Logic.shouldSpeakVoipAnnouncement(
+                audioMode = SpeakEngine.audioMode(this),
+                activeCallNotificationPresent = active != null &&
+                    Logic.isCallCategory(notification?.category),
+                usesChronometer = notification?.extras?.getBoolean(
+                    Notification.EXTRA_SHOW_CHRONOMETER, false
+                ) ?: false,
+                hasFullScreenIntent =
+                    notification?.fullScreenIntent != null,
+                notificationAgeMs = if (active != null) {
+                    System.currentTimeMillis() - active.postTime
+                } else {
+                    Long.MAX_VALUE
+                }
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "voip recheck failed", e)
+            false
+        }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         lastDeliveryAt = System.currentTimeMillis()
@@ -885,7 +930,17 @@ class SpeakService : NotificationListenerService() {
             return
         }
 
-        val reason = decision.reason
+        // A no-fresh-message post reaches here as "没有可念的
+        // 内容"; name it plainly in history. The watermark was
+        // already committed above and the island already got
+        // the title, so skipping speech loses nothing.
+        val reason = if (!decision.hasFresh &&
+            decision.reason == "没有可念的内容"
+        ) {
+            "没有新消息"
+        } else {
+            decision.reason
+        }
         val heldForCall = reason != null &&
             decision.reasonWithoutCall == null &&
             (reason == "通话中" || reason == "响铃中")
@@ -939,8 +994,18 @@ class SpeakService : NotificationListenerService() {
                 isCallAnnouncement = isCallNotification,
                 isManual = false
             ),
+            // Policy only: this item may be held for a call. The
+            // 15-minute expiry tier is earned only if the call
+            // gate really holds it (engine marks actuallyHeld).
             holdForCall = true,
-            allowInCommunication = decision.voipIncoming,
+            // Not the frozen enqueue verdict: the engine re-asks
+            // this at speak start (and while speaking), so a
+            // VoIP call answered in the queue is not announced.
+            voipIncomingRecheck = if (isCallNotification) {
+                { voipStillIncoming(key) }
+            } else {
+                null
+            },
             recheck = {
                 // Call announcements recheck too: master switch,
                 // quiet hours, DND, silent/vibrate and volume may
@@ -1112,7 +1177,10 @@ class SpeakService : NotificationListenerService() {
         val messageTimeMs: Long = 0L,
         /** Watermark this extraction computed; the caller commits
          *  it only after the speak decision, never here. */
-        val pendingMessagingSeen: Logic.MessagingSeen? = null
+        val pendingMessagingSeen: Logic.MessagingSeen? = null,
+        /** MessagingStyle only: false when no message is new.
+         *  Everything else always has fresh content to judge. */
+        val hasFresh: Boolean = true
     )
 
     /**
@@ -1170,6 +1238,7 @@ class SpeakService : NotificationListenerService() {
         var body = ""
         var messageTimeMs = 0L
         var pendingMessagingSeen: Logic.MessagingSeen? = null
+        var hasFresh = true
         // MessagingStyle present: its (possibly empty) result is
         // final. Falling back to EXTRA_TEXT / big text / lines
         // resurrects exactly what MessagingStyle filtered out --
@@ -1232,6 +1301,7 @@ class SpeakService : NotificationListenerService() {
                 body = composed.body
                 messageTimeMs = composed.seen.timeMs
                 pendingMessagingSeen = composed.seen
+                hasFresh = composed.hasFresh
             }
         }
 
@@ -1261,7 +1331,9 @@ class SpeakService : NotificationListenerService() {
             title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
                 ?.trim().orEmpty()
         }
-        return Extracted(title, body, messageTimeMs, pendingMessagingSeen)
+        return Extracted(
+            title, body, messageTimeMs, pendingMessagingSeen, hasFresh
+        )
     }
 
     /** 当前活跃媒体会话；查不到/没权限返回 null 表示未知，不清常驻。 */
@@ -1520,15 +1592,31 @@ class SpeakService : NotificationListenerService() {
         @Volatile
         private var recoveryInProgress = false
 
+        @Synchronized
         private fun cancelRecovery() {
             recoveryGeneration += 1
             recoveryInProgress = false
         }
 
+        /**
+         * Start the ladder only when none is climbing. A
+         * disconnect landing mid-ladder (each failed rebind can
+         * produce one) used to restart at attempt 0 every time,
+         * so the backoff never grew, the toggle rung was never
+         * reached and give-up never happened. The running
+         * ladder keeps its attempt across disconnects and runs
+         * to its end; a fresh ladder starts only after it
+         * finished (connected / gave up / not granted).
+         */
+        @Synchronized
         private fun startRecovery(context: Context) {
+            val attempt = Logic.recoveryStartAttempt(recoveryInProgress)
+                ?: return
             val generation = ++recoveryGeneration
             recoveryInProgress = true
-            scheduleRecoveryStep(context.applicationContext, 0, generation)
+            scheduleRecoveryStep(
+                context.applicationContext, attempt, generation
+            )
         }
 
         private fun scheduleRecoveryStep(

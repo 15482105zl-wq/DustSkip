@@ -14,15 +14,34 @@ object IslandLogic {
 
     /**
      * 岛窗口真状态（岛页/首页显示用，不拿开关与权限推测冒充）：
-     * UNKNOWN 还没建过窗；ORDINARY 普通悬浮窗显示中；
-     * A11Y 无障碍层显示中（能盖横幅）；FALLBACK_ORDINARY
-     * 无障碍层建窗失败已退普通层（能显示、盖不住横幅）；
-     * FAILED_NO_PERMISSION 无障碍层建窗失败且没普通悬浮窗
-     * 权限，岛显示不了。
+     * UNKNOWN 还没建过窗（或失败已清、待重新判定）；
+     * ORDINARY 普通悬浮窗显示中；A11Y 无障碍层显示中
+     * （能盖横幅）；FALLBACK_ORDINARY 无障碍层建窗失败
+     * 已退普通层（能显示、盖不住横幅）；
+     * FAILED_NO_PERMISSION 建窗失败、岛显示不了——无障碍
+     * 层失败且没普通悬浮窗权限，或普通窗 addView 失败，
+     * 两者都置此态，不留 UNKNOWN 假报可用。
      */
     enum class WindowStatus {
         UNKNOWN, ORDINARY, A11Y, FALLBACK_ORDINARY, FAILED_NO_PERMISSION
     }
+
+    /**
+     * 窗口可用口径（首页计数/状态行与岛页共用一份）：
+     * 普通悬浮窗授权，或无障碍层开关开且无障碍在跑；
+     * 建窗失败态一票否决（普通窗都 addView 失败时有
+     * 授权也显示不了）。UNKNOWN 是还没建过窗/失败已清
+     * 待重新判定，有权限就算可用——下次真建窗失败会
+     * 置失败态，不会一直假开启。
+     */
+    fun windowUsable(
+        overlayGranted: Boolean,
+        a11yOverlay: Boolean,
+        a11yRunning: Boolean,
+        status: WindowStatus,
+    ): Boolean =
+        status != WindowStatus.FAILED_NO_PERMISSION &&
+            (overlayGranted || (a11yOverlay && a11yRunning))
 
     /** 试弹结果：被挡时说明原因，不给一句笼统失败。 */
     enum class PreviewResult {
@@ -561,6 +580,51 @@ object IslandLogic {
         else -> null
     }
 
+    /** 看门狗窗口对账动作：不动 / 收掉无主可见窗 / 重画预览 / 重画当前条。 */
+    enum class WatchdogWindowAction { NONE, HIDE, RENDER_PREVIEW, RENDER_SHOWING }
+
+    /**
+     * 看门狗窗口对账判定：有预览/当前条但窗口没真显示就
+     * 重画——「没真显示」不只看 visibility：窗口被系统
+     * 摘掉（detached）时 View 对象仍是 VISIBLE，只查
+     * visibility 会漏掉、内容永不重画。刚 addView 还没
+     * traversal 的附着待定期（pendingAttach，调用方按
+     * 1.5 秒豁免算）不误判 detached、不另建第二窗。
+     * 预览与当前条同口径（预览占屏时优先重画预览）；
+     * 被抑制（锁屏/横屏/全屏）或没窗口权限不重画，恢复
+     * 条件后由事件触发。什么内容都没有且窗口还可见
+     * （孤儿冻结帧）收掉；闲置形象要显示时不收。
+     */
+    fun watchdogWindowAction(
+        hasPreview: Boolean,
+        hasShowing: Boolean,
+        idleMascotWanted: Boolean,
+        windowVisible: Boolean,
+        windowAttached: Boolean,
+        pendingAttach: Boolean,
+        suppressed: Boolean,
+        canShow: Boolean,
+    ): WatchdogWindowAction {
+        val windowReallyShown = windowVisible && (windowAttached || pendingAttach)
+        return when {
+            hasPreview ->
+                if (!windowReallyShown && !suppressed && canShow) {
+                    WatchdogWindowAction.RENDER_PREVIEW
+                } else {
+                    WatchdogWindowAction.NONE
+                }
+            hasShowing ->
+                if (!windowReallyShown && !suppressed && canShow) {
+                    WatchdogWindowAction.RENDER_SHOWING
+                } else {
+                    WatchdogWindowAction.NONE
+                }
+            !idleMascotWanted && windowVisible ->
+                WatchdogWindowAction.HIDE
+            else -> WatchdogWindowAction.NONE
+        }
+    }
+
     /** 来电活跃名单对账间隔：移除事件是主路，对账只兜底+续命。 */
     const val CALL_RECONCILE_INTERVAL_MS = 15_000L
 
@@ -573,6 +637,18 @@ object IslandLogic {
 
     fun mediaSessionsDue(lastProcessedAt: Long, now: Long): Boolean =
         lastProcessedAt <= 0L || now - lastProcessedAt >= MEDIA_SESSIONS_THROTTLE_MS
+
+    /**
+     * 内部 insets 触摸区反射失败的日志限流：该回调每帧
+     * 布局都可能触发，失败时不能每帧刷日志；首次记、
+     * 之后 60 秒内只记一次。时钟回拨（now 早于上次）
+     * 不记，等满间隔再记。
+     */
+    const val INSETS_FAILURE_LOG_INTERVAL_MS = 60_000L
+
+    fun insetsFailureLogDue(lastLoggedAt: Long, now: Long): Boolean =
+        lastLoggedAt <= 0L ||
+            now - lastLoggedAt >= INSETS_FAILURE_LOG_INTERVAL_MS
 
     /**
      * 建窗失败自恢复重试间隔（attempt 从 0 数）：2/5/15/30 秒

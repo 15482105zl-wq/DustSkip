@@ -1,5 +1,6 @@
 package li.gkd.app.subscription
 
+import li.gkd.app.state.Loadable
 import li.gkd.db.SubscriptionIds
 
 /**
@@ -114,21 +115,53 @@ fun subscriptionVersionDecision(
 }
 
 /**
+ * 首页跳广告真状态：服务开着不等于在跳——规则匹配暂停、
+ * 订阅还没加载完、加载失败、一条启用的订阅都没有时
+ * 都不算已开启。Loading/Failure 时 subscriptionsState.value
+ * 为 null，旧写法拿 null 判「没启用」恒假，加载中与
+ * 加载失败都被计入已开启（假开启）。只有 Ready 且有
+ * 启用的订阅才算 Enabled，计数与状态行共用这一份判定。
+ */
+enum class HomeSkipAdsStatus {
+    Enabled, Paused, NoneEnabled, LoadFailed, Loading, Disabled
+}
+
+fun homeSkipAdsStatus(
+    serviceEnabled: Boolean,
+    enableMatch: Boolean,
+    subscriptionsState: Loadable<*>,
+    hasEnabledSubscription: Boolean,
+): HomeSkipAdsStatus = when {
+    !serviceEnabled -> HomeSkipAdsStatus.Disabled
+    !enableMatch -> HomeSkipAdsStatus.Paused
+    subscriptionsState is Loadable.Failure -> HomeSkipAdsStatus.LoadFailed
+    subscriptionsState is Loadable.Loading -> HomeSkipAdsStatus.Loading
+    !hasEnabledSubscription -> HomeSkipAdsStatus.NoneEnabled
+    else -> HomeSkipAdsStatus.Enabled
+}
+
+/**
  * 后台更新失败是否让 WorkManager 退避重试：整轮失败或
  * 一条都没查成且有失败时重试，最多 3 次（runAttemptCount
- * 从 0 数），之后等下一个周期，不无限重试耗电。Busy 是
- * 前台正在更新，不重试。部分成功不重试，失败已留痕在
- * 更新状态与日志里，下个周期再查。
+ * 从 0 数），之后等下一个周期，不无限重试耗电。Busy 分
+ * 两种：前台正在更新（snapshotLoading=false）不重试，
+ * 那一轮会把活干完；仓库还没加载完（snapshotLoading=true，
+ * refresh 直接回 Busy、什么都没查）必须重试，否则这一
+ * 周期白丢、要等下一个周期。部分成功不重试，失败已
+ * 留痕在更新状态与日志里，下个周期再查。后台只刷启用
+ * 的订阅（refresh(enabledOnly=true)），result 的成功/失败
+ * 计数即启用口径，停用订阅失败不触发重试。
  */
 fun subscriptionBackgroundShouldRetry(
     result: SubscriptionResult,
     runAttemptCount: Int,
+    snapshotLoading: Boolean = false,
 ): Boolean {
     if (runAttemptCount >= 3) return false
     return when (result) {
         is SubscriptionResult.Failure -> true
         is SubscriptionResult.Success ->
             result.failedCount > 0 && result.count == 0
-        SubscriptionResult.Busy -> false
+        SubscriptionResult.Busy -> snapshotLoading
     }
 }

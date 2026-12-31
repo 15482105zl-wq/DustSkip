@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import li.gkd.app.ui.settings.CarrierQuietCustomUi
 import li.gkd.app.ui.settings.CarrierQuietTargetState
 import li.gkd.app.ui.settings.carrierQuietVisibleTargets
 import li.gkd.app.ui.settings.CarrierQuietTargetUi
@@ -65,6 +66,9 @@ class QuietTest {
         val running = mutableSetOf<String>()
         val stopped = mutableSetOf<String>()
         val failOn = mutableSetOf<List<String>>()
+
+        /** ROM whose dumpsys has no stopped flag at all. */
+        var omitStoppedFlag = false
 
         fun executor(): CommandExecutor = CommandExecutor { command ->
             commands += command
@@ -145,7 +149,11 @@ class QuietTest {
                     CommandResult(
                         0,
                         "Package [$pkg]:\n  User 0: installed=true " +
-                            "stopped=${pkg in stopped}\n" +
+                            (if (omitStoppedFlag) {
+                                "\n"
+                            } else {
+                                "stopped=${pkg in stopped}\n"
+                            }) +
                             "    runtime permissions:\n$lines\n",
                         "",
                     )
@@ -2056,5 +2064,274 @@ class QuietTest {
         // Imported-on was confirmed where the backup was made.
         assertTrue(plan.finalEntries[1].firstConfirmSeen)
         assertFalse(plan.finalEntries[1].restoreIncomplete)
+    }
+
+    @Test
+    fun keyRolesAreRefusedWhateverTheUid() {
+        assertNull(quietCustomKeyRoleReject(QuietKeyRoles()))
+        for (roles in listOf(
+            QuietKeyRoles(defaultHome = true),
+            QuietKeyRoles(defaultDialer = true),
+            QuietKeyRoles(defaultSms = true),
+            QuietKeyRoles(defaultInputMethod = true),
+            QuietKeyRoles(persistent = true),
+        )) {
+            assertEquals(
+                QuietCustomReject.KeyRole,
+                quietCustomKeyRoleReject(roles),
+            )
+        }
+    }
+
+    @Test
+    fun autoSilenceOnInstallOnlyForWantedComponents() {
+        val entries = listOf(
+            QuietCustomEntry(
+                "com.example.on", "开着的", enabled = true,
+            ),
+            QuietCustomEntry("com.example.off", "关着的"),
+            QuietCustomEntry(
+                "com.example.mid", "恢复中",
+                enabled = true, restoreIncomplete = true,
+            ),
+        )
+        assertTrue(
+            quietAutoSilenceOnInstall(
+                "com.example.on", false, entries,
+            ),
+        )
+        assertFalse(
+            quietAutoSilenceOnInstall(
+                "com.example.off", false, entries,
+            ),
+        )
+        // Mid-restore never re-silences on reinstall.
+        assertFalse(
+            quietAutoSilenceOnInstall(
+                "com.example.mid", false, entries,
+            ),
+        )
+        // Known component only while the master switch is on.
+        assertTrue(
+            quietAutoSilenceOnInstall(
+                "com.vivo.devicereg", true, entries,
+            ),
+        )
+        assertFalse(
+            quietAutoSilenceOnInstall(
+                "com.vivo.devicereg", false, entries,
+            ),
+        )
+        assertFalse(
+            quietAutoSilenceOnInstall(
+                "com.example.other", true, entries,
+            ),
+        )
+    }
+
+    @Test
+    fun backupImportClearsOrphanRecordsOnly() {
+        val current = listOf(
+            QuietCustomEntry(
+                "com.example.on", "开着的", enabled = true,
+            ),
+            QuietCustomEntry(
+                "com.example.mid", "恢复中",
+                enabled = true, restoreIncomplete = true,
+            ),
+            QuietCustomEntry("com.example.off", "关着的"),
+        )
+        val recorded = setOf(
+            "com.example.on",
+            "com.example.mid",
+            "com.example.off",
+            "com.example.deleted",
+            "com.example.imported-on",
+        )
+        // Live (on / mid-restore) records stay; off, deleted and
+        // not-yet-silenced imported records are orphan snapshots.
+        assertEquals(
+            setOf(
+                "com.example.off",
+                "com.example.deleted",
+                "com.example.imported-on",
+            ),
+            quietCustomBackupRecordsToClear(current, recorded),
+        )
+    }
+
+    @Test
+    fun restoreUnreadableStoppedFlagStillCompletes() {
+        val device = FakeDevice()
+        device.omitStoppedFlag = true
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(app))
+        assertEquals(false, device.networking[app.packageName])
+
+        // No stopped flag to parse, but the un-stop command
+        // succeeds and networking/permissions read back restored:
+        // the restore completes and the record is dropped,
+        // instead of the switch bricking restore-unfinished.
+        val restored = engine.restore(listOf(app))
+        assertEquals(0, restored.failedSteps)
+        assertNull(restored.states[0].stopped)
+        assertNull(records.get(app.packageName))
+    }
+
+    @Test
+    fun restoreUnreadableStoppedFlagUnstopFailureKeepsRecord() {
+        val device = FakeDevice()
+        device.omitStoppedFlag = true
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(app))
+        device.failOn += listOf(
+            "cmd", "package", "set-stopped-state",
+            "--user", "0", app.packageName, "false",
+        )
+        val restored = engine.restore(listOf(app))
+        assertTrue(restored.failedSteps > 0)
+        // Record kept: the restore can be retried.
+        assertTrue(records.get(app.packageName) != null)
+    }
+
+    @Test
+    fun stoppedParserAcceptsMStoppedSpelling() {
+        assertEquals(
+            true,
+            QuietParsers.parseUser0Stopped(
+                "  User 0: installed=true mStopped=true\n",
+            ),
+        )
+        assertEquals(
+            false,
+            QuietParsers.parseUser0Stopped(
+                "  User 0: installed=true Stopped=false\n",
+            ),
+        )
+    }
+
+    @Test
+    fun systemIdentityRestoreOnlyWithRecordFlag() {
+        val device = FakeDevice()
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        // Silenced here first, then the package became a system
+        // identity (uid 1000): record exists, networking denied.
+        records.map["com.example.data"] =
+            setOf("android.permission.SEND_SMS")
+        device.networking["com.example.data"] = false
+        device.stopped += "com.example.data"
+        val becameSystem = SelectedApp(
+            packageName = "com.example.data",
+            label = "示例",
+            requestedPermissions =
+                setOf("android.permission.SEND_SMS"),
+            uid = 1000,
+            custom = true,
+        )
+        // Without the restore-only flag: skipped, record kept.
+        val skipped = engine.restore(listOf(becameSystem))
+        assertTrue(skipped.states[0].systemSkipped)
+        assertEquals(false, device.networking["com.example.data"])
+        assertTrue(records.get("com.example.data") != null)
+
+        // With it: restorative commands run and confirm.
+        val restored = engine.restore(
+            listOf(
+                becameSystem.copy(
+                    restoreOnlySystemIdentity = true,
+                ),
+            ),
+        )
+        assertEquals(0, restored.failedSteps)
+        assertEquals(true, device.networking["com.example.data"])
+        assertTrue(
+            "android.permission.SEND_SMS" in
+                device.granted["com.example.data"].orEmpty(),
+        )
+        assertNull(records.get("com.example.data"))
+
+        // Silencing it stays forbidden even with the flag set.
+        device.commands.clear()
+        engine.silence(
+            listOf(
+                becameSystem.copy(
+                    restoreOnlySystemIdentity = true,
+                ),
+            ),
+        )
+        assertFalse(
+            device.commands.any {
+                it.contains("set-package-networking-enabled") &&
+                    it.contains("false")
+            },
+        )
+    }
+
+    @Test
+    fun customAttentionBlocksFakeSilenced() {
+        fun snapshot(
+            customState: CarrierQuietTargetState,
+            customEnabled: Boolean = true,
+            customInstalled: Boolean = true,
+        ) = CarrierQuietUiSnapshot(
+            enabled = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "com.vivo.devicereg",
+                    note = "移动/电信组件",
+                    installed = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+            ),
+            custom = listOf(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.data",
+                    label = "示例",
+                    installed = customInstalled,
+                    enabled = customEnabled,
+                    state = customState,
+                ),
+            ),
+        )
+        // Known components silenced, custom one not: attention,
+        // so the circle must not claim 已静默.
+        val partial = snapshot(CarrierQuietTargetState.Partial)
+        assertTrue(partial.allSilenced)
+        assertTrue(partial.customAttention)
+        assertTrue(
+            snapshot(CarrierQuietTargetState.NotSilenced)
+                .customAttention,
+        )
+        assertTrue(
+            snapshot(CarrierQuietTargetState.SystemSkipped)
+                .customAttention,
+        )
+        // Silenced, unchecked, switched off or uninstalled
+        // intent: no attention.
+        assertFalse(
+            snapshot(CarrierQuietTargetState.Silenced)
+                .customAttention,
+        )
+        assertFalse(
+            snapshot(CarrierQuietTargetState.Unknown)
+                .customAttention,
+        )
+        assertFalse(
+            snapshot(
+                CarrierQuietTargetState.Partial,
+                customEnabled = false,
+            ).customAttention,
+        )
+        assertFalse(
+            snapshot(
+                CarrierQuietTargetState.NotInstalled,
+                customInstalled = false,
+            ).customAttention,
+        )
     }
 }

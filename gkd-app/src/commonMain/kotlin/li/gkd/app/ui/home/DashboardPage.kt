@@ -130,7 +130,9 @@ import li.gkd.app.ui.settings.carrierQuietStateFlow
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
+import li.gkd.app.subscription.HomeSkipAdsStatus
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.homeSkipAdsStatus
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.app.util.ToastUtils
 import java.time.Instant
@@ -224,6 +226,14 @@ fun dashboardPage(
     // 首页订阅行只显示开着的订阅；多个开着时优先取 667；
     // 一个都没开着时不显示订阅行。
     val enabledSubItems = subscriptionsState.value?.subItems?.filter { it.enable }.orEmpty()
+    // 跳广告真状态一份判定，计数与功能行共用：订阅未加载完/
+    // 加载失败/无启用订阅都不算已开启，不拿 null 恒真假报。
+    val skipAdsStatus = homeSkipAdsStatus(
+        serviceEnabled = platform.serviceEnabled,
+        enableMatch = store.enableMatch,
+        subscriptionsState = subscriptionsState,
+        hasEnabledSubscription = enabledSubItems.isNotEmpty(),
+    )
     val heroSubItem =
         enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
     val heroSubRaw = heroSubItem?.let { subscriptionsState.value?.subscriptions?.get(it.id) }
@@ -298,12 +308,16 @@ fun dashboardPage(
         // 无障碍层能显示时不再报还差悬浮窗。
         val islandWindowStatus by observeIslandWindowStatus()
             .collectAsStateWithLifecycle()
-        // 窗口真状态叠加：无障碍层建窗失败且没普通权限时
-        // 显示不了，不按权限推测假报可用。
-        val islandWindowGranted = (islandOverlayGranted() ||
-            (islandA11yOverlay && islandA11yRunning)) &&
-            islandWindowStatus !=
-            IslandLogic.WindowStatus.FAILED_NO_PERMISSION
+        // 窗口真状态叠加：建窗失败（无障碍层失败且没普通
+        // 权限，或普通窗 addView 失败）一票否决，不按权限
+        // 推测假报可用；UNKNOWN 是还没建过窗/失败已清待
+        // 重新判定，有权限就算可用，下次建窗失败会置失败态。
+        val islandWindowGranted = IslandLogic.windowUsable(
+            overlayGranted = islandOverlayGranted(),
+            a11yOverlay = islandA11yOverlay,
+            a11yRunning = islandA11yRunning,
+            status = islandWindowStatus,
+        )
         val islandWindowFallback =
             islandWindowStatus ==
                 IslandLogic.WindowStatus.FALLBACK_ORDINARY
@@ -406,9 +420,8 @@ fun dashboardPage(
                             HomeMainCard(
                                 enabledFeatureCount =
                                     listOf(
-                                        platform.serviceEnabled && store.enableMatch &&
-                                            !(subscriptionsState.value != null &&
-                                                enabledSubItems.isEmpty()),
+                                        skipAdsStatus ==
+                                            HomeSkipAdsStatus.Enabled,
                                         isRunning && masterEnabled,
                                         islandEnabled && islandWindowGranted &&
                                             listenerEnabled,
@@ -485,29 +498,40 @@ fun dashboardPage(
                                 rowMinHeight = rowMinHeight,
                                 animationsEnabled = animationsEnabled,
                                 skipStatus =
-                                    when {
+                                    when (skipAdsStatus) {
                                         // 规则匹配关着时跳广告实际不工作，状态行必须说清，
                                         // 不能只显示已开启。
-                                        platform.serviceEnabled && !store.enableMatch ->
+                                        HomeSkipAdsStatus.Paused ->
                                             stringResource(Res.string.rule_matching_paused) to
                                                 MaterialTheme.colorScheme.error
+                                        // 订阅加载失败明说，不假报已开启。
+                                        HomeSkipAdsStatus.LoadFailed ->
+                                            stringResource(
+                                                Res.string.subscription_load_failed,
+                                            ) to MaterialTheme.colorScheme.error
+                                        HomeSkipAdsStatus.Loading ->
+                                            stringResource(Res.string.subs_loading) to
+                                                MaterialTheme.colorScheme.error
                                         // 没启用任何订阅时没有规则在跳，
-                                        // 首页不假报已开启（列表未加载完不误报）。
-                                        platform.serviceEnabled &&
-                                            subscriptionsState.value != null &&
-                                            enabledSubItems.isEmpty() ->
+                                        // 首页不假报已开启。
+                                        HomeSkipAdsStatus.NoneEnabled ->
                                             stringResource(Res.string.subs_none_enabled) to
                                                 MaterialTheme.colorScheme.error
-                                        platform.serviceEnabled ->
+                                        HomeSkipAdsStatus.Enabled ->
                                             stringResource(
                                                 if (automatorMode == AutomatorMode.Automation)
                                                     Res.string.skip_ads_automation_enabled
                                                 else Res.string.skip_ads_enabled
                                             ) to null
-                                        serviceWarning ->
-                                            serviceSubtitle to MaterialTheme.colorScheme.error
-                                        else ->
-                                            stringResource(Res.string.skip_ads_disabled) to null
+                                        HomeSkipAdsStatus.Disabled ->
+                                            if (serviceWarning) {
+                                                serviceSubtitle to
+                                                    MaterialTheme.colorScheme.error
+                                            } else {
+                                                stringResource(
+                                                    Res.string.skip_ads_disabled,
+                                                ) to null
+                                            }
                                     },
                                 onOpenSkipAds = {
                                     mainVm.navigator.navigate(SkipAdsRoute)

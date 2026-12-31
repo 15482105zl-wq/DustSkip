@@ -88,10 +88,21 @@ object SpeakEngine {
         /** 来源通知 key，岛点按按 key 停朗读用；试听等无来源为 null。 */
         val notificationKey: String? = null,
         val priority: Int = Logic.PRIORITY_NORMAL,
-        /** 通话/响铃期间挂起，挂断后补念，不清队列。 */
+        /**
+         * Policy: may be held through ringing/a call and spoken
+         * after, instead of dropped. Every notification item
+         * carries this, so by itself it grants nothing.
+         */
         var holdForCall: Boolean = false,
-        /** VoIP 来电：MODE_IN_COMMUNICATION 下也允许播报。 */
-        val allowInCommunication: Boolean = false,
+        /**
+         * VoIP announcement re-judgement, asked fresh at speak
+         * start and while speaking: still incoming (no call
+         * timer, full-screen intent / age still ringing-like)?
+         * Null for non-call items. The enqueue-time verdict is
+         * never frozen into the item: answered in the queue
+         * must not be announced into the call.
+         */
+        val voipIncomingRecheck: (() -> Boolean)? = null,
         /** 开念前复查（安静时段/勿扰/静音/音量/总开关），返回不念理由。 */
         val recheck: (() -> String?)? = null,
         /** 没进朗读就被放弃（过期/划掉/复查不通过）时的理由回调。 */
@@ -101,6 +112,15 @@ object SpeakEngine {
         /** Already spoken once more after a pre-start failure. */
         var retried = false
         var enqueuedAtMs: Long = SystemClock.elapsedRealtime()
+
+        /**
+         * The call gate really held this item (blocked at the
+         * queue head, interrupted by ringing/a call, or queued
+         * while a call was already up). Only this earns the
+         * 15-minute expiry tier; the [holdForCall] policy alone
+         * keeps the normal 5 minutes.
+         */
+        var actuallyHeldForCall = false
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -200,9 +220,14 @@ object SpeakEngine {
                     if (item != null) {
                         val stop = when {
                             item.isCallAnnouncement ->
+                                // IN_COMMUNICATION is ringing only
+                                // while the fresh recheck says so;
+                                // answered (timer/gone/stale) stops
+                                // the announcement mid-speech too.
                                 Logic.isAnsweredCallAudioMode(mode) &&
-                                    !(item.allowInCommunication &&
-                                        mode == Logic.AUDIO_MODE_IN_COMMUNICATION)
+                                    !(mode ==
+                                        Logic.AUDIO_MODE_IN_COMMUNICATION &&
+                                        voipStillIncoming(item))
                             else -> Logic.shouldStopForAudioMode(
                                 mode, isCallAnnouncement = false
                             )
@@ -216,6 +241,13 @@ object SpeakEngine {
                                 interruptCurrentForCall()
                             }
                         }
+                    }
+                    // Queue waiting behind ringing/a call is really
+                    // held by the call gate: mark before pruning so
+                    // it earns the long expiry tier, items merely
+                    // queued in normal time keep the short one.
+                    if (Logic.isCallAudioMode(mode)) {
+                        markQueueHeldForCall()
                     }
                     pruneExpiredQueue()
                     if (current == null && queue.isNotEmpty()) {
@@ -256,11 +288,38 @@ object SpeakEngine {
         return if (Logic.stuckCommunicationMode(mode, hasCall)) 0 else mode
     }
 
+    /**
+     * Fresh VoIP-incoming verdict for [item]; no callback or a
+     * failed lookup means not incoming (fail closed, never
+     * announce into a possibly-answered call).
+     */
+    private fun voipStillIncoming(item: Item): Boolean = try {
+        item.voipIncomingRecheck?.invoke() ?: false
+    } catch (e: Exception) {
+        Log.w(TAG, "voip incoming recheck failed", e)
+        false
+    }
+
+    /**
+     * The call gate is holding the queue right now: every queued
+     * hold-policy item (call announcements excluded -- they are
+     * the call, not held by it) earns the long expiry tier.
+     */
+    private fun markQueueHeldForCall() {
+        queue.forEach {
+            if (it.holdForCall && !it.isCallAnnouncement) {
+                it.actuallyHeldForCall = true
+            }
+        }
+    }
+
     /** Drop queued items that waited too long, with their reason. */
     private fun pruneExpiredQueue() {
         val now = SystemClock.elapsedRealtime()
         val expired = queue.filter {
-            Logic.isQueueItemExpired(it.enqueuedAtMs, now, it.holdForCall)
+            Logic.isQueueItemExpired(
+                it.enqueuedAtMs, now, it.actuallyHeldForCall
+            )
         }
         if (expired.isEmpty()) return
         queue.removeAll(expired.toSet())
@@ -289,7 +348,12 @@ object SpeakEngine {
         }
         if (item.holdForCall || item.notificationKey != null) {
             item.holdForCall = true
+            // Really held by the call now (it was speaking and
+            // ringing/a call took over): long expiry tier, and
+            // the queue behind it is held by the same gate.
+            item.actuallyHeldForCall = true
             insertQueued(item)
+            markQueueHeldForCall()
             _speakingState.value = true
             startCallPoll()
         } else {
@@ -318,7 +382,7 @@ object SpeakEngine {
         notificationKey: String? = null,
         priority: Int? = null,
         holdForCall: Boolean = false,
-        allowInCommunication: Boolean = false,
+        voipIncomingRecheck: (() -> Boolean)? = null,
         recheck: (() -> String?)? = null,
         onDropped: (String) -> Unit = {},
         onResult: (Outcome) -> Unit = {}
@@ -344,7 +408,7 @@ object SpeakEngine {
         )
         val item = Item(
             text, dedupeHash, isCallAnnouncement, notificationKey,
-            itemPriority, holdForCall, allowInCommunication,
+            itemPriority, holdForCall, voipIncomingRecheck,
             recheck, onDropped, onResult
         )
         if (isCallAnnouncement) {
@@ -385,7 +449,10 @@ object SpeakEngine {
         val mode = effectiveAudioMode(ctx)
         if (Logic.isCallAudioMode(mode) && !isCallAnnouncement) {
             // Held for the call: do not spin up TTS into a call;
-            // the poll wakes the queue when the call ends.
+            // the poll wakes the queue when the call ends. This
+            // is the gate really holding it, so the long expiry
+            // tier applies from here.
+            markQueueHeldForCall()
             startCallPoll()
             return
         }
@@ -906,7 +973,8 @@ object SpeakEngine {
             val head = queue.firstOrNull() ?: break
             val nowElapsed = SystemClock.elapsedRealtime()
             if (Logic.isQueueItemExpired(
-                    head.enqueuedAtMs, nowElapsed, head.holdForCall
+                    head.enqueuedAtMs, nowElapsed,
+                    head.actuallyHeldForCall
                 )
             ) {
                 invokeOnDropped(queue.removeFirst(), "排队太久，已过期")
@@ -914,8 +982,13 @@ object SpeakEngine {
             }
             val mode = effectiveAudioMode(ctx)
             if (head.isCallAnnouncement) {
-                val voipOk = head.allowInCommunication &&
-                    mode == Logic.AUDIO_MODE_IN_COMMUNICATION
+                // Re-judged now, not frozen at enqueue: answered
+                // while queued (timer showing / full-screen
+                // intent gone / notification gone or stale) drops
+                // here instead of announcing into the call.
+                val voipOk =
+                    mode == Logic.AUDIO_MODE_IN_COMMUNICATION &&
+                        voipStillIncoming(head)
                 if (!Logic.isRingingAudioMode(mode) && !voipOk) {
                     invokeOnDropped(queue.removeFirst(), "来电已结束")
                     continue
@@ -923,6 +996,10 @@ object SpeakEngine {
             } else if (Logic.isCallAudioMode(mode)) {
                 if (head.holdForCall || head.notificationKey != null) {
                     head.holdForCall = true
+                    // The gate really holds the queue now: long
+                    // expiry tier for everything waiting behind
+                    // the call, not just the head.
+                    markQueueHeldForCall()
                     _speakingState.value = true
                     startCallPoll()
                     return

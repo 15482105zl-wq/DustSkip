@@ -217,15 +217,25 @@ class QuietEngine(
 
         for (app in apps) {
             val pkg = app.packageName
-            if (app.systemIdentity) {
+            if (app.restoreSkipped) {
                 // Skipped on restore too: never send commands for a
                 // system-identity package, and say so honestly. Its
-                // original record (if any) is kept untouched.
+                // original record (if any) is kept untouched. The
+                // one exception is a package silenced here before
+                // it became a system identity (restoreOnlySystem-
+                // Identity): only the restorative commands below
+                // run for it, so restore/delete has an exit.
                 steps += StepResult(
                     pkg, app.label, "系统身份检查", true,
                     "系统身份，已跳过，不做任何处理",
                 )
                 continue
+            }
+            if (app.systemIdentity) {
+                steps += StepResult(
+                    pkg, app.label, "系统身份检查", true,
+                    "已变成系统身份，只做恢复，不再静默",
+                )
             }
             var allOk = true
 
@@ -337,12 +347,23 @@ class QuietEngine(
                         ?.granted == true
             }
             // Permissions truly back and the force-stop state truly
-            // cleared: anything unreadable or still stopped is not
-            // a completed restore.
-            val stoppedOk = state?.stopped == false
+            // cleared. The stopped flag alone being unparseable on
+            // this ROM is not a life sentence: with networking and
+            // permissions read back restored and the un-stop
+            // command itself successful (or the process running),
+            // the restore completes instead of bricking the switch.
+            val stoppedOk = quietStoppedCleared(
+                state,
+                unstopCommandSucceeded = unstop.succeeded &&
+                    networkingOk && permissionsOk,
+            )
             steps += StepResult(
                 pkg, app.label, "解除强制停止", stoppedOk,
                 when {
+                    stoppedOk && state?.stopped == null &&
+                        state.runningPids?.isNotEmpty() != true ->
+                        "读不到强制停止标记，但解除命令成功、" +
+                            "联网和权限已回读恢复，按已解除处理"
                     stoppedOk && unstop.succeeded -> unstop.describe()
                     stoppedOk ->
                         "命令没成功（${unstop.describe()}），" +
@@ -366,6 +387,8 @@ class QuietEngine(
                 quietRestoreConfirmed(
                     state, recorded, app.requestedPermissions,
                     expectedNet,
+                    unstopCommandSucceeded = unstop.succeeded &&
+                        networkingOk && permissionsOk,
                 )
             ) {
                 if (recorded != null) records.clear(pkg)
@@ -476,9 +499,11 @@ class QuietEngine(
         val states = apps.map { app ->
             val pkg = app.packageName
 
-            if (app.systemIdentity) {
+            if (app.restoreSkipped) {
                 // No read-back commands either: a skipped package is
-                // reported as skipped, never as silenced.
+                // reported as skipped, never as silenced. A restore-
+                // only system-identity package is read back for
+                // real, so its restore can be confirmed.
                 return@map PackageState(
                     packageName = pkg,
                     label = app.label,

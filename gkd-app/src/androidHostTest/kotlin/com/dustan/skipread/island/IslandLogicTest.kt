@@ -1432,4 +1432,137 @@ class IslandLogicTest {
             ),
         )
     }
+
+    @Test
+    fun windowUsableFailedStatusVetoesPermission() {
+        fun usable(
+            overlay: Boolean,
+            a11yOverlay: Boolean = false,
+            a11yRunning: Boolean = false,
+            status: IslandLogic.WindowStatus,
+        ) = IslandLogic.windowUsable(overlay, a11yOverlay, a11yRunning, status)
+
+        // 还没建过窗有权限算可用；建窗失败一票否决，
+        // 普通窗 addView 失败后有授权也不假报可用。
+        assertTrue(usable(true, status = IslandLogic.WindowStatus.UNKNOWN))
+        assertFalse(
+            usable(true, status = IslandLogic.WindowStatus.FAILED_NO_PERMISSION),
+        )
+        assertTrue(usable(true, status = IslandLogic.WindowStatus.ORDINARY))
+        assertTrue(
+            usable(true, status = IslandLogic.WindowStatus.FALLBACK_ORDINARY),
+        )
+        // 无障碍层路：开关开且在跑才算，失败态同样否决。
+        assertTrue(
+            usable(
+                false, a11yOverlay = true, a11yRunning = true,
+                status = IslandLogic.WindowStatus.A11Y,
+            ),
+        )
+        assertFalse(
+            usable(
+                false, a11yOverlay = true, a11yRunning = true,
+                status = IslandLogic.WindowStatus.FAILED_NO_PERMISSION,
+            ),
+        )
+        assertFalse(
+            usable(
+                false, a11yOverlay = true, a11yRunning = false,
+                status = IslandLogic.WindowStatus.UNKNOWN,
+            ),
+        )
+        assertFalse(usable(false, status = IslandLogic.WindowStatus.UNKNOWN))
+    }
+
+    @Test
+    fun watchdogWindowActionDetachedAndPreview() {
+        fun action(
+            preview: Boolean = false,
+            showing: Boolean = false,
+            mascot: Boolean = false,
+            visible: Boolean = true,
+            attached: Boolean = true,
+            pending: Boolean = false,
+            suppressed: Boolean = false,
+            canShow: Boolean = true,
+        ) = IslandLogic.watchdogWindowAction(
+            hasPreview = preview,
+            hasShowing = showing,
+            idleMascotWanted = mascot,
+            windowVisible = visible,
+            windowAttached = attached,
+            pendingAttach = pending,
+            suppressed = suppressed,
+            canShow = canShow,
+        )
+
+        // 当前条在、窗口真显示：不动。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(showing = true),
+        )
+        // detached 但仍 VISIBLE：旧只查 visibility 会漏，
+        // 现在重画当前条。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.RENDER_SHOWING,
+            action(showing = true, attached = false),
+        )
+        // 刚 addView 附着待定期豁免：不误判 detached 重建。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(showing = true, attached = false, pending = true),
+        )
+        // 窗口不可见照旧重画；被抑制/没权限不重画。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.RENDER_SHOWING,
+            action(showing = true, visible = false, attached = false),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(showing = true, attached = false, suppressed = true),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(showing = true, attached = false, canShow = false),
+        )
+        // 预览同口径：detached 重画预览，优先于当前条；
+        // 附着待定期同样豁免。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.RENDER_PREVIEW,
+            action(preview = true, showing = true, attached = false),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(preview = true, attached = false, pending = true),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(preview = true),
+        )
+        // 什么内容都没有窗口还可见：收掉孤儿冻结帧；
+        // 闲置形象要显示时不收。
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.HIDE,
+            action(),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(mascot = true),
+        )
+        assertEquals(
+            IslandLogic.WatchdogWindowAction.NONE,
+            action(visible = false, attached = false),
+        )
+    }
+
+    @Test
+    fun insetsFailureLogRateLimited() {
+        // 首次记，60 秒内不重复记，满 60 秒再记；
+        // 时钟回拨不记。
+        assertTrue(IslandLogic.insetsFailureLogDue(0L, 1_000L))
+        assertFalse(IslandLogic.insetsFailureLogDue(1_000L, 2_000L))
+        assertFalse(IslandLogic.insetsFailureLogDue(1_000L, 60_999L))
+        assertTrue(IslandLogic.insetsFailureLogDue(1_000L, 61_000L))
+        assertFalse(IslandLogic.insetsFailureLogDue(61_000L, 1_000L))
+    }
 }

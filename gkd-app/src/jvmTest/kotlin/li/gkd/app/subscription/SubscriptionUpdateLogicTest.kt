@@ -3,6 +3,7 @@ package li.gkd.app.subscription
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import li.gkd.app.state.Loadable
 import li.gkd.db.SubscriptionIds
 
 class SubscriptionUpdateLogicTest {
@@ -218,6 +219,58 @@ class SubscriptionUpdateLogicTest {
     }
 
     @Test
+    fun homeSkipAdsOnlyEnabledWhenReadyWithEnabledSubscription() {
+        fun status(
+            service: Boolean = true,
+            match: Boolean = true,
+            state: Loadable<*>,
+            hasEnabled: Boolean,
+        ) = homeSkipAdsStatus(service, match, state, hasEnabled)
+
+        // Ready 且有启用订阅才算已开启。
+        assertEquals(
+            HomeSkipAdsStatus.Enabled,
+            status(state = Loadable.Ready(Unit), hasEnabled = true),
+        )
+        // 加载中/加载失败 value 为 null：旧写法恒真假开启，
+        // 现在如实分开，不计入已开启。
+        assertEquals(
+            HomeSkipAdsStatus.Loading,
+            status(state = Loadable.Loading, hasEnabled = false),
+        )
+        assertEquals(
+            HomeSkipAdsStatus.LoadFailed,
+            status(
+                state = Loadable.Failure(RuntimeException("boom")),
+                hasEnabled = false,
+            ),
+        )
+        // Ready 但一条都没启用：没有规则在跳。
+        assertEquals(
+            HomeSkipAdsStatus.NoneEnabled,
+            status(state = Loadable.Ready(Unit), hasEnabled = false),
+        )
+        // 规则匹配暂停优先于订阅状态。
+        assertEquals(
+            HomeSkipAdsStatus.Paused,
+            status(
+                match = false,
+                state = Loadable.Ready(Unit),
+                hasEnabled = true,
+            ),
+        )
+        // 服务没开：不看订阅。
+        assertEquals(
+            HomeSkipAdsStatus.Disabled,
+            status(
+                service = false,
+                state = Loadable.Ready(Unit),
+                hasEnabled = true,
+            ),
+        )
+    }
+
+    @Test
     fun backgroundRetryOnlyOnFailureUpToThreeAttempts() {
         val failure = SubscriptionResult.Failure(
             SubscriptionResult.FailureReason.UpdateFailed,
@@ -228,6 +281,32 @@ class SubscriptionUpdateLogicTest {
         assertEquals(
             false,
             subscriptionBackgroundShouldRetry(SubscriptionResult.Busy, 0),
+        )
+        // Loading 型 Busy：什么都没查，必须重试不丢周期；
+        // 前台更新中的 Busy（非 Loading）不重试。
+        assertEquals(
+            true,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Busy, 0, snapshotLoading = true,
+            ),
+        )
+        assertEquals(
+            true,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Busy, 2, snapshotLoading = true,
+            ),
+        )
+        assertEquals(
+            false,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Busy, 3, snapshotLoading = true,
+            ),
+        )
+        assertEquals(
+            false,
+            subscriptionBackgroundShouldRetry(
+                SubscriptionResult.Busy, 0, snapshotLoading = false,
+            ),
         )
         assertEquals(
             true,

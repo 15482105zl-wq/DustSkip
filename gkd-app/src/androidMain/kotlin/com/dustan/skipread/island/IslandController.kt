@@ -209,6 +209,13 @@ object IslandController {
         MutableStateFlow(IslandLogic.WindowStatus.UNKNOWN)
     val windowStatusFlow: StateFlow<IslandLogic.WindowStatus> =
         windowStatusValue
+    // 最近一次置建窗失败态的时刻：恢复入口清失败态时只清
+    // 入口调用之前的那次失败，入口之后新发生的建窗失败
+    // （如同一条通知的 render 又失败）不被迟到的清动作
+    // 抹掉变假开启。
+    private var windowFailedAt = 0L
+    // 内部 insets 触摸区反射失败日志限流（60 秒记一次）。
+    private var lastInsetsFailureLogAt = 0L
     // 建窗失败自恢复：重试链与已重试次数（成功清零）。
     private var windowRetryRunnable: Runnable? = null
     private var windowRetryAttempt = 0
@@ -294,9 +301,44 @@ object IslandController {
     private fun now(): Long = System.currentTimeMillis()
 
     private fun setWindowStatus(status: IslandLogic.WindowStatus) {
+        // 已是失败态又失败一次也要刷新失败时刻，恢复入口
+        // 的时间护栏才分得清新旧失败。
+        if (status == IslandLogic.WindowStatus.FAILED_NO_PERMISSION) {
+            windowFailedAt = now()
+        }
         if (windowStatusValue.value != status) {
             windowStatusValue.value = status
             Log.i(TAG, "window status: " + status.name)
+        }
+    }
+
+    /**
+     * 恢复入口统一清建窗失败态：权限/开关/服务恢复后旧
+     * 失败作废、待重新判定，不拿它把已恢复的岛报成
+     * 显示不了（假关），重试链一并取消（恢复路径随后
+     * 对账重建，建不起来会重新置失败态+排重试）。
+     * [failedBeforeOrAt] 是入口调用时刻：只清那之前的
+     * 失败，入口之后新发生的失败不抹。默认全清（调用方
+     * 与对账在同一 handler 消息内、无交错 render 时用）。
+     */
+    private fun clearFailedWindowStatus(
+        failedBeforeOrAt: Long = Long.MAX_VALUE,
+    ) {
+        if (windowStatusValue.value ==
+            IslandLogic.WindowStatus.FAILED_NO_PERMISSION &&
+            windowFailedAt <= failedBeforeOrAt
+        ) {
+            setWindowStatus(IslandLogic.WindowStatus.UNKNOWN)
+            cancelWindowRetry()
+        }
+    }
+
+    /** 内部 insets 反射失败限流日志：60 秒最多记一次。 */
+    private fun logInsetsFailure(e: Exception) {
+        val t = now()
+        if (IslandLogic.insetsFailureLogDue(lastInsetsFailureLogAt, t)) {
+            lastInsetsFailureLogAt = t
+            Log.w(TAG, "internal insets touch region failed", e)
         }
     }
 
@@ -402,6 +444,7 @@ object IslandController {
                 if (ensureStartedPostPending) return
                 ensureStartedPostPending = true
                 val epoch = listenerEpoch
+                val entryAt = now()
                 handler.post {
                     ensureStartedPostPending = false
                     try {
@@ -415,6 +458,10 @@ object IslandController {
                             return@post
                         }
                         permissionRevoked = false
+                        // 打开应用/重连也是恢复入口：清旧建窗
+                        // 失败态待对账重新判定，不残留假关；
+                        // 只清入口之前的失败。
+                        clearFailedWindowStatus(entryAt)
                         reconcileResidents(context)
                     } catch (e: Exception) {
                     }
@@ -440,12 +487,7 @@ object IslandController {
                     permissionRevoked = false
                     // 权限已恢复：旧的建窗失败状态作废待重新判定，
                     // 不拿它把已授权的岛报成显示不了。
-                    if (windowStatusValue.value ==
-                        IslandLogic.WindowStatus.FAILED_NO_PERMISSION
-                    ) {
-                        setWindowStatus(IslandLogic.WindowStatus.UNKNOWN)
-                        cancelWindowRetry()
-                    }
+                    clearFailedWindowStatus()
                     ensureReceivers(context)
                     if (wasRevoked || root?.isAttachedToWindow != true ||
                         batteryReceiver == null
@@ -473,9 +515,15 @@ object IslandController {
                 }
             }
         } else if (permissionRevoked) {
+            // 与 onPermissionMaybeChanged 同一恢复口径：清旧
+            // 建窗失败态。只清入口调用之前的失败——本条
+            // 通知随后 render 若又建窗失败，那次新失败不被
+            // 这个迟到的 post 抹掉。
+            val entryAt = now()
             handler.post {
                 try {
                     permissionRevoked = false
+                    clearFailedWindowStatus(entryAt)
                     ensureReceivers(context)
                     reconcileResidents(context)
                 } catch (e: Exception) {
@@ -1226,10 +1274,18 @@ object IslandController {
                     }
                     return@post
                 }
+                // 服务生死变化也是恢复入口：旧建窗失败态清掉
+                // 待切层重建重新判定（建不起来会重新置失败态）。
+                if (hasWindowPermission(context, instanceSnapshot)) {
+                    clearFailedWindowStatus()
+                }
                 val desired = desiredWindowType(context, instanceSnapshot)
                 if (root?.isAttachedToWindow == true &&
                     currentWindowType == desired
                 ) {
+                    // 窗真附着且层级对：状态按层级回正，不留
+                    // 清失败态后的 UNKNOWN。
+                    updateWindowStatusForType(context, desired)
                     // 层级已对：仅在权限刚恢复时对账常驻。
                     if (permissionRevoked && canShow(context)) {
                         permissionRevoked = false
@@ -1890,7 +1946,9 @@ object IslandController {
                     cleanupForPermissionRevoked()
                 } else {
                     // 开岛立即对账：正听歌/正充电常住马上出现。
+                    // 旧建窗失败态一并清，待对账重新判定。
                     permissionRevoked = false
+                    clearFailedWindowStatus()
                     ensureReceivers(context)
                     reconcileResidents(context)
                 }
@@ -2510,6 +2568,65 @@ object IslandController {
         handler.postDelayed(r, delay)
     }
 
+    /**
+     * 看门狗窗口对账：状态空但窗口可见（孤儿冻结帧）收掉；
+     * 有预览/当前条但窗口没真显示就重画。没真显示含
+     * detached（被系统摘掉但 View 仍 VISIBLE，只查
+     * visibility 会漏），刚 addView 的 1.5 秒附着待定期
+     * 豁免不误判。判定走 IslandLogic.watchdogWindowAction
+     * 纯函数。孤儿先尽力移除。
+     */
+    private fun reconcileWatchdogWindow(context: Context) {
+        retryOrphanRemoval()
+        orphanWindows.forEach {
+            try { it.visibility = View.GONE } catch (e: Exception) {}
+        }
+        val preview = previewEvent
+        val showing = state.showing
+        val rootView = root
+        val visible = rootView?.visibility == View.VISIBLE
+        val attached = rootView?.isAttachedToWindow == true
+        val pendingAttach = windowPendingAttach(rootView)
+        val usable = visible && (attached || pendingAttach)
+        // isSuppressed 有副作用（全屏时建隐藏窗收 insets），
+        // 只在真可能重画时查，与旧短路口径一致。
+        val suppressed =
+            if ((preview != null || showing != null) && !usable) {
+                isSuppressed(context)
+            } else {
+                false
+            }
+        // 预览岛关着也能弹：权限口径只看窗口权限不看开关；
+        // 真实内容必须岛开着且有权限（canShow）。
+        val canShowWindow =
+            if (preview != null) hasWindowPermission(context)
+            else canShow(context)
+        when (
+            IslandLogic.watchdogWindowAction(
+                hasPreview = preview != null,
+                hasShowing = showing != null,
+                idleMascotWanted = idleMascotWanted(context),
+                windowVisible = visible,
+                windowAttached = attached,
+                pendingAttach = pendingAttach,
+                suppressed = suppressed,
+                canShow = canShowWindow,
+            )
+        ) {
+            IslandLogic.WatchdogWindowAction.HIDE ->
+                root?.visibility = View.GONE
+            IslandLogic.WatchdogWindowAction.RENDER_PREVIEW ->
+                preview?.let {
+                    render(context, expanded = true, eventOverride = it)
+                }
+            IslandLogic.WatchdogWindowAction.RENDER_SHOWING ->
+                showing?.let {
+                    render(context, expanded = expandedOf(it))
+                }
+            IslandLogic.WatchdogWindowAction.NONE -> Unit
+        }
+    }
+
     private fun watchdogTick(context: Context) {
         val context = context.applicationContext
         val t = now()
@@ -2522,6 +2639,9 @@ object IslandController {
                 return
             }
             if (previewDismissRunnable == null) ensurePreviewTimer(context)
+            // 预览窗口对账岛关着也要做：预览窗被系统摘掉
+            // （detached 但仍 VISIBLE）靠这里重画，不等超时。
+            reconcileWatchdogWindow(context)
         }
         if (!IslandPrefs.enabled(context)) return
         // 无电充电条清掉（拔电广播全漏也收）。
@@ -2592,23 +2712,8 @@ object IslandController {
                 }
             }
         }
-        // 窗口可见性对账：状态空但窗口可见（孤儿冻结帧）收掉；
-        // 有内容但窗口没显示且没被抑制就重画。孤儿先尽力移除。
-        retryOrphanRemoval()
-        orphanWindows.forEach {
-            try { it.visibility = View.GONE } catch (e: Exception) {}
-        }
-        if (previewEvent == null && state.showing == null &&
-            !idleMascotWanted(context) &&
-            root?.visibility == View.VISIBLE
-        ) {
-            root?.visibility = View.GONE
-        } else if (previewEvent == null && state.showing != null &&
-            root?.visibility != View.VISIBLE && !isSuppressed(context) &&
-            canShow(context)
-        ) {
-            render(context, expanded = expandedOf(state.showing))
-        }
+        // 窗口对账：预览已在上面对账过，这里只对真实内容。
+        if (previewEvent == null) reconcileWatchdogWindow(context)
         // 来电活跃名单对账（15 秒节流，名单查无即收、确认续命）。
         syncTrackedCallsFromState()
         if (trackedCallKeys.isNotEmpty() &&
@@ -3077,10 +3182,12 @@ object IslandController {
             val listener = java.lang.reflect.Proxy.newProxyInstance(
                 listenerClass.classLoader, arrayOf(listenerClass),
             ) { _, _, args ->
+                var info: Any? = null
                 try {
-                    val info = args[0]
-                    infoClass.getMethod("setTouchableInsets", Int::class.java)
-                        .invoke(info, 3) // TOUCHABLE_INSETS_REGION
+                    info = args[0]
+                    // 先把触摸区全算好，最后才切 REGION 模式：
+                    // 中途异常不留下「模式已切、区域是空的」
+                    // 触摸全死状态。
                     val region = android.graphics.Region()
                     fun addRect(v: View?) {
                         if (v == null || v.visibility != View.VISIBLE) return
@@ -3112,7 +3219,23 @@ object IslandController {
                     val touchable = infoClass.getField("touchableRegion").get(info)
                         as android.graphics.Region
                     touchable.set(region)
+                    // 区域填好最后切模式（3=TOUCHABLE_INSETS_REGION）。
+                    infoClass.getMethod("setTouchableInsets", Int::class.java)
+                        .invoke(info, 3)
                 } catch (e: Exception) {
+                    // 复位整窗可触摸（0=TOUCHABLE_INSETS_FRAME）：
+                    // 反射失败宁可透明区也吃触摸，不让岛触摸全死；
+                    // 日志限流记一次，不空吞。
+                    try {
+                        info?.let {
+                            infoClass
+                                .getMethod("setTouchableInsets", Int::class.java)
+                                .invoke(it, 0)
+                        }
+                    } catch (e2: Exception) {
+                        logInsetsFailure(e2)
+                    }
+                    logInsetsFailure(e)
                 }
                 null
             }
@@ -3120,6 +3243,8 @@ object IslandController {
                 .getMethod("addOnComputeInternalInsetsListener", listenerClass)
                 .invoke(frame.viewTreeObserver, listener)
         } catch (e: Exception) {
+            // 监听器装不上：保持默认整窗可触摸，限流记一次。
+            logInsetsFailure(e)
         }
         frame.addView(
             island,
@@ -3338,15 +3463,12 @@ object IslandController {
             root = null
             currentWindowType = null
             // 建窗失败自恢复：常驻/形象还在等显示时退避重试，
-            // 不一直不显示；无障碍层失败且没普通权限明说状态。
-            if (type == WindowManager.LayoutParams
-                    .TYPE_ACCESSIBILITY_OVERLAY &&
-                !Settings.canDrawOverlays(context)
-            ) {
-                setWindowStatus(
-                    IslandLogic.WindowStatus.FAILED_NO_PERMISSION,
-                )
-            }
+            // 不一直不显示。addView 失败一律置失败态——普通
+            // 窗失败也置，不留 UNKNOWN/旧状态让首页按权限
+            // 假报可用；重试成功或恢复入口会清掉重新判定。
+            setWindowStatus(
+                IslandLogic.WindowStatus.FAILED_NO_PERMISSION,
+            )
             scheduleWindowRetry(context)
             false
         }

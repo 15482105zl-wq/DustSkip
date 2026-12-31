@@ -40,10 +40,21 @@ class SubscriptionUpdateWorker(
             withTimeoutOrNull(60_000L) {
                 SubscriptionRepository.snapshotFlow.first { it !is Loadable.Loading }
             }
-            val result = SubscriptionRepository.refresh()
+            // 调用前记下是否还 Loading：这种 Busy 是什么都没查，
+            // 必须退避重试，不能 success 把这一周期丢掉；前台
+            // 正在更新的 Busy（非 Loading）才 success。
+            val snapshotLoading =
+                SubscriptionRepository.snapshotFlow.value is Loadable.Loading
+            // 后台只刷启用的订阅：停用条不查、不计入重试计数。
+            val result = SubscriptionRepository.refresh(enabledOnly = true)
             // 失败留痕（日志文件持久）+ 退避重试：不再一律
             // success 把失败吞掉等下一个周期（可能一天后）。
-            if (subscriptionBackgroundShouldRetry(result, runAttemptCount)) {
+            if (subscriptionBackgroundShouldRetry(
+                    result,
+                    runAttemptCount,
+                    snapshotLoading,
+                )
+            ) {
                 LogUtils.w(
                     "订阅后台更新失败将重试 attempt=$runAttemptCount result=$result",
                 )
@@ -51,7 +62,8 @@ class SubscriptionUpdateWorker(
             }
             if (result is SubscriptionResult.Failure ||
                 (result is SubscriptionResult.Success &&
-                    result.failedCount > 0)
+                    result.failedCount > 0) ||
+                (result is SubscriptionResult.Busy && snapshotLoading)
             ) {
                 LogUtils.w(
                     "订阅后台更新部分/全部失败 attempt=$runAttemptCount result=$result",

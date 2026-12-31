@@ -25,6 +25,7 @@ import li.gkd.app.ui.settings.CallDndShizukuStatus
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
 import li.gkd.app.ui.settings.callDndForceClearAllowed
+import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 
@@ -707,20 +708,23 @@ object CallDndController {
                 }
             }
         }
-        // IMS 回读：命令成功不算恢复完，逐卡确认已重新注册；
-        // 明确未注册的卡落失败（上层进 PendingRestore，不假装
-        // 已恢复）。读不到（null）不拦，只记日志。
-        for (slot in slots.distinctBy { it.slot }) {
-            if (slot.slot in failed) continue
-            val result = session.execute("ims-registration", slot.slot)
-            val registered = if (
-                result.exitCode != 0 && result.stdout.isBlank()
-            ) {
+        // IMS 回读：命令成功不算恢复完，逐卡确认已重新注册。
+        // 明确未注册的卡落失败；读不到（null）也不放行——先
+        // 留下未确认痕迹，延迟复读一次，复读仍读不到同样落
+        // 失败，上层进 PendingRestore（可重试、也有强制清除
+        // 出口），绝不把读不到假报成已恢复。
+        fun readRegistered(slot: Int): Boolean? {
+            val result = session.execute("ims-registration", slot)
+            return if (result.exitCode != 0 && result.stdout.isBlank()) {
                 null
             } else {
                 callDndParseImsRegistered(result.stdout)
             }
-            when (registered) {
+        }
+        val unconfirmed = mutableListOf<Int>()
+        for (slot in slots.distinctBy { it.slot }) {
+            if (slot.slot in failed) continue
+            when (val registered = readRegistered(slot.slot)) {
                 false -> {
                     appendLog(
                         "ims read-back slot ${slot.slot}: " +
@@ -728,10 +732,46 @@ object CallDndController {
                     )
                     failed += slot.slot
                 }
-                null -> appendLog(
-                    "ims read-back slot ${slot.slot}: unreadable",
-                )
+                null -> {
+                    appendLog(
+                        "ims read-back slot ${slot.slot}: " +
+                            "unreadable, restore unconfirmed, " +
+                            "delayed re-read scheduled",
+                    )
+                    unconfirmed += slot.slot
+                }
                 true -> Unit
+            }
+        }
+        if (unconfirmed.isNotEmpty()) {
+            // Registration can lag the enable command; give it a
+            // moment, then read the unconfirmed slots once more.
+            // This runs on the command IO thread under the feature
+            // mutex, like every other restore step.
+            runCatching {
+                Thread.sleep(IMS_RESTORE_REREAD_DELAY_MS)
+            }
+            for (slot in unconfirmed) {
+                val second = readRegistered(slot)
+                if (callDndImsRestoreConfirmed(null, second)) {
+                    appendLog(
+                        "ims read-back slot $slot: registered " +
+                            "on delayed re-read",
+                    )
+                } else {
+                    appendLog(
+                        "ims read-back slot $slot: still " +
+                            (if (second == false) {
+                                "not registered"
+                            } else {
+                                "unreadable"
+                            }) +
+                            " after delayed re-read, restore " +
+                            "unconfirmed, pending restore " +
+                            "(retry or force-clear)",
+                    )
+                    failed += slot
+                }
             }
         }
         val allSlots = slots.map { it.slot }.distinct().sorted()
@@ -830,4 +870,7 @@ object CallDndController {
     private const val ALARM_REQUEST_CODE = 1201
     private const val MAX_LOG_CHARS = 30_000
     private const val IMS_READBACK_THROTTLE_MS = 60_000L
+
+    /** Wait before the one delayed IMS re-read on restore. */
+    private const val IMS_RESTORE_REREAD_DELAY_MS = 3_000L
 }
