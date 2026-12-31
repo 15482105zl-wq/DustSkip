@@ -1606,7 +1606,9 @@
     <string name="carrier_quiet_custom_uninstalled">Not installed</string>
     <string name="carrier_quiet_custom_restore_incomplete_hint">Not fully restored · Tap the switch again to retry</string>
     <string name="carrier_quiet_custom_system_skipped_hint">System identity, skipped, left completely alone</string>
-    <string name="carrier_quiet_custom_key_role_hint">Now the default home, phone, SMS or keyboard app, or a persistent key component (or its key-role status could not be read), so it is skipped and will not be re-run; turning it off or deleting it can still restore it</string>
+    <string name="carrier_quiet_custom_key_role_hint">Now the default home, phone, SMS or keyboard app, or a persistent key component, so it is skipped and will not be re-run; turning it off or deleting it can still restore it</string>
+    <string name="carrier_quiet_custom_silenced_key_role_hint">Silenced · Now the default home, phone, SMS or keyboard app, or a persistent key component, so it will not be re-run; turning it off or deleting it can still restore it</string>
+    <string name="carrier_quiet_custom_key_role_unreadable">Key-role status cannot be read right now: affected user-added components will not be re-run for safety; each row still shows its own silenced state. Check the status again later</string>
     <string name="carrier_quiet_custom_delete">Delete</string>
     <string name="carrier_quiet_custom_add_title">Add a component to silence</string>
     <string name="carrier_quiet_custom_add_label">Enter the component package name</string>

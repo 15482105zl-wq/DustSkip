@@ -548,6 +548,18 @@ fun CarrierQuietPage() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (snapshot.keyRoleUnreadable) {
+                Text(
+                    text = stringResource(
+                        Res.string
+                            .carrier_quiet_custom_key_role_unreadable,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme
+                        .onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             GkUnifiedCard {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     if (snapshot.custom.isEmpty()) {
@@ -610,66 +622,56 @@ fun CarrierQuietPage() {
                                     color = MaterialTheme.colorScheme
                                         .onSurfaceVariant,
                                 )
+                                val hint = carrierQuietCustomHint(item)
                                 Text(
                                     text = stringResource(
-                                        when {
-                                            !item.installed -> Res.string
+                                        when (hint) {
+                                            CarrierQuietCustomHint
+                                                .Uninstalled -> Res.string
                                                 .carrier_quiet_custom_uninstalled
-                                            item.restoreIncomplete ->
+                                            CarrierQuietCustomHint
+                                                .RestoreIncomplete ->
                                                 Res.string
-                                                    .carrier_quiet_custom_restore_incomplete_hint
-                                            item.state ==
-                                                CarrierQuietTargetState
-                                                    .SystemSkipped ->
+                                                .carrier_quiet_custom_restore_incomplete_hint
+                                            CarrierQuietCustomHint
+                                                .SystemSkipped ->
                                                 Res.string
-                                                    .carrier_quiet_custom_system_skipped_hint
-                                            item.keyRole ->
-                                                // Became a key role
-                                                // after adding: say
-                                                // why it is skipped
-                                                // instead of 未静默.
+                                                .carrier_quiet_custom_system_skipped_hint
+                                            CarrierQuietCustomHint
+                                                .SilencedKeyRole ->
                                                 Res.string
-                                                    .carrier_quiet_custom_key_role_hint
-                                            item.state ==
-                                                CarrierQuietTargetState
-                                                    .Silenced ->
+                                                .carrier_quiet_custom_silenced_key_role_hint
+                                            CarrierQuietCustomHint
+                                                .Silenced -> Res.string
+                                                .carrier_quiet_custom_silenced_hint
+                                            CarrierQuietCustomHint
+                                                .KeyRoleSkipped ->
                                                 Res.string
-                                                    .carrier_quiet_custom_silenced_hint
-                                            item.state ==
-                                                CarrierQuietTargetState
-                                                    .Partial ->
-                                                Res.string
-                                                    .carrier_quiet_custom_partial_hint
-                                            item.state ==
-                                                CarrierQuietTargetState
-                                                    .Unknown ->
-                                                // Not checked yet is
-                                                // not 未静默.
-                                                Res.string
-                                                    .carrier_quiet_custom_unknown_hint
-                                            else -> Res.string
+                                                .carrier_quiet_custom_key_role_hint
+                                            CarrierQuietCustomHint
+                                                .Partial -> Res.string
+                                                .carrier_quiet_custom_partial_hint
+                                            CarrierQuietCustomHint
+                                                .Unknown -> Res.string
+                                                .carrier_quiet_custom_unknown_hint
+                                            CarrierQuietCustomHint
+                                                .NotSilenced -> Res.string
                                                 .carrier_quiet_custom_not_silenced_hint
                                         },
                                     ),
                                     style =
                                         MaterialTheme.typography.bodyMedium,
-                                    color = when {
-                                        item.keyRole &&
-                                            item.state !=
-                                            CarrierQuietTargetState
-                                                .SystemSkipped &&
-                                            !item.restoreIncomplete ->
-                                            MaterialTheme.colorScheme
-                                                .error
-                                        item.state ==
-                                            CarrierQuietTargetState
-                                                .Silenced ->
+                                    color = when (hint) {
+                                        CarrierQuietCustomHint.Silenced,
+                                        CarrierQuietCustomHint
+                                            .SilencedKeyRole ->
                                             MaterialTheme.colorScheme
                                                 .primary
-                                        item.restoreIncomplete ||
-                                            item.state ==
-                                            CarrierQuietTargetState
-                                                .Partial ->
+                                        CarrierQuietCustomHint
+                                            .RestoreIncomplete,
+                                        CarrierQuietCustomHint.Partial,
+                                        CarrierQuietCustomHint
+                                            .KeyRoleSkipped ->
                                             MaterialTheme.colorScheme.error
                                         else -> MaterialTheme.colorScheme
                                             .onSurfaceVariant

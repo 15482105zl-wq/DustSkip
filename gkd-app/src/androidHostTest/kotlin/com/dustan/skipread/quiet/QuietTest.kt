@@ -17,6 +17,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import li.gkd.app.ui.settings.CarrierQuietCustomUi
+import li.gkd.app.ui.settings.CarrierQuietCustomHint
+import li.gkd.app.ui.settings.carrierQuietCustomHint
 import li.gkd.app.ui.settings.CarrierQuietTargetState
 import li.gkd.app.ui.settings.carrierQuietVisibleTargets
 import li.gkd.app.ui.settings.CarrierQuietTargetUi
@@ -602,7 +604,7 @@ class QuietTest {
             enabled: Boolean = true,
             installed: Boolean = true,
             restoreIncomplete: Boolean = false,
-            keyRole: Boolean = false,
+            keyRole: Boolean? = false,
         ) = CarrierQuietCustomUi(
             packageName = "com.example.data",
             label = "示例",
@@ -703,6 +705,79 @@ class QuietTest {
             assertFalse(keyRoleOnly.showRerun)
             assertFalse(keyRoleOnly.displaySilenced)
         }
+        // Silenced then became key role: still counts silenced,
+        // hint says silenced + will not re-run, no button.
+        val silencedKeyRole = snapshot(
+            custom = listOf(
+                custom(
+                    CarrierQuietTargetState.Silenced,
+                    keyRole = true,
+                ),
+            ),
+        )
+        assertTrue(silencedKeyRole.displaySilenced)
+        assertEquals(1, silencedKeyRole.customSilencedCount)
+        assertFalse(silencedKeyRole.customAttention)
+        assertFalse(silencedKeyRole.showRerun)
+        assertEquals(
+            CarrierQuietCustomHint.SilencedKeyRole,
+            carrierQuietCustomHint(
+                custom(
+                    CarrierQuietTargetState.Silenced,
+                    keyRole = true,
+                ),
+            ),
+        )
+        // Unreadable key role: fail closed for re-run, rows keep
+        // their real state, one unreadable flag for the banner.
+        for (state in listOf(
+            CarrierQuietTargetState.Silenced,
+            CarrierQuietTargetState.NotSilenced,
+            CarrierQuietTargetState.Unknown,
+        )) {
+            val unreadable = snapshot(
+                custom = listOf(custom(state, keyRole = null)),
+            )
+            assertTrue(unreadable.keyRoleUnreadable)
+            assertFalse(unreadable.showRerun)
+        }
+        assertTrue(
+            snapshot(
+                custom = listOf(
+                    custom(
+                        CarrierQuietTargetState.Silenced,
+                        keyRole = null,
+                    ),
+                ),
+            ).displaySilenced,
+        )
+        assertEquals(
+            CarrierQuietCustomHint.Silenced,
+            carrierQuietCustomHint(
+                custom(
+                    CarrierQuietTargetState.Silenced,
+                    keyRole = null,
+                ),
+            ),
+        )
+        assertEquals(
+            CarrierQuietCustomHint.NotSilenced,
+            carrierQuietCustomHint(
+                custom(
+                    CarrierQuietTargetState.NotSilenced,
+                    keyRole = null,
+                ),
+            ),
+        )
+        assertEquals(
+            CarrierQuietCustomHint.KeyRoleSkipped,
+            carrierQuietCustomHint(
+                custom(
+                    CarrierQuietTargetState.NotSilenced,
+                    keyRole = true,
+                ),
+            ),
+        )
         // A key-role row beside a really pending one does not
         // block the button for the pending one.
         assertTrue(

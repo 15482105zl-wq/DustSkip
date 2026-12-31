@@ -72,12 +72,10 @@ data class CarrierQuietCustomUi(
     val enabled: Boolean = false,
     val restoreIncomplete: Boolean = false,
     val firstConfirmSeen: Boolean = false,
-    /** Became a key role after being added (default home /
-     *  dialer / SMS / keyboard, or persistent), or that could
-     *  not be read back (fail closed, like the silence path):
-     *  never silenced or re-run, explained on the row. Turning
-     *  it off or deleting it still restores. */
-    val keyRole: Boolean = false,
+    /** True = confirmed key role after being added; false =
+     *  confirmed not; null = could not be read (fail closed
+     *  for silencing/re-run, but never shown as confirmed). */
+    val keyRole: Boolean? = false,
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
     val detail: String = "",
 )
@@ -222,6 +220,9 @@ data class CarrierQuietUiSnapshot(
                 it.state == CarrierQuietTargetState.Silenced
         }
 
+    val keyRoleUnreadable: Boolean
+        get() = custom.any { it.installed && it.keyRole == null }
+
     /** A user-added component is on or mid-restore: the
      *  networking master switch must stay on for it too. */
     val anyCustomActive: Boolean
@@ -270,7 +271,7 @@ data class CarrierQuietUiSnapshot(
             },
             customPendingCount = custom.count {
                 it.enabled && !it.restoreIncomplete && it.installed &&
-                    !it.keyRole &&
+                    it.keyRole == false &&
                     it.state != CarrierQuietTargetState.Silenced &&
                     it.state !=
                     CarrierQuietTargetState.SystemSkipped &&
@@ -387,3 +388,31 @@ expect fun CarrierQuietAppIcon(
     label: String,
     modifier: Modifier = Modifier,
 )
+
+enum class CarrierQuietCustomHint {
+    Uninstalled, RestoreIncomplete, SystemSkipped,
+    SilencedKeyRole, Silenced, KeyRoleSkipped,
+    Partial, Unknown, NotSilenced,
+}
+
+fun carrierQuietCustomHint(
+    item: CarrierQuietCustomUi,
+): CarrierQuietCustomHint = when {
+    !item.installed -> CarrierQuietCustomHint.Uninstalled
+    item.restoreIncomplete ->
+        CarrierQuietCustomHint.RestoreIncomplete
+    item.state == CarrierQuietTargetState.SystemSkipped ->
+        CarrierQuietCustomHint.SystemSkipped
+    item.state == CarrierQuietTargetState.Silenced &&
+        item.keyRole == true ->
+        CarrierQuietCustomHint.SilencedKeyRole
+    item.state == CarrierQuietTargetState.Silenced ->
+        CarrierQuietCustomHint.Silenced
+    item.keyRole == true ->
+        CarrierQuietCustomHint.KeyRoleSkipped
+    item.state == CarrierQuietTargetState.Partial ->
+        CarrierQuietCustomHint.Partial
+    item.state == CarrierQuietTargetState.Unknown ->
+        CarrierQuietCustomHint.Unknown
+    else -> CarrierQuietCustomHint.NotSilenced
+}

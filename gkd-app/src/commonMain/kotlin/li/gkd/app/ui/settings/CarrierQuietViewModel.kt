@@ -248,7 +248,7 @@ class CarrierQuietViewModel : BaseViewModel() {
             // one (or demand Shizuku for it).
             val customOnInstalled = current.custom.any {
                 it.enabled && !it.restoreIncomplete && it.installed &&
-                    !it.keyRole &&
+                    it.keyRole == false &&
                     it.state !=
                     CarrierQuietTargetState.SystemSkipped &&
                     it.state !=

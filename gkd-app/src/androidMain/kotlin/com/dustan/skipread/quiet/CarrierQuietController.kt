@@ -1973,12 +1973,15 @@ object CarrierQuietController {
                     // the skip and no re-run is offered for it.
                     // System-identity rows already read as
                     // skipped and need no second mark.
-                    keyRole = !systemIdentity &&
-                        (readings?.let {
+                    keyRole = if (systemIdentity) {
+                        false
+                    } else {
+                        readings?.let {
                             keyRoles(
                                 entry.packageName, appInfo, it,
                             )?.isKeyRole
-                        } ?: true),
+                        }
+                    },
                     state = if (systemIdentity) {
                         CarrierQuietTargetState.SystemSkipped
                     } else {

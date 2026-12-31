@@ -45,6 +45,29 @@ fun shouldDeferTickedSummaryIslandForward(
     !groupHasChildren && hasContent &&
     !Logic.summaryHasRealContent(body)
 
+/** 汇总岛转发到期动作：汇总已不在活跃名单不弹；
+ *  子通知已到不弹汇总；还没子且轮次未满再等一轮
+ *  （子通知可能超 2.5 秒才到）；轮满汇总作唯一载体弹。 */
+enum class SummaryForwardAction { Drop, WaitMore, Forward }
+
+fun summaryForwardAction(
+    summaryStillActive: Boolean,
+    groupHasChildren: Boolean,
+    attempt: Int,
+    maxAttempts: Int,
+): SummaryForwardAction = when {
+    !summaryStillActive -> SummaryForwardAction.Drop
+    groupHasChildren -> SummaryForwardAction.Drop
+    attempt < maxAttempts -> SummaryForwardAction.WaitMore
+    else -> SummaryForwardAction.Forward
+}
+
+/** 来电回放勿扰判定：有到达时记录按记录，没有才按此刻。 */
+fun resolveReplayDndBlocked(
+    recordedAtArrival: Boolean?,
+    current: Boolean,
+): Boolean = recordedAtArrival ?: current
+
 /**
  * Listens for notifications and speaks the ones from apps the user selected.
  * The system binds this service after the user grants notification access,
@@ -129,8 +152,15 @@ class SpeakService : NotificationListenerService() {
                             title = t,
                             body = b,
                             contentIntent = n?.contentIntent,
-                            dndBlocked = dndBlockedFor(
-                                sbn, n, interruptionFilter
+                            dndBlocked = resolveReplayDndBlocked(
+                                com.dustan.skipread.island
+                                    .IslandPrefs.callDndDecision(
+                                        this, sbnKey(sbn),
+                                        sbn.postTime,
+                                    ),
+                                dndBlockedFor(
+                                    sbn, n, interruptionFilter
+                                ),
                             ),
                         )
                     }
@@ -176,8 +206,14 @@ class SpeakService : NotificationListenerService() {
                         title = t,
                         body = b,
                         contentIntent = n?.contentIntent,
-                        dndBlocked = dndBlockedFor(
-                            sbn, n, interruptionFilter
+                        dndBlocked = resolveReplayDndBlocked(
+                            com.dustan.skipread.island
+                                .IslandPrefs.callDndDecision(
+                                    this, sbnKey(sbn), sbn.postTime,
+                                ),
+                            dndBlockedFor(
+                                sbn, n, interruptionFilter
+                            ),
                         ),
                     )
                 }
@@ -916,10 +952,19 @@ class SpeakService : NotificationListenerService() {
      * 念完了不挂假声波。同 key 新帖/移除会取消这份
      * 待转发（pendingSummaries 同一登记表）。
      */
+    /** 汇总是否还在活跃通知名单；查不到按还在，
+     *  不因查询失败丢掉唯一载体。 */
+    private fun summaryStillActive(
+        sbn: StatusBarNotification,
+    ): Boolean = runCatching {
+        activeNotifications?.any { it.key == sbn.key } ?: true
+    }.getOrDefault(true)
+
     private fun scheduleDelayedTickedSummaryIsland(
         sbn: StatusBarNotification,
         notification: Notification,
-        decision: SpeakDecision
+        decision: SpeakDecision,
+        attempt: Int = 1
     ) {
         val key = sbnKey(sbn)
         pendingSummaries.remove(key)?.let {
@@ -928,10 +973,21 @@ class SpeakService : NotificationListenerService() {
         val runnable = Runnable {
             pendingSummaries.remove(key)
             runCatching {
-                if (isConnected && instance === this &&
-                    IslandController.canShow(this) &&
-                    !groupHasChildren(sbn, notification)
-                ) {
+                when (summaryForwardAction(
+                    summaryStillActive(sbn),
+                    groupHasChildren(sbn, notification),
+                    attempt, SUMMARY_MAX_ATTEMPTS,
+                )) {
+                    SummaryForwardAction.Drop -> Unit
+                    SummaryForwardAction.WaitMore ->
+                        scheduleDelayedTickedSummaryIsland(
+                            sbn, notification, decision,
+                            attempt + 1,
+                        )
+                    SummaryForwardAction.Forward -> if (
+                        isConnected && instance === this &&
+                        IslandController.canShow(this)
+                    ) {
                     forwardIslandWithFreshFacts(
                         sbn, notification,
                         title = decision.title,
@@ -942,7 +998,8 @@ class SpeakService : NotificationListenerService() {
                             SpeakEngine.isActiveHash(decision.hash),
                         groupHasChildren = false,
                     )
-                    forwardMediaSessions()
+                        forwardMediaSessions()
+                    }
                 }
             }.onFailure {
                 Log.w(
@@ -966,6 +1023,20 @@ class SpeakService : NotificationListenerService() {
         val packageName = sbn.packageName ?: return
         if (packageName == this.packageName) return
         touchAlive()
+        if (Logic.isCallCategory(notification.category)) {
+            runCatching {
+                com.dustan.skipread.island.IslandPrefs
+                    .recordCallDndDecision(
+                        this, sbnKey(sbn), sbn.postTime,
+                        dndBlockedFor(
+                            sbn, notification,
+                            currentInterruptionFilter(),
+                        ),
+                    )
+            }.onFailure {
+                Log.w(TAG, "call dnd decision record failed", it)
+            }
+        }
 
         val selected = Prefs.selectedApps(this)
         val appSelected = packageName in selected
@@ -1002,16 +1073,41 @@ class SpeakService : NotificationListenerService() {
                         pendingSummaries.remove(key)?.let {
                             handler.removeCallbacks(it)
                         }
-                        val runnable = Runnable {
+                        lateinit var runnable: Runnable
+                        var attempt = 1
+                        runnable = Runnable {
                             pendingSummaries.remove(key)
                             runCatching {
-                                if (isConnected && instance === this &&
-                                    IslandController.canShow(this)
-                                ) {
-                                    forwardUntickedToIsland(
-                                        sbn, notification, packageName
-                                    )
-                                    forwardMediaSessions()
+                                when (summaryForwardAction(
+                                    summaryStillActive(sbn),
+                                    groupHasChildren(
+                                        sbn, notification
+                                    ),
+                                    attempt, SUMMARY_MAX_ATTEMPTS,
+                                )) {
+                                    SummaryForwardAction.Drop ->
+                                        Unit
+                                    SummaryForwardAction.WaitMore -> {
+                                        attempt++
+                                        pendingSummaries[key] =
+                                            runnable
+                                        handler.postDelayed(
+                                            runnable,
+                                            SUMMARY_DELAY_MS,
+                                        )
+                                    }
+                                    SummaryForwardAction.Forward ->
+                                        if (isConnected &&
+                                            instance === this &&
+                                            IslandController
+                                                .canShow(this)
+                                        ) {
+                                            forwardUntickedToIsland(
+                                                sbn, notification,
+                                                packageName
+                                            )
+                                            forwardMediaSessions()
+                                        }
                                 }
                             }.onFailure {
                                 Log.w(
@@ -1675,6 +1771,7 @@ class SpeakService : NotificationListenerService() {
     companion object {
         private const val TAG = "DustSkipSpeak"
         private const val SUMMARY_DELAY_MS = 2_500L
+        private const val SUMMARY_MAX_ATTEMPTS = 3
 
         /** Keys of call notifications whose announcement finished
          *  (key -> when). Written only on DONE, so a failed or

@@ -325,6 +325,34 @@ class LogicTest {
     }
 
     @Test
+    fun summaryForwardRoundsAndReplayDnd() {
+        assertEquals(
+            SummaryForwardAction.Drop,
+            summaryForwardAction(false, false, 1, 3),
+        )
+        assertEquals(
+            SummaryForwardAction.Drop,
+            summaryForwardAction(true, true, 1, 3),
+        )
+        assertEquals(
+            SummaryForwardAction.WaitMore,
+            summaryForwardAction(true, false, 1, 3),
+        )
+        assertEquals(
+            SummaryForwardAction.WaitMore,
+            summaryForwardAction(true, false, 2, 3),
+        )
+        assertEquals(
+            SummaryForwardAction.Forward,
+            summaryForwardAction(true, false, 3, 3),
+        )
+        assertTrue(resolveReplayDndBlocked(true, false))
+        assertFalse(resolveReplayDndBlocked(false, true))
+        assertTrue(resolveReplayDndBlocked(null, true))
+        assertFalse(resolveReplayDndBlocked(null, false))
+    }
+
+    @Test
     fun progressLikeFiltering() {
         assertTrue(Logic.isProgressLike(isOngoing = true, category = "progress", hasProgress = false))
         assertFalse(Logic.isProgressLike(isOngoing = false, category = null, hasProgress = true))

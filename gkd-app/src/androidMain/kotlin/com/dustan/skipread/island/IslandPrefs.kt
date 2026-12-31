@@ -21,6 +21,38 @@ object IslandPrefs {
             prefs(context).edit().remove(key).apply(); ""
         }
 
+    /** 来电到达时的勿扰判定记录（key|postTime|blocked，
+     *  多条换行）：回放按到达时判定，不按回放时刻——
+     *  勿扰期间来的电关勿扰后打开不补弹，反之亦然。
+     *  只留一小时内、最多 20 条。 */
+    fun recordCallDndDecision(
+        context: Context, key: String,
+        postTime: Long, blocked: Boolean,
+    ) {
+        val now = System.currentTimeMillis()
+        val kept = safeString(context, "callDndDecisions")
+            .lineSequence().filter { line ->
+                val parts = line.split('|')
+                parts.size == 3 && parts[0] != key &&
+                    (parts[1].toLongOrNull() ?: 0L) > now - 3_600_000L
+            }.take(19).toList()
+        prefs(context).edit().putString(
+            "callDndDecisions",
+            (kept + "$key|$postTime|${if (blocked) 1 else 0}")
+                .joinToString("\n"),
+        ).apply()
+    }
+
+    fun callDndDecision(
+        context: Context, key: String, postTime: Long,
+    ): Boolean? = safeString(context, "callDndDecisions")
+        .lineSequence().firstNotNullOfOrNull { line ->
+            val parts = line.split('|')
+            if (parts.size == 3 && parts[0] == key &&
+                parts[1].toLongOrNull() == postTime
+            ) parts[2] == "1" else null
+        }
+
     fun enabled(context: Context): Boolean =
         safeBoolean(context, "enabled", false)
 
