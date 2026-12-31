@@ -1,6 +1,5 @@
 package com.dustan.skipread.quiet
 
-import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -740,16 +739,29 @@ object CarrierQuietController {
                 persistent = persistent,
             )
         }
-        val roleManager =
-            app.getSystemService(RoleManager::class.java)
-                ?: return null
-        fun holds(role: String): Boolean =
-            roleManager.getRoleHolders(role).contains(packageName)
+        // RoleManager.getRoleHolders is gone from the API 37
+        // stubs; resolve the default holders via intents instead.
+        fun defaultHolder(intent: android.content.Intent): String? =
+            app.packageManager.resolveActivity(
+                intent,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+            )?.activityInfo?.packageName
         val roles = runCatching {
             Triple(
-                holds(RoleManager.ROLE_HOME),
-                holds(RoleManager.ROLE_DIALER),
-                holds(RoleManager.ROLE_SMS),
+                defaultHolder(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_MAIN,
+                    ).addCategory(
+                        android.content.Intent.CATEGORY_HOME,
+                    ),
+                ) == packageName,
+                defaultHolder(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_DIAL,
+                    ),
+                ) == packageName,
+                android.provider.Telephony.Sms
+                    .getDefaultSmsPackage(app) == packageName,
             )
         }.getOrNull() ?: return null
         return QuietKeyRoles(

@@ -361,7 +361,7 @@ class QuietEngine(
                 pkg, app.label, "解除强制停止", stoppedOk,
                 when {
                     stoppedOk && state?.stopped == null &&
-                        state.runningPids?.isNotEmpty() != true ->
+                        state?.runningPids?.isNotEmpty() != true ->
                         "读不到强制停止标记，但解除命令成功、" +
                             "联网和权限已回读恢复，按已解除处理"
                     stoppedOk && unstop.succeeded -> unstop.describe()
