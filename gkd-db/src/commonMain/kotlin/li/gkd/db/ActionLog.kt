@@ -42,6 +42,9 @@ data class ActionLog(
 
         @Insert suspend fun insert(vararg objects: ActionLog): List<Long>
 
+        @Query("DELETE FROM action_log")
+        suspend fun deleteAll(): Int
+
         @Query("DELETE FROM action_log WHERE subs_id IN (:subsIds)")
         suspend fun deleteBySubsId(vararg subsIds: Long): Int
 

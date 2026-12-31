@@ -4,7 +4,12 @@ package com.dustan.skipread.quiet
  * Allow-list for carrier-quiet commands, ported from DQuiet. The
  * privileged command service can only ever run the exact commands this
  * feature needs, only for user 0, only for the known carrier
- * packages. The chain3 master switch is turned on by silencing and
+ * packages and the user-added （自选） packages registered with it.
+ * A user-added package is accepted only when it is in the caller's
+ * registered set, matches the strict package-name pattern (so no
+ * argument can smuggle shell syntax — commands are argv lists and
+ * are never joined into a shell string), and is not a never-package
+ * (DustSkip itself or Shizuku). The chain3 master switch is turned on by silencing and
  * is only ever turned off through the explicit user-confirmed
  * 关闭联网限制总开关 path after a completed restore, never as part
  * of turning the silence off.
@@ -34,8 +39,25 @@ object QuietValidator {
     fun isValidPackage(packageName: String): Boolean =
         PACKAGE_REGEX.matches(packageName)
 
-    fun isAllowed(command: List<String>): Boolean {
+    /** Whether a command may target [packageName]: a known preset
+     *  package, or a user-added package in [customPackages] that
+     *  passes the format and never-package checks. */
+    fun isAllowedPackage(
+        packageName: String,
+        customPackages: Set<String> = emptySet(),
+    ): Boolean =
+        packageName in TARGET_PACKAGES ||
+            (packageName in customPackages &&
+                isValidPackage(packageName) &&
+                !QuietCustom.isNeverPackage(packageName))
+
+    fun isAllowed(
+        command: List<String>,
+        customPackages: Set<String> = emptySet(),
+    ): Boolean {
         if (command.isEmpty()) return false
+        fun pkg(name: String): Boolean =
+            isAllowedPackage(name, customPackages)
         return when {
             command == listOf(
                 "cmd", "connectivity", "set-chain3-enabled", "true"
@@ -57,38 +79,38 @@ object QuietValidator {
                 command[0] == "cmd" && command[1] == "package" &&
                 command[2] == "set-stopped-state" &&
                 command[3] == "--user" && command[4] == "0" &&
-                command[5] in TARGET_PACKAGES &&
+                pkg(command[5]) &&
                 command[6] == "false" -> true
 
             command.size == 5 &&
                 command[0] == "cmd" && command[1] == "connectivity" &&
                 command.size == 5 && command[2] == "set-package-networking-enabled" &&
                 (command[3] == "true" || command[3] == "false") &&
-                command[4] in TARGET_PACKAGES -> true
+                pkg(command[4]) -> true
 
             command.size == 4 &&
                 command[0] == "cmd" && command[1] == "connectivity" &&
                 command.size == 4 && command[2] == "get-package-networking-enabled" &&
-                command[3] in TARGET_PACKAGES -> true
+                pkg(command[3]) -> true
 
             command.size == 6 &&
                 command[0] == "pm" &&
                 (command[1] == "revoke" || command[1] == "grant") &&
                 command[2] == "--user" && command[3] == "0" &&
-                command[4] in TARGET_PACKAGES &&
+                pkg(command[4]) &&
                 command[5] in QuietPermissions.TARGET -> true
 
             command.size == 5 &&
                 command[0] == "am" && command[1] == "force-stop" &&
                 command[2] == "--user" && command[3] == "0" &&
-                command[4] in TARGET_PACKAGES -> true
+                pkg(command[4]) -> true
 
             command.size == 2 && command[0] == "pidof" &&
-                command[1] in TARGET_PACKAGES -> true
+                pkg(command[1]) -> true
 
             command.size == 3 && command[0] == "dumpsys" &&
                 command[1] == "package" &&
-                command[2] in TARGET_PACKAGES -> true
+                pkg(command[2]) -> true
 
             else -> false
         }
@@ -100,8 +122,11 @@ object QuietValidator {
      * anything outside the allow-list, so the caller can refuse before
      * the privileged process is even asked.
      */
-    fun operationFor(command: List<String>): Pair<String, String?>? {
-        if (!isAllowed(command)) return null
+    fun operationFor(
+        command: List<String>,
+        customPackages: Set<String> = emptySet(),
+    ): Pair<String, String?>? {
+        if (!isAllowed(command, customPackages)) return null
         return when {
             command == listOf(
                 "cmd", "connectivity", "set-chain3-enabled", "true"

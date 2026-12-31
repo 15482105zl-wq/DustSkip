@@ -421,7 +421,7 @@ fun subsManagePage(
                                     platform.serviceEnabled &&
                                         store.enableMatch &&
                                         !hasEnabledSubs ->
-                                        Res.string.skip_circle_no_subs
+                                        Res.string.circle_no_subs
                                     else -> Res.string.circle_off
                                 },
                             ),

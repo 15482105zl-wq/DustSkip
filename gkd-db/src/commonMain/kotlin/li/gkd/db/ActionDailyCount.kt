@@ -29,6 +29,20 @@ interface ActionDailyCountDao {
     @Query("SELECT COUNT(*) FROM action_daily_count")
     suspend fun rowCount(): Int
 
+    /**
+     * seeded 标记行（day='0000-00-00'）：回填过一次就留着，
+     * 修剪/清记录后汇总表变空也不会再从 action_log 回填复活。
+     * observeSince 的起始日都晚于它，不会显示出来。
+     */
+    @Query(
+        "INSERT OR IGNORE INTO action_daily_count(day, count) " +
+            "VALUES ('0000-00-00', 0)",
+    )
+    suspend fun markSeeded()
+
+    @Query("DELETE FROM action_daily_count WHERE day != '0000-00-00'")
+    suspend fun clearCountsKeepSeeded()
+
     /** 按动作时刻的本地日期加一（日期换算交给 SQLite localtime）。 */
     // 不用 UPSERT：安卓 8/8.1 的 SQLite 不支持 ON CONFLICT DO UPDATE。
     @Query(
@@ -64,7 +78,8 @@ interface ActionDailyCountDao {
 
     /** 只留最近约 400 天，汇总表不无限长。 */
     @Query(
-        "DELETE FROM action_daily_count WHERE day < date('now', 'localtime', '-400 days')",
+        "DELETE FROM action_daily_count WHERE day != '0000-00-00' " +
+            "AND day < date('now', 'localtime', '-400 days')",
     )
     suspend fun pruneOld()
 }

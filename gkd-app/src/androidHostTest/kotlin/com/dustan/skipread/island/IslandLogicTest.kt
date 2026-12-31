@@ -1373,7 +1373,7 @@ class IslandLogicTest {
         assertTrue(
             s.isCurrentExpired(540_000 + IslandLogic.CALL_MAX_CURRENT_MS),
         )
-        // 内容没变也续命但不要求重画；不在岛上返回 false。
+        // 内容没变不续命、不要求重画；不在岛上返回 false。
         assertFalse(
             s.updateCall(
                 event(
@@ -1383,7 +1383,9 @@ class IslandLogicTest {
                 600_000,
             ),
         )
-        assertFalse(s.isCurrentExpired(600_000 + 599_999))
+        assertTrue(
+            s.isCurrentExpired(540_000 + IslandLogic.CALL_MAX_CURRENT_MS),
+        )
         assertFalse(
             s.updateCall(
                 event("other", IslandLogic.Kind.CALL, at = 0), 0,
@@ -1399,11 +1401,25 @@ class IslandLogicTest {
         assertEquals(2_000L, IslandLogic.windowRetryDelayMs(0))
         assertEquals(5_000L, IslandLogic.windowRetryDelayMs(1))
         assertEquals(60_000L, IslandLogic.windowRetryDelayMs(99))
+        assertTrue(IslandLogic.windowRetryAllowed(9))
+        assertFalse(IslandLogic.windowRetryAllowed(10))
         // 无封面新歌清旧图；同歌没封面不清；有封面不清。
         assertTrue(IslandLogic.shouldClearAlbum("music:a", "music:b", true))
         assertFalse(IslandLogic.shouldClearAlbum("music:a", "music:a", true))
         assertFalse(IslandLogic.shouldClearAlbum("music:a", "music:b", false))
         assertFalse(IslandLogic.shouldClearAlbum(null, "music:b", true))
+    }
+
+    @Test
+    fun watchdogVisibleWindowDoesNotStop() {
+        // 状态空但窗口可见（孤儿冻结帧）：看门狗不自停。
+        assertEquals(
+            1_000L,
+            IslandLogic.watchdogDelayMs(
+                hasCurrentOrPreview = false, hasMusic = false,
+                hasCharging = false, hasVisibleWindow = true,
+            ),
+        )
     }
 
     @Test

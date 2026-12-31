@@ -1,5 +1,7 @@
 package li.gkd.app.backup
 
+actual fun backupExtrasExistOnPlatform(): Boolean = false
+
 actual fun exportSpeakBackup(): String? = null
 
 actual suspend fun importSpeakBackup(text: String): BackupSectionResult =

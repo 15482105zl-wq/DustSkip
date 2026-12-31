@@ -358,7 +358,7 @@ object CallDndController {
         // is never reported as fully blocked. An unreadable or
         // still-registered read-back is recorded as such and the
         // page says 未全拦 instead of claiming 已拦.
-        val verifiedOff = readImsVerifiedOff(session, slots.first().slot)
+        val verifiedOff = readImsVerifiedOff(session, slots.map { it.slot })
         appendLog(
             when (verifiedOff) {
                 true ->
@@ -396,11 +396,21 @@ object CallDndController {
      */
     private fun readImsVerifiedOff(
         session: CallDndShizukuClient.CommandSession,
-        slot: Int,
+        slots: List<Int>,
     ): Boolean? {
-        val result = session.execute("ims-registration", slot)
-        if (result.exitCode != 0 && result.stdout.isBlank()) return null
-        return callDndParseImsRegistered(result.stdout)?.let { !it }
+        // 多卡逐卡按 slot 回读：任一卡还注册着就不算全关，
+        // 全部明确未注册才算关，读不到如实返回 null。
+        var sawNotRegistered = false
+        for (slot in slots.distinct()) {
+            val result = session.execute("ims-registration", slot)
+            if (result.exitCode != 0 && result.stdout.isBlank()) continue
+            when (callDndParseImsRegistered(result.stdout)) {
+                true -> return false
+                false -> sawNotRegistered = true
+                null -> Unit
+            }
+        }
+        return if (sawNotRegistered) true else null
     }
 
     @Volatile private var lastImsReadBackAt: Long = 0L
@@ -434,12 +444,12 @@ object CallDndController {
                 ) {
                     return@withLock
                 }
-                val slot = recordedSlots().firstOrNull() ?: 0
+                val slots = recordedSlots().ifEmpty { listOf(0) }
                 val verifiedOff = runCatching {
                     CallDndShizukuClient.withCommandService(
                         log = {},
                     ) { session ->
-                        readImsVerifiedOff(session, slot)
+                        readImsVerifiedOff(session, slots)
                     }
                 }.getOrNull()
                 if (verifiedOff != persisted.imsVerifiedOff) {
@@ -695,6 +705,33 @@ object CallDndController {
                     appendLog("mask restore verify mismatch on slot ${slot.slot}")
                     failed += slot.slot
                 }
+            }
+        }
+        // IMS 回读：命令成功不算恢复完，逐卡确认已重新注册；
+        // 明确未注册的卡落失败（上层进 PendingRestore，不假装
+        // 已恢复）。读不到（null）不拦，只记日志。
+        for (slot in slots.distinctBy { it.slot }) {
+            if (slot.slot in failed) continue
+            val result = session.execute("ims-registration", slot.slot)
+            val registered = if (
+                result.exitCode != 0 && result.stdout.isBlank()
+            ) {
+                null
+            } else {
+                callDndParseImsRegistered(result.stdout)
+            }
+            when (registered) {
+                false -> {
+                    appendLog(
+                        "ims read-back slot ${slot.slot}: " +
+                            "not registered after restore",
+                    )
+                    failed += slot.slot
+                }
+                null -> appendLog(
+                    "ims read-back slot ${slot.slot}: unreadable",
+                )
+                true -> Unit
             }
         }
         val allSlots = slots.map { it.slot }.distinct().sorted()

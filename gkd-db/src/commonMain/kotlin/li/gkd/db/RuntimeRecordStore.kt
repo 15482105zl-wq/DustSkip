@@ -23,7 +23,10 @@ object RuntimeRecordStore {
         database.withWriteTransaction {
             // 回填必须在插入本条之前，否则回填已含本条再加一记两次。
             val daily0 = database.actionDailyCountDao()
-            if (daily0.rowCount() == 0) daily0.backfillFromActionLog()
+            if (daily0.rowCount() == 0) {
+                daily0.backfillFromActionLog()
+                daily0.markSeeded()
+            }
             database.actionLogDao().insert(record)
             val stats = database.ruleTriggerStatsDao()
             stats.insertIfAbsent(
@@ -59,7 +62,23 @@ object RuntimeRecordStore {
     suspend fun ensureDailyCountsSeeded() {
         database.withWriteTransaction {
             val daily = database.actionDailyCountDao()
-            if (daily.rowCount() == 0) daily.backfillFromActionLog()
+            if (daily.rowCount() == 0) {
+                daily.backfillFromActionLog()
+                daily.markSeeded()
+            }
+        }
+    }
+
+    /**
+     * 清记录口径：日志与每日汇总一起清，seeded 标记保留，
+     * 清完不会被回填复活；累计动作数（设置里）不在这里动。
+     */
+    suspend fun clearActionRecords() {
+        database.withWriteTransaction {
+            database.actionLogDao().deleteAll()
+            val daily = database.actionDailyCountDao()
+            daily.clearCountsKeepSeeded()
+            daily.markSeeded()
         }
     }
 }

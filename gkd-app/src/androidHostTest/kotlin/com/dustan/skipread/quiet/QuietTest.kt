@@ -36,6 +36,7 @@ class QuietTest {
 
     private class FakeRecords : PermissionRecords {
         val map = mutableMapOf<String, Set<String>>()
+        val networking = mutableMapOf<String, NetworkingState>()
         override fun get(packageName: String): Set<String>? = map[packageName]
         override fun putIfAbsent(
             packageName: String,
@@ -43,6 +44,16 @@ class QuietTest {
         ): Set<String> = map.getOrPut(packageName) { granted }
         override fun clear(packageName: String) {
             map.remove(packageName)
+        }
+        override fun getNetworking(
+            packageName: String,
+        ): NetworkingState? = networking[packageName]
+        override fun putNetworkingIfAbsent(
+            packageName: String,
+            state: NetworkingState,
+        ): NetworkingState = networking.getOrPut(packageName) { state }
+        override fun clearNetworking(packageName: String) {
+            networking.remove(packageName)
         }
     }
 
@@ -1638,5 +1649,412 @@ class QuietTest {
             QuietParsers.parseUser0Stopped("  User 0: installed=true\n"),
         )
         assertNull(QuietParsers.parseUser0Stopped("garbage"))
+        // stopped= 折到 User 0 段下一行也读得到，不读 User 10。
+        assertEquals(
+            true,
+            QuietParsers.parseUser0Stopped(
+                "  User 0: installed=true\n    stopped=true\n" +
+                    "  User 10: installed=true stopped=false\n",
+            ),
+        )
+    }
+
+    // ---- User-added （自选） components ----
+
+    private val customApp = SelectedApp(
+        packageName = "com.example.data",
+        label = "示例数据组件",
+        requestedPermissions = setOf(
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.SEND_SMS",
+        ),
+        uid = 10234,
+        custom = true,
+    )
+
+    @Test
+    fun customSilenceRecordsAndRestoresOriginalNetworking() {
+        val device = FakeDevice()
+        // Networking was already restricted before the silence,
+        // and only SEND_SMS was granted.
+        device.networking[customApp.packageName] = false
+        device.granted[customApp.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        device.running += customApp.packageName
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+
+        val silenced = engine.silence(listOf(customApp))
+        assertEquals(0, silenced.failedSteps)
+        assertEquals(
+            NetworkingState.DENY,
+            records.getNetworking(customApp.packageName),
+        )
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            records.get(customApp.packageName),
+        )
+        assertTrue(device.granted[customApp.packageName]!!.isEmpty())
+
+        // Repeat silence never overwrites either original record,
+        // even though networking reads restricted now.
+        engine.silence(listOf(customApp))
+        assertEquals(
+            NetworkingState.DENY,
+            records.getNetworking(customApp.packageName),
+        )
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            records.get(customApp.packageName),
+        )
+
+        val restored = engine.restore(listOf(customApp))
+        assertEquals(0, restored.failedSteps)
+        // Back to the original state: networking stays restricted
+        // (it was restricted before), the granted permission is
+        // back, the ungranted one is not invented.
+        assertEquals(false, device.networking[customApp.packageName])
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            device.granted[customApp.packageName],
+        )
+        assertFalse(customApp.packageName in device.stopped)
+        assertNull(records.get(customApp.packageName))
+        assertNull(records.getNetworking(customApp.packageName))
+    }
+
+    @Test
+    fun customRestoreReopensNetworkingThatWasOpen() {
+        val device = FakeDevice()
+        device.granted[customApp.packageName] = mutableSetOf()
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(customApp))
+        assertEquals(
+            NetworkingState.ALLOW,
+            records.getNetworking(customApp.packageName),
+        )
+        engine.restore(listOf(customApp))
+        assertEquals(true, device.networking[customApp.packageName])
+        assertNull(records.getNetworking(customApp.packageName))
+    }
+
+    @Test
+    fun customUnreadableNetworkingSkipsPackage() {
+        val device = FakeDevice()
+        device.failOn += listOf(
+            "cmd", "connectivity",
+            "get-package-networking-enabled", customApp.packageName,
+        )
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        val report = engine.silence(listOf(customApp))
+        // Nothing was restricted: without the original networking
+        // state, restore could not put it back faithfully.
+        assertFalse(
+            device.commands.any {
+                it.contains("set-package-networking-enabled") &&
+                    it.contains("false")
+            },
+        )
+        assertFalse(
+            device.commands.any { it[0] == "pm" && it[1] == "revoke" },
+        )
+        assertTrue(report.steps.any { !it.success })
+    }
+
+    @Test
+    fun validatorAllowsRegisteredCustomOnly() {
+        val pkg = "com.example.data"
+        val custom = setOf(pkg)
+        val commands = listOf(
+            listOf(
+                "cmd", "connectivity",
+                "set-package-networking-enabled", "false", pkg,
+            ),
+            listOf(
+                "cmd", "connectivity",
+                "get-package-networking-enabled", pkg,
+            ),
+            listOf(
+                "pm", "revoke", "--user", "0", pkg,
+                "android.permission.SEND_SMS",
+            ),
+            listOf("am", "force-stop", "--user", "0", pkg),
+            listOf("pidof", pkg),
+            listOf("dumpsys", "package", pkg),
+            listOf(
+                "cmd", "package", "set-stopped-state",
+                "--user", "0", pkg, "false",
+            ),
+        )
+        for (command in commands) {
+            assertTrue(QuietValidator.isAllowed(command, custom))
+            assertTrue(
+                QuietValidator.operationFor(command, custom) != null,
+            )
+            // Not registered: refused, exactly like before.
+            assertFalse(QuietValidator.isAllowed(command))
+            assertNull(QuietValidator.operationFor(command))
+        }
+        // Injection-shaped names are refused even when a caller
+        // puts them in the registered set.
+        for (bad in listOf(
+            "com.example.data;rm -rf /",
+            "com.example.data\$(id)",
+            "com.example.data|cat",
+            "com.example.data extra",
+            "../com.example.data",
+            "com.example..data",
+            "9com.example.data",
+        )) {
+            assertFalse(
+                QuietValidator.isAllowed(
+                    listOf("am", "force-stop", "--user", "0", bad),
+                    setOf(bad),
+                ),
+            )
+        }
+        // Never-packages stay refused even when registered.
+        for (never in listOf(
+            "com.dustan.skipread",
+            "com.dustan.skipread.debug",
+            "moe.shizuku.privileged.api",
+        )) {
+            assertFalse(
+                QuietValidator.isAllowed(
+                    listOf("am", "force-stop", "--user", "0", never),
+                    setOf(never),
+                ),
+            )
+        }
+        // Preset packages keep working with no custom set.
+        assertTrue(
+            QuietValidator.isAllowed(
+                listOf(
+                    "am", "force-stop", "--user", "0",
+                    "com.vivo.devicereg",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun customAddValidation() {
+        val existing = listOf(
+            QuietCustomEntry("com.example.data", "示例"),
+        )
+        assertEquals(
+            QuietCustomReject.InvalidFormat,
+            quietCustomBasicReject("not a package", existing),
+        )
+        assertEquals(
+            QuietCustomReject.OwnPackage,
+            quietCustomBasicReject("com.dustan.skipread", existing),
+        )
+        assertEquals(
+            QuietCustomReject.OwnPackage,
+            quietCustomBasicReject(
+                "com.dustan.skipread.debug", existing,
+            ),
+        )
+        assertEquals(
+            QuietCustomReject.ShizukuPackage,
+            quietCustomBasicReject(
+                "moe.shizuku.privileged.api", existing,
+            ),
+        )
+        assertEquals(
+            QuietCustomReject.PresetDuplicate,
+            quietCustomBasicReject("com.vivo.devicereg", existing),
+        )
+        assertEquals(
+            QuietCustomReject.AlreadyAdded,
+            quietCustomBasicReject("com.example.data", existing),
+        )
+        val full = (1..QuietCustom.MAX_ENTRIES).map {
+            QuietCustomEntry("com.example.p$it", "p$it")
+        }
+        assertEquals(
+            QuietCustomReject.LimitReached,
+            quietCustomBasicReject("com.example.more", full),
+        )
+        assertNull(
+            quietCustomBasicReject("com.example.other", existing),
+        )
+        // Identity: key system components are refused; an
+        // ordinary system app with a normal UID may be added.
+        assertEquals(
+            QuietCustomReject.SystemIdentity,
+            quietCustomIdentityReject(1000, null, 10123),
+        )
+        assertEquals(
+            QuietCustomReject.SystemIdentity,
+            quietCustomIdentityReject(1001, null, 10123),
+        )
+        assertEquals(
+            QuietCustomReject.SystemIdentity,
+            quietCustomIdentityReject(
+                10234, "android.uid.system", 10123,
+            ),
+        )
+        assertEquals(
+            QuietCustomReject.SystemIdentity,
+            quietCustomIdentityReject(null, null, 10123),
+        )
+        assertEquals(
+            QuietCustomReject.OwnPackage,
+            quietCustomIdentityReject(10123, null, 10123),
+        )
+        assertNull(quietCustomIdentityReject(10234, null, 10123))
+        assertNull(
+            quietCustomIdentityReject(
+                10234, "com.example.shared", 10123,
+            ),
+        )
+    }
+
+    @Test
+    fun customStoreRoundTripAndSanitize() {
+        val entries = listOf(
+            QuietCustomEntry(
+                "com.example.data", "示例数据组件",
+                enabled = true, firstConfirmSeen = true,
+            ),
+            QuietCustomEntry("com.example.other", "另一个组件"),
+        )
+        assertEquals(
+            entries,
+            QuietCustomStore.decode(QuietCustomStore.encode(entries)),
+        )
+        assertEquals(emptyList<QuietCustomEntry>(), QuietCustomStore.decode(null))
+        assertEquals(emptyList<QuietCustomEntry>(), QuietCustomStore.decode("junk"))
+        // Anything that could not have been added through the
+        // dialog is dropped on read, duplicates keep the first.
+        val dirty = QuietCustomStore.sanitize(
+            listOf(
+                QuietCustomEntry("com.vivo.devicereg", "preset"),
+                QuietCustomEntry("com.dustan.skipread", "own"),
+                QuietCustomEntry("moe.shizuku.privileged.api", "shizuku"),
+                QuietCustomEntry("bad name", "bad"),
+                QuietCustomEntry("com.example.data", "first"),
+                QuietCustomEntry("com.example.data", "second"),
+                QuietCustomEntry("com.example.other", "  "),
+            ),
+        )
+        assertEquals(
+            listOf("com.example.data", "com.example.other"),
+            dirty.map { it.packageName },
+        )
+        assertEquals("first", dirty[0].label)
+        assertEquals("com.example.other", dirty[1].label)
+        val many = (1..30).map {
+            QuietCustomEntry("com.example.p$it", "p$it")
+        }
+        assertEquals(
+            QuietCustom.MAX_ENTRIES,
+            QuietCustomStore.sanitize(many).size,
+        )
+    }
+
+    @Test
+    fun customDeleteAndRestoreJudgement() {
+        val on = QuietCustomEntry(
+            "com.example.data", "示例", enabled = true,
+        )
+        val off = on.copy(enabled = false)
+        val midRestore = on.copy(restoreIncomplete = true)
+        assertTrue(quietCustomDeleteNeedsRestore(on, true, false))
+        assertTrue(quietCustomDeleteNeedsRestore(midRestore, true, false))
+        assertTrue(quietCustomDeleteNeedsRestore(off, true, true))
+        assertFalse(quietCustomDeleteNeedsRestore(off, true, false))
+        // Uninstalled: restrictions went with the uninstall, so
+        // delete never needs a restore (or Shizuku).
+        assertFalse(quietCustomDeleteNeedsRestore(on, false, true))
+
+        fun state(
+            networking: NetworkingState,
+            stopped: Boolean?,
+            smsGranted: Boolean?,
+        ) = PackageState(
+            packageName = "com.example.data",
+            label = "示例",
+            networking = networking,
+            networkingDetail = "",
+            permissions = listOf(
+                PermissionState(
+                    "android.permission.SEND_SMS", true, smsGranted,
+                ),
+            ),
+            runningPids = emptyList(),
+            processDetail = "",
+            stopped = stopped,
+        )
+        val recorded = setOf("android.permission.SEND_SMS")
+        val requested = recorded
+        // Original networking was restricted: restore is only
+        // complete back at DENY, not at ALLOW.
+        assertTrue(
+            quietRestoreConfirmed(
+                state(NetworkingState.DENY, false, true),
+                recorded, requested, NetworkingState.DENY,
+            ),
+        )
+        assertFalse(
+            quietRestoreConfirmed(
+                state(NetworkingState.ALLOW, false, true),
+                recorded, requested, NetworkingState.DENY,
+            ),
+        )
+        assertFalse(
+            quietRestoreConfirmed(
+                state(NetworkingState.DENY, true, true),
+                recorded, requested, NetworkingState.DENY,
+            ),
+        )
+        assertFalse(
+            quietRestoreConfirmed(
+                state(NetworkingState.DENY, false, null),
+                recorded, requested, NetworkingState.DENY,
+            ),
+        )
+        assertFalse(
+            quietRestoreConfirmed(
+                null, recorded, requested, NetworkingState.DENY,
+            ),
+        )
+    }
+
+    @Test
+    fun customBackupPlanRestoresRemovedAndDisabled() {
+        val current = listOf(
+            QuietCustomEntry(
+                "com.example.data", "示例", enabled = true,
+            ),
+            QuietCustomEntry(
+                "com.example.other", "另一个", enabled = true,
+            ),
+            QuietCustomEntry("com.example.off", "关着的"),
+        )
+        val imported = listOf(
+            QuietCustomEntry("com.example.other", "另一个"),
+            QuietCustomEntry(
+                "com.example.new", "新的", enabled = true,
+            ),
+        )
+        val plan = quietCustomBackupPlan(current, imported)
+        // Removed-while-on and switched-off-by-backup both owe a
+        // real restore; the already-off one does not.
+        assertEquals(
+            listOf("com.example.data", "com.example.other"),
+            plan.toRestore.map { it.packageName },
+        )
+        assertEquals(
+            listOf("com.example.other", "com.example.new"),
+            plan.finalEntries.map { it.packageName },
+        )
+        // Imported-on was confirmed where the backup was made.
+        assertTrue(plan.finalEntries[1].firstConfirmSeen)
+        assertFalse(plan.finalEntries[1].restoreIncomplete)
     }
 }

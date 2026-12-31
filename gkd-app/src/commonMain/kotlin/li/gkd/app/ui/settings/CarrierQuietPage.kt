@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dustan.skipread.quiet.QuietCustomReject
 import com.dustan.skipread.quiet.QuietGroup
 import kotlinx.coroutines.delay
 import li.gkd.app.resources.*
@@ -56,7 +57,9 @@ import li.gkd.app.ui.component.GkIcon
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpace
+import li.gkd.app.ui.component.GkOutlinedTextField
 import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.GkSwitch
 import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.glassFillColor
@@ -84,7 +87,7 @@ private const val CARRIER_QUIET_SHIZUKU_DOWNLOAD_URL =
 
 /**
  * 运营商静默功能页：总开关、每个已安装已知组件的真实状态、检查状态、说明。
- * 只限制配置文件里的运营商组件，装了才显示，不能手动添加；状态只认回读结果，
+ * 已知组件装了才显示；自选组件单独添加、单独开关、未安装保留行。状态只认回读结果，
  * 做不到时如实显示，不冒充已静默。
  */
 @Composable
@@ -96,6 +99,14 @@ fun CarrierQuietPage() {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val notReadyDialog by vm.notReadyDialog.collectAsStateWithLifecycle()
     val showFirstConfirm by vm.showFirstConfirm.collectAsStateWithLifecycle()
+    val showCustomAdd by vm.showCustomAdd.collectAsStateWithLifecycle()
+    val customInput by vm.customInput.collectAsStateWithLifecycle()
+    val customAddError by vm.customAddError.collectAsStateWithLifecycle()
+    val customCandidate by vm.customCandidate.collectAsStateWithLifecycle()
+    val customFirstConfirm by
+        vm.customFirstConfirm.collectAsStateWithLifecycle()
+    val customDeleteConfirm by
+        vm.customDeleteConfirm.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showChainOffConfirm by remember { mutableStateOf(false) }
@@ -124,11 +135,24 @@ fun CarrierQuietPage() {
                 CarrierQuietMessage.Failed ->
                     Res.string.carrier_quiet_failed
                 CarrierQuietMessage.NoComponent ->
-                    Res.string.carrier_quiet_no_component
+                    Res.string.circle_no_component
                 CarrierQuietMessage.Unsupported ->
                     Res.string.carrier_quiet_unsupported
                 CarrierQuietMessage.ChainTurnedOff ->
                     Res.string.carrier_quiet_chain_turned_off
+                CarrierQuietMessage.CustomAdded ->
+                    Res.string.carrier_quiet_custom_added
+                CarrierQuietMessage.CustomDeleted ->
+                    Res.string.carrier_quiet_custom_deleted
+                CarrierQuietMessage.CustomTurnedOn ->
+                    Res.string.carrier_quiet_custom_turned_on
+                CarrierQuietMessage.CustomTurnedOff ->
+                    Res.string.carrier_quiet_custom_turned_off
+                CarrierQuietMessage.CustomTurnedOnUninstalled ->
+                    Res.string.carrier_quiet_custom_turned_on_uninstalled
+                CarrierQuietMessage.CustomDeleteRestoreIncomplete ->
+                    Res.string
+                        .carrier_quiet_custom_delete_restore_incomplete
             },
         )
         ToastUtils.show(text)
@@ -193,15 +217,15 @@ fun CarrierQuietPage() {
                 text = stringResource(
                     when {
                         !snapshot.supported ->
-                            Res.string.carrier_quiet_status_unsupported
+                            Res.string.circle_unsupported
                         snapshot.restoreIncomplete ->
-                            Res.string.carrier_quiet_restore_incomplete_status
+                            Res.string.circle_not_restored
                         !snapshot.anyInstalled && !isOn ->
                             Res.string.carrier_quiet_no_component
                         isOn && snapshot.allSilenced ->
                             Res.string.carrier_quiet_status_silenced
                         isOn && snapshot.attention ->
-                            Res.string.carrier_quiet_status_attention
+                            Res.string.circle_partial
                         isOn -> Res.string.circle_on
                         else -> Res.string.circle_off
                     },
@@ -492,6 +516,200 @@ fun CarrierQuietPage() {
                 }
             }
 
+            // 自选组件：单独开关、删除、计数、添加大按钮；
+            // 未安装保留一行。不跟已知组件混在一起。
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        Res.string.carrier_quiet_custom_title,
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(
+                        Res.string.carrier_quiet_custom_count,
+                        snapshot.customAddedCount.toString(),
+                        snapshot.customSilencedCount.toString(),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GkUnifiedCard {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    if (snapshot.custom.isEmpty()) {
+                        Text(
+                            text = stringResource(
+                                Res.string.carrier_quiet_custom_empty,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    snapshot.custom.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            GkUnifiedDivider()
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(12.dp),
+                        ) {
+                            CarrierQuietAppIcon(
+                                packageName = item.packageName,
+                                label = item.label,
+                                modifier = Modifier.size(42.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography
+                                            .bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (item.systemApp) {
+                                        Text(
+                                            text = stringResource(
+                                                Res.string
+                                                    .carrier_quiet_custom_system_app,
+                                            ),
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme.error,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = item.packageName,
+                                    style =
+                                        MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        when {
+                                            !item.installed -> Res.string
+                                                .carrier_quiet_custom_uninstalled
+                                            item.restoreIncomplete ->
+                                                Res.string
+                                                    .carrier_quiet_custom_restore_incomplete_hint
+                                            item.state ==
+                                                CarrierQuietTargetState
+                                                    .SystemSkipped ->
+                                                Res.string
+                                                    .carrier_quiet_custom_system_skipped_hint
+                                            item.state ==
+                                                CarrierQuietTargetState
+                                                    .Silenced ->
+                                                Res.string
+                                                    .carrier_quiet_custom_silenced_hint
+                                            item.state ==
+                                                CarrierQuietTargetState
+                                                    .Partial ->
+                                                Res.string
+                                                    .carrier_quiet_custom_partial_hint
+                                            else -> Res.string
+                                                .carrier_quiet_custom_not_silenced_hint
+                                        },
+                                    ),
+                                    style =
+                                        MaterialTheme.typography.bodyMedium,
+                                    color = when {
+                                        item.state ==
+                                            CarrierQuietTargetState
+                                                .Silenced ->
+                                            MaterialTheme.colorScheme
+                                                .primary
+                                        item.restoreIncomplete ||
+                                            item.state ==
+                                            CarrierQuietTargetState
+                                                .Partial ->
+                                            MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme
+                                            .onSurfaceVariant
+                                    },
+                                )
+                            }
+                            GkSwitch(
+                                checked = item.enabled,
+                                onCheckedChange = {
+                                    vm.onCustomToggle(item, ::showMessage)
+                                },
+                                enabled = !busy && snapshot.supported,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    vm.requestDeleteCustom(item)
+                                },
+                                enabled = !busy,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string
+                                            .carrier_quiet_custom_delete,
+                                    ),
+                                    color =
+                                        MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        if (item.detail.isNotEmpty()) {
+                            Text(
+                                text = item.detail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = vm::openCustomAdd,
+                enabled = !busy && snapshot.supported,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        Res.string.carrier_quiet_custom_add_button,
+                    ),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = stringResource(
+                    Res.string.carrier_quiet_custom_note,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+            )
+
             // 关闭没完全恢复：开关已显示关，给一个再次关闭恢复入口，
             // 用保留的原始记录把恢复做完。
             if (snapshot.showRestoreRetry) {
@@ -556,7 +774,9 @@ fun CarrierQuietPage() {
 
             GkBottomPillButton(
                 text = stringResource(Res.string.carrier_quiet_check),
-                enabled = !busy && snapshot.supported && snapshot.anyInstalled,
+                enabled = !busy && snapshot.supported &&
+                    (snapshot.anyInstalled ||
+                        snapshot.custom.any { it.installed }),
                 onClick = { vm.check(::showMessage) },
             )
             GkBottomPillButton(
@@ -761,6 +981,315 @@ fun CarrierQuietPage() {
             confirmButton = {
                 TextButton(onClick = { showGuide = false }) {
                     Text(stringResource(Res.string.call_dnd_got_it))
+                }
+            },
+        )
+    }
+
+    if (showCustomAdd) {
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = vm::dismissCustomAdd,
+            title = {
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_custom_add_title,
+                    ),
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_custom_add_label,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    GkOutlinedTextField(
+                        value = customInput,
+                        onValueChange = vm::onCustomInputChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                stringResource(
+                                    Res.string
+                                        .carrier_quiet_custom_add_placeholder,
+                                ),
+                            )
+                        },
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        TextButton(onClick = vm::pasteCustomInput) {
+                            Text(
+                                stringResource(
+                                    Res.string.carrier_quiet_custom_paste,
+                                ),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                Res.string
+                                    .carrier_quiet_custom_paste_hint,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_custom_add_body,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    customAddError?.let { error ->
+                        Text(
+                            text = stringResource(
+                                when (error) {
+                                    QuietCustomReject.InvalidFormat ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_format
+                                    QuietCustomReject.NotInstalled ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_not_installed
+                                    QuietCustomReject.OwnPackage ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_own
+                                    QuietCustomReject.ShizukuPackage ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_shizuku
+                                    QuietCustomReject.PresetDuplicate ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_preset
+                                    QuietCustomReject.AlreadyAdded ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_added
+                                    QuietCustomReject.SystemIdentity ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_system
+                                    QuietCustomReject.LimitReached ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_limit
+                                    QuietCustomReject.Unreadable ->
+                                        Res.string
+                                            .carrier_quiet_custom_error_unreadable
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = vm::lookupCustom,
+                    enabled = !busy && customInput.isNotBlank(),
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_check,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissCustomAdd) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_cancel,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    customCandidate?.let { candidate ->
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = vm::dismissCustomCandidate,
+            title = {
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_custom_confirm_title,
+                    ),
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CarrierQuietAppIcon(
+                            packageName = candidate.packageName,
+                            label = candidate.label,
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Column {
+                            Text(
+                                text = candidate.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (candidate.systemApp) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string
+                                            .carrier_quiet_custom_system_app,
+                                    ),
+                                    style =
+                                        MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_custom_package_label,
+                            candidate.packageName,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_custom_uid_label,
+                            candidate.uid.toString(),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_custom_confirm_body,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.confirmAddCustom(::showMessage) },
+                    enabled = !busy,
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_confirm_add,
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissCustomCandidate) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_cancel,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    customFirstConfirm?.let { item ->
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = vm::dismissCustomFirstConfirm,
+            title = {
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_custom_first_title,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_custom_first_body,
+                        item.label,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.confirmCustomFirstTurnOn(::showMessage)
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_first_on,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissCustomFirstConfirm) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_cancel,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+
+    customDeleteConfirm?.let { item ->
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = vm::dismissDeleteCustom,
+            title = {
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_custom_delete_title,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.carrier_quiet_custom_delete_body,
+                        item.label,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.confirmDeleteCustom(::showMessage) },
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string
+                                .carrier_quiet_custom_delete_confirm,
+                        ),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissDeleteCustom) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_cancel,
+                        ),
+                    )
                 }
             },
         )

@@ -177,6 +177,15 @@ object IslandController {
     // removeView 失败的孤儿窗口：先藏起来记下，后续建窗/拆窗时
     // 反复尽力移除，不留可见孤儿。
     private val orphanWindows = mutableListOf<View>()
+    // 刚 addView 的时刻：traversal 前 isAttachedToWindow 可能
+    // 还是 false，这段时间内不误判成被系统摘掉而另建第二窗
+    // （第一窗冻结可见成孤儿的根因）。
+    private var windowAddedAt = 0L
+    private var musicTransientSince = 0L
+
+    private fun windowPendingAttach(view: View?): Boolean =
+        view != null && !view.isAttachedToWindow &&
+            windowAddedAt > 0L && now() - windowAddedAt < 1_500L
     // 已见种子：权限恢复/撤销期间记下的活跃通知 key+指纹，
     // 活跃期间不过期（不走 State 的 60 秒已见 TTL），通知移除
     // 或对账确认不活跃才清。指纹为 null 表示只知 key（重连名单）。
@@ -299,6 +308,7 @@ object IslandController {
      */
     private fun scheduleWindowRetry(context: Context) {
         if (windowRetryRunnable != null) return
+        if (!IslandLogic.windowRetryAllowed(windowRetryAttempt)) return
         if (!IslandPrefs.enabled(context) && previewEvent == null) return
         val ctx = context.applicationContext
         val delay = IslandLogic.windowRetryDelayMs(windowRetryAttempt)
@@ -322,10 +332,11 @@ object IslandController {
                 }
                 if (canShow(ctx)) {
                     permissionRevoked = false
-                    reconcileResidents(ctx)
-                    val preview = previewEvent
-                    if (preview != null && root?.visibility != View.VISIBLE) {
-                        render(ctx, expanded = true, eventOverride = preview)
+                    // 重试只试建窗，不顺带对账/重画（副作用最小）；
+                    // 建成后看门狗窗口对账负责把内容画出来。
+                    ensureWindow(ctx)
+                    if (root?.isAttachedToWindow == true) {
+                        scheduleWatchdog(ctx)
                     }
                 }
                 // 还没建起来就继续退避重试，建起来由
@@ -427,6 +438,14 @@ object IslandController {
                 if (hasWindowPermission(context)) {
                     val wasRevoked = permissionRevoked
                     permissionRevoked = false
+                    // 权限已恢复：旧的建窗失败状态作废待重新判定，
+                    // 不拿它把已授权的岛报成显示不了。
+                    if (windowStatusValue.value ==
+                        IslandLogic.WindowStatus.FAILED_NO_PERMISSION
+                    ) {
+                        setWindowStatus(IslandLogic.WindowStatus.UNKNOWN)
+                        cancelWindowRetry()
+                    }
                     ensureReceivers(context)
                     if (wasRevoked || root?.isAttachedToWindow != true ||
                         batteryReceiver == null
@@ -468,20 +487,7 @@ object IslandController {
     /** 权限撤销清理：当前/排队记已见后清，常驻条清但保留手动抑制。 */
     private fun cleanupForPermissionRevoked() {
         permissionRevoked = true
-        // 真状态：无障碍层失败且没普通权限时明说显示不了，
-        // 岛页不报已开启；其它撤销情况回未知待重新判定。
         val ctx = appContext
-        if (ctx != null && IslandPrefs.a11yOverlay(ctx) &&
-            !Settings.canDrawOverlays(ctx) &&
-            a11yFallbackRemembered(ctx)
-        ) {
-            setWindowStatus(IslandLogic.WindowStatus.FAILED_NO_PERMISSION)
-            scheduleWindowRetry(ctx)
-        } else if (windowStatusValue.value ==
-            IslandLogic.WindowStatus.FAILED_NO_PERMISSION
-        ) {
-            setWindowStatus(IslandLogic.WindowStatus.UNKNOWN)
-        }
         // 撤销这一刻仍活跃的通知先种子化：恢复后这些旧通知的
         // 更新/repost 不再弹（活跃不过期，移除才清种子）。
         seedActiveNotifications()
@@ -503,6 +509,15 @@ object IslandController {
         albumBitmap = null
         unregisterMediaCallback()
         teardownAll()
+        // 真状态在全拆之后定：teardown 的统一重置/取消重试
+        // 不把这里的失败状态与重试链冲掉。
+        if (ctx != null && IslandPrefs.a11yOverlay(ctx) &&
+            !Settings.canDrawOverlays(ctx) &&
+            a11yFallbackRemembered(ctx)
+        ) {
+            setWindowStatus(IslandLogic.WindowStatus.FAILED_NO_PERMISSION)
+            scheduleWindowRetry(ctx)
+        }
     }
 
     /**
@@ -849,7 +864,10 @@ object IslandController {
         } ?: return
         lastCallReconcileAt = t
         val activeKeys = seeds.map { it.key }.toSet()
-        seededActive.keys.retainAll(activeKeys)
+        // 活跃名单是快照：刚到（10 秒内）的来电不在名单里
+        // 也不能误杀，与普通通知对账同一保护。
+        val protectedKeys = state.recentKeysSince(t - 10_000L)
+        seededActive.keys.retainAll(activeKeys + protectedKeys)
         // 活跃名单确认还在通话的来电：续 10 分钟硬上限并
         // 更新正文（通话计时），长通话不中途消失。内容变了
         // 且正显示才重画，计时按新上限补排。
@@ -875,7 +893,9 @@ object IslandController {
         if (state.current?.kind == IslandLogic.Kind.CALL) {
             ensureCurrentTimer(context)
         }
-        val stale = trackedCallKeys.filter { it !in activeKeys }
+        val stale = trackedCallKeys.filter {
+            it !in activeKeys && it !in protectedKeys
+        }
         if (stale.isEmpty()) return
         var currentRemoved = false
         var queuedRemoved = false
@@ -2460,6 +2480,8 @@ object IslandController {
             hasMusic = state.music != null,
             hasCharging = state.charging != null ||
                 "charging-transient" in state.queuedKeys(),
+            hasVisibleWindow = root?.visibility == View.VISIBLE ||
+                orphanWindows.any { it.visibility == View.VISIBLE },
         ) ?: return
         val existingDelay = watchdogScheduledDelayMs
         if (watchdogRunnable != null && existingDelay != null) {
@@ -2536,6 +2558,26 @@ object IslandController {
                     null
                 }
                 if (playback != null &&
+                    IslandLogic.isTransientPlaybackState(playback)
+                ) {
+                    // 过渡态（缓冲/连接）超时不清会永驻：30 秒
+                    // 还没真播放就清常驻。
+                    if (musicTransientSince == 0L) {
+                        musicTransientSince = t
+                    } else if (t - musicTransientSince >= 30_000L) {
+                        musicTransientSince = 0L
+                        albumBitmap = null
+                        musicSessionToken = null
+                        musicSessionActivity = null
+                        state.clearMusic()
+                        if (previewEvent == null &&
+                            state.showing == null
+                        ) hide()
+                    }
+                } else {
+                    musicTransientSince = 0L
+                }
+                if (playback != null &&
                     IslandLogic.isEndedPlaybackState(playback)
                 ) {
                     albumBitmap = null
@@ -2549,6 +2591,23 @@ object IslandController {
                     }
                 }
             }
+        }
+        // 窗口可见性对账：状态空但窗口可见（孤儿冻结帧）收掉；
+        // 有内容但窗口没显示且没被抑制就重画。孤儿先尽力移除。
+        retryOrphanRemoval()
+        orphanWindows.forEach {
+            try { it.visibility = View.GONE } catch (e: Exception) {}
+        }
+        if (previewEvent == null && state.showing == null &&
+            !idleMascotWanted(context) &&
+            root?.visibility == View.VISIBLE
+        ) {
+            root?.visibility = View.GONE
+        } else if (previewEvent == null && state.showing != null &&
+            root?.visibility != View.VISIBLE && !isSuppressed(context) &&
+            canShow(context)
+        ) {
+            render(context, expanded = expandedOf(state.showing))
         }
         // 来电活跃名单对账（15 秒节流，名单查无即收、确认续命）。
         syncTrackedCallsFromState()
@@ -2808,6 +2867,9 @@ object IslandController {
         val desiredType = desiredWindowType(context, a11yInstance)
         val existing = root
         if (existing != null) {
+            // 刚 addView 还没 traversal：附着待定期复用现有窗，
+            // 绝不误判摘掉另建第二窗留冻结孤儿。
+            if (windowPendingAttach(existing)) return true
             if (existing.isAttachedToWindow &&
                 currentWindowType == desiredType
             ) {
@@ -2815,10 +2877,14 @@ object IslandController {
                 return true
             }
             // 切层只拆窗，计时/预览剩余时长保留。
-            if (existing.isAttachedToWindow) destroyWindowOnly()
-            // 窗口已被系统摘掉（权限撤销等）：清引用重建，
-            // 不拿脱离窗口的旧 View 假装还在显示。
-            clearWindowRefs()
+            if (existing.isAttachedToWindow) {
+                destroyWindowOnly()
+            } else {
+                // 已被系统摘掉：先藏先摘（记孤儿重试）再清引用，
+                // 不直接 clearWindowRefs 留可见孤儿。
+                removeWindowBestEffort(existing)
+                clearWindowRefs()
+            }
         }
         if (!hasWindowPermission(context, a11yInstance)) {
             if (IslandPrefs.enabled(context) &&
@@ -3247,13 +3313,12 @@ object IslandController {
                 if (type != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY ||
                     !Settings.canDrawOverlays(context)
                 ) throw e
-                if (frame.isAttachedToWindow) {
-                    removeWindowBestEffort(frame)
-                }
+                removeWindowBestEffort(frame)
                 clearWindowRefs()
                 return ensureWindow(context)
             }
             currentWindowType = lp.type
+            windowAddedAt = now()
             cancelWindowRetry()
             updateWindowStatusForType(context, lp.type)
             root = frame
@@ -3268,8 +3333,8 @@ object IslandController {
             params = lp
             true
         } catch (e: Exception) {
-            // addView 半失败可能已挂上：尽力移除，不留孤儿。
-            if (frame.isAttachedToWindow) removeWindowBestEffort(frame)
+            // addView 半失败可能已挂上：先藏尽力移除，不留孤儿。
+            removeWindowBestEffort(frame)
             root = null
             currentWindowType = null
             // 建窗失败自恢复：常驻/形象还在等显示时退避重试，
@@ -3502,7 +3567,10 @@ object IslandController {
         eventOverride: IslandLogic.Event? = null,
     ) {
         // 窗口被系统摘掉后先对账再画，不拿旧常驻条假装还在。
-        if (root != null && root?.isAttachedToWindow != true) {
+        if (root != null && root?.isAttachedToWindow != true &&
+            !windowPendingAttach(root)
+        ) {
+            root?.let { removeWindowBestEffort(it) }
             clearWindowRefs()
             if (canShow(context) && eventOverride == null) {
                 permissionRevoked = false
@@ -4341,6 +4409,10 @@ object IslandController {
                 waveView?.stop()
                 clearIdleMascotLayout()
                 root?.visibility = View.GONE
+                orphanWindows.forEach {
+                    try { it.visibility = View.GONE } catch (e: Exception) {}
+                }
+                retryOrphanRemoval()
             } catch (e: Exception) {
                 // render 持续抛异常时旧视图藏不掉会永驻：
                 // 异常兜底与正常 hide 同一套清理（动画/声波/
@@ -4379,6 +4451,7 @@ object IslandController {
         params = null
         lastRenderSignature = null
         currentWindowType = null
+        windowAddedAt = 0L
     }
 
     /**
@@ -4476,6 +4549,16 @@ object IslandController {
             cancelQueuePrune()
             cancelCallReconcile()
             cancelWatchdog()
+            cancelWindowRetry()
+            seedRetryRunnable?.let { handler.removeCallbacks(it) }
+            seedRetryRunnable = null
+            seedRetryAttempt = 0
+            musicTransientSince = 0L
+            if (windowStatusValue.value !=
+                IslandLogic.WindowStatus.FAILED_NO_PERMISSION
+            ) {
+                setWindowStatus(IslandLogic.WindowStatus.UNKNOWN)
+            }
             cancelSuppressionRecheck()
             contentIntents.clear()
             musicSessionActivity = null

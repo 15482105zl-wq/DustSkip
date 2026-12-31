@@ -442,6 +442,20 @@ object SettingsRepository {
         value
     }
 
+    /** 导入预验：只解码不落盘，坏 store 在确认/应用前暴露。 */
+    fun validateBackupEntries(entries: Map<String, String>) {
+        listOf(
+            settingsValue,
+            actionCountValue,
+            blockMatchAppListValue,
+            blockA11yAppListValue,
+            companionScopeAppListValue,
+            overlayPositionsValue,
+        ).forEach { value ->
+            entries[value.filename]?.let { value.prepareRestore(it) }
+        }
+    }
+
     fun exportBackupEntries(): Map<String, String> =
         mapOf(
             settingsValue.filename to settingsValue.encodeCurrent(),

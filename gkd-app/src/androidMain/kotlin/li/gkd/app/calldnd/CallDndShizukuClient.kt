@@ -195,12 +195,23 @@ object CallDndShizukuClient {
                         throw timeout
                     }
                 } catch (throwable: Throwable) {
+                    val isTimeout = throwable is
+                        java.util.concurrent.TimeoutException
                     val failed =
                         CallDndCommandResult(
-                            command = "$operation slot=$slot",
-                            exitCode = -1,
+                            command = "$operation slot=$slot" +
+                                (argument?.let { " argument=$it" } ?: ""),
+                            exitCode = if (isTimeout) -2 else -1,
                             stdout = "",
-                            stderr = throwable.message ?: throwable.javaClass.simpleName,
+                            stderr = if (isTimeout) {
+                                "execute timeout after " +
+                                    EXECUTE_TIMEOUT_MILLIS +
+                                    "ms operation=$operation " +
+                                    "slot=$slot argument=$argument"
+                            } else {
+                                throwable.message
+                                    ?: throwable.javaClass.simpleName
+                            },
                         )
                     log(format(failed))
                     return failed

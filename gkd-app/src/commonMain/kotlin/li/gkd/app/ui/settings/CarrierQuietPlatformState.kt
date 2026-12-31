@@ -1,5 +1,8 @@
 package li.gkd.app.ui.settings
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import com.dustan.skipread.quiet.QuietCustomReject
 import com.dustan.skipread.quiet.QuietGroup
 import com.dustan.skipread.quiet.quietRestoreRetryVisible
 import com.dustan.skipread.quiet.quietRerunVisible
@@ -51,6 +54,48 @@ data class CarrierQuietTargetUi(
     val detail: String = "",
 )
 
+/**
+ * One user-added （自选） component row. Unlike preset rows, an
+ * uninstalled custom component keeps its row （未安装） with its
+ * switch and delete entry, so the user can still turn it off or
+ * remove it.
+ */
+data class CarrierQuietCustomUi(
+    val packageName: String,
+    val label: String,
+    val installed: Boolean,
+    /** Installed as a system app (normal UID; key system
+     *  components are refused at add time). */
+    val systemApp: Boolean = false,
+    /** Its own switch as displayed: off while a restore is
+     *  unfinished. */
+    val enabled: Boolean = false,
+    val restoreIncomplete: Boolean = false,
+    val firstConfirmSeen: Boolean = false,
+    val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
+    val detail: String = "",
+)
+
+/** A package that passed the add checks, for the confirm dialog. */
+data class CarrierQuietCustomCandidate(
+    val packageName: String,
+    val label: String,
+    val uid: Int,
+    val systemApp: Boolean,
+)
+
+/** Add-dialog lookup outcome: a candidate to confirm, or the
+ *  reason it cannot be added, shown in the dialog. */
+sealed interface CarrierQuietCustomLookup {
+    data class Found(
+        val candidate: CarrierQuietCustomCandidate,
+    ) : CarrierQuietCustomLookup
+
+    data class Rejected(
+        val reason: QuietCustomReject,
+    ) : CarrierQuietCustomLookup
+}
+
 data class CarrierQuietUiSnapshot(
     /** Android 13+ only; below that this feature alone is disabled. */
     val supported: Boolean = true,
@@ -63,6 +108,9 @@ data class CarrierQuietUiSnapshot(
      *  page offers 再次关闭恢复. Nothing re-silences meanwhile. */
     val restoreIncomplete: Boolean = false,
     val targets: List<CarrierQuietTargetUi> = emptyList(),
+    /** User-added components, in add order; uninstalled ones
+     *  keep their row. */
+    val custom: List<CarrierQuietCustomUi> = emptyList(),
     /** chain3 master switch as last read; null = not read / unreadable. */
     val chainEnabled: Boolean? = null,
     val chainDetail: String = "",
@@ -119,8 +167,24 @@ data class CarrierQuietUiSnapshot(
      *  still on: offer the explicit 关闭联网限制总开关 path.
      *  Never offered while silenced or while a restore is
      *  unfinished, so it cannot unrestrict components early. */
+    /** User-added components added / really silenced, for the
+     *  自选组件 section count line. */
+    val customAddedCount: Int get() = custom.size
+
+    val customSilencedCount: Int
+        get() = custom.count {
+            it.installed &&
+                it.state == CarrierQuietTargetState.Silenced
+        }
+
+    /** A user-added component is on or mid-restore: the
+     *  networking master switch must stay on for it too. */
+    val anyCustomActive: Boolean
+        get() = custom.any { it.enabled || it.restoreIncomplete }
+
     val showChainOff: Boolean
         get() = supported && !enabled && !restoreIncomplete &&
+            !anyCustomActive &&
             chainEnabled == true
 
     val showRerun: Boolean
@@ -196,3 +260,50 @@ expect suspend fun carrierQuietCheck(): CarrierQuietActionResult
 expect suspend fun carrierQuietChainOff(): CarrierQuietActionResult
 
 expect fun carrierQuietMarkFirstConfirmSeen()
+
+/**
+ * Checks a package name for adding: format, own/Shizuku, preset
+ * or already-added duplicate, limit, installed, and system
+ * identity. Read-only; adding happens in [carrierQuietAddCustom]
+ * after the user confirms the candidate.
+ */
+expect suspend fun carrierQuietLookupCustom(
+    packageName: String,
+): CarrierQuietCustomLookup
+
+/**
+ * Adds the confirmed package with its switch off. Re-validates
+ * under the operation mutex; returns the reject reason when it
+ * can no longer be added, null on success.
+ */
+expect suspend fun carrierQuietAddCustom(
+    packageName: String,
+): QuietCustomReject?
+
+/**
+ * Turns one user-added component's own switch on (silence it) or
+ * off (restore it). Turning on an uninstalled component only
+ * records the intent; it silences when installed again.
+ */
+expect suspend fun carrierQuietSetCustomEnabled(
+    packageName: String,
+    enabled: Boolean,
+): CarrierQuietActionResult
+
+/**
+ * Deletes a user-added component. When it is still silenced the
+ * real restore runs first and the entry is deleted only once
+ * the restore is confirmed; a failed restore keeps the entry.
+ */
+expect suspend fun carrierQuietDeleteCustom(
+    packageName: String,
+): CarrierQuietActionResult
+
+/** The component's real app icon, or its initial letter when the
+ *  icon cannot be read (including uninstalled rows). */
+@Composable
+expect fun CarrierQuietAppIcon(
+    packageName: String,
+    label: String,
+    modifier: Modifier = Modifier,
+)

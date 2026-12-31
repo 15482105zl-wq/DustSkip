@@ -55,6 +55,8 @@ data class BackupImportResult(
         get() =
             missingCore.isNotEmpty() ||
                 missingExtras.isNotEmpty() ||
+                preImportBackupFailedSections.isNotEmpty() ||
+                skippedConfigs > 0 ||
                 speakResult != null && speakResult != BackupSectionResult.Restored ||
                 callDndResult != null && callDndResult != BackupSectionResult.Restored ||
                 quietResult != null && quietResult != BackupSectionResult.Restored ||
@@ -141,7 +143,15 @@ object BackupManager {
                         failedSections += section
                         null
                     }
-                text?.let { tempDir.resolve(filename).writeText(it) }
+                if (text == null) {
+                    if (backupExtrasExistOnPlatform() &&
+                        section !in failedSections
+                    ) {
+                        failedSections += section
+                    }
+                } else {
+                    tempDir.resolve(filename).writeText(text)
+                }
             }
             extraSection(BackupSection.Speak, "speak.json", ::exportSpeakBackup)
             extraSection(BackupSection.CallDnd, "calldnd.json", ::exportCallDndBackup)
@@ -400,6 +410,7 @@ object BackupManager {
                     // 不能判不完整更不能保留现状合并。
                     filename to file.readText()
                 }
+            SettingsRepository.validateBackupEntries(storeEntries.toMap())
             val subsDir = unzipDir.resolve("subscription")
             val hasSubscriptionDir = subsDir.isDirectory
             val subscriptions =

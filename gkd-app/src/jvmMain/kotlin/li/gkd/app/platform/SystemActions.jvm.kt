@@ -26,6 +26,12 @@ actual fun writeClipboardText(text: String) {
     Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
 }
 
+actual fun readClipboardText(): String? = runCatching {
+    Toolkit.getDefaultToolkit().systemClipboard
+        .getData(java.awt.datatransfer.DataFlavor.stringFlavor)
+        as? String
+}.getOrNull()?.takeIf { it.isNotEmpty() }
+
 actual fun verifyDownloadedApk(file: java.io.File, expectedPackage: String): Boolean = true
 
 actual fun supportedAbis(): List<String> {

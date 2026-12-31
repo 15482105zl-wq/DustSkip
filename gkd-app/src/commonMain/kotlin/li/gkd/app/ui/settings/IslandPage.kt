@@ -122,8 +122,10 @@ fun IslandPage() {
         windowStatus == IslandLogic.WindowStatus.FAILED_NO_PERMISSION
     val windowFallback =
         windowStatus == IslandLogic.WindowStatus.FALLBACK_ORDINARY
-    val windowGranted = (overlayGranted || (a11yOverlay && a11yRunning)) &&
-        !windowFailed
+    // 普通悬浮窗已授权时，无障碍层失败记录不一票否决：
+    // 普通层能显示就算窗口可用，失败只作说明。
+    val windowGranted = overlayGranted ||
+        ((a11yOverlay && a11yRunning) && !windowFailed)
     val listenerEnabled = notificationListenerEnabled()
     if (!islandSupported()) {
         // Desktop 仅为开发宿主：岛整页禁用，只说明仅安卓可用。
@@ -198,17 +200,17 @@ fun IslandPage() {
                         when {
                             // 无障碍层失败且没普通权限：明说显示不了。
                             enabled && windowFailed ->
-                                Res.string.island_status_no_window
+                                Res.string.circle_no_window
                             // 开了但没悬浮窗权限：圆圈如实显示还差权限，
                             // 点圆圈关岛，授权走下面悬浮窗权限行。
                             enabled && !windowGranted ->
-                                Res.string.island_status_need_overlay
+                                Res.string.circle_need_permission
                             // 没通知使用权岛看不到新消息，不假开启。
                             enabled && !listenerEnabled ->
-                                Res.string.island_status_need_listener
+                                Res.string.circle_need_permission
                             // 退普通层能显示但盖不住横幅，如实标注。
                             enabled && windowFallback ->
-                                Res.string.island_status_fallback
+                                Res.string.circle_fallback
                             enabled -> Res.string.circle_on
                             else -> Res.string.circle_off
                         },
@@ -257,7 +259,7 @@ fun IslandPage() {
                         else Res.string.go_enable
                     ) + if (windowGranted) "" else " \u203a",
                     granted = windowGranted,
-                    onClick = { if (!overlayGranted) openIslandOverlaySettings() },
+                    onClick = { openIslandOverlaySettings() },
                 )
                 GkPermissionPillRow(
                     title = stringResource(Res.string.island_listener_title),

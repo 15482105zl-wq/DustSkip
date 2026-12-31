@@ -758,6 +758,21 @@ object Logic {
     fun recoveryDelayMs(attempt: Int): Long =
         (2_000L shl attempt.coerceIn(0, 4)).coerceAtMost(30_000L)
 
+    /**
+     * 绑着但聋了：活跃通知里有连上之后、且比最后一次投递
+     * 还晚 2 分钟以上的新通知，说明回调没送达（探活只查
+     * activeNotifications 查不出这种）。宽限防刚连上/时钟误差误判。
+     */
+    fun isListenerDeaf(
+        connectedAt: Long,
+        lastDeliveryAt: Long,
+        newestActivePostTime: Long,
+    ): Boolean {
+        if (connectedAt <= 0L || newestActivePostTime <= 0L) return false
+        val baseline = maxOf(connectedAt, lastDeliveryAt)
+        return newestActivePostTime > baseline + 120_000L
+    }
+
     /** Catch-up window: missed notifications older than this are
      *  history only in the shade, never spoken late. */
     const val CATCH_UP_MAX_AGE_MS = 2L * 60 * 60 * 1000

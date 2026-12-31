@@ -48,14 +48,35 @@ object QuietParsers {
      * the flag cannot be found (state unknown, never guessed).
      */
     fun parseUser0Stopped(dumpsys: String): Boolean? {
+        // 扫 User 0 整段（有些 ROM 把 stopped= 折到下一行），
+        // 到下一个 User N: 段为止，别读到其他用户的状态。
+        var inUser0 = false
         for (line in dumpsys.lines()) {
             val trimmed = line.trimStart()
-            if (!trimmed.startsWith("User 0:")) continue
+            if (trimmed.startsWith("User 0:")) {
+                inUser0 = true
+            } else if (inUser0 &&
+                Regex("^User \\d+:").containsMatchIn(trimmed)
+            ) {
+                break
+            }
+            if (!inUser0) continue
             val match = Regex("""\bstopped=(true|false)\b""")
-                .find(trimmed) ?: return null
+                .find(trimmed) ?: continue
             return match.groupValues[1] == "true"
         }
         return null
+    }
+
+    /** 旧安卓没有 set-stopped-state 子命令时的识别。 */
+    fun isSetStoppedStateUnsupported(result: CommandResult): Boolean {
+        val text = (result.stdout + "\n" + result.stderr).lowercase()
+        return !result.succeeded && (
+            "set-stopped-state" in text &&
+                ("unknown" in text || "invalid" in text ||
+                    "no such" in text || "not found" in text ||
+                    "usage" in text)
+            )
     }
 
     /**

@@ -30,6 +30,9 @@ enum class BackupSectionResult {
  * so the caller can name it instead of silently omitting it from
  * an otherwise "successful" backup.
  */
+/** 本平台是否存在这些额外段（安卓有、桌面开发宿主没有）。 */
+expect fun backupExtrasExistOnPlatform(): Boolean
+
 expect fun exportSpeakBackup(): String?
 
 /**

@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
+import com.dustan.skipread.quiet.QuietCustom
 import com.dustan.skipread.quiet.QuietValidator
 import li.gkd.aidl.ICallDndCommandService
 import org.json.JSONArray
@@ -35,7 +36,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             // Read-only IMS registration read-back, filtered to
             // registration-state tokens only (same whitelist the
             // probe uses); no identifiers leave the service.
-            return runShell(IMS_REGISTRATION_COMMAND).toString()
+            return runShell(imsRegistrationCommand(slot)).toString()
         }
         val command = buildCommand(operation, slot, argument)
             ?: return JSONObject()
@@ -83,10 +84,12 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 argument
                     ?.takeIf { PACKAGE_NAME.matches(it) }
                     ?.let { pkg -> listOf("pm", "enable", "--user", "0", pkg) }
-            // Carrier quiet: only the known carrier packages, only
-            // user 0. Chain3 off is reachable only through the
-            // explicit user-confirmed path after a completed
+            // Carrier quiet: only the known carrier packages and
+            // the user-added packages registered for this session,
+            // only user 0. Chain3 off is reachable only through
+            // the explicit user-confirmed path after a completed
             // restore; turning the silence off never sends it.
+            "quiet-custom-register" -> registerCustomPackages(argument)
             "quiet-chain3-on" ->
                 listOf("cmd", "connectivity", "set-chain3-enabled", "true")
             "quiet-chain3-off" ->
@@ -130,11 +133,54 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         }
     }
 
-    /** Carrier-quiet package argument: only the known packages,
-     *  checked against the same allow-list the app side uses
-     *  (QuietValidator.TARGET_PACKAGES) — one list, not two. */
-    private fun quietPackage(argument: String?): String? =
-        argument?.takeIf { it in QuietValidator.TARGET_PACKAGES }
+    /**
+     * Registers the user-added （自选） package list for this
+     * session. The argument is a comma-joined list; every entry
+     * must match the strict package-name pattern, must not be a
+     * never-package (DustSkip itself or Shizuku) or a preset
+     * package, and the list is capped — anything else rejects the
+     * whole registration and clears the previous one, so a bad
+     * list can never widen the scope. An empty argument clears.
+     * Returns a no-op argv whose success tells the caller the
+     * registration landed.
+     */
+    private fun registerCustomPackages(argument: String?): List<String>? {
+        val packages = argument.orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val valid = packages.size <= QuietCustom.MAX_ENTRIES &&
+            packages.distinct().size == packages.size &&
+            packages.all {
+                QuietValidator.isValidPackage(it) &&
+                    !QuietCustom.isNeverPackage(it) &&
+                    it !in QuietValidator.TARGET_PACKAGES
+            }
+        synchronized(customPackagesLock) {
+            customPackages = if (valid) packages.toSet() else emptySet()
+        }
+        return if (valid) listOf("true") else null
+    }
+
+    /** Carrier-quiet package argument: a known preset package
+     *  (the same allow-list the app side uses,
+     *  QuietValidator.TARGET_PACKAGES — one list, not two), or a
+     *  user-added package registered for this session that still
+     *  passes the pattern and never-package checks here in the
+     *  privileged process. Commands are argv lists, never a
+     *  shell string, so a package name cannot inject anything. */
+    private fun quietPackage(argument: String?): String? {
+        val pkg = argument ?: return null
+        if (pkg in QuietValidator.TARGET_PACKAGES) return pkg
+        val registered = synchronized(customPackagesLock) {
+            pkg in customPackages
+        }
+        return pkg.takeIf {
+            registered &&
+                QuietValidator.isValidPackage(it) &&
+                !QuietCustom.isNeverPackage(it)
+        }
+    }
 
     /**
      * Carrier-quiet permission operations encode the permission in the
@@ -174,10 +220,13 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             val process = ProcessBuilder(argv).start()
             val stdout = readStreamAsync(process.inputStream)
             val stderr = readStreamAsync(process.errorStream)
+            var timedOut: String? = null
             val exitCode =
                 if (process.waitFor(COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                     process.exitValue()
                 } else {
+                    timedOut = "command timeout after " +
+                        COMMAND_TIMEOUT_MS + "ms: " + display
                     process.destroyForcibly()
                     process.waitFor(
                         STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS,
@@ -187,10 +236,16 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             // Reading the output must time out too: a grandchild
             // holding the pipe open would otherwise block this
             // thread (and every later command) forever.
+            val outText = readWithTimeout(stdout, process.inputStream)
+            val errText = readWithTimeout(stderr, process.errorStream)
             item
                 .put("exitCode", exitCode)
-                .put("stdout", readWithTimeout(stdout, process.inputStream))
-                .put("stderr", readWithTimeout(stderr, process.errorStream))
+                .put("stdout", outText)
+                .put(
+                    "stderr",
+                    listOfNotNull(timedOut, errText.ifBlank { null })
+                        .joinToString("\n"),
+                )
         } catch (error: VirtualMachineError) {
             throw error
         } catch (error: ThreadDeath) {
@@ -219,17 +274,36 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         } catch (error: Throwable) {
             future.cancel(true)
             runCatching { stream.close() }
-            ""
+            // 精确记录：输出流超时与命令超时分开写，不混成空白。
+            "stream timeout after " + STREAM_TIMEOUT_MS + "ms"
         }
 
     companion object {
+        /** User-added packages registered by the app for the
+         *  current session; replaced whole on each registration. */
+        private var customPackages: Set<String> = emptySet()
+        private val customPackagesLock = Any()
+
         private const val COMMAND_TIMEOUT_MS = 10_000L
         private const val STREAM_TIMEOUT_MS = 2_000L
         private const val EXIT_PROCESS_KILLED = -3
         private const val EXIT_FAILURE = -1
 
-        private const val IMS_REGISTRATION_COMMAND =
-            "dumpsys phone | grep -i -o -E " +
+        /**
+         * Per-slot IMS registration read-back: keep only the
+         * dumpsys section for this slot when section markers
+         * exist; builds without markers fall back to the global
+         * token scan (any registered token still wins upstream).
+         */
+        private fun imsRegistrationCommand(slot: Int): String =
+            "dumpsys phone | awk -v slot=$slot '" +
+                "BEGIN{cur=-1;found=0} " +
+                "{line=tolower(\$0); " +
+                "if(match(line,/(phone|slot)[^0-9]*[0-9]+/)){" +
+                "s=substr(line,RSTART,RLENGTH);gsub(/[^0-9]/,\"\",s);" +
+                "cur=s+0;if(cur==slot)found=1} " +
+                "if(cur==slot)print; all=all \$0 ORS} " +
+                "END{if(!found)print all}' | grep -i -o -E " +
                 "\"ims[a-z_]*regist[a-z_]*[ ]?[=:][ ]?[a-z0-9_]+\" | sort -u"
 
         private val BINARY_MASK = Regex("[01]{16,32}")

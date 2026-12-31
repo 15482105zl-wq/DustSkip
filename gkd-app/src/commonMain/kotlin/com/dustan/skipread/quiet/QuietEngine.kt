@@ -15,6 +15,22 @@ interface PermissionRecords {
     fun putIfAbsent(packageName: String, granted: Set<String>): Set<String>
 
     fun clear(packageName: String)
+
+    /** Original networking state recorded before the first
+     *  silence of a user-added component, or null when there is
+     *  no record. Preset components do not record it: their
+     *  restore always reopens networking. */
+    fun getNetworking(packageName: String): NetworkingState? = null
+
+    /** Stores the original networking state only when none exists
+     *  yet, so a repeat silence never overwrites it with the
+     *  already-restricted state. Returns the record in effect. */
+    fun putNetworkingIfAbsent(
+        packageName: String,
+        state: NetworkingState,
+    ): NetworkingState = state
+
+    fun clearNetworking(packageName: String) {}
 }
 
 /**
@@ -114,6 +130,39 @@ class QuietEngine(
             )
         }
 
+        if (app.custom && records.getNetworking(pkg) == null) {
+            // User-added components also record the original
+            // networking state: if it was already restricted
+            // before, restore must put that restriction back
+            // instead of reopening it. Unreadable means skip,
+            // same as an unreadable permission record.
+            val original = readNetworking(pkg)
+            if (original == null) {
+                steps += StepResult(
+                    pkg, app.label, "记录原始联网状态", false,
+                    "读不到原来的联网状态，为避免恢复时出错，已跳过这个组件，其余继续。",
+                )
+                return false
+            }
+            val recordedNet =
+                records.putNetworkingIfAbsent(pkg, original)
+            if (records.getNetworking(pkg) != recordedNet) {
+                steps += StepResult(
+                    pkg, app.label, "记录原始联网状态", false,
+                    "原始联网状态没能保存，为避免恢复时出错，已跳过这个组件，其余继续。",
+                )
+                return false
+            }
+            steps += StepResult(
+                pkg, app.label, "记录原始联网状态", true,
+                if (recordedNet == NetworkingState.DENY) {
+                    "静默前联网已被限制，恢复时保持限制"
+                } else {
+                    "静默前联网未限制"
+                },
+            )
+        }
+
         val network = safeExec(
             listOf(
                 "cmd", "connectivity",
@@ -162,6 +211,7 @@ class QuietEngine(
             val recorded: Set<String>?,
             val commandsOk: Boolean,
             val unstop: CommandResult,
+            val expectedNetworking: NetworkingState,
         )
         val pending = mutableListOf<PendingRestore>()
 
@@ -179,15 +229,40 @@ class QuietEngine(
             }
             var allOk = true
 
+            // A user-added component goes back to the networking
+            // state recorded before its first silence (which may
+            // already have been restricted); preset components
+            // and unrecorded ones reopen.
+            val expectedNetworking =
+                if (app.custom) {
+                    records.getNetworking(pkg)
+                        ?: NetworkingState.ALLOW
+                } else {
+                    NetworkingState.ALLOW
+                }
             val network = safeExec(
                 listOf(
                     "cmd", "connectivity",
-                    "set-package-networking-enabled", "true", pkg,
+                    "set-package-networking-enabled",
+                    if (expectedNetworking ==
+                        NetworkingState.DENY
+                    ) {
+                        "false"
+                    } else {
+                        "true"
+                    },
+                    pkg,
                 )
             )
             if (!network.succeeded) allOk = false
             steps += StepResult(
-                pkg, app.label, "放开联网", network.succeeded,
+                pkg, app.label,
+                if (expectedNetworking == NetworkingState.DENY) {
+                    "恢复原来的联网限制"
+                } else {
+                    "放开联网"
+                },
+                network.succeeded,
                 network.describe(),
             )
 
@@ -244,16 +319,17 @@ class QuietEngine(
             // read-back below decides, so a partial restore keeps
             // the record and can be retried with it. The chain3
             // master switch is deliberately left alone.
-            pending += PendingRestore(app, recorded, allOk, unstop)
+            pending += PendingRestore(
+                app, recorded, allOk, unstop, expectedNetworking,
+            )
         }
 
         val (chainEnabled, chainDetail, states) = readStates(apps)
         val statesByPackage = states.associateBy { it.packageName }
-        for ((app, recorded, commandsOk, unstop) in pending) {
+        for ((app, recorded, commandsOk, unstop, expectedNet) in pending) {
             val pkg = app.packageName
             val state = statesByPackage[pkg]
-            val networkingOk =
-                state?.networking == NetworkingState.ALLOW
+            val networkingOk = state?.networking == expectedNet
             val permissionsOk = recorded.orEmpty().all { permission ->
                 permission !in app.requestedPermissions ||
                     state?.permissions
@@ -271,17 +347,29 @@ class QuietEngine(
                     stoppedOk ->
                         "命令没成功（${unstop.describe()}），" +
                             "但回读确认已不在强制停止状态"
+                    state?.stopped == true &&
+                        QuietParsers.isSetStoppedStateUnsupported(unstop) ->
+                        "这台手机的系统不支持解除强制停止命令，" +
+                            "请手动打开一次该组件，再点关闭重试"
                     state?.stopped == true ->
                         "回读仍是强制停止状态（${unstop.describe()}），" +
                             "可手动打开一次该组件后再点关闭重试"
+                    QuietParsers.isSetStoppedStateUnsupported(unstop) ->
+                        "这台手机的系统不支持解除强制停止命令，" +
+                            "请手动打开一次该组件，再点关闭重试"
                     else ->
                         "读不到强制停止状态（${unstop.describe()}）"
                 },
             )
             if (commandsOk && networkingOk && permissionsOk &&
-                stoppedOk
+                stoppedOk &&
+                quietRestoreConfirmed(
+                    state, recorded, app.requestedPermissions,
+                    expectedNet,
+                )
             ) {
                 if (recorded != null) records.clear(pkg)
+                if (app.custom) records.clearNetworking(pkg)
             } else {
                 steps += StepResult(
                     pkg, app.label, "恢复确认", false,
@@ -350,6 +438,21 @@ class QuietEngine(
         return QuietPermissions.TARGET
             .filter { map[it] == true }
             .toSet()
+    }
+
+    /** Current networking state, or null when unreadable. */
+    private fun readNetworking(
+        packageName: String,
+    ): NetworkingState? {
+        val result = safeExec(
+            listOf(
+                "cmd", "connectivity",
+                "get-package-networking-enabled", packageName,
+            )
+        )
+        if (result.exitCode != 0) return null
+        return QuietParsers.parseNetworking(result.stdout, packageName)
+            .takeIf { it != NetworkingState.UNKNOWN }
     }
 
     private fun readStates(

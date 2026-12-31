@@ -10,6 +10,9 @@ expect fun openExternalUri(uri: String): PlatformResult<Unit>
 
 expect fun writeClipboardText(text: String)
 
+/** Current clipboard text, or null when empty/unreadable. */
+expect fun readClipboardText(): String?
+
 /** 校验下载包：包名对、版本号有效、签名与钉死的姐妹应用证书一致。 */
 expect fun verifyDownloadedApk(file: File, expectedPackage: String): Boolean
 

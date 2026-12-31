@@ -67,6 +67,8 @@ class SpeakService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        listenerConnectedAt = System.currentTimeMillis()
+        lastDeliveryAt = listenerConnectedAt
         // Connected for real: any pending recovery ladder is done.
         cancelRecovery()
         val lastAliveBeforeConnect = runCatching {
@@ -237,8 +239,34 @@ class SpeakService : NotificationListenerService() {
                     extracted.body, sbn.postTime - 60_000L
                 )
             }
-            .takeLast(Logic.CATCH_UP_MAX_ITEMS)
-        for (sbn in candidates) {
+        val droppedCount =
+            (candidates.size - Logic.CATCH_UP_MAX_ITEMS).coerceAtLeast(0)
+        val capped = candidates.takeLast(Logic.CATCH_UP_MAX_ITEMS)
+        if (droppedCount > 0) {
+            // 封顶丢弃留痕：被挤掉的补记在历史里明说，
+            // 不静默消失。
+            val dropped = candidates.dropLast(Logic.CATCH_UP_MAX_ITEMS)
+            for (sbn in dropped) {
+                runCatching {
+                    val pkg = sbn.packageName ?: return@runCatching
+                    val extracted = extractText(
+                        sbn.notification ?: return@runCatching,
+                        sbnKey(sbn),
+                    )
+                    Prefs.addHistory(
+                        this,
+                        Prefs.HistoryEntry(
+                            sbn.postTime, appLabel(pkg),
+                            extracted.title, extracted.body,
+                            "没念：断开期间通知太多，补记封顶" +
+                                Logic.CATCH_UP_MAX_ITEMS + "条",
+                        ),
+                    )
+                }
+            }
+            Log.w(TAG, "catch-up capped, dropped=" + droppedCount)
+        }
+        for (sbn in capped) {
             runCatching { handleNotificationPosted(sbn, catchUp = true) }
                 .onFailure { Log.e(TAG, "catch-up item failed", it) }
         }
@@ -685,6 +713,7 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        lastDeliveryAt = System.currentTimeMillis()
         val posted = sbn ?: return
         try {
             handleNotificationPosted(posted, catchUp = false)
@@ -1311,6 +1340,7 @@ class SpeakService : NotificationListenerService() {
         sbn: StatusBarNotification?,
         reason: Int
     ) {
+        lastDeliveryAt = System.currentTimeMillis()
         // 移除一律转发给岛按 key 删（岛关着时内部零成本返回；
         // 权限撤销期间也要清抑制/已见，恢复后不弹旧条目）。
         runCatching {
@@ -1414,6 +1444,12 @@ class SpeakService : NotificationListenerService() {
         var instance: SpeakService? = null
             private set
 
+        @Volatile
+        private var listenerConnectedAt = 0L
+
+        @Volatile
+        private var lastDeliveryAt = 0L
+
         /**
          * Liveness probe: a bound listener can list active
          * notifications; a dead binding throws or returns null.
@@ -1424,7 +1460,25 @@ class SpeakService : NotificationListenerService() {
             val service = instance ?: return false
             if (!isConnected) return false
             val alive = try {
-                service.activeNotifications != null
+                val active = service.activeNotifications
+                if (active == null) {
+                    false
+                } else {
+                    // 投递活性：绑着但回调不送达也算死了，
+                    // 清标记走恢复阶梯重绑。
+                    val newest = active.maxOfOrNull { it.postTime } ?: 0L
+                    val deaf = Logic.isListenerDeaf(
+                        listenerConnectedAt, lastDeliveryAt, newest,
+                    )
+                    if (deaf) {
+                        Log.w(
+                            TAG,
+                            "listener bound but deaf: newest=" + newest +
+                                " lastDelivery=" + lastDeliveryAt,
+                        )
+                    }
+                    !deaf
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "listener probe failed", e)
                 false

@@ -29,6 +29,15 @@ actual fun writeClipboardText(text: String) {
     app.clipboardManager.setPrimaryClip(ClipData.newPlainText(app.packageName, text))
 }
 
+actual fun readClipboardText(): String? = runCatching {
+    app.clipboardManager.primaryClip
+        ?.takeIf { it.itemCount > 0 }
+        ?.getItemAt(0)
+        ?.coerceToText(app)
+        ?.toString()
+        ?.takeIf { it.isNotEmpty() }
+}.getOrNull()
+
 // 姐妹应用签名证书 SHA-256 钉死（2026-12-30 逐个下载正式包实测）：
 // 只认包名不认签名，任意人签的同包名包都能过；比对用完整
 // SHA-256，不用 32 位 hashCode。换签名密钥必须同步改这里。

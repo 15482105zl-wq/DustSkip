@@ -60,6 +60,9 @@ object IslandLogic {
     const val NORMAL_MAX_CURRENT_MS = 15_000L
     const val CALL_MAX_CURRENT_MS = 600_000L
 
+    /** 来电绝对上限：从第一次露面算，内容一直变也不无限续命。 */
+    const val CALL_ABSOLUTE_MAX_MS = 4L * 60 * 60 * 1000
+
     fun maxCurrentMs(kind: Kind): Long = when (kind) {
         Kind.CALL -> CALL_MAX_CURRENT_MS
         else -> NORMAL_MAX_CURRENT_MS
@@ -544,8 +547,12 @@ object IslandLogic {
         hasMusic: Boolean,
         hasCharging: Boolean,
         hasCallOnly: Boolean = false,
+        hasVisibleWindow: Boolean = false,
     ): Long? = when {
         hasCurrentOrPreview -> 1_000L
+        // 状态已空但窗口还可见（孤儿/冻结帧）：看门狗不自停，
+        // 1 秒对账把可见窗口收掉。
+        hasVisibleWindow -> 1_000L
         // 只有来电当前条：挂断靠移除事件、续命靠活跃对账，
         // 看门狗 15 秒一查足够，不必 1 秒一查耗电整通电话。
         hasCallOnly -> 15_000L
@@ -572,6 +579,12 @@ object IslandLogic {
      * 后封顶 60 秒。常驻/形象还在等显示时按此重试，不一直
      * 不显示；成功即清零。
      */
+    /** 建窗重试封顶次数：到顶停链，等下次开岛/权限变化再试。 */
+    const val MAX_WINDOW_RETRY_ATTEMPTS = 10
+
+    fun windowRetryAllowed(attempt: Int): Boolean =
+        attempt < MAX_WINDOW_RETRY_ATTEMPTS
+
     fun windowRetryDelayMs(attempt: Int): Long = when {
         attempt <= 0 -> 2_000L
         attempt == 1 -> 5_000L
@@ -648,6 +661,7 @@ object IslandLogic {
         private var nextSeq = 0L
         private var currentSeq = 0L
         private var currentStartedAt = 0L
+        private var currentFirstShownAt = 0L
         private var currentDeadlineAt: Long? = null
         var currentRenewals: Int = 0
             private set
@@ -704,10 +718,16 @@ object IslandLogic {
                     willSpeak = cur.willSpeak,
                     at = cur.at,
                 )
+                val changed = !sameContent(cur, merged)
                 current = merged
-                currentStartedAt = now
-                currentDeadlineAt = null
-                return !sameContent(cur, merged)
+                // 内容没变不续命：对账确认还在通话但正文没变时
+                // 不重置 10 分钟上限；内容变了才续，绝对上限
+                // 在 currentExpiresAt 里封顶。
+                if (changed) {
+                    currentStartedAt = now
+                    currentDeadlineAt = null
+                }
+                return changed
             }
             val idx = queue.indexOfFirst {
                 it.event.key == event.key && it.event.kind == Kind.CALL
@@ -732,7 +752,10 @@ object IslandLogic {
          */
         fun currentExpiresAt(): Long? {
             val cur = current ?: return null
-            val capAt = currentStartedAt + maxCurrentMs(cur.kind)
+            var capAt = currentStartedAt + maxCurrentMs(cur.kind)
+            if (cur.kind == Kind.CALL && currentFirstShownAt > 0L) {
+                capAt = min(capAt, currentFirstShownAt + CALL_ABSOLUTE_MAX_MS)
+            }
             val deadline = currentDeadlineAt ?: return capAt
             return min(deadline, capAt)
         }
@@ -820,6 +843,7 @@ object IslandLogic {
             current = event
             currentSeq = seq
             currentStartedAt = now
+            currentFirstShownAt = now
             currentRenewals = 0
             currentDeadlineAt =
                 if (event.kind == Kind.CALL) null else now + SHOW_MS
@@ -946,6 +970,7 @@ object IslandLogic {
                     // 同 key 普通→来电升级：替换并清 deadline，按来电处理。
                     current = event
                     currentStartedAt = now
+                    currentFirstShownAt = now
                     currentRenewals = 0
                     currentDeadlineAt = null
                     return OfferResult.IMMEDIATE

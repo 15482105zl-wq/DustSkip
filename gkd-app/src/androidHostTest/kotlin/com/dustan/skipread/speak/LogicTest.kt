@@ -1076,4 +1076,15 @@ class LogicTest {
         // 13: group optimisation only -- never drops, never clears keys.
         assertFalse(Logic.shouldDropOnRemoval(13))
     }
+
+    @Test
+    fun listenerDeafDetection() {
+        // 连上后有晚 2 分钟以上的新通知且没投递：绑着但聋了。
+        assertTrue(Logic.isListenerDeaf(1_000, 1_000, 200_000))
+        // 刚连上/有投递/没新通知：不误判。
+        assertFalse(Logic.isListenerDeaf(1_000, 1_000, 60_000))
+        assertFalse(Logic.isListenerDeaf(1_000, 190_000, 200_000))
+        assertFalse(Logic.isListenerDeaf(0, 0, 200_000))
+        assertFalse(Logic.isListenerDeaf(1_000, 1_000, 0))
+    }
 }

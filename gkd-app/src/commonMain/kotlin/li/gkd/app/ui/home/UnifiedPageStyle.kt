@@ -129,10 +129,18 @@ fun GkStatusCircle(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    fontSize = if (compact) 24.sp else 28.sp,
+                    // 圆圈只放短状态：长文案在圆圈下一句说明里。
+                    // 这里再兜底缩字号，任何长状态都不裁剪成乱码。
+                    fontSize = when {
+                        text.length <= 3 -> if (compact) 24.sp else 28.sp
+                        text.length <= 5 -> if (compact) 18.sp else 20.sp
+                        else -> if (compact) 14.sp else 16.sp
+                    },
                     fontFamily = FontFamily.Serif,
-                    letterSpacing = 4.sp,
+                    letterSpacing = if (text.length <= 3) 4.sp else 0.sp,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

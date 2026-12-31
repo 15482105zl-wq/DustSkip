@@ -3,6 +3,7 @@ package li.gkd.app.backup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import com.dustan.skipread.quiet.QuietCustomEntry
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,5 +104,65 @@ class QuietBackupTest {
                 """{"version":1,"enabled":true,"records":{"a":1}}""",
             )
         assertFalse(legacy?.corrected == true)
+    }
+
+    @Test
+    fun customListAndSwitchesRoundTrip() {
+        val state = QuietBackup.State(
+            enabled = false,
+            custom = listOf(
+                QuietCustomEntry(
+                    "com.example.data", "示例数据组件",
+                    enabled = true, firstConfirmSeen = true,
+                ),
+                QuietCustomEntry("com.example.other", "另一个组件"),
+            ),
+        )
+        val decoded = QuietBackup.decode(QuietBackup.encode(state))
+        assertEquals(state, decoded?.state)
+        assertFalse(decoded!!.corrected)
+        // Records still never travel, even with a custom list.
+        assertFalse(QuietBackup.encode(state).contains("records"))
+    }
+
+    @Test
+    fun oldBackupWithoutCustomKeepsCurrentList() {
+        // A backup made before user-added components existed has
+        // no "custom" key: it decodes with custom null, which the
+        // restore reads as keep this phone's list, not wipe it.
+        val decoded = QuietBackup.decode(
+            """{"version":1,"enabled":true}""",
+        )
+        assertEquals(true, decoded?.state?.enabled)
+        assertNull(decoded?.state?.custom)
+        assertFalse(decoded!!.corrected)
+        // An explicit empty list is a real empty list.
+        val empty = QuietBackup.decode(
+            """{"version":1,"enabled":false,"custom":[]}""",
+        )
+        assertEquals(emptyList<QuietCustomEntry>(), empty?.state?.custom)
+    }
+
+    @Test
+    fun invalidCustomEntriesAreDroppedAsCorrected() {
+        val text = """
+            {"version":1,"enabled":true,"custom":[
+              {"package":"com.example.data","label":"示例","enabled":true},
+              {"package":"com.vivo.devicereg","label":"preset"},
+              {"package":"com.dustan.skipread","label":"own"},
+              {"package":"moe.shizuku.privileged.api","label":"shizuku"},
+              {"package":"bad name","label":"bad"},
+              {"package":"com.example.data","label":"duplicate"},
+              {"label":"no package"},
+              "junk"
+            ]}
+        """.trimIndent()
+        val decoded = QuietBackup.decode(text)
+        assertEquals(
+            listOf("com.example.data"),
+            decoded?.state?.custom?.map { it.packageName },
+        )
+        assertEquals(true, decoded?.state?.custom?.first()?.enabled)
+        assertTrue(decoded?.corrected == true)
     }
 }

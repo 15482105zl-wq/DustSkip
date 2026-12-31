@@ -39,6 +39,10 @@ data class SelectedApp(
     val sharedUserId: String? = null,
     val unverified: Boolean = false,
     val group: QuietGroup = QuietGroup.CARRIER,
+    /** True for a user-added （自选） component: its original
+     *  networking state is recorded too, so restore puts back
+     *  exactly what was there instead of always reopening. */
+    val custom: Boolean = false,
 ) {
     /** System-identity packages are skipped entirely: no command is
      *  ever sent for them. See isSystemIdentity. */

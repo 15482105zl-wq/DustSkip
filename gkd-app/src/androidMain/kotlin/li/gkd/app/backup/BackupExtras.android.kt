@@ -17,6 +17,8 @@ import org.json.JSONObject
 
 // Export failures throw: BackupManager names the failed section
 // instead of silently omitting it from a "successful" backup.
+actual fun backupExtrasExistOnPlatform(): Boolean = true
+
 actual fun exportSpeakBackup(): String? = Prefs.exportBackupJson(app)
 
 actual suspend fun importSpeakBackup(text: String): BackupSectionResult {

@@ -204,7 +204,7 @@ fun CallDndPage() {
                 text = stringResource(
                     when {
                         isOn -> Res.string.circle_on
-                        isPending -> Res.string.call_dnd_status_pending
+                        isPending -> Res.string.circle_pending_restore
                         else -> Res.string.circle_off
                     },
                 ),

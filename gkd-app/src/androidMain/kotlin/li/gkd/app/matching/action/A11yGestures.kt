@@ -50,16 +50,18 @@ private suspend fun AccessibilityService.dispatchAndAwaitGesture(
         }
     if (!submitted) return GestureSegmentResult.Rejected
     // 回调永不到达（系统手势通道卡死/服务半死）时不能永久
-    // 占住输入车道：按手势时长+3 秒超时，按取消处理放行
-    // 后续匹配。手势本身已提交给系统，超时只是不再等它。
+    // 占住输入车道：按手势时长+3 秒超时放行后续匹配。
+    // 手势已提交给系统、很可能已物理执行，记账口径与完成
+    // 回调对齐按 Completed 算，不因回调丢失漏记冷却/次数。
     val timeoutMs = gestureWaitTimeoutMs(gestureDurationMs(gesture))
     return observeActionOperation("GestureCallbackWait") {
         withTimeoutOrNull(timeoutMs) { finished.await() }
             ?: run {
                 LogUtils.w(
-                    "Accessibility gesture callback timeout ${timeoutMs}ms",
+                    "Accessibility gesture callback timeout " +
+                        "${timeoutMs}ms, counting as completed",
                 )
-                GestureSegmentResult.Cancelled
+                GestureSegmentResult.Completed
             }
     }
 }

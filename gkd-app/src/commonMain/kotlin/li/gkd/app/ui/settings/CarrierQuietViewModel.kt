@@ -3,7 +3,9 @@ package li.gkd.app.ui.settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.dustan.skipread.quiet.QuietCustomReject
 import kotlinx.coroutines.launch
+import li.gkd.app.platform.readClipboardText
 import li.gkd.app.ui.state.BaseViewModel
 
 /** One-shot messages the page turns into toasts. */
@@ -17,6 +19,12 @@ enum class CarrierQuietMessage {
     NoComponent,
     Unsupported,
     ChainTurnedOff,
+    CustomAdded,
+    CustomDeleted,
+    CustomTurnedOn,
+    CustomTurnedOff,
+    CustomTurnedOnUninstalled,
+    CustomDeleteRestoreIncomplete,
 }
 
 class CarrierQuietViewModel : BaseViewModel() {
@@ -35,6 +43,32 @@ class CarrierQuietViewModel : BaseViewModel() {
 
     val showFirstConfirm: StateFlow<Boolean>
         field = MutableStateFlow(false)
+
+    // ---- User-added （自选） dialog state ----
+
+    /** Add dialog open; [customInput] is its package-name draft. */
+    val showCustomAdd: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val customInput: StateFlow<String>
+        field = MutableStateFlow("")
+
+    /** Why the typed package cannot be added; shown in the
+     *  dialog, cleared as soon as the input changes. */
+    val customAddError: StateFlow<QuietCustomReject?>
+        field = MutableStateFlow(null)
+
+    /** Candidate that passed lookup, awaiting confirm. */
+    val customCandidate: StateFlow<CarrierQuietCustomCandidate?>
+        field = MutableStateFlow(null)
+
+    /** Package awaiting its first-turn-on confirmation. */
+    val customFirstConfirm: StateFlow<CarrierQuietCustomUi?>
+        field = MutableStateFlow(null)
+
+    /** Package awaiting delete confirmation. */
+    val customDeleteConfirm: StateFlow<CarrierQuietCustomUi?>
+        field = MutableStateFlow(null)
 
     init {
         carrierQuietRefreshInstalled()
@@ -60,6 +94,11 @@ class CarrierQuietViewModel : BaseViewModel() {
         if (shizukuStatus.value != CallDndShizukuStatus.Ready) return
         val current = snapshot.value
         if (!current.supported) return
+        if (!current.anyInstalled &&
+            current.custom.none { it.installed }
+        ) {
+            return
+        }
         liveCheckRunning = true
         scope.launch {
             try {
@@ -259,7 +298,8 @@ class CarrierQuietViewModel : BaseViewModel() {
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.anyInstalled ->
+                !current.anyInstalled &&
+                    current.custom.none { it.installed } ->
                     message(CarrierQuietMessage.NoComponent)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready -> {
@@ -307,6 +347,199 @@ class CarrierQuietViewModel : BaseViewModel() {
             }
             false
         }
+    }
+
+    // ---- User-added （自选） actions ----
+
+    fun openCustomAdd() {
+        customInput.value = ""
+        customAddError.value = null
+        showCustomAdd.value = true
+    }
+
+    fun dismissCustomAdd() {
+        showCustomAdd.value = false
+        customAddError.value = null
+    }
+
+    fun onCustomInputChange(value: String) {
+        customInput.value = value
+        customAddError.value = null
+    }
+
+    /** Paste only fills the input; it never adds by itself. */
+    fun pasteCustomInput() {
+        val text = readClipboardText()?.trim().orEmpty()
+        if (text.isNotEmpty()) {
+            customInput.value = text
+            customAddError.value = null
+        }
+    }
+
+    /** 核对： validate the typed package and show the confirm
+     *  dialog, or the reason in the add dialog. */
+    fun lookupCustom() {
+        if (busy.value) return
+        val input = customInput.value.trim()
+        busy.value = true
+        scope.launch {
+            try {
+                when (val result = carrierQuietLookupCustom(input)) {
+                    is CarrierQuietCustomLookup.Found -> {
+                        showCustomAdd.value = false
+                        customAddError.value = null
+                        customCandidate.value = result.candidate
+                    }
+                    is CarrierQuietCustomLookup.Rejected ->
+                        customAddError.value = result.reason
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                customAddError.value = QuietCustomReject.Unreadable
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    fun dismissCustomCandidate() {
+        customCandidate.value = null
+    }
+
+    /** Confirm-add: the entry lands with its switch off. */
+    fun confirmAddCustom(onMessage: (CarrierQuietMessage) -> Unit) {
+        val candidate = customCandidate.value ?: return
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            try {
+                val reject = carrierQuietAddCustom(candidate.packageName)
+                if (reject == null) {
+                    customCandidate.value = null
+                    onMessage(CarrierQuietMessage.CustomAdded)
+                } else {
+                    customCandidate.value = null
+                    customAddError.value = reject
+                    showCustomAdd.value = true
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                onMessage(CarrierQuietMessage.Failed)
+            } finally {
+                busy.value = false
+                refreshStatus()
+            }
+        }
+    }
+
+    /**
+     * One user-added component's switch. First turn-on asks for
+     * confirmation first; turning off (or retrying an unfinished
+     * restore) restores directly. Uninstalled rows toggle intent
+     * without Shizuku.
+     */
+    fun onCustomToggle(
+        item: CarrierQuietCustomUi,
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ) {
+        if (busy.value) return
+        val current = snapshot.value
+        if (!current.supported) {
+            onMessage(CarrierQuietMessage.Unsupported)
+            return
+        }
+        when {
+            item.restoreIncomplete ->
+                setCustomEnabled(item, false, onMessage)
+            item.enabled ->
+                setCustomEnabled(item, false, onMessage)
+            !item.firstConfirmSeen ->
+                customFirstConfirm.value = item
+            else -> setCustomEnabled(item, true, onMessage)
+        }
+    }
+
+    fun dismissCustomFirstConfirm() {
+        customFirstConfirm.value = null
+    }
+
+    fun confirmCustomFirstTurnOn(
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ) {
+        val item = customFirstConfirm.value ?: return
+        customFirstConfirm.value = null
+        setCustomEnabled(item, true, onMessage)
+    }
+
+    private fun setCustomEnabled(
+        item: CarrierQuietCustomUi,
+        enabled: Boolean,
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ) {
+        // Installed components need Shizuku ready, like the
+        // preset switch; uninstalled intent toggles do not.
+        if (item.installed &&
+            callDndShizukuStatus() != CallDndShizukuStatus.Ready
+        ) {
+            shizukuStatus.value = callDndShizukuStatus()
+            notReadyDialog.value = shizukuStatus.value
+            return
+        }
+        runAction(
+            action = {
+                carrierQuietSetCustomEnabled(item.packageName, enabled)
+            },
+            success = when {
+                !enabled -> CarrierQuietMessage.CustomTurnedOff
+                !item.installed ->
+                    CarrierQuietMessage.CustomTurnedOnUninstalled
+                else -> CarrierQuietMessage.CustomTurnedOn
+            },
+            onMessage = onMessage,
+        )
+    }
+
+    fun requestDeleteCustom(item: CarrierQuietCustomUi) {
+        customDeleteConfirm.value = item
+    }
+
+    fun dismissDeleteCustom() {
+        customDeleteConfirm.value = null
+    }
+
+    /** Delete restores first when still silenced; the controller
+     *  keeps the entry when the restore cannot complete. */
+    fun confirmDeleteCustom(
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ) {
+        val item = customDeleteConfirm.value ?: return
+        customDeleteConfirm.value = null
+        if (item.installed &&
+            (item.enabled || item.restoreIncomplete) &&
+            callDndShizukuStatus() != CallDndShizukuStatus.Ready
+        ) {
+            shizukuStatus.value = callDndShizukuStatus()
+            notReadyDialog.value = shizukuStatus.value
+            return
+        }
+        runAction(
+            action = { carrierQuietDeleteCustom(item.packageName) },
+            success = CarrierQuietMessage.CustomDeleted,
+            onMessage = { message ->
+                onMessage(
+                    if (message ==
+                        CarrierQuietMessage.RestoreIncomplete
+                    ) {
+                        CarrierQuietMessage
+                            .CustomDeleteRestoreIncomplete
+                    } else {
+                        message
+                    },
+                )
+            },
+        )
     }
 
     private fun runAction(
