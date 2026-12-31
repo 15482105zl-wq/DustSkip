@@ -3000,46 +3000,60 @@ object IslandController {
         // 透明预留区不吃触摸：窗口触摸区只圈岛身/形象/小泡，
         // 预留的透明边距（左右/底部/顶部）点按与下拉都穿过去，
         // 不挡状态栏下拉与底下应用。布局变化时系统重算。
-        frame.viewTreeObserver.addOnComputeInternalInsetsListener { info ->
-            try {
-                info.setTouchableInsets(
-                    android.view.ViewTreeObserver
-                        .InternalInsetsInfo.TOUCHABLE_INSETS_REGION,
-                )
-                val region = android.graphics.Region()
-                fun addRect(v: View?) {
-                    if (v == null || v.visibility != View.VISIBLE) return
-                    if (v.right > v.left && v.bottom > v.top) {
-                        region.union(v.left, v.top, v.right, v.bottom)
+        // 内部触摸区是隐藏 API，反射调用，失败就保持整窗可触摸。
+        try {
+            val listenerClass = Class.forName(
+                "android.view.ViewTreeObserver\$OnComputeInternalInsetsListener",
+            )
+            val infoClass = Class.forName(
+                "android.view.ViewTreeObserver\$InternalInsetsInfo",
+            )
+            val listener = java.lang.reflect.Proxy.newProxyInstance(
+                listenerClass.classLoader, arrayOf(listenerClass),
+            ) { _, _, args ->
+                try {
+                    val info = args[0]
+                    infoClass.getMethod("setTouchableInsets", Int::class.java)
+                        .invoke(info, 3) // TOUCHABLE_INSETS_REGION
+                    val region = android.graphics.Region()
+                    fun addRect(v: View?) {
+                        if (v == null || v.visibility != View.VISIBLE) return
+                        if (v.right > v.left && v.bottom > v.top) {
+                            region.op(
+                                android.graphics.Rect(v.left, v.top, v.right, v.bottom),
+                                android.graphics.Region.Op.UNION,
+                            )
+                        }
                     }
+                    addRect(islandView)
+                    val mascotV = mascotView
+                    if (mascotV != null && mascotV.visibility == View.VISIBLE) {
+                        val w = mascotV.right - mascotV.left
+                        val h = mascotV.bottom - mascotV.top
+                        val left = mascotV.left + (w *
+                            IslandLogic.mascotTouchLeftFraction(displayedMascotKind)).toInt()
+                        val top = mascotV.top + (h *
+                            IslandLogic.mascotTouchTopFraction(displayedMascotKind)).toInt()
+                        region.op(
+                            android.graphics.Rect(
+                                left, top,
+                                mascotV.right - (w * 0.2f).toInt(), mascotV.bottom,
+                            ),
+                            android.graphics.Region.Op.UNION,
+                        )
+                    }
+                    addRect(bubbleView)
+                    val touchable = infoClass.getField("touchableRegion").get(info)
+                        as android.graphics.Region
+                    touchable.set(region)
+                } catch (e: Exception) {
                 }
-                addRect(islandView)
-                // 形象触摸区与 dispatch 同口径（中间段/下段），
-                // 形象透明边角同样穿透。
-                val mascotV = mascotView
-                if (mascotV != null &&
-                    mascotV.visibility == View.VISIBLE
-                ) {
-                    val w = mascotV.right - mascotV.left
-                    val h = mascotV.bottom - mascotV.top
-                    val left = mascotV.left + (w *
-                        IslandLogic.mascotTouchLeftFraction(
-                            displayedMascotKind,
-                        )).toInt()
-                    val top = mascotV.top + (h *
-                        IslandLogic.mascotTouchTopFraction(
-                            displayedMascotKind,
-                        )).toInt()
-                    region.union(
-                        left, top,
-                        mascotV.right - (w * 0.2f).toInt(),
-                        mascotV.bottom,
-                    )
-                }
-                addRect(bubbleView)
-                info.touchableRegion.set(region)
-            } catch (e: Exception) {
+                null
             }
+            frame.viewTreeObserver.javaClass
+                .getMethod("addOnComputeInternalInsetsListener", listenerClass)
+                .invoke(frame.viewTreeObserver, listener)
+        } catch (e: Exception) {
         }
         frame.addView(
             island,

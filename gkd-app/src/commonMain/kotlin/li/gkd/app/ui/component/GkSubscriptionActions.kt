@@ -115,6 +115,7 @@ suspend fun DialogRequests.showSubscriptionUpdateResult(
                 getString(Res.string.subs_failure_request)
             SubscriptionRepository.UpdateFailure.Parse ->
                 getString(Res.string.subs_failure_parse)
+            SubscriptionRepository.UpdateFailure.Seed,
             SubscriptionRepository.UpdateFailure.Other ->
                 getString(Res.string.subs_failure_other)
             SubscriptionRepository.UpdateFailure.None -> null

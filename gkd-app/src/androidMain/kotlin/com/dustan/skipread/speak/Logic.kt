@@ -617,10 +617,6 @@ object Logic {
         else -> null
     }
 
-    /** Portrait fixed height (everything except elastic gaps). */
-    fun homePortraitFixedHeight(m: HomeMetrics): Float =
-        60f * m.scale + m.circleDp + 36f * m.scale + m.rowDp * 4 +
-            m.buttonDp + 44f * m.scale + 56f * m.scale
 
     // ---- DND whitelist / silent channel / volume routing ----
 

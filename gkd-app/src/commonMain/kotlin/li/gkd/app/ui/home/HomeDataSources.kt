@@ -26,7 +26,7 @@ object HomeDataSources {
                     RuntimeRecordStore.ensureDailyCountsSeeded()
                     Db.actionDailyCountDao.observeSince(today.toString())
                         .map { rows ->
-                            Loadable.Ready(
+                            Loadable.Ready<Int>(
                                 rows.firstOrNull { it.day == today.toString() }
                                     ?.count?.toInt() ?: 0,
                             )
@@ -34,7 +34,7 @@ object HomeDataSources {
                         .collect { emit(it) }
                 }
             }
-            .catch { emit(Loadable.Failure(it)) }
+            .catch { emit(Loadable.Failure(it) as Loadable<Int>) }
 
     /** 近 7 天每天的跳过次数：每日汇总按本地日期对齐，最旧在前、今天在最后。 */
     fun observeLast7Days(): Flow<Loadable<List<Int>>> =
@@ -47,7 +47,7 @@ object HomeDataSources {
                     Db.actionDailyCountDao.observeSince(startDay.toString())
                         .map { rows ->
                             val byDay = rows.associate { it.day to it.count }
-                            Loadable.Ready(
+                            Loadable.Ready<List<Int>>(
                                 (0..6).map { offset ->
                                     byDay[startDay.plusDays(offset.toLong()).toString()]
                                         ?.toInt() ?: 0
@@ -57,5 +57,5 @@ object HomeDataSources {
                         .collect { emit(it) }
                 }
             }
-            .catch { emit(Loadable.Failure(it)) }
+            .catch { emit(Loadable.Failure(it) as Loadable<List<Int>>) }
 }
