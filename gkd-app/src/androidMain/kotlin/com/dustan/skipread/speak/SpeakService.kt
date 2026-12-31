@@ -47,20 +47,34 @@ fun shouldDeferTickedSummaryIslandForward(
 
 /** 汇总岛转发到期动作：汇总已不在活跃名单不弹；
  *  子通知已到不弹汇总；还没子且轮次未满再等一轮
- *  （子通知可能超 2.5 秒才到）；轮满汇总作唯一载体弹。 */
+ *  （子通知可能超 2.5 秒才到）；轮满汇总作唯一载体弹。
+ *  名单瞬时查不到（null）不等于已移除：先再等一轮，
+ *  轮满仍查不到才转发，不因一次查不到漏弹。 */
 enum class SummaryForwardAction { Drop, WaitMore, Forward }
 
 fun summaryForwardAction(
-    summaryStillActive: Boolean,
+    summaryStillActive: Boolean?,
     groupHasChildren: Boolean,
     attempt: Int,
     maxAttempts: Int,
 ): SummaryForwardAction = when {
-    !summaryStillActive -> SummaryForwardAction.Drop
+    summaryStillActive == false -> SummaryForwardAction.Drop
     groupHasChildren -> SummaryForwardAction.Drop
     attempt < maxAttempts -> SummaryForwardAction.WaitMore
     else -> SummaryForwardAction.Forward
 }
+
+/**
+ * 子通知是否算这条汇总的子：只认汇总前后近时间到的子。
+ * 窗口收窄到汇总前 10 秒——上一条消息留下的旧子
+ * （几十秒前）不能误杀新汇总，把新内容两边都吞掉；
+ * 子比汇总早到超过 10 秒的极慢应用，汇总可能与子
+ * 各弹一遍，属取舍（漏内容比重复弹更糟）。
+ */
+fun groupChildCounts(
+    childPostTime: Long,
+    summaryPostTime: Long,
+): Boolean = childPostTime >= summaryPostTime - 10_000L
 
 /** 来电回放勿扰判定：有到达时记录按记录，没有才按此刻。 */
 fun resolveReplayDndBlocked(
@@ -156,7 +170,6 @@ class SpeakService : NotificationListenerService() {
                                 com.dustan.skipread.island
                                     .IslandPrefs.callDndDecision(
                                         this, sbnKey(sbn),
-                                        sbn.postTime,
                                     ),
                                 dndBlockedFor(
                                     sbn, n, interruptionFilter
@@ -209,7 +222,7 @@ class SpeakService : NotificationListenerService() {
                         dndBlocked = resolveReplayDndBlocked(
                             com.dustan.skipread.island
                                 .IslandPrefs.callDndDecision(
-                                    this, sbnKey(sbn), sbn.postTime,
+                                    this, sbnKey(sbn),
                                 ),
                             dndBlockedFor(
                                 sbn, n, interruptionFilter
@@ -952,13 +965,13 @@ class SpeakService : NotificationListenerService() {
      * 念完了不挂假声波。同 key 新帖/移除会取消这份
      * 待转发（pendingSummaries 同一登记表）。
      */
-    /** 汇总是否还在活跃通知名单；名单查不到按不在，
-     *  不拿旧帖 stale 转发（活着的汇总必在名单里）。 */
+    /** 汇总是否还在活跃通知名单；名单查不到返回 null
+     *  表示未知（再等一轮），名单里确无此条才是不在。 */
     private fun summaryStillActive(
         sbn: StatusBarNotification,
-    ): Boolean = runCatching {
-        activeNotifications?.any { it.key == sbn.key } == true
-    }.getOrDefault(false)
+    ): Boolean? = runCatching {
+        activeNotifications?.any { it.key == sbn.key }
+    }.getOrNull()
 
     private fun scheduleDelayedTickedSummaryIsland(
         sbn: StatusBarNotification,
@@ -1023,9 +1036,10 @@ class SpeakService : NotificationListenerService() {
         val packageName = sbn.packageName ?: return
         if (packageName == this.packageName) return
         touchAlive()
-        if (Logic.isCallCategory(notification.category) &&
+        if (!catchUp &&
+            Logic.isCallCategory(notification.category) &&
             com.dustan.skipread.island.IslandPrefs
-                .callDndDecision(this, sbnKey(sbn), sbn.postTime) ==
+                .callDndDecision(this, sbnKey(sbn)) ==
                 null
         ) {
             runCatching {
@@ -1048,6 +1062,11 @@ class SpeakService : NotificationListenerService() {
             .getOrDefault(false)
         if (!islandOn) {
             runCatching { IslandController.checkPermissionAtEntry(this) }
+            // 岛关着时同 key 更新取消待延迟转发：7.5 秒内
+            // 重开岛不弹旧文，旧延迟不留到重开后补弹。
+            pendingSummaries.remove(sbnKey(sbn))?.let {
+                handler.removeCallbacks(it)
+            }
         }
         if (!appSelected) {
             // Unticked: never stored, never spoken. Two cheap
@@ -1135,11 +1154,21 @@ class SpeakService : NotificationListenerService() {
             return
         }
 
-        // Group summary with real content: wait briefly for child
-        // notifications. Children arriving speak themselves and
-        // the summary is then skipped; if no child carries the
-        // content, the summary speaks it instead of both sides
-        // losing it.
+        // Group summary with real content: wait for child
+        // notifications, up to the same rounds as the island
+        // paths (2.5s x 3). One round was not enough: a child
+        // arriving at 2.5-7.5s spoke itself after the summary
+        // had already spoken, repeating the content. Children
+        // arriving speak themselves and the summary is then
+        // skipped; if no child carries the content, the summary
+        // speaks it instead of both sides losing it. Every
+        // round re-reads the fresh summary from the active
+        // list, so content changed meanwhile (with or without
+        // a repost) is judged on the fresh text, not the peek.
+        // A transiently unreadable active list waits another
+        // round instead of dropping the summary unread; only
+        // a list that is readable and no longer holds the
+        // summary drops it.
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary && !catchUp && !summaryDelayed) {
@@ -1149,18 +1178,57 @@ class SpeakService : NotificationListenerService() {
                 pendingSummaries.remove(key)?.let {
                     handler.removeCallbacks(it)
                 }
-                val runnable = Runnable {
+                lateinit var runnable: Runnable
+                var attempt = 1
+                runnable = Runnable {
                     pendingSummaries.remove(key)
                     runCatching {
-                        val fresh = activeNotifications
+                        if (!isConnected || instance !== this) {
+                            return@runCatching
+                        }
+                        val active = activeNotifications
+                        val fresh = active
                             ?.firstOrNull { it.key == sbn.key }
-                        if (fresh != null && isConnected &&
-                            instance === this
-                        ) {
-                            handleNotificationPosted(
-                                fresh, catchUp = false,
-                                summaryDelayed = true
-                            )
+                        when {
+                            fresh != null &&
+                                groupHasChildren(
+                                    fresh,
+                                    fresh.notification
+                                        ?: notification,
+                                ) ->
+                                // 子已到：走正常判定，汇总被
+                                // 跳过并留记录，子自己念/弹。
+                                handleNotificationPosted(
+                                    fresh, catchUp = false,
+                                    summaryDelayed = true
+                                )
+                            attempt < SUMMARY_MAX_ATTEMPTS &&
+                                (active == null ||
+                                    (fresh != null &&
+                                        summaryStillWaitingForChild(
+                                            fresh,
+                                        ))) -> {
+                                attempt++
+                                pendingSummaries[key] = runnable
+                                handler.postDelayed(
+                                    runnable, SUMMARY_DELAY_MS,
+                                )
+                            }
+                            fresh != null ->
+                                handleNotificationPosted(
+                                    fresh, catchUp = false,
+                                    summaryDelayed = true
+                                )
+                            active == null ->
+                                // Rounds exhausted and the list
+                                // is still unreadable: judge the
+                                // original post rather than lose
+                                // the content silently.
+                                handleNotificationPosted(
+                                    sbn, catchUp = false,
+                                    summaryDelayed = true
+                                )
+                            else -> Unit
                         }
                     }.onFailure {
                         Log.e(TAG, "delayed summary failed", it)
@@ -1483,21 +1551,37 @@ class SpeakService : NotificationListenerService() {
         }
         return try {
             // Only children posted around the same time carry this
-            // summary's content. Old children still in the shade
-            // must not suppress a fresh summary, or the new
-            // content is lost from both sides.
+            // summary's content (see groupChildCounts). Old
+            // children still in the shade must not suppress a
+            // fresh summary, or the new content is lost.
             activeNotifications?.any { other ->
                 sbnKey(other) != sbnKey(sbn) &&
                     other.packageName == sbn.packageName &&
                     other.groupKey == sbn.groupKey &&
                     (other.notification.flags and
                         Notification.FLAG_GROUP_SUMMARY) == 0 &&
-                    other.postTime >= sbn.postTime - 60_000L
+                    groupChildCounts(other.postTime, sbn.postTime)
             } ?: false
         } catch (e: Exception) {
             Log.w(TAG, "group children lookup failed", e)
             false
         }
+    }
+
+    /** 延迟中的真实内容汇总是否还要继续等子通知：
+     *  仍是分组汇总且正文仍有真实内容才等；内容已变
+     *  成计数/空正文或不再是汇总，立即按新内容判定，
+     *  不白等满轮次。 */
+    private fun summaryStillWaitingForChild(
+        fresh: StatusBarNotification,
+    ): Boolean {
+        val n = fresh.notification ?: return false
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
+            return false
+        }
+        return Logic.summaryHasRealContent(
+            extractText(n, sbnKey(fresh)).body,
+        )
     }
 
     private fun appLabel(packageName: String): String = try {
@@ -1766,6 +1850,12 @@ class SpeakService : NotificationListenerService() {
             if (Logic.shouldDropOnRemoval(reason)) {
                 pendingSummaries.remove(key)?.let {
                     handler.removeCallbacks(it)
+                }
+                // 挂断清理来电首见勿扰记录，下一通同 key
+                // 按当时勿扰重新判定，不沿用上一通。
+                runCatching {
+                    com.dustan.skipread.island.IslandPrefs
+                        .clearCallDndDecision(this, key)
                 }
                 runCatching {
                     SpeakEngine.dropForNotification(key, "通知已划掉")

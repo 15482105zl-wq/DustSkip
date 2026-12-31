@@ -263,7 +263,16 @@ fun CarrierQuietPage() {
                             Res.string.carrier_quiet_status_on_subtitle
                         isOn && (snapshot.attention ||
                             snapshot.customAttention) ->
-                            Res.string.carrier_quiet_attention_subtitle
+                            when (carrierQuietAttentionSubtitle(
+                                snapshot.showRerun,
+                            )) {
+                                CarrierQuietAttentionSubtitle.Rerun ->
+                                    Res.string
+                                        .carrier_quiet_attention_subtitle
+                                CarrierQuietAttentionSubtitle.NoRerun ->
+                                    Res.string
+                                        .carrier_quiet_attention_no_rerun_subtitle
+                            }
                         isOn -> Res.string.carrier_quiet_status_on_subtitle
                         else -> Res.string.carrier_quiet_status_off_subtitle
                     },

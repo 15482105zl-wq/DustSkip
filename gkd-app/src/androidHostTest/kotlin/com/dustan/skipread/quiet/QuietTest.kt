@@ -25,6 +25,8 @@ import li.gkd.app.ui.settings.CarrierQuietTargetUi
 import li.gkd.app.backup.QuietBackup
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
 import li.gkd.app.ui.settings.carrierQuietUnverifiedNamesText
+import li.gkd.app.ui.settings.CarrierQuietAttentionSubtitle
+import li.gkd.app.ui.settings.carrierQuietAttentionSubtitle
 
 /**
  * Carrier-quiet core tests, ported from DQuiet and adapted to the
@@ -2920,4 +2922,92 @@ class QuietTest {
             ),
         )
     }
+
+    @Test
+    fun attentionSubtitleAndBannerMatchRealButtons() {
+        // Subtitle names 重新执行 only when the button shows.
+        assertEquals(
+            CarrierQuietAttentionSubtitle.Rerun,
+            carrierQuietAttentionSubtitle(showRerun = true),
+        )
+        assertEquals(
+            CarrierQuietAttentionSubtitle.NoRerun,
+            carrierQuietAttentionSubtitle(showRerun = false),
+        )
+        // Preset all silenced + confirmed key-role custom not
+        // silenced: attention without a re-run button.
+        val keyRoleOnly = CarrierQuietUiSnapshot(
+            enabled = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "pkg0", note = "组件0",
+                    installed = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+            ),
+            custom = listOf(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.data",
+                    label = "示例", installed = true,
+                    enabled = true, keyRole = true,
+                    state = CarrierQuietTargetState.NotSilenced,
+                ),
+            ),
+        )
+        assertTrue(keyRoleOnly.customAttention)
+        assertFalse(keyRoleOnly.showRerun)
+        assertEquals(
+            CarrierQuietAttentionSubtitle.NoRerun,
+            carrierQuietAttentionSubtitle(keyRoleOnly.showRerun),
+        )
+        // Banner: unreadable key role on a switched-off row
+        // raises nothing; switched on it does.
+        fun snap(enabled: Boolean) = CarrierQuietUiSnapshot(
+            custom = listOf(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.data",
+                    label = "示例", installed = true,
+                    enabled = enabled, keyRole = null,
+                    state = CarrierQuietTargetState.Unknown,
+                ),
+            ),
+        )
+        assertFalse(snap(enabled = false).keyRoleUnreadable)
+        assertTrue(snap(enabled = true).keyRoleUnreadable)
+    }
+
+    @Test
+    fun confirmedKeyRoleNotMaskedByUnreadableChannel() {
+        // IME confirmed, home unreadable: still confirmed.
+        val ime = quietKeyRolesFromDecisions(
+            defaultHome = null, defaultDialer = false,
+            defaultSms = false, defaultInputMethod = true,
+            persistent = false,
+        )
+        assertTrue(ime!!.isKeyRole)
+        assertTrue(ime.defaultInputMethod)
+        // Home confirmed, dialer unreadable: still confirmed.
+        val home = quietKeyRolesFromDecisions(
+            defaultHome = true, defaultDialer = null,
+            defaultSms = null, defaultInputMethod = false,
+            persistent = false,
+        )
+        assertTrue(home!!.isKeyRole)
+        // Nothing confirmed + one unreadable: unconfirmed.
+        assertNull(
+            quietKeyRolesFromDecisions(
+                defaultHome = null, defaultDialer = false,
+                defaultSms = false, defaultInputMethod = false,
+                persistent = false,
+            ),
+        )
+        // All confirmed not key role: plain false roles.
+        val none = quietKeyRolesFromDecisions(
+            defaultHome = false, defaultDialer = false,
+            defaultSms = false, defaultInputMethod = false,
+            persistent = false,
+        )
+        assertFalse(none!!.isKeyRole)
+    }
+
 }

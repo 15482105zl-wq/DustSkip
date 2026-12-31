@@ -21,37 +21,42 @@ object IslandPrefs {
             prefs(context).edit().remove(key).apply(); ""
         }
 
-    /** 来电到达时的勿扰判定记录（key|postTime|blocked，
+    /** 来电到达时的勿扰判定记录（blocked|postTime|key，
      *  多条换行）：回放按到达时判定，不按回放时刻——
      *  勿扰期间来的电关勿扰后打开不补弹，反之亦然。
-     *  只留一小时内、最多 20 条。 */
+     *  sbn.key 本身带竖线（0|包名|1|null|10123），所以
+     *  key 放行尾、只解析前两段；按 key 认首见，
+     *  postTime 跨更新不保证稳定，不参与匹配。
+     *  只留一小时内、最多 20 条，挂断移除时清理。 */
     fun recordCallDndDecision(
         context: Context, key: String,
         postTime: Long, blocked: Boolean,
     ) {
-        val now = System.currentTimeMillis()
-        val kept = safeString(context, "callDndDecisions")
-            .lineSequence().filter { line ->
-                val parts = line.split('|')
-                parts.size == 3 && parts[0] != key &&
-                    (parts[1].toLongOrNull() ?: 0L) > now - 3_600_000L
-            }.take(19).toList()
         prefs(context).edit().putString(
             "callDndDecisions",
-            (kept + "$key|$postTime|${if (blocked) 1 else 0}")
-                .joinToString("\n"),
+            mergeCallDndDecisions(
+                safeString(context, "callDndDecisions"),
+                key, postTime, blocked,
+                System.currentTimeMillis(),
+            ),
         ).apply()
     }
 
     fun callDndDecision(
-        context: Context, key: String, postTime: Long,
-    ): Boolean? = safeString(context, "callDndDecisions")
-        .lineSequence().firstNotNullOfOrNull { line ->
-            val parts = line.split('|')
-            if (parts.size == 3 && parts[0] == key &&
-                parts[1].toLongOrNull() == postTime
-            ) parts[2] == "1" else null
+        context: Context, key: String,
+    ): Boolean? = findCallDndDecision(
+        safeString(context, "callDndDecisions"), key,
+    )
+
+    /** 挂断/移除后清掉首见记录，下一通同 key 重新判定。 */
+    fun clearCallDndDecision(context: Context, key: String) {
+        val stored = safeString(context, "callDndDecisions")
+        val kept = removeCallDndDecision(stored, key)
+        if (kept != stored) {
+            prefs(context).edit()
+                .putString("callDndDecisions", kept).apply()
         }
+    }
 
     fun enabled(context: Context): Boolean =
         safeBoolean(context, "enabled", false)
@@ -167,3 +172,57 @@ safeBoolean(context, "mascotAnimation", IslandLogic.MASCOT_ANIMATION_DEFAULT)
             .apply()
     }
 }
+
+/** 一条来电首见勿扰判定记录。 */
+data class CallDndRecord(
+    val key: String,
+    val postTime: Long,
+    val blocked: Boolean,
+)
+
+fun encodeCallDndRecord(record: CallDndRecord): String =
+    "${if (record.blocked) 1 else 0}|${record.postTime}|${record.key}"
+
+/** 只解析前两段，其余整段是 key（真实 sbn.key 带竖线）。 */
+fun decodeCallDndRecord(line: String): CallDndRecord? {
+    val first = line.indexOf('|')
+    if (first <= 0) return null
+    val second = line.indexOf('|', first + 1)
+    if (second < 0 || second == line.lastIndex) return null
+    val blocked = when (line.substring(0, first)) {
+        "1" -> true
+        "0" -> false
+        else -> return null
+    }
+    val postTime = line.substring(first + 1, second)
+        .toLongOrNull() ?: return null
+    return CallDndRecord(line.substring(second + 1), postTime, blocked)
+}
+
+private fun callDndRecords(stored: String): List<CallDndRecord> =
+    stored.lineSequence().mapNotNull(::decodeCallDndRecord).toList()
+
+/** 按 key 认首见，不看 postTime（跨更新不保证稳定）。 */
+fun findCallDndDecision(stored: String, key: String): Boolean? =
+    callDndRecords(stored).firstOrNull { it.key == key }?.blocked
+
+/**
+ * 记首见：同 key 已有未过期记录时不覆盖（通话更新不翻案）；
+ * 过期与坏行清掉；超限留最新 19 条加新条。
+ */
+fun mergeCallDndDecisions(
+    stored: String, key: String,
+    postTime: Long, blocked: Boolean, now: Long,
+): String {
+    val kept = callDndRecords(stored)
+        .filter { it.postTime > now - 3_600_000L }
+    if (kept.any { it.key == key }) {
+        return kept.takeLast(20).joinToString("\n", transform = ::encodeCallDndRecord)
+    }
+    return (kept.takeLast(19) + CallDndRecord(key, postTime, blocked))
+        .joinToString("\n", transform = ::encodeCallDndRecord)
+}
+
+fun removeCallDndDecision(stored: String, key: String): String =
+    callDndRecords(stored).filter { it.key != key }
+        .joinToString("\n", transform = ::encodeCallDndRecord)

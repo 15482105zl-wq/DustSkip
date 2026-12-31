@@ -938,18 +938,21 @@ object CarrierQuietController {
         )
         val dialer = readings.dialer ?: return null
         val sms = readings.sms ?: return null
-        return QuietKeyRoles(
+        // A confirmed key role on any channel stands even
+        // when another channel is unreadable; only an
+        // all-unconfirmed-with-unreadable answer is null.
+        return quietKeyRolesFromDecisions(
             defaultHome = quietKeyRoleHolderDecision(
                 packageName, home.first, home.second, true,
-            ) ?: return null,
+            ),
             defaultDialer = quietKeyRoleHolderDecision(
                 packageName, dialer.first, dialer.second,
                 readings.hasTelephony,
-            ) ?: return null,
+            ),
             defaultSms = quietKeyRoleHolderDecision(
                 packageName, sms.first, sms.second,
                 readings.hasTelephony,
-            ) ?: return null,
+            ),
             defaultInputMethod =
                 readings.imePackage == packageName,
             persistent = persistent,

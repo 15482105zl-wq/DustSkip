@@ -1227,4 +1227,36 @@ class LogicTest {
         assertFalse(Logic.isListenerDeaf(0, 0, 200_000))
         assertFalse(Logic.isListenerDeaf(1_000, 1_000, 0))
     }
+
+    @Test
+    fun summaryForwardUnreadableListAndChildWindow() {
+        // Active list transiently unreadable: wait, do not drop.
+        assertEquals(
+            SummaryForwardAction.WaitMore,
+            summaryForwardAction(null, false, 1, 3),
+        )
+        assertEquals(
+            SummaryForwardAction.WaitMore,
+            summaryForwardAction(null, false, 2, 3),
+        )
+        // Rounds exhausted: forward rather than lose it.
+        assertEquals(
+            SummaryForwardAction.Forward,
+            summaryForwardAction(null, false, 3, 3),
+        )
+        // Children already present still drop the summary.
+        assertEquals(
+            SummaryForwardAction.Drop,
+            summaryForwardAction(null, true, 1, 3),
+        )
+        // Old child from a previous message must not kill a
+        // fresh summary; a near-simultaneous child counts.
+        val summaryAt = 1_000_000L
+        assertFalse(groupChildCounts(summaryAt - 30_000L, summaryAt))
+        assertFalse(groupChildCounts(summaryAt - 60_000L, summaryAt))
+        assertTrue(groupChildCounts(summaryAt - 5_000L, summaryAt))
+        assertTrue(groupChildCounts(summaryAt, summaryAt))
+        assertTrue(groupChildCounts(summaryAt + 7_000L, summaryAt))
+    }
+
 }

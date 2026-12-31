@@ -220,8 +220,14 @@ data class CarrierQuietUiSnapshot(
                 it.state == CarrierQuietTargetState.Silenced
         }
 
+    /** Banner only for a switched-on component it actually
+     *  blocks: a switched-off row's unreadable key role
+     *  changes nothing and must not raise the banner. */
     val keyRoleUnreadable: Boolean
-        get() = custom.any { it.installed && it.keyRole == null }
+        get() = custom.any {
+            it.installed && it.enabled &&
+                !it.restoreIncomplete && it.keyRole == null
+        }
 
     /** A user-added component is on or mid-restore: the
      *  networking master switch must stay on for it too. */
@@ -416,3 +422,19 @@ fun carrierQuietCustomHint(
         CarrierQuietCustomHint.Unknown
     else -> CarrierQuietCustomHint.NotSilenced
 }
+
+/** Attention subtitle wording: only point at 重新执行 when
+ *  that button is actually on the page. When attention comes
+ *  solely from an unreadable or confirmed key-role custom
+ *  component (preset all silenced), showRerun is false and
+ *  the subtitle must not name a button that is not there. */
+enum class CarrierQuietAttentionSubtitle { Rerun, NoRerun }
+
+fun carrierQuietAttentionSubtitle(
+    showRerun: Boolean,
+): CarrierQuietAttentionSubtitle =
+    if (showRerun) {
+        CarrierQuietAttentionSubtitle.Rerun
+    } else {
+        CarrierQuietAttentionSubtitle.NoRerun
+    }

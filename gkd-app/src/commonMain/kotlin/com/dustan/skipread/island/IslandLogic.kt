@@ -1165,32 +1165,45 @@ object IslandLogic {
             }
             // 子通知迟到：同组汇总已在岛上（当前或排队）时
             // 原地替换汇总，只弹一遍真内容，不汇总子各弹。
+            // 当前与排队可能各有一条同组汇总：替换一条时
+            // 其余同组汇总一并摘掉并记已见，不然子弹完
+            // 排队里的旧汇总还会再弹一遍。
             if (!event.isGroupSummary && event.groupKey != null) {
-                val curSummary = cur?.takeIf {
-                    it.isGroupSummary && it.key != event.key &&
-                        it.packageName == event.packageName &&
-                        it.groupKey == event.groupKey
+                fun sameGroupSummary(e: Event): Boolean =
+                    e.isGroupSummary && e.key != event.key &&
+                        e.packageName == event.packageName &&
+                        e.groupKey == event.groupKey
+                val curSummary = cur?.takeIf(::sameGroupSummary)
+                val queuedSummaries = queue.filter {
+                    sameGroupSummary(it.event)
+                }
+                fun dropQueuedSummaries() {
+                    queuedSummaries.forEach {
+                        markDismissed(it.event, now)
+                    }
+                    queue.removeAll(queuedSummaries.toSet())
                 }
                 if (curSummary != null &&
                     event.kind == Kind.NOTIFICATION
                 ) {
                     markDismissed(curSummary, now)
+                    dropQueuedSummaries()
                     setCurrent(event, now, currentSeq)
                     return OfferResult.IMMEDIATE
                 }
-                val qIdx = queue.indexOfFirst {
-                    it.event.isGroupSummary &&
-                        it.event.key != event.key &&
-                        it.event.packageName == event.packageName &&
-                        it.event.groupKey == event.groupKey
-                }
-                if (qIdx >= 0 &&
+                if (queuedSummaries.isNotEmpty() &&
                     event.kind == Kind.NOTIFICATION
                 ) {
-                    val old = queue[qIdx]
-                    markDismissed(old.event, now)
-                    queue[qIdx] =
-                        Queued(event, old.enqueuedAt, old.seq)
+                    val old = queuedSummaries.first()
+                    val qIdx = queue.indexOf(old)
+                    queuedSummaries.forEach {
+                        markDismissed(it.event, now)
+                    }
+                    queue.removeAll(queuedSummaries.toSet())
+                    queue.add(
+                        min(qIdx, queue.size),
+                        Queued(event, old.enqueuedAt, old.seq),
+                    )
                     return OfferResult.QUEUED
                 }
                 if (event.kind == Kind.CALL) {
@@ -1200,9 +1213,7 @@ object IslandLogic {
                         markDismissed(curSummary, now)
                         current = null
                     }
-                    if (qIdx >= 0) {
-                        markDismissed(queue.removeAt(qIdx).event, now)
-                    }
+                    dropQueuedSummaries()
                 }
             }
             if (current == null) {

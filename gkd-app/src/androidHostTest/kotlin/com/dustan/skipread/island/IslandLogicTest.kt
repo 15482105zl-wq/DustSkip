@@ -1740,4 +1740,86 @@ class IslandLogicTest {
         assertTrue(IslandLogic.swallowedFailureLogDue(1_000L, 61_000L))
         assertFalse(IslandLogic.swallowedFailureLogDue(61_000L, 1_000L))
     }
+
+    @Test
+    fun callDndRecordRealSbnKeyRoundTrip() {
+        // Real sbn.key carries pipes: 0|package|1|null|uid.
+        // The old key|postTime|blocked format split into 7
+        // parts and never read back.
+        val key = "0|com.android.incallui|1|null|10123"
+        val now = 1_800_000_000_000L
+        val stored = mergeCallDndDecisions(
+            "", key, now, blocked = true, now = now,
+        )
+        assertEquals(true, findCallDndDecision(stored, key))
+        // First sight wins: a call update with a different
+        // postTime and flipped DND must not overwrite.
+        val updated = mergeCallDndDecisions(
+            stored, key, now + 30_000L,
+            blocked = false, now = now + 30_000L,
+        )
+        assertEquals(true, findCallDndDecision(updated, key))
+        // Hangup cleanup: next call with the same key is
+        // judged fresh.
+        val cleared = removeCallDndDecision(updated, key)
+        assertNull(findCallDndDecision(cleared, key))
+        val next = mergeCallDndDecisions(
+            cleared, key, now + 60_000L,
+            blocked = false, now = now + 60_000L,
+        )
+        assertEquals(false, findCallDndDecision(next, key))
+        // Encode/decode round trip with the real key shape.
+        val record = CallDndRecord(key, now, blocked = true)
+        assertEquals(record, decodeCallDndRecord(
+            encodeCallDndRecord(record),
+        ))
+        // Old-format and garbage lines read as absent, not crash.
+        assertNull(findCallDndDecision("$key|$now|1", key))
+        assertNull(findCallDndDecision("garbage", key))
+        // Cap keeps the newest, not the oldest.
+        var many = ""
+        for (i in 0 until 25) {
+            many = mergeCallDndDecisions(
+                many, "0|pkg$i|1|null|10123",
+                now + i, blocked = i % 2 == 0, now = now + i,
+            )
+        }
+        assertNull(findCallDndDecision(many, "0|pkg0|1|null|10123"))
+        assertEquals(
+            true,
+            findCallDndDecision(many, "0|pkg24|1|null|10123"),
+        )
+        assertEquals(20, many.lines().size)
+    }
+
+    @Test
+    fun lateChildDropsQueuedSameGroupSummaryToo() {
+        fun ev(
+            key: String, summary: Boolean, at: Long,
+            group: String = "g1", pkg: String = "pkg.chat",
+        ) = IslandLogic.Event(
+            key, pkg, "chat", "t", "b", false,
+            IslandLogic.Kind.NOTIFICATION, at,
+            groupKey = group, isGroupSummary = summary,
+        )
+        // Current summary + queued same-group summary: the
+        // child replaces the current one and the queued old
+        // summary must not pop afterwards.
+        val s = IslandLogic.State()
+        s.offer(ev("other", false, 0, group = "g9"), 0)
+        s.offer(ev("sum1", true, 100), 100)
+        s.offer(ev("sum2", true, 200), 200)
+        // Promote sum1 to current by dismissing other.
+        s.dismissCurrent(300)
+        assertEquals("sum1", s.showing?.key)
+        assertTrue(immediate(s.offer(ev("child", false, 400), 400)))
+        assertEquals("child", s.showing?.key)
+        assertEquals(0, s.queuedCount)
+        // Neither summary resurrects on repost.
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(ev("sum2", true, 500), 500),
+        )
+    }
+
 }

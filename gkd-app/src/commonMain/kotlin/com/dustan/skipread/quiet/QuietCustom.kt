@@ -223,6 +223,38 @@ fun quietKeyRoleHolderDecision(
 }
 
 /**
+ * Merges the per-channel key-role decisions. A channel that
+ * confirmed a key role decides outright: another channel
+ * being unreadable must not mask a confirmed key role down
+ * to "unreadable" overall. Only when nothing is confirmed
+ * and some channel is unreadable is the whole answer
+ * unconfirmed (null, fail closed).
+ */
+fun quietKeyRolesFromDecisions(
+    defaultHome: Boolean?,
+    defaultDialer: Boolean?,
+    defaultSms: Boolean?,
+    defaultInputMethod: Boolean,
+    persistent: Boolean,
+): QuietKeyRoles? {
+    val roles = QuietKeyRoles(
+        defaultHome = defaultHome == true,
+        defaultDialer = defaultDialer == true,
+        defaultSms = defaultSms == true,
+        defaultInputMethod = defaultInputMethod,
+        persistent = persistent,
+    )
+    if (roles.isKeyRole) return roles
+    return if (defaultHome == null || defaultDialer == null ||
+        defaultSms == null
+    ) {
+        null
+    } else {
+        roles
+    }
+}
+
+/**
  * Package of the default input method from the
  * Settings.Secure.DEFAULT_INPUT_METHOD value
  * ("package/class"), or null when the value is missing, blank
