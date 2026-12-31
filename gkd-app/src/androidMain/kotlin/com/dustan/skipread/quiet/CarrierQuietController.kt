@@ -818,11 +818,28 @@ object CarrierQuietController {
         }
 
     /**
-     * Key-role facts for an installed package: default home /
-     * dialer / SMS role holders, default input method, persistent
-     * process. Null when a holder cannot be confirmed — callers
-     * fail closed (refuse to add, refuse to silence) rather than
-     * guess that a package is safe to force-stop.
+     * Key-role readings shared by every package judged in one
+     * pass: the default input method package, plus (holder,
+     * candidates) for the home / dialer / SMS roles. The role
+     * pairs are null below Android 13, where this feature never
+     * silences; the backup-import downgrade still sees
+     * IME/persistent, and the role holders are never touched.
+     * Gathered once per pass so marking every user-added row in
+     * the snapshot does not re-query the candidates per row.
+     */
+    private class KeyRoleReadings(
+        val imePackage: String,
+        val home: Pair<String?, List<String>>?,
+        val dialer: Pair<String?, List<String>>?,
+        val sms: Pair<String?, List<String>>?,
+        val hasTelephony: Boolean,
+    )
+
+    /**
+     * Reads the key-role holders and candidates, or null when
+     * they cannot be confirmed — callers fail closed (refuse to
+     * add, refuse to silence) rather than guess that a package
+     * is safe to force-stop.
      *
      * Fail-open traps closed here: the default dialer comes from
      * TelecomManager (the ACTION_DIAL resolution can land on the
@@ -839,10 +856,7 @@ object CarrierQuietController {
      * unreadable or empty default-input-method setting is
      * unconfirmed, never "not the keyboard".
      */
-    private fun keyRoles(
-        packageName: String,
-        appInfo: ApplicationInfo?,
-    ): QuietKeyRoles? {
+    private fun keyRoleReadings(): KeyRoleReadings? {
         val imePackage = runCatching {
             quietDefaultInputMethodPackage(
                 Settings.Secure.getString(
@@ -851,39 +865,25 @@ object CarrierQuietController {
                 ),
             )
         }.getOrNull() ?: return null
-        val persistent = appInfo != null &&
-            (appInfo.flags and ApplicationInfo.FLAG_PERSISTENT) != 0
         if (Build.VERSION.SDK_INT <
             Build.VERSION_CODES.TIRAMISU
         ) {
-            // Below Android 13 this feature never silences; the
-            // backup-import downgrade still sees IME/persistent,
-            // and the role holders are never touched.
-            return QuietKeyRoles(
-                defaultInputMethod = imePackage == packageName,
-                persistent = persistent,
+            return KeyRoleReadings(
+                imePackage, null, null, null, false,
             )
         }
         // RoleManager.getRoleHolders is gone from the API 37
         // stubs; resolve the default holders via intents and
         // TelecomManager instead.
-        fun holderDecision(
-            intents: List<Intent>,
-            holder: String?,
-            candidatesRequired: Boolean,
-        ): Boolean? {
-            val candidates = intents.flatMap { intent ->
-                @Suppress("DEPRECATION")
-                app.packageManager.queryIntentActivities(
-                    intent,
-                    PackageManager.MATCH_DEFAULT_ONLY,
-                ).mapNotNull { it.activityInfo?.packageName }
-            }
-            return quietKeyRoleHolderDecision(
-                packageName, holder, candidates, candidatesRequired,
-            )
-        }
-        val roles = runCatching {
+        return runCatching {
+            fun candidates(intents: List<Intent>): List<String> =
+                intents.flatMap { intent ->
+                    @Suppress("DEPRECATION")
+                    app.packageManager.queryIntentActivities(
+                        intent,
+                        PackageManager.MATCH_DEFAULT_ONLY,
+                    ).mapNotNull { it.activityInfo?.packageName }
+                }
             val homeIntent = Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME)
             // Dialer candidates declare ACTION_DIAL with or
@@ -910,23 +910,57 @@ object CarrierQuietController {
             )?.defaultDialerPackage
             val smsHolder = android.provider.Telephony.Sms
                 .getDefaultSmsPackage(app)
-            Triple(
-                holderDecision(listOf(homeIntent), homeHolder, true),
-                holderDecision(dialIntents, dialerHolder, hasTelephony),
-                holderDecision(smsIntents, smsHolder, hasTelephony),
+            KeyRoleReadings(
+                imePackage = imePackage,
+                home = homeHolder to
+                    candidates(listOf(homeIntent)),
+                dialer = dialerHolder to candidates(dialIntents),
+                sms = smsHolder to candidates(smsIntents),
+                hasTelephony = hasTelephony,
             )
-        }.getOrNull() ?: return null
-        val home = roles.first ?: return null
-        val dialer = roles.second ?: return null
-        val sms = roles.third ?: return null
+        }.getOrNull()
+    }
+
+    /** Key-role facts for one installed package from readings
+     *  gathered by [keyRoleReadings]; null when a holder cannot
+     *  be confirmed for this package. */
+    private fun keyRoles(
+        packageName: String,
+        appInfo: ApplicationInfo?,
+        readings: KeyRoleReadings,
+    ): QuietKeyRoles? {
+        val persistent = appInfo != null &&
+            (appInfo.flags and ApplicationInfo.FLAG_PERSISTENT) != 0
+        val home = readings.home ?: return QuietKeyRoles(
+            defaultInputMethod =
+                readings.imePackage == packageName,
+            persistent = persistent,
+        )
+        val dialer = readings.dialer ?: return null
+        val sms = readings.sms ?: return null
         return QuietKeyRoles(
-            defaultHome = home,
-            defaultDialer = dialer,
-            defaultSms = sms,
-            defaultInputMethod = imePackage == packageName,
+            defaultHome = quietKeyRoleHolderDecision(
+                packageName, home.first, home.second, true,
+            ) ?: return null,
+            defaultDialer = quietKeyRoleHolderDecision(
+                packageName, dialer.first, dialer.second,
+                readings.hasTelephony,
+            ) ?: return null,
+            defaultSms = quietKeyRoleHolderDecision(
+                packageName, sms.first, sms.second,
+                readings.hasTelephony,
+            ) ?: return null,
+            defaultInputMethod =
+                readings.imePackage == packageName,
             persistent = persistent,
         )
     }
+
+    private fun keyRoles(
+        packageName: String,
+        appInfo: ApplicationInfo?,
+    ): QuietKeyRoles? =
+        keyRoleReadings()?.let { keyRoles(packageName, appInfo, it) }
 
     /** True when the package holds a key role, or when that
      *  cannot be read (fail closed before silencing). */
@@ -1894,6 +1928,9 @@ object CarrierQuietController {
      */
     private fun customUis(): List<CarrierQuietCustomUi> {
         val entries = customEntries()
+        // Key-role readings gathered once for all rows, and only
+        // when an installed row actually needs the mark.
+        val readings by lazy { keyRoleReadings() }
         var labelsChanged = false
         val updated = entries.map { entry ->
             val info = packageInfo(
@@ -1917,6 +1954,9 @@ object CarrierQuietController {
                     ?.toString()?.takeIf { it.isNotBlank() }
                     ?: entry.label
                 if (label != entry.label) labelsChanged = true
+                val systemIdentity = isSystemIdentity(
+                    appInfo?.uid, info.sharedUserId,
+                )
                 entry.copy(label = label) to CarrierQuietCustomUi(
                     packageName = entry.packageName,
                     label = label,
@@ -1927,10 +1967,19 @@ object CarrierQuietController {
                     enabled = entry.displayEnabled,
                     restoreIncomplete = entry.restoreIncomplete,
                     firstConfirmSeen = entry.firstConfirmSeen,
-                    state = if (isSystemIdentity(
-                            appInfo?.uid, info.sharedUserId,
-                        )
-                    ) {
+                    // Became a key role since adding (or that
+                    // cannot be read, fail closed like the
+                    // silence path): marked so the row explains
+                    // the skip and no re-run is offered for it.
+                    // System-identity rows already read as
+                    // skipped and need no second mark.
+                    keyRole = !systemIdentity &&
+                        (readings?.let {
+                            keyRoles(
+                                entry.packageName, appInfo, it,
+                            )?.isKeyRole
+                        } ?: true),
+                    state = if (systemIdentity) {
                         CarrierQuietTargetState.SystemSkipped
                     } else {
                         CarrierQuietTargetState.Unknown

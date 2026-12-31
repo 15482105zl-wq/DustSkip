@@ -623,6 +623,13 @@ fun CarrierQuietPage() {
                                                     .SystemSkipped ->
                                                 Res.string
                                                     .carrier_quiet_custom_system_skipped_hint
+                                            item.keyRole ->
+                                                // Became a key role
+                                                // after adding: say
+                                                // why it is skipped
+                                                // instead of 未静默.
+                                                Res.string
+                                                    .carrier_quiet_custom_key_role_hint
                                             item.state ==
                                                 CarrierQuietTargetState
                                                     .Silenced ->
@@ -647,6 +654,13 @@ fun CarrierQuietPage() {
                                     style =
                                         MaterialTheme.typography.bodyMedium,
                                     color = when {
+                                        item.keyRole &&
+                                            item.state !=
+                                            CarrierQuietTargetState
+                                                .SystemSkipped &&
+                                            !item.restoreIncomplete ->
+                                            MaterialTheme.colorScheme
+                                                .error
                                         item.state ==
                                             CarrierQuietTargetState
                                                 .Silenced ->

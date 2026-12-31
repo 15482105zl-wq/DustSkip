@@ -104,6 +104,38 @@ class IslandLogicTest {
     }
 
     @Test
+    fun replayedCallDndBlockedNotOffered() {
+        fun seed(
+            isCall: Boolean = true,
+            dndBlocked: Boolean = false,
+        ) = IslandController.ActiveNotificationSeed(
+            key = "call1",
+            fingerprint = null,
+            isCall = isCall,
+            dndBlocked = dndBlocked,
+        )
+
+        // 重连/开岛回放：勿扰没拦的来电照常 offer 上岛。
+        assertTrue(shouldOfferReplayedCall(seed(), alreadyOnIsland = false))
+        // 勿扰被拦（种子构造时按实时口径算好）不 offer，
+        // 与实时到达被拦不弹同口径；追踪登记不在此判定内。
+        assertFalse(
+            shouldOfferReplayedCall(
+                seed(dndBlocked = true), alreadyOnIsland = false,
+            ),
+        )
+        // 已在岛上不重复 offer；普通种子不走来电回放。
+        assertFalse(shouldOfferReplayedCall(seed(), alreadyOnIsland = true))
+        assertFalse(
+            shouldOfferReplayedCall(
+                seed(isCall = false), alreadyOnIsland = false,
+            ),
+        )
+        // 种子默认不带勿扰拦截（旧构造/普通种子不误拦）。
+        assertFalse(seed().dndBlocked)
+    }
+
+    @Test
     fun queueAndBubbleCount() {
         val s = IslandLogic.State()
         assertTrue(immediate(s.offer(event("a"))))

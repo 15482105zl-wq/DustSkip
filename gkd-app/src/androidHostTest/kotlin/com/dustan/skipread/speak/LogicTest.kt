@@ -293,6 +293,38 @@ class LogicTest {
     }
 
     @Test
+    fun tickedCountOrEmptySummaryIslandForwardDeferred() {
+        fun defer(
+            summary: Boolean = true,
+            delayed: Boolean = false,
+            children: Boolean = false,
+            content: Boolean = true,
+            body: String = "3条新消息",
+        ) = shouldDeferTickedSummaryIslandForward(
+            isGroupSummary = summary,
+            summaryDelayed = delayed,
+            groupHasChildren = children,
+            hasContent = content,
+            body = body,
+        )
+
+        // 计数正文/空正文汇总、子通知未到：只延迟岛转发
+        // 等子通知，朗读判定不动（不在此判定内）。
+        assertTrue(defer())
+        assertTrue(defer(body = ""))
+        assertTrue(defer(body = "[2条]"))
+        // 正文有真实内容走整条延迟，不只延迟岛转发。
+        assertFalse(defer(body = "张三：晚上一起吃饭吗"))
+        // 子通知已到：立即转发，岛侧按有子过滤不弹汇总。
+        assertFalse(defer(children = true))
+        // 已等过一轮不再延迟，汇总作唯一载体照常弹。
+        assertFalse(defer(delayed = true))
+        // 非汇总/没内容可弹不延迟。
+        assertFalse(defer(summary = false))
+        assertFalse(defer(content = false, body = ""))
+    }
+
+    @Test
     fun progressLikeFiltering() {
         assertTrue(Logic.isProgressLike(isOngoing = true, category = "progress", hasProgress = false))
         assertFalse(Logic.isProgressLike(isOngoing = false, category = null, hasProgress = true))

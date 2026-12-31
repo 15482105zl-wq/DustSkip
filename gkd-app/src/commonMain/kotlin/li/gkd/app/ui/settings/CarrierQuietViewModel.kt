@@ -243,8 +243,12 @@ class CarrierQuietViewModel : BaseViewModel() {
     fun rerun(onMessage: (CarrierQuietMessage) -> Unit) {
         decideAfterRefresh(onMessage) { message ->
             val current = snapshot.value
+            // Key-role rows are excluded like in showRerun: the
+            // re-run skips them, so they alone must not start
+            // one (or demand Shizuku for it).
             val customOnInstalled = current.custom.any {
                 it.enabled && !it.restoreIncomplete && it.installed &&
+                    !it.keyRole &&
                     it.state !=
                     CarrierQuietTargetState.SystemSkipped &&
                     it.state !=

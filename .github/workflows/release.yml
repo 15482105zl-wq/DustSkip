@@ -26,7 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 正式版防误发：tag 名或 gkdVersionName 任一含 -test 直接中止，
+      # 正式版防误发：tag 名或 gkdVersionName 任一含 -test（不区分大小写，
+      # -TEST/-Test 同样拦）直接中止，
       # 不进构建、不发 Release。tag 触发为 v*，GITHUB_REF_NAME 即 tag 名。
       - name: reject test version
         run: |
@@ -39,13 +40,13 @@ jobs:
             exit 1
           fi
           case "$TAG" in
-            *-test*)
+            *-[Tt][Ee][Ss][Tt]*)
               echo "::error::tag 名含 -test，不是正式版，发布中止: $TAG"
               exit 1
               ;;
           esac
           case "$VERSION_NAME" in
-            *-test*)
+            *-[Tt][Ee][Ss][Tt]*)
               echo "::error::gkdVersionName 含 -test，不是正式版，发布中止: $VERSION_NAME"
               exit 1
               ;;

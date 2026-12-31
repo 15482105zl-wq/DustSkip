@@ -26,6 +26,26 @@ import kotlinx.coroutines.flow.StateFlow
 import com.dustan.skipread.island.IslandController
 
 /**
+ * 勾选路径的分组汇总，岛转发是否延迟等子通知：正文只是
+ * 计数（「3条新消息」）或为空、且子通知还没到的汇总，
+ * 子通知可能还在路上，先弹汇总会与随后到的子通知重复
+ * 弹。只延迟岛转发，朗读判定照常立即走；到期子通知
+ * 已到就不转发汇总，仍无子通知则汇总作唯一载体照常弹。
+ * 正文有真实内容的汇总走整条延迟（朗读+岛一起等），
+ * 不在这里；已等过一轮、已有子通知、没内容可弹的
+ * 都不延迟。
+ */
+fun shouldDeferTickedSummaryIslandForward(
+    isGroupSummary: Boolean,
+    summaryDelayed: Boolean,
+    groupHasChildren: Boolean,
+    hasContent: Boolean,
+    body: String,
+): Boolean = isGroupSummary && !summaryDelayed &&
+    !groupHasChildren && hasContent &&
+    !Logic.summaryHasRealContent(body)
+
+/**
  * Listens for notifications and speaks the ones from apps the user selected.
  * The system binds this service after the user grants notification access,
  * and rebinds it after a reboot. Reading itself needs no foreground
@@ -88,6 +108,10 @@ class SpeakService : NotificationListenerService() {
             IslandController.mediaSessionsProvider = { activeMediaSessions() }
             IslandController.activeNotificationsProvider = {
                 runCatching {
+                    // 勿扰档整批取一次，逐条按各自渠道事实
+                    // 算 dndBlocked，来电回放与实时同口径。
+                    val interruptionFilter =
+                        currentInterruptionFilter()
                     activeNotifications?.map { sbn ->
                         val n = sbn.notification
                         val seedExtracted = if (n != null) extractText(n, sbnKey(sbn)) else Extracted("", "")
@@ -105,6 +129,9 @@ class SpeakService : NotificationListenerService() {
                             title = t,
                             body = b,
                             contentIntent = n?.contentIntent,
+                            dndBlocked = dndBlockedFor(
+                                sbn, n, interruptionFilter
+                            ),
                         )
                     }
                 }.getOrNull()
@@ -129,6 +156,9 @@ class SpeakService : NotificationListenerService() {
             if (active != null) {
                 activeSbns = active.toList()
                 activeKeys = active.map { sbnKey(it) }.toSet()
+                // 同 provider 口径：整批取一次勿扰档，
+                // 逐条算 dndBlocked 供来电回放判定。
+                val interruptionFilter = currentInterruptionFilter()
                 activeSeeds = active.map { sbn ->
                     val n = sbn.notification
                     val seedExtracted = if (n != null) extractText(n, sbnKey(sbn)) else Extracted("", "")
@@ -146,6 +176,9 @@ class SpeakService : NotificationListenerService() {
                         title = t,
                         body = b,
                         contentIntent = n?.contentIntent,
+                        dndBlocked = dndBlockedFor(
+                            sbn, n, interruptionFilter
+                        ),
                     )
                 }
             }
@@ -447,6 +480,36 @@ class SpeakService : NotificationListenerService() {
         }
     }
 
+    /** 当前勿扰过滤档；查不到按全放行，不误拦。 */
+    private fun currentInterruptionFilter(): Int = try {
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE)
+                as NotificationManager
+        notificationManager.currentInterruptionFilter
+    } catch (e: Exception) {
+        Log.w(TAG, "interruption filter lookup failed", e)
+        Logic.FILTER_ALL
+    }
+
+    /**
+     * 一条通知此刻是否被勿扰拦下：渠道绕过/过滤匹配与
+     * 通知到达判定同一口径（Logic.dndBlocks）。活跃种子
+     * 构造时用它算 dndBlocked，来电回放被拦不 offer。
+     */
+    private fun dndBlockedFor(
+        sbn: StatusBarNotification,
+        notification: Notification?,
+        interruptionFilter: Int,
+    ): Boolean {
+        val (channelImportance, canBypassDnd, matchesFilter) =
+            channelFacts(sbn)
+        return Logic.dndBlocks(
+            interruptionFilter, canBypassDnd,
+            channelImportance, notification?.category,
+            matchesInterruptionFilter = matchesFilter
+        )
+    }
+
     private fun bluetoothOutputActive(audio: AudioManager): Boolean =
         try {
             audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
@@ -504,14 +567,7 @@ class SpeakService : NotificationListenerService() {
 
         val (channelImportance, canBypassDnd, matchesFilter) =
             channelFacts(sbn)
-        val notificationManager =
-            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val interruptionFilter = try {
-            notificationManager.currentInterruptionFilter
-        } catch (e: Exception) {
-            Log.w(TAG, "interruption filter lookup failed", e)
-            Logic.FILTER_ALL
-        }
+        val interruptionFilter = currentInterruptionFilter()
         val doNotDisturb = Logic.dndBlocks(
             interruptionFilter, canBypassDnd,
             channelImportance, notification.category,
@@ -680,13 +736,7 @@ class SpeakService : NotificationListenerService() {
         val power = getSystemService(Context.POWER_SERVICE) as PowerManager
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val notificationManager =
-            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val interruptionFilter = try {
-            notificationManager.currentInterruptionFilter
-        } catch (e: Exception) {
-            Logic.FILTER_ALL
-        }
+        val interruptionFilter = currentInterruptionFilter()
         val input = Logic.Input(
             masterEnabled = Prefs.masterEnabled(this),
             appSelected = packageName in Prefs.selectedApps(this),
@@ -807,6 +857,37 @@ class SpeakService : NotificationListenerService() {
      * summary with children is not forwarded at all; the
      * children pop themselves.
      */
+    /**
+     * 岛转发，静音渠道/勿扰事实在转发这一刻现读：延迟
+     * 转发到期时按当前状态判定，不用排队时的旧事实。
+     */
+    private fun forwardIslandWithFreshFacts(
+        sbn: StatusBarNotification,
+        notification: Notification,
+        title: String,
+        body: String,
+        appLabel: String,
+        willSpeak: Boolean,
+        groupHasChildren: Boolean
+    ) {
+        val (channelImportance, canBypassDnd, matchesFilter) =
+            channelFacts(sbn)
+        IslandController.onNotification(
+            this, sbn,
+            title = title,
+            body = body,
+            appLabel = appLabel,
+            willSpeak = willSpeak,
+            groupHasChildren = groupHasChildren,
+            silentChannel = Logic.isSilentChannel(channelImportance),
+            dndBlocked = Logic.dndBlocks(
+                currentInterruptionFilter(), canBypassDnd,
+                channelImportance, notification.category,
+                matchesInterruptionFilter = matchesFilter
+            ),
+        )
+    }
+
     private fun forwardUntickedToIsland(
         sbn: StatusBarNotification,
         notification: Notification,
@@ -816,32 +897,63 @@ class SpeakService : NotificationListenerService() {
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary && groupHasChildren) return
-        val (channelImportance, canBypassDnd, matchesFilter) =
-            channelFacts(sbn)
-        val notificationManager =
-            getSystemService(Context.NOTIFICATION_SERVICE)
-                as NotificationManager
-        val interruptionFilter = try {
-            notificationManager.currentInterruptionFilter
-        } catch (e: Exception) {
-            Log.w(TAG, "interruption filter lookup failed", e)
-            Logic.FILTER_ALL
-        }
         val extracted = extractText(notification, sbnKey(sbn))
-        IslandController.onNotification(
-            this, sbn,
+        forwardIslandWithFreshFacts(
+            sbn, notification,
             title = extracted.title,
             body = extracted.body,
             appLabel = appLabel(packageName),
             willSpeak = false,
             groupHasChildren = groupHasChildren,
-            silentChannel = Logic.isSilentChannel(channelImportance),
-            dndBlocked = Logic.dndBlocks(
-                interruptionFilter, canBypassDnd,
-                channelImportance, notification.category,
-                matchesInterruptionFilter = matchesFilter
-            ),
         )
+    }
+
+    /**
+     * 勾选的计数/空正文汇总：只延迟岛转发等子通知，
+     * 朗读已按原判定立即走。到期子通知已到就不转发
+     * （子通知自己弹），仍无子通知则汇总作唯一载体
+     * 照常弹；声波标记按到期时是否真在念/排队算，
+     * 念完了不挂假声波。同 key 新帖/移除会取消这份
+     * 待转发（pendingSummaries 同一登记表）。
+     */
+    private fun scheduleDelayedTickedSummaryIsland(
+        sbn: StatusBarNotification,
+        notification: Notification,
+        decision: SpeakDecision
+    ) {
+        val key = sbnKey(sbn)
+        pendingSummaries.remove(key)?.let {
+            handler.removeCallbacks(it)
+        }
+        val runnable = Runnable {
+            pendingSummaries.remove(key)
+            runCatching {
+                if (isConnected && instance === this &&
+                    IslandController.canShow(this) &&
+                    !groupHasChildren(sbn, notification)
+                ) {
+                    forwardIslandWithFreshFacts(
+                        sbn, notification,
+                        title = decision.title,
+                        body = decision.body,
+                        appLabel = decision.appLabel,
+                        willSpeak = decision.reason == null &&
+                            !decision.alreadyAnnounced &&
+                            SpeakEngine.isActiveHash(decision.hash),
+                        groupHasChildren = false,
+                    )
+                    forwardMediaSessions()
+                }
+            }.onFailure {
+                Log.w(
+                    TAG,
+                    "delayed ticked summary island forward failed",
+                    it
+                )
+            }
+        }
+        pendingSummaries[key] = runnable
+        handler.postDelayed(runnable, SUMMARY_DELAY_MS)
     }
 
     private fun handleNotificationPosted(
@@ -981,22 +1093,46 @@ class SpeakService : NotificationListenerService() {
 
         // Dust 岛转发（各走各的）：同一份提取与判定，隔离失败。
         // 补记的旧通知不转发，岛重连对账已种子化。
+        // 计数/空正文汇总且子通知未到：只延迟岛转发等
+        // 子通知（与未勾选路径同口径），朗读照常立即走，
+        // 不先弹汇总再弹子通知重复一遍。
         if (!catchUp) {
             runCatching {
                 if (islandOn && isConnected && instance === this) {
-                    IslandController.onNotification(
-                        this, sbn,
-                        title = title,
-                        body = body,
-                        appLabel = appLabel,
-                        willSpeak = decision.reason == null &&
-                            !decision.alreadyAnnounced,
-                        groupHasChildren = decision.groupHasChildren,
-                        silentChannel = Logic.isSilentChannel(
-                            decision.channelImportance
-                        ),
-                        dndBlocked = decision.dndBlocked,
-                    )
+                    if (shouldDeferTickedSummaryIslandForward(
+                            isGroupSummary = isGroupSummary,
+                            summaryDelayed = summaryDelayed,
+                            groupHasChildren =
+                                decision.groupHasChildren,
+                            hasContent = title.isNotBlank() ||
+                                body.isNotBlank(),
+                            body = body,
+                        )
+                    ) {
+                        scheduleDelayedTickedSummaryIsland(
+                            sbn, notification, decision
+                        )
+                    } else {
+                        // 立即转发取代同 key 待延迟转发，
+                        // 旧延迟到点不重复弹/不弹旧文。
+                        pendingSummaries.remove(sbnKey(sbn))?.let {
+                            handler.removeCallbacks(it)
+                        }
+                        IslandController.onNotification(
+                            this, sbn,
+                            title = title,
+                            body = body,
+                            appLabel = appLabel,
+                            willSpeak = decision.reason == null &&
+                                !decision.alreadyAnnounced,
+                            groupHasChildren =
+                                decision.groupHasChildren,
+                            silentChannel = Logic.isSilentChannel(
+                                decision.channelImportance
+                            ),
+                            dndBlocked = decision.dndBlocked,
+                        )
+                    }
                     forwardMediaSessions()
                 }
             }.onFailure { Log.w(TAG, "island forward failed", it) }

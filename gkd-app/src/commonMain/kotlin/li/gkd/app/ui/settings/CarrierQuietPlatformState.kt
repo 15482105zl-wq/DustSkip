@@ -72,6 +72,12 @@ data class CarrierQuietCustomUi(
     val enabled: Boolean = false,
     val restoreIncomplete: Boolean = false,
     val firstConfirmSeen: Boolean = false,
+    /** Became a key role after being added (default home /
+     *  dialer / SMS / keyboard, or persistent), or that could
+     *  not be read back (fail closed, like the silence path):
+     *  never silenced or re-run, explained on the row. Turning
+     *  it off or deleting it still restores. */
+    val keyRole: Boolean = false,
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
     val detail: String = "",
 )
@@ -246,8 +252,9 @@ data class CarrierQuietUiSnapshot(
      *  the master switch is on; a switched-on installed
      *  user-added component counts on its own, even with the
      *  master switch off or no preset component installed.
-     *  System-skipped and uninstalled rows never count, so
-     *  skipped-only devices get no button. */
+     *  System-skipped, uninstalled and key-role rows never
+     *  count: the re-run would skip them, so offering the
+     *  button for them alone would do nothing. */
     val showRerun: Boolean
         get() = quietRerunVisible(
             supported = supported,
@@ -263,6 +270,7 @@ data class CarrierQuietUiSnapshot(
             },
             customPendingCount = custom.count {
                 it.enabled && !it.restoreIncomplete && it.installed &&
+                    !it.keyRole &&
                     it.state != CarrierQuietTargetState.Silenced &&
                     it.state !=
                     CarrierQuietTargetState.SystemSkipped &&

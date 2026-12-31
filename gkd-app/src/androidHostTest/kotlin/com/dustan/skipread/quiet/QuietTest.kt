@@ -602,12 +602,14 @@ class QuietTest {
             enabled: Boolean = true,
             installed: Boolean = true,
             restoreIncomplete: Boolean = false,
+            keyRole: Boolean = false,
         ) = CarrierQuietCustomUi(
             packageName = "com.example.data",
             label = "示例",
             installed = installed,
             enabled = enabled,
             restoreIncomplete = restoreIncomplete,
+            keyRole = keyRole,
             state = state,
         )
         fun snapshot(
@@ -686,6 +688,34 @@ class QuietTest {
                 ),
             ).showRerun,
         )
+        // Became a key role after adding: the re-run skips it,
+        // so it alone never offers the button, whatever its
+        // read-back state — and it still does not read as
+        // silenced.
+        for (state in listOf(
+            CarrierQuietTargetState.NotSilenced,
+            CarrierQuietTargetState.Partial,
+            CarrierQuietTargetState.Unknown,
+        )) {
+            val keyRoleOnly = snapshot(
+                custom = listOf(custom(state, keyRole = true)),
+            )
+            assertFalse(keyRoleOnly.showRerun)
+            assertFalse(keyRoleOnly.displaySilenced)
+        }
+        // A key-role row beside a really pending one does not
+        // block the button for the pending one.
+        assertTrue(
+            snapshot(
+                custom = listOf(
+                    custom(
+                        CarrierQuietTargetState.NotSilenced,
+                        keyRole = true,
+                    ),
+                    custom(CarrierQuietTargetState.NotSilenced),
+                ),
+            ).showRerun,
+        )
         // Preset silenced but custom pending, master switch on:
         // still offered. Preset pending with the master switch
         // off and the custom component silenced: not offered —
@@ -714,6 +744,24 @@ class QuietTest {
                 ),
                 custom = listOf(
                     custom(CarrierQuietTargetState.Silenced),
+                ),
+            ).showRerun,
+        )
+        // Preset pending with the master switch on still offers
+        // it even when the only custom row is a key role.
+        assertTrue(
+            snapshot(
+                enabled = true,
+                targets = listOf(
+                    presetSilenced.copy(
+                        state = CarrierQuietTargetState.NotSilenced,
+                    ),
+                ),
+                custom = listOf(
+                    custom(
+                        CarrierQuietTargetState.NotSilenced,
+                        keyRole = true,
+                    ),
                 ),
             ).showRerun,
         )

@@ -46,6 +46,17 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
+ * 活跃来电回放是否 offer 上岛：只有来电、勿扰没拦下、
+ * 岛上还没有的才 offer。勿扰被拦的不 offer（与实时到达
+ * 同口径，绕过/匹配已含在种子的 dndBlocked 里），但
+ * 调用方仍登记追踪，挂断移除/名单对账照常清抑制。
+ */
+fun shouldOfferReplayedCall(
+    seed: IslandController.ActiveNotificationSeed,
+    alreadyOnIsland: Boolean,
+): Boolean = seed.isCall && !seed.dndBlocked && !alreadyOnIsland
+
+/**
  * Dust 岛悬浮窗控制器。独立包、独立存储；所有入口 try/catch，
  * 异常只收岛，绝不影响四功能与启动。不改 Application.onCreate，
  * 由 SpeakService 转发通知事件时懒启动。
@@ -251,6 +262,10 @@ object IslandController {
         val title: String = "",
         val body: String = "",
         val contentIntent: PendingIntent? = null,
+        // 来电回放用：构造种子时按实时勿扰口径算好
+        // （渠道绕过/过滤匹配已含在内，与通知到达时
+        // 同一份判定），被拦的回放不 offer 上岛。
+        val dndBlocked: Boolean = false,
     )
 
     /**
@@ -668,8 +683,10 @@ object IslandController {
     /**
      * 活跃来电回放登记（boss 定版：重连/开岛正通话弹岛）：
      * 名单里是来电、岛上还没有的，登记追踪并 offer 上岛；
-     * 手动上滑收起过的本通仍被逻辑层抑制挡住不复活，
-     * 追踪保留到挂断移除/名单对账清抑制。回放不朗读
+     * 勿扰被拦的（种子 dndBlocked）只登记追踪、不 offer，
+     * 与实时到达被拦不弹同口径。手动上滑收起过的本通
+     * 仍被逻辑层抑制挡住不复活，追踪保留到挂断移除/
+     * 名单对账清抑制。回放不朗读
      * （willSpeak=false，声音靠通知到达时那一遍）。
      * 返回有没有立即显示的新来电（调用方负责重画/计时，
      * 这里已处理 render 与计时，返回仅供日志口径）。
@@ -688,7 +705,10 @@ object IslandController {
         for (seed in list) {
             if (!seed.isCall) continue
             trackedCallKeys.add(seed.key)
-            if (state.containsKey(seed.key)) continue
+            if (!shouldOfferReplayedCall(
+                    seed, state.containsKey(seed.key)
+                )
+            ) continue
             val event = IslandLogic.Event(
                 key = seed.key,
                 packageName = seed.packageName,

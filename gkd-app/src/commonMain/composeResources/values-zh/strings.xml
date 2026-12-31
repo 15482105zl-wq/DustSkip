@@ -1600,6 +1600,7 @@
     <string name="carrier_quiet_custom_uninstalled">未安装</string>
     <string name="carrier_quiet_custom_restore_incomplete_hint">未完全恢复 · 再点一次开关重试</string>
     <string name="carrier_quiet_custom_system_skipped_hint">系统身份，已跳过，不做任何处理</string>
+    <string name="carrier_quiet_custom_key_role_hint">已成为默认桌面、电话、短信、输入法或常驻关键组件（或关键角色状态读不到），已跳过静默，不会重新执行；关闭开关或删除仍可恢复</string>
     <string name="carrier_quiet_custom_delete">删除</string>
     <string name="carrier_quiet_custom_add_title">添加要静默的组件</string>
     <string name="carrier_quiet_custom_add_label">填组件的包名</string>
