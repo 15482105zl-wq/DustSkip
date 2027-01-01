@@ -67,7 +67,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * 设置页一张卡五项：主题、语言、检查更新、关于、问题反馈；最下方银色胶囊
+ * 设置页一张卡五项：问题反馈（最上面）、主题、语言、检查更新、关于；最下方银色胶囊
  * 依次是我们的开源应用（弹窗介绍四款应用）、官方网站。
  * 工作模式不在这里，从首页胶囊进；跳广告高级从跳广告页右上角进，
  * 备份恢复和导出日志在关于页。
@@ -130,6 +130,14 @@ fun settingsPage(
                         colors = homeCardColors,
                         border = homeCardBorder,
                     ) {
+                        GkSettingItem(
+                            title = stringResource(Res.string.settings_feedback_title),
+                            subtitle = stringResource(Res.string.settings_feedback_subtitle),
+                            onClick = {
+                                SystemActionFeedback.openExternal(AppLinks.Feedback)
+                            },
+                        )
+                        GkUnifiedDivider()
                         GkTextMenu(
                             title = stringResource(Res.string.theme_mode),
                             subtitle = stringResource(Res.string.theme_mode_subtitle),
@@ -195,14 +203,6 @@ fun settingsPage(
                             subtitle = stringResource(Res.string.about_subtitle),
                             onClick = {
                                 mainVm.navigator.navigate(AboutRoute)
-                            },
-                        )
-                        GkUnifiedDivider()
-                        GkSettingItem(
-                            title = stringResource(Res.string.settings_feedback_title),
-                            subtitle = stringResource(Res.string.settings_feedback_subtitle),
-                            onClick = {
-                                SystemActionFeedback.openExternal(AppLinks.Feedback)
                             },
                         )
                     }
