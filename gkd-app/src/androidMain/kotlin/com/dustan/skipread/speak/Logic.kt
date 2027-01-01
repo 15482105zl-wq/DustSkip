@@ -1130,10 +1130,21 @@ object Logic {
         notificationKey: String,
         title: String,
         body: String,
-        messageTimeMs: Long = 0L
+        salt: String = ""
     ): Int =
-        listOf(packageName, notificationKey, title, body, messageTimeMs.toString())
+        listOf(packageName, notificationKey, title, body, salt)
             .joinToString("|").hashCode()
+
+    fun dedupeHash(
+        packageName: String,
+        notificationKey: String,
+        title: String,
+        body: String,
+        messageTimeMs: Long
+    ): Int = dedupeHash(
+        packageName, notificationKey, title, body,
+        messageTimeMs.toString(),
+    )
 
     // ---- 默认短信应用与系统短信组件视为同一应用 ----
     /** vivo 等机型短信通知由这个无桌面入口的系统组件发出，
@@ -1156,15 +1167,39 @@ object Logic {
 
     /** 同一条短信可能默认应用与系统组件各发一条：去重身份
      *  只认标题+正文，不认包名和通知 key，同一条只念一次。 */
-    fun smsDedupeHash(title: String, body: String, salt: Long = 0L): Int =
-        listOf("sms-alias", title, body, salt.toString())
+    fun smsDedupeHash(title: String, body: String, salt: String = ""): Int =
+        listOf("sms-alias", title, body, salt)
             .joinToString("|").hashCode()
 
-    /** 多行去重盐：发布时间加已念总次数。同一条通知新来
-     *  相同内容时次数变大、移除后同内容重发时发布时间变，
-     *  都不被 30 秒重复窗口误拦；原样重发盐不变照常去重。 */
-    fun inboxDedupeSalt(postTimeMs: Long, seenCounts: Map<Int, Int>): Long =
-        postTimeMs + seenCounts.values.sum()
+    fun smsDedupeHash(title: String, body: String, salt: Long): Int =
+        smsDedupeHash(title, body, salt.toString())
+
+    /** 多行去重盐（字符串拼，不做加法防碰撞）：发布时间
+     *  加已念总次数。同一条通知新来相同内容时次数变大、
+     *  移除后同内容重发时发布时间变，都不被 30 秒重复
+     *  窗口误拦；原样重发盐不变照常去重。 */
+    fun inboxDedupeSalt(postTimeMs: Long, seenCounts: Map<Int, Int>): String =
+        "inbox|" + postTimeMs + "|" + seenCounts.values.sum()
+
+    /** 短信双包多行盐：默认应用与系统组件各发一条时
+     *  发布时间差几毫秒，盐里带发布时间同一条短信会念
+     *  两遍；只认已念总次数，两包盐相同只念一次，新来
+     *  相同内容次数变大照常念。 */
+    fun smsInboxDedupeSalt(seenCounts: Map<Int, Int>): String =
+        "sms-inbox|" + seenCounts.values.sum()
+
+    /** 新勾选判定含短信别名双向：新勾选默认短信应用时
+     *  系统组件的旧通知也只登记不补念；新勾选组件时
+     *  默认应用旧通知同理。 */
+    fun isNewlySelectedWithSmsAlias(
+        packageName: String,
+        newlySelected: Set<String>,
+        defaultSmsPackage: String?,
+    ): Boolean = isSelectedWithSmsAlias(
+        packageName, newlySelected, defaultSmsPackage,
+    ) || (defaultSmsPackage != null &&
+        packageName == defaultSmsPackage &&
+        SMS_SERVICE_PACKAGE in newlySelected)
 
     /** 通知内容指纹（原始字段哈希）：登记认指纹，通知更新
      *  带新内容时指纹变，对账能看见漏掉的更新。 */
@@ -1172,19 +1207,55 @@ object Logic {
         parts.joinToString("\u0001").hashCode()
 
     /** 通知年龄基准：发布时间、when、消息时间取最大，
-     *  更新型通知不因发布时间旧被当过期。 */
+     *  更新型通知不因发布时间旧被当过期。未来分量封顶
+     *  到现在：日历倒计时 when 在未来时，漏收不被未来
+     *  时间挡死永不补。超过 2 小时的旧帖只有更新带新
+     *  内容（指纹变）才进对账，年龄按更新时间算。 */
     fun effectiveNotificationTime(
         postTimeMs: Long, whenMs: Long, messageTimeMs: Long,
-    ): Long = maxOf(postTimeMs, whenMs, messageTimeMs)
+        nowMs: Long = Long.MAX_VALUE,
+    ): Long = maxOf(
+        minOf(postTimeMs, nowMs),
+        minOf(whenMs, nowMs),
+        minOf(messageTimeMs, nowMs),
+    )
+
+    /** 新格式登记身份里的通知 key：key 本身带竖线，
+     *  剥掉末尾发布时间与指纹两段才是 key。 */
+    fun processedIdNotificationKey(id: String): String {
+        val last = id.lastIndexOf('|')
+        if (last <= 0) return id
+        val head = id.substring(0, last)
+        val headLast = head.lastIndexOf('|')
+        if (headLast <= 0) return head
+        return head.substring(0, headLast)
+    }
 
     /** 已处理登记合并（LRU）：重复登记先移除再追加刷新
-     *  位置，长活通知不被封顶挤出后重念。 */
+     *  位置，长活通知不被封顶挤出后重念；同 key 旧
+     *  指纹/旧格式登记一并清掉只留最新，进度通知反复
+     *  更新指纹不把登记表占满挤出长活通知。 */
     fun mergeProcessedIds(
         existing: List<String>, ids: Collection<String>, cap: Int = 300,
     ): List<String> {
-        val kept = existing.filter { it !in ids }
-        return (kept + ids.distinct()).takeLast(cap)
+        val incoming = ids.distinct()
+        val incomingKeys = incoming.map { processedIdNotificationKey(it) }
+        val kept = existing.filter { entry ->
+            entry !in incoming && incomingKeys.none { key ->
+                entry == key || entry.startsWith(key + "|")
+            }
+        }
+        return (kept + incoming).takeLast(cap)
     }
+
+    /** 登记是否已处理：认新格式，也认旧格式
+     *  key|发布时间（升级迁移不把旧帖当漏收重念，
+     *  也不吞新帖：新帖发布时间不同不匹配）。 */
+    fun isProcessedRegistered(
+        ids: Set<String>, key: String, postTimeMs: Long,
+        fingerprint: Int,
+    ): Boolean = processedNotificationId(key, postTimeMs, fingerprint) in ids ||
+        (key + "|" + postTimeMs) in ids
 
     // ---- InboxStyle 多行通知 ----
     /**

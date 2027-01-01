@@ -516,7 +516,10 @@ object Prefs {
                     }
                     parts[2]
                 }
-                parts.size == 2 && parts[0] == notificationKey -> parts[1]
+                // 旧格式无发布时间：连接时已迁移活跃条目，
+                // 还剩的旧格式年龄不明，不认它，免得同 key
+                // 新帖相同内容被旧记录吞掉一帖。
+                parts.size == 2 && parts[0] == notificationKey -> null
                 else -> null
             }
             if (countsPart != null) {
@@ -551,6 +554,39 @@ object Prefs {
                 "inbox_seen_lines",
                 (entries + mine).joinToString(RECORD),
             ).apply()
+        }
+    }
+
+    /** 旧格式已念行迁移：活跃 key 补上发布时间续用，
+     *  不活跃的丢弃（随后修剪也会清）。 */
+    fun migrateInboxSeenLines(
+        context: Context, activeKeyPostTimes: Map<String, Long>,
+    ) {
+        synchronized(lock) {
+            val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
+            if (raw.isEmpty()) return
+            var changed = false
+            val kept = raw.split(RECORD).mapNotNull { line ->
+                val parts = line.split(FIELD)
+                when {
+                    parts.size == 3 -> line
+                    parts.size == 2 -> {
+                        changed = true
+                        val post = activeKeyPostTimes[parts[0]]
+                            ?: return@mapNotNull null
+                        parts[0] + FIELD + post + FIELD + parts[1]
+                    }
+                    else -> {
+                        changed = true
+                        null
+                    }
+                }
+            }
+            if (changed) {
+                prefs(context).edit().putString(
+                    "inbox_seen_lines", kept.joinToString(RECORD),
+                ).apply()
+            }
         }
     }
 
@@ -598,9 +634,20 @@ object Prefs {
         if (ids.isEmpty()) return
         synchronized(lock) {
             val existing = processedNotificationIds(context).toList()
-            // 已登记且没到封顶：不重复写盘（每条通知都写
-            // 一遍全表是高频开销）；到封顶才 LRU 刷新位置。
-            if (existing.size < 300 && ids.all { it in existing }) return
+            // 已登记、没到封顶、且没有同 key 旧指纹要清：
+            // 不重复写盘（每条通知都写一遍全表是高频
+            // 开销）；到封顶 LRU 刷新位置，有旧指纹先清理。
+            val incomingKeys = ids.map {
+                Logic.processedIdNotificationKey(it)
+            }
+            val hasStaleSameKey = existing.any { entry ->
+                entry !in ids && incomingKeys.any { key ->
+                    entry == key || entry.startsWith(key + "|")
+                }
+            }
+            if (existing.size < 300 && !hasStaleSameKey &&
+                ids.all { it in existing }
+            ) return
             val merged = Logic.mergeProcessedIds(existing, ids)
             prefs(context).edit().putString(
                 "processed_notifications", merged.joinToString(RECORD),

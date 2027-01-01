@@ -169,6 +169,8 @@ class SpeakService : NotificationListenerService() {
             for (k in listOf(
                 Notification.EXTRA_TITLE, Notification.EXTRA_TEXT,
                 Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT,
+                Notification.EXTRA_TITLE_BIG,
+                Notification.EXTRA_CONVERSATION_TITLE,
             )) parts += e.getCharSequence(k)?.toString() ?: ""
             e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
                 ?.forEach { parts += it.toString() }
@@ -178,6 +180,9 @@ class SpeakService : NotificationListenerService() {
                     if (b != null) {
                         parts += b.getCharSequence("sender")
                             ?.toString() ?: ""
+                        parts += b.getParcelable<android.app.Person>(
+                            "sender_person",
+                        )?.name?.toString() ?: ""
                         parts += b.getCharSequence("text")
                             ?.toString() ?: ""
                         parts += b.getLong("time", 0L).toString()
@@ -199,6 +204,7 @@ class SpeakService : NotificationListenerService() {
             }
         return Logic.effectiveNotificationTime(
             sbn.postTime, sbn.notification?.`when` ?: 0L, msgTime,
+            System.currentTimeMillis(),
         )
     }
 
@@ -429,8 +435,8 @@ class SpeakService : NotificationListenerService() {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(c: android.content.Context?, i: Intent?) {
                         if (isConnected && instance === this@SpeakService &&
-                            System.currentTimeMillis() - lastReconcileAt >=
-                            10_000L
+                            System.currentTimeMillis() -
+                            lastReconcileAttemptAt >= 10_000L
                         ) {
                             handler.post {
                                 runCatching { reconcileMissed() }
@@ -449,6 +455,17 @@ class SpeakService : NotificationListenerService() {
             }
         }.onFailure { Log.w(TAG, "reconcile setup failed", it) }
         lastKnownSelected = Prefs.selectedApps(this)
+        // 旧格式已念行迁移：活跃的补上发布时间续用，
+        // 不活跃的随后修剪；迁移后旧格式不再被读到，
+        // 同 key 新帖相同内容不被旧记录吞掉。
+        activeSbns?.let { active ->
+            runCatching {
+                Prefs.migrateInboxSeenLines(
+                    this,
+                    active.associate { sbnKey(it) to it.postTime },
+                )
+            }
+        }
         activeKeys?.let { keys ->
             runCatching { Prefs.pruneInboxSeenLines(this, keys) }
         }
@@ -488,10 +505,12 @@ class SpeakService : NotificationListenerService() {
      * 来电续期勿扰记录，长通话不因一小时过期翻案。
      */
     private fun reconcileMissed() {
+        // 尝试戳只管亮屏节流；成功戳只在整轮跑完才打，
+        // 确定性抛错时探活能判聋走恢复，不静默全聋。
+        lastReconcileAttemptAt = System.currentTimeMillis()
         if (!isConnected || instance !== this) return
         val active = activeNotifications ?: return
         val now = System.currentTimeMillis()
-        lastReconcileAt = now
         val selected = Prefs.selectedApps(this)
         // 新勾选应用：活跃旧通知只种子登记不补念。
         val known = lastKnownSelected
@@ -505,13 +524,20 @@ class SpeakService : NotificationListenerService() {
             runCatching {
                 Prefs.markProcessedNotifications(
                     this,
-                    active.filter { it.packageName in newlySelected }
-                        .map { processedIdFor(it) },
+                    active.filter { sbn ->
+                        val pkg = sbn.packageName
+                        pkg != null && Logic.isNewlySelectedWithSmsAlias(
+                            pkg, newlySelected, defaultSmsPackage(),
+                        )
+                    }.map { processedIdFor(it) },
                 )
             }
         }
         var processedIds = Prefs.processedNotificationIds(this)
         val candidates = mutableListOf<StatusBarNotification>()
+        // 活跃已登记通知每轮续期：长活不被 300 封顶挤出
+        // 后被对账当漏收重念；续期同时清同 key 旧指纹。
+        val renewIds = mutableListOf<String>()
         for (sbn in active) {
             val pkg = sbn.packageName ?: continue
             if (pkg == packageName) continue
@@ -529,19 +555,36 @@ class SpeakService : NotificationListenerService() {
                 }
             }
             if (!isSelected(pkg, selected)) continue
-            if (pkg in newlySelected) continue
+            if (Logic.isNewlySelectedWithSmsAlias(
+                    pkg, newlySelected, defaultSmsPackage(),
+                )
+            ) continue
             // 延迟汇总等子通知中：不抢补念，进程被杀后
             // 登记里没有它，下一轮对账自然补上。
             if (sbnKey(sbn) in pendingSummaries) continue
             val processedId = processedIdFor(sbn)
+            val fingerprint = sbn.notification
+                ?.let { rawFingerprint(it) } ?: 0
+            val registered = Logic.isProcessedRegistered(
+                processedIds, sbnKey(sbn), sbn.postTime, fingerprint,
+            )
+            if (registered) {
+                renewIds += processedId
+                continue
+            }
             if (Logic.shouldReconcileMissed(
                     effectiveTime(sbn), now,
-                    keyAlreadySeen = processedId in processedIds,
+                    keyAlreadySeen = false,
                     alreadyRecorded = false,
                 )
             ) {
                 candidates += sbn
                 processedIds = processedIds + processedId
+            }
+        }
+        if (renewIds.isNotEmpty()) {
+            runCatching {
+                Prefs.markProcessedNotifications(this, renewIds)
             }
         }
         // 封顶最新 10 条：更旧的登记放弃，不逐条刷屏，
@@ -604,8 +647,11 @@ class SpeakService : NotificationListenerService() {
             }
             .sortedWith(compareBy({ it.postTime }, { sbnKey(it) }))
             .filter { sbn ->
-                processedIdFor(sbn) !in
-                    Prefs.processedNotificationIds(this)
+                !Logic.isProcessedRegistered(
+                    Prefs.processedNotificationIds(this),
+                    sbnKey(sbn), sbn.postTime,
+                    sbn.notification?.let { rawFingerprint(it) } ?: 0,
+                )
             }
         val droppedCount =
             (candidates.size - Logic.CATCH_UP_MAX_ITEMS).coerceAtLeast(0)
@@ -930,19 +976,23 @@ class SpeakService : NotificationListenerService() {
         // different notification is not killed as a repeat.
         // 同一条短信默认应用与系统组件各发一条时，
         // 去重身份只认标题正文，同一条只念一次。
-        // 多行盐：发布时间加已念次数，新相同内容/移除重发
-        // 不被 30 秒重复窗口误拦。
-        val dedupeSalt = if (extracted.pendingInboxSeen != null) {
-            Logic.inboxDedupeSalt(
-                sbn.postTime, extracted.pendingInboxSeen,
-            )
-        } else {
-            extracted.messageTimeMs
+        // 多行盐（字符串）：发布时间加已念次数，新相同
+        // 内容/移除重发不被 30 秒重复窗口误拦。短信双包
+        // 盐不带发布时间（两包差几毫秒），只认已念次数，
+        // 同一条短信只念一次。
+        val isSmsAlias = Logic.isSmsAliasPackage(
+            packageName, defaultSmsPackage(),
+        )
+        val dedupeSalt = when {
+            extracted.pendingInboxSeen != null && isSmsAlias ->
+                Logic.smsInboxDedupeSalt(extracted.pendingInboxSeen)
+            extracted.pendingInboxSeen != null ->
+                Logic.inboxDedupeSalt(
+                    sbn.postTime, extracted.pendingInboxSeen,
+                )
+            else -> extracted.messageTimeMs.toString()
         }
-        val hash = if (Logic.isSmsAliasPackage(
-                packageName, defaultSmsPackage(),
-            )
-        ) {
+        val hash = if (isSmsAlias) {
             Logic.smsDedupeHash(title, body, dedupeSalt)
         } else {
             Logic.dedupeHash(
@@ -1644,8 +1694,11 @@ class SpeakService : NotificationListenerService() {
         // so clearing history never resurrects old posts and
         // no extra no-new-message entry is produced.
         val processedId = processedIdFor(sbn)
-        if (catchUp &&
-            processedId in Prefs.processedNotificationIds(this)
+        if (catchUp && Logic.isProcessedRegistered(
+                Prefs.processedNotificationIds(this),
+                sbnKey(sbn), sbn.postTime,
+                notification.let { rawFingerprint(it) },
+            )
         ) {
             return
         }
@@ -2432,9 +2485,14 @@ class SpeakService : NotificationListenerService() {
         @Volatile
         private var lastDeliveryAt = 0L
 
-        /** 上一轮对账成功时刻：探活判聋不掐对账链。 */
+        /** 上一轮对账成功时刻：探活判聋不掐对账链。
+         *  只在整轮跑完打戳，抛错不刷新。 */
         @Volatile
         private var lastReconcileAt = 0L
+
+        /** 上一轮对账尝试时刻：只管亮屏广播节流。 */
+        @Volatile
+        private var lastReconcileAttemptAt = 0L
 
         /**
          * Liveness probe: a bound listener can list active

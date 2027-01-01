@@ -1435,4 +1435,91 @@ class LogicTest {
             ),
         )
     }
+
+    @Test
+    fun smsDualPackageSaltAndFutureCapAndRenew() {
+        // 短信双包多行：盐不带发布时间，两包差毫秒盐相同。
+        val seen = mapOf("验证码".hashCode() to 1)
+        assertEquals(
+            Logic.smsInboxDedupeSalt(seen),
+            Logic.smsInboxDedupeSalt(seen),
+        )
+        assertEquals(
+            Logic.smsDedupeHash("10000", "验证码", Logic.smsInboxDedupeSalt(seen)),
+            Logic.smsDedupeHash("10000", "验证码", Logic.smsInboxDedupeSalt(seen)),
+        )
+        // 新相同内容次数变，盐变照常念。
+        assertTrue(
+            Logic.smsInboxDedupeSalt(seen) !=
+                Logic.smsInboxDedupeSalt(mapOf("验证码".hashCode() to 2)),
+        )
+        // 字符串盐不做加法：发布时间差 1 次数差 1 不碰撞。
+        assertTrue(
+            Logic.inboxDedupeSalt(1000L, mapOf(1 to 2)) !=
+                Logic.inboxDedupeSalt(1001L, mapOf(1 to 1)),
+        )
+        // when 在未来封顶到现在，漏收不被挡死。
+        val now = 1_800_000_000_000L
+        assertEquals(
+            now,
+            Logic.effectiveNotificationTime(
+                now - 60_000L, now + 86_400_000L, 0L, now,
+            ),
+        )
+        assertTrue(
+            Logic.shouldReconcileMissed(
+                Logic.effectiveNotificationTime(
+                    now - 60_000L, now + 86_400_000L, 0L, now,
+                ),
+                now, false, false,
+            ),
+        )
+        // 登记续期清同 key 旧指纹与旧格式，只留最新。
+        val key = "0|pkg|1|null|10123"
+        val merged = Logic.mergeProcessedIds(
+            listOf(
+                key + "|1000|111",
+                key + "|1000",
+                "0|other|2|null|10124|1000|222",
+            ),
+            listOf(key + "|1000|333"),
+        )
+        assertEquals(
+            listOf(
+                "0|other|2|null|10124|1000|222",
+                key + "|1000|333",
+            ),
+            merged,
+        )
+        // 旧格式登记认已处理，新帖发布时间不同不认。
+        assertTrue(
+            Logic.isProcessedRegistered(
+                setOf(key + "|1000"), key, 1000L, 999,
+            ),
+        )
+        assertFalse(
+            Logic.isProcessedRegistered(
+                setOf(key + "|1000"), key, 2000L, 999,
+            ),
+        )
+        // 新勾选短信别名双向。
+        assertTrue(
+            Logic.isNewlySelectedWithSmsAlias(
+                "com.android.mms.service",
+                setOf("com.vivo.message"), "com.vivo.message",
+            ),
+        )
+        assertTrue(
+            Logic.isNewlySelectedWithSmsAlias(
+                "com.vivo.message",
+                setOf("com.android.mms.service"), "com.vivo.message",
+            ),
+        )
+        assertFalse(
+            Logic.isNewlySelectedWithSmsAlias(
+                "com.other",
+                setOf("com.vivo.message"), "com.vivo.message",
+            ),
+        )
+    }
 }
