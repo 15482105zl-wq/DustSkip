@@ -1461,27 +1461,23 @@ object CarrierQuietController {
             // only, including ones added by an app update.
             val executableStates =
                 report.states.filter { !it.systemSkipped }
-            val customState = customPackage?.let { pkg ->
-                report.states.firstOrNull { it.packageName == pkg }
-            }
-            // The engine's 解除强制停止 step carries the un-stop
-            // verdict, including the unreadable-stopped-flag exit
-            // (command succeeded + networking/permissions back).
-            fun unstopStepOk(packageName: String): Boolean =
+            // Restore completion is the engine's read-back verdict
+            // （恢复确认 step): networking and recorded permissions
+            // back. A stopped flag this ROM will not clear, or a
+            // grant command reporting failure while the permission
+            // reads back granted, must not brick the switch.
+            fun restoreConfirmedOk(packageName: String): Boolean =
                 report.steps.any {
                     it.packageName == packageName &&
-                        it.action == "解除强制停止" && it.success
+                        it.action == "恢复确认" && it.success
                 }
             val customRestoreOk = customApp != null &&
-                quietRestoreConfirmed(
-                    customState, customRecorded,
-                    customApp.requestedPermissions,
-                    customExpectedNetworking,
-                    unstopCommandSucceeded = customPackage?.let {
-                        unstopStepOk(it)
-                    } == true,
-                )
-            val success = report.failedSteps == 0 &&
+                customPackage?.let { restoreConfirmedOk(it) } == true
+            val restoreOperation = operation == Operation.Restore ||
+                operation == Operation.CustomRestore ||
+                operation == Operation.CustomDelete
+            val success = (restoreOperation ||
+                report.failedSteps == 0) &&
                 when (operation) {
                     Operation.Silence, Operation.CustomSilence,
                     Operation.AutoSilence, Operation.Rerun ->
@@ -1492,11 +1488,7 @@ object CarrierQuietController {
                             }
                     Operation.Restore ->
                         executableStates.all {
-                            it.networking == NetworkingState.ALLOW &&
-                                quietStoppedCleared(
-                                    it,
-                                    unstopStepOk(it.packageName),
-                                )
+                            restoreConfirmedOk(it.packageName)
                         }
                     Operation.CustomRestore, Operation.CustomDelete ->
                         customRestoreOk

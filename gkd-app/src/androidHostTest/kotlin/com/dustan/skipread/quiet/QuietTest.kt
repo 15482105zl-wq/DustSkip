@@ -111,6 +111,19 @@ class QuietTest {
                     CommandResult(0, "", "")
                 }
                 command.size == 5 &&
+                    command[2] == "set-stopped-state" -> {
+                    if (command[4] == "false") {
+                        stopped.remove(command[3])
+                    } else {
+                        stopped += command[3]
+                    }
+                    CommandResult(0, "", "")
+                }
+                command[0] == "pm" && command[1] == "enable" -> {
+                    stopped.remove(command[4])
+                    CommandResult(0, "", "")
+                }
+                command.size == 5 &&
                     command[2] == "set-package-networking-enabled" -> {
                     networking[command[4]] = command[3] == "true"
                     CommandResult(0, "", "")
@@ -129,9 +142,25 @@ class QuietTest {
                     CommandResult(0, "", "")
                 }
                 command[0] == "pm" && command[1] == "grant" -> {
-                    granted.getOrPut(command[4]) { mutableSetOf() }
-                        .add(command[5])
-                    CommandResult(0, "", "")
+                    // Android refuses background location while no
+                    // foreground location permission is granted.
+                    val bg =
+                        "android.permission.ACCESS_BACKGROUND_LOCATION"
+                    val fg = granted[command[4]].orEmpty().any {
+                        it.endsWith("ACCESS_FINE_LOCATION") ||
+                            it.endsWith("ACCESS_COARSE_LOCATION")
+                    }
+                    if (command[5] == bg && !fg) {
+                        CommandResult(
+                            1, "",
+                            "SecurityException: background location " +
+                                "needs foreground first",
+                        )
+                    } else {
+                        granted.getOrPut(command[4]) { mutableSetOf() }
+                            .add(command[5])
+                        CommandResult(0, "", "")
+                    }
                 }
                 command[0] == "am" -> {
                     running.remove(command[4])
@@ -1864,7 +1893,7 @@ class QuietTest {
     }
 
     @Test
-    fun restoreStillStoppedIsNotSuccessAndKeepsRecord() {
+    fun restoreStillStoppedCompletesWhenNetworkingAndPermissionsBack() {
         val device = FakeDevice()
         device.granted[app.packageName] =
             mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
@@ -1873,8 +1902,10 @@ class QuietTest {
         // subcommand): read-back still stopped=true.
         var swallowUnstop = false
         val executor = CommandExecutor { command ->
-            if (swallowUnstop && command.size == 7 &&
-                command[2] == "set-stopped-state"
+            if (swallowUnstop && (
+                    command[2] == "set-stopped-state" ||
+                        (command[0] == "pm" && command[1] == "enable")
+                    )
             ) {
                 CommandResult(0, "", "")
             } else {
@@ -1886,20 +1917,51 @@ class QuietTest {
         assertTrue(app.packageName in device.stopped)
 
         swallowUnstop = true
-        val failed = engine.restore(listOf(app))
-        assertTrue(failed.failedSteps > 0)
-        assertEquals(true, failed.states[0].stopped)
-        assertEquals(
-            setOf("android.permission.ACCESS_FINE_LOCATION"),
-            records.get(app.packageName),
+        val restored = engine.restore(listOf(app))
+        // The stopped step still reports honestly, but networking
+        // and permissions read back restored, so the restore
+        // completes and the record clears instead of bricking
+        // the switch in a retry loop (boss device, 1.7.36).
+        assertTrue(restored.failedSteps > 0)
+        assertEquals(true, restored.states[0].stopped)
+        assertTrue(
+            restored.steps.any {
+                it.action == "恢复确认" && it.success
+            },
         )
-
-        // User launches the component by hand (stopped clears),
-        // retry then completes even though unstop still fails.
-        device.stopped.remove(app.packageName)
-        val retried = engine.restore(listOf(app))
-        assertEquals(0, retried.failedSteps)
         assertNull(records.get(app.packageName))
+    }
+
+    @Test
+    fun restoreGrantsForegroundLocationBeforeBackground() {
+        val device = FakeDevice()
+        val locApp = SelectedApp(
+            packageName = "com.vivo.devicereg",
+            label = "移动/电信组件",
+            requestedPermissions = setOf(
+                "android.permission.ACCESS_BACKGROUND_LOCATION",
+                "android.permission.ACCESS_FINE_LOCATION",
+                "android.permission.ACCESS_COARSE_LOCATION",
+            ),
+        )
+        device.granted[locApp.packageName] = mutableSetOf(
+            "android.permission.ACCESS_BACKGROUND_LOCATION",
+            "android.permission.ACCESS_FINE_LOCATION",
+        )
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(locApp))
+        assertTrue(device.granted[locApp.packageName]!!.isEmpty())
+        val restored = engine.restore(listOf(locApp))
+        assertEquals(
+            setOf(
+                "android.permission.ACCESS_BACKGROUND_LOCATION",
+                "android.permission.ACCESS_FINE_LOCATION",
+            ),
+            device.granted[locApp.packageName],
+        )
+        assertEquals(0, restored.failedSteps)
+        assertNull(records.get(locApp.packageName))
     }
 
     @Test

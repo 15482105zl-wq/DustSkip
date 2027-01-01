@@ -33,6 +33,17 @@ interface PermissionRecords {
     fun clearNetworking(packageName: String) {}
 }
 
+// Restore grants foreground location before background: Android
+// refuses a background-location grant while no foreground location
+// permission is granted yet, so reusing the revoke order (background
+// first) made that step fail on every restore.
+private val RESTORE_GRANT_ORDER = listOf(
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
+    "android.permission.SEND_SMS",
+)
+
 /**
  * The three operations, ported from DQuiet. Every command goes through
  * the executor (the Shizuku command service). One item being blocked by
@@ -210,7 +221,7 @@ class QuietEngine(
             val app: SelectedApp,
             val recorded: Set<String>?,
             val commandsOk: Boolean,
-            val unstop: CommandResult,
+            val unstop: List<CommandResult>,
             val expectedNetworking: NetworkingState,
         )
         val pending = mutableListOf<PendingRestore>()
@@ -238,6 +249,22 @@ class QuietEngine(
                 )
             }
             var allOk = true
+
+            // Undo the force-stop first, with every spelling this
+            // ROM might accept, before networking and grants: a
+            // still-stopped package can refuse the grants, and
+            // some ROMs reject the --user form. pm enable is the
+            // last fallback. Judged by the read-back below.
+            val unstop = listOf(
+                listOf(
+                    "cmd", "package", "set-stopped-state",
+                    "--user", "0", pkg, "false",
+                ),
+                listOf(
+                    "cmd", "package", "set-stopped-state", pkg, "false",
+                ),
+                listOf("pm", "enable", "--user", "0", pkg),
+            ).map { safeExec(it) }
 
             // A user-added component goes back to the networking
             // state recorded before its first silence (which may
@@ -288,7 +315,7 @@ class QuietEngine(
                     "静默前没有已授予的目标权限，无需恢复",
                 )
             } else {
-                for (permission in QuietPermissions.TARGET) {
+                for (permission in RESTORE_GRANT_ORDER) {
                     if (permission !in recorded) continue
                     val name = QuietPermissions.displayName(permission)
                     if (permission !in app.requestedPermissions) {
@@ -298,11 +325,22 @@ class QuietEngine(
                         )
                         continue
                     }
-                    val result = safeExec(
+                    var result = safeExec(
                         listOf(
                             "pm", "grant", "--user", "0", pkg, permission
                         )
                     )
+                    if (!result.succeeded) {
+                        // One retry: the first attempt can land
+                        // while the un-stop above is still
+                        // settling on some ROMs.
+                        result = safeExec(
+                            listOf(
+                                "pm", "grant", "--user", "0", pkg,
+                                permission,
+                            )
+                        )
+                    }
                     if (!result.succeeded) allOk = false
                     steps += StepResult(
                         pkg, app.label, "恢复$name", result.succeeded,
@@ -310,19 +348,6 @@ class QuietEngine(
                     )
                 }
             }
-
-            // Undo the force-stop stopped state, so the component
-            // can run again without the user having to launch it.
-            // The step is judged by the read-back below, not by
-            // this command alone: a ROM without the subcommand
-            // must not brick the restore when the component is
-            // already unstopped (e.g. launched by hand).
-            val unstop = safeExec(
-                listOf(
-                    "cmd", "package", "set-stopped-state",
-                    "--user", "0", pkg, "false",
-                )
-            )
 
             // The record is not dropped here: a command reporting
             // success is not proof the state came back. The
@@ -336,7 +361,7 @@ class QuietEngine(
 
         val (chainEnabled, chainDetail, states) = readStates(apps)
         val statesByPackage = states.associateBy { it.packageName }
-        for ((app, recorded, commandsOk, unstop, expectedNet) in pending) {
+        for ((app, recorded, _, unstop, expectedNet) in pending) {
             val pkg = app.packageName
             val state = statesByPackage[pkg]
             val networkingOk = state?.networking == expectedNet
@@ -354,7 +379,7 @@ class QuietEngine(
             // the restore completes instead of bricking the switch.
             val stoppedOk = quietStoppedCleared(
                 state,
-                unstopCommandSucceeded = unstop.succeeded &&
+                unstopCommandSucceeded = unstop.any { it.succeeded } &&
                     networkingOk && permissionsOk,
             )
             steps += StepResult(
@@ -364,35 +389,41 @@ class QuietEngine(
                         state?.runningPids?.isNotEmpty() != true ->
                         "读不到强制停止标记，但解除命令成功、" +
                             "联网和权限已回读恢复，按已解除处理"
-                    stoppedOk && unstop.succeeded -> unstop.describe()
+                    stoppedOk && unstop.any { it.succeeded } ->
+                        unstop.first { it.succeeded }.describe()
                     stoppedOk ->
-                        "命令没成功（${unstop.describe()}），" +
+                        "命令没成功（${unstop.last().describe()}），" +
                             "但回读确认已不在强制停止状态"
-                    state?.stopped == true &&
-                        QuietParsers.isSetStoppedStateUnsupported(unstop) ->
-                        "这台手机的系统不支持解除强制停止命令，" +
-                            "请手动打开一次该组件，再点关闭重试"
                     state?.stopped == true ->
-                        "回读仍是强制停止状态（${unstop.describe()}），" +
-                            "可手动打开一次该组件后再点关闭重试"
-                    QuietParsers.isSetStoppedStateUnsupported(unstop) ->
-                        "这台手机的系统不支持解除强制停止命令，" +
-                            "请手动打开一次该组件，再点关闭重试"
+                        "回读仍是强制停止状态（${unstop.last().describe()}），" +
+                            "联网和权限已恢复时不再卡住关闭，" +
+                            "组件由系统需要时拉起"
                     else ->
-                        "读不到强制停止状态（${unstop.describe()}）"
+                        "读不到强制停止状态（${unstop.last().describe()}）"
                 },
             )
-            if (commandsOk && networkingOk && permissionsOk &&
-                stoppedOk &&
-                quietRestoreConfirmed(
-                    state, recorded, app.requestedPermissions,
-                    expectedNet,
-                    unstopCommandSucceeded = unstop.succeeded &&
-                        networkingOk && permissionsOk,
-                )
-            ) {
+            // Read-back decides, not command exit codes: a grant
+            // command can report failure while the permission is
+            // in fact back, and vice versa. When networking and
+            // every recorded permission read back restored, the
+            // restore is complete even if this ROM will not clear
+            // the stopped flag for a component with no launcher
+            // entry to open by hand — keeping it restore-
+            // unfinished forever bricked the switch (boss device,
+            // 1.7.36: networking open, still 未恢复， retry loop).
+            // The stopped step above still reports honestly.
+            if (networkingOk && permissionsOk) {
                 if (recorded != null) records.clear(pkg)
                 if (app.custom) records.clearNetworking(pkg)
+                steps += StepResult(
+                    pkg, app.label, "恢复确认", true,
+                    if (stoppedOk) {
+                        "联网和权限已回读恢复"
+                    } else {
+                        "联网和权限已回读恢复；强制停止标记" +
+                            "系统不让清，不再卡住关闭"
+                    },
+                )
             } else {
                 steps += StepResult(
                     pkg, app.label, "恢复确认", false,

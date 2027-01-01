@@ -82,6 +82,20 @@ object QuietValidator {
                 pkg(command[5]) &&
                 command[6] == "false" -> true
 
+            // Same un-stop without --user: some ROMs reject the
+            // --user form of set-stopped-state.
+            command.size == 5 &&
+                command[0] == "cmd" && command[1] == "package" &&
+                command[2] == "set-stopped-state" &&
+                pkg(command[3]) &&
+                command[4] == "false" -> true
+
+            // pm enable fallback for the un-stop, user 0 only.
+            command.size == 5 &&
+                command[0] == "pm" && command[1] == "enable" &&
+                command[2] == "--user" && command[3] == "0" &&
+                pkg(command[4]) -> true
+
             command.size == 5 &&
                 command[0] == "cmd" && command[1] == "connectivity" &&
                 command.size == 5 && command[2] == "set-package-networking-enabled" &&
@@ -142,6 +156,13 @@ object QuietValidator {
 
             command.size == 7 && command[2] == "set-stopped-state" ->
                 "quiet-unstop" to command[5]
+
+            command.size == 5 && command[2] == "set-stopped-state" ->
+                "quiet-unstop-alt" to command[3]
+
+            command.size == 5 && command[0] == "pm" &&
+                command[1] == "enable" ->
+                "quiet-pm-enable" to command[4]
 
             command.size == 5 && command[2] == "set-package-networking-enabled" ->
                 (if (command[3] == "false") "quiet-pkg-net-off"

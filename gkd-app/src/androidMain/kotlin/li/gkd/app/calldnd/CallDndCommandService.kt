@@ -102,6 +102,14 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                     "--user", "0", pkg, "false",
                 )
             }
+            "quiet-unstop-alt" -> quietPackage(argument)?.let { pkg ->
+                listOf(
+                    "cmd", "package", "set-stopped-state", pkg, "false",
+                )
+            }
+            "quiet-pm-enable" -> quietPackage(argument)?.let { pkg ->
+                listOf("pm", "enable", "--user", "0", pkg)
+            }
             "quiet-pkg-net-off" -> quietPackage(argument)?.let { pkg ->
                 listOf(
                     "cmd", "connectivity",
