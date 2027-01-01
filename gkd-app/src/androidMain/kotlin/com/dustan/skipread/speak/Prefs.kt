@@ -634,24 +634,45 @@ object Prefs {
         if (ids.isEmpty()) return
         synchronized(lock) {
             val existing = processedNotificationIds(context).toList()
-            // 已登记、没到封顶、且没有同 key 旧指纹要清：
-            // 不重复写盘（每条通知都写一遍全表是高频
-            // 开销）；到封顶 LRU 刷新位置，有旧指纹先清理。
-            val incomingKeys = ids.map {
-                Logic.processedIdNotificationKey(it)
-            }
-            val hasStaleSameKey = existing.any { entry ->
-                entry !in ids && incomingKeys.any { key ->
-                    entry == key || entry.startsWith(key + "|")
-                }
-            }
-            if (existing.size < 300 && !hasStaleSameKey &&
-                ids.all { it in existing }
-            ) return
+            // 先合并再比：续期登记也要刷新 LRU 位置，
+            // 没到封顶时不刷新，长活通知会在表填满后
+            // 被挤出重念。合并结果与现表一模一样（已
+            // 在队尾）才不写盘，避免高频重复写全表。
             val merged = Logic.mergeProcessedIds(existing, ids)
+            if (merged == existing) return
             prefs(context).edit().putString(
                 "processed_notifications", merged.joinToString(RECORD),
             ).apply()
         }
     }
+
+    /** 监听上次观察到的勾选集合：断开期间新勾选的
+     *  应用，重连补记时认得出、旧通知只登记不补念。
+     *  从没存过返回 null（升级首连按当前勾选初始化，
+     *  不把已勾选全判新勾选）。 */
+    fun knownSelectedApps(context: Context): Set<String>? =
+        if (prefs(context).contains("known_selected_apps")) {
+            prefs(context).getStringSet("known_selected_apps", emptySet())
+                ?: emptySet()
+        } else {
+            null
+        }
+
+    fun setKnownSelectedApps(context: Context, packages: Set<String>) {
+        synchronized(lock) {
+            if (knownSelectedApps(context) == packages) return
+            prefs(context).edit()
+                .putStringSet("known_selected_apps", packages).apply()
+        }
+    }
+
+    /** 已处理登记指纹迁移版本：0 未迁移，1 已做
+     *  1.7.41 同 key 同发布时间旧登记续期新指纹。
+     *  只跑一次，之后指纹变是真更新照常补。 */
+    fun processedFingerprintVersion(context: Context): Int =
+        prefs(context).getInt("processed_fingerprint_version", 0)
+
+    fun setProcessedFingerprintVersion(context: Context, value: Int) =
+        prefs(context).edit()
+            .putInt("processed_fingerprint_version", value).apply()
 }

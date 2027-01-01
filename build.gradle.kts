@@ -27,9 +27,9 @@ plugins {
     alias(libs.plugins.littlerobots.version)
 }
 
-extra["gkdVersionName"] = "1.7.40"
+extra["gkdVersionName"] = "1.7.41"
 
-extra["gkdVersionCode"] = 10740
+extra["gkdVersionCode"] = 10741
 
 object Cfg {
     val compileSdk

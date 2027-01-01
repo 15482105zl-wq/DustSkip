@@ -180,9 +180,20 @@ class SpeakService : NotificationListenerService() {
                     if (b != null) {
                         parts += b.getCharSequence("sender")
                             ?.toString() ?: ""
-                        parts += b.getParcelable<android.app.Person>(
-                            "sender_person",
-                        )?.name?.toString() ?: ""
+                        // Person 是安卓 9（API 28）才有的类，
+                        // 安卓 8（minSdk 26）不守卫直接引用
+                        // 可能类加载失败；低版本该分量恒为
+                        // 空串，与守卫前取不到时一致。
+                        parts += if (
+                            Build.VERSION.SDK_INT >=
+                            Build.VERSION_CODES.P
+                        ) {
+                            b.getParcelable<android.app.Person>(
+                                "sender_person",
+                            )?.name?.toString() ?: ""
+                        } else {
+                            ""
+                        }
                         parts += b.getCharSequence("text")
                             ?.toString() ?: ""
                         parts += b.getLong("time", 0L).toString()
@@ -454,7 +465,15 @@ class SpeakService : NotificationListenerService() {
                 screenReceiver = receiver
             }
         }.onFailure { Log.w(TAG, "reconcile setup failed", it) }
+        // 断开期间新勾选判定：拿持久存的上次观察勾选
+        // 对比，连接时直接覆盖内存值会把新勾选吞掉、
+        // 重连补记批量补念旧通知。先捕获旧值传给补记，
+        // 再把当前勾选存为新的观察值。
+        val persistedKnownSelected = Prefs.knownSelectedApps(this)
         lastKnownSelected = Prefs.selectedApps(this)
+        runCatching {
+            Prefs.setKnownSelectedApps(this, Prefs.selectedApps(this))
+        }
         // 旧格式已念行迁移：活跃的补上发布时间续用，
         // 不活跃的随后修剪；迁移后旧格式不再被读到，
         // 同 key 新帖相同内容不被旧记录吞掉。
@@ -472,8 +491,19 @@ class SpeakService : NotificationListenerService() {
         val missed = activeSbns
         if (missed != null) {
             handler.post {
-                runCatching { catchUpMissed(missed, lastAliveBeforeConnect) }
-                    .onFailure { Log.e(TAG, "catch-up failed", it) }
+                // 指纹迁移先于补记：同 key 同发布时间旧
+                // 登记续期新指纹只登记不补，升级第一轮
+                // 不把活跃旧通知全判漏收刷屏。
+                runCatching { migrateProcessedFingerprints(missed) }
+                    .onFailure {
+                        Log.w(TAG, "fingerprint migration failed", it)
+                    }
+                runCatching {
+                    catchUpMissed(
+                        missed, lastAliveBeforeConnect,
+                        persistedKnownSelected,
+                    )
+                }.onFailure { Log.e(TAG, "catch-up failed", it) }
                 // 补记跑完再把仍活跃的勾选通知登记已处理：
                 // 连接前就挂着的旧通知不补念，之后对账也不
                 // 把它们当漏收。登记与历史分开，删历史不重念。
@@ -504,22 +534,59 @@ class SpeakService : NotificationListenerService() {
      * 走补记路径补念（历史去重防重复）。顺带给活跃
      * 来电续期勿扰记录，长通话不因一小时过期翻案。
      */
+    /** 指纹扩字段升级迁移（只跑一次，版本门在 Prefs）：
+     *  活跃勾选通知同 key 同发布时间已有旧登记的，
+     *  续期成新指纹登记只登记不补念。活跃名单没拿到
+     *  时不调用、不打版本门，下一轮对账再迁。 */
+    private fun migrateProcessedFingerprints(
+        active: List<StatusBarNotification>,
+    ) {
+        if (Prefs.processedFingerprintVersion(this) >= 1) return
+        val selected = Prefs.selectedApps(this)
+        val migrateIds = Logic.fingerprintMigrationIds(
+            Prefs.processedNotificationIds(this),
+            active.filter { sbn ->
+                val pkg = sbn.packageName
+                pkg != null && pkg != packageName &&
+                    isSelected(pkg, selected)
+            }.map { sbn ->
+                Triple(
+                    sbnKey(sbn), sbn.postTime,
+                    sbn.notification?.let { rawFingerprint(it) } ?: 0,
+                )
+            },
+        )
+        if (migrateIds.isNotEmpty()) {
+            Prefs.markProcessedNotifications(this, migrateIds)
+            Log.w(
+                TAG,
+                "fingerprint migration renewed=" + migrateIds.size,
+            )
+        }
+        Prefs.setProcessedFingerprintVersion(this, 1)
+    }
+
     private fun reconcileMissed() {
-        // 尝试戳只管亮屏节流；成功戳只在整轮跑完才打，
-        // 确定性抛错时探活能判聋走恢复，不静默全聋。
+        // 尝试戳只管亮屏节流；成功戳只在整轮跑完且
+        // 没有单条失败才打，确定性抛错/单条失败时
+        // 探活能判聋走恢复，不静默全聋。
         lastReconcileAttemptAt = System.currentTimeMillis()
         if (!isConnected || instance !== this) return
         val active = activeNotifications ?: return
+        // 连接时名单没拿到、迁移没跑成的话，对账第一
+        // 轮先迁再判漏收，不批量误判刷屏。
+        migrateProcessedFingerprints(active.toList())
         val now = System.currentTimeMillis()
         val selected = Prefs.selectedApps(this)
         // 新勾选应用：活跃旧通知只种子登记不补念。
-        val known = lastKnownSelected
+        val known = lastKnownSelected ?: Prefs.knownSelectedApps(this)
         val newlySelected = if (known == null) {
             emptySet()
         } else {
             selected - known
         }
         lastKnownSelected = selected
+        runCatching { Prefs.setKnownSelectedApps(this, selected) }
         if (newlySelected.isNotEmpty()) {
             runCatching {
                 Prefs.markProcessedNotifications(
@@ -600,6 +667,7 @@ class SpeakService : NotificationListenerService() {
                 )
             }
         }
+        var itemFailures = 0
         for (sbn in capped) {
             val processedId = processedIdFor(sbn)
             Log.w(
@@ -608,6 +676,7 @@ class SpeakService : NotificationListenerService() {
             )
             runCatching { handleNotificationPosted(sbn, catchUp = true) }
                 .onFailure {
+                    itemFailures++
                     Log.e(TAG, "reconcile item failed", it)
                     val fails = (reconcileFailures[processedId] ?: 0) + 1
                     reconcileFailures[processedId] = fails
@@ -621,16 +690,37 @@ class SpeakService : NotificationListenerService() {
                     }
                 }
         }
-        lastReconcileAt = System.currentTimeMillis()
+        // 部分失败不打成功戳：探活不被假成功蒙住。
+        // 单条确定性失败 3 次登记放弃，之后整轮恢复
+        // 打戳；期间探活判聋走重连，连接种子登记该
+        // 条，不刷屏。
+        if (itemFailures == 0) {
+            lastReconcileAt = System.currentTimeMillis()
+        } else {
+            Log.w(
+                TAG,
+                "reconcile partial failure items=" + itemFailures,
+            )
+        }
     }
 
     private fun catchUpMissed(
         active: List<StatusBarNotification>,
-        lastAliveBeforeConnect: Long
+        lastAliveBeforeConnect: Long,
+        persistedKnownSelected: Set<String>? = null,
     ) {
         if (!isConnected) return
         val now = System.currentTimeMillis()
         val selected = Prefs.selectedApps(this)
+        // 断开期间新勾选的应用：旧通知只种子登记（连
+        // 接后种子登记覆盖它们）不批量补念，与对账新
+        // 勾选口径一致，短信别名双向都算。持久值没有
+        // （升级首连）不判新勾选，保持原补记口径。
+        val newlySelected = if (persistedKnownSelected == null) {
+            emptySet()
+        } else {
+            selected - persistedKnownSelected
+        }
         // Dedupe BEFORE the newest-ten cap: already-recorded items
         // must not crowd unrecorded missed ones out of the cap.
         // Extraction here is a peek only (watermark commits after
@@ -640,6 +730,9 @@ class SpeakService : NotificationListenerService() {
             .filter { sbn ->
                 val pkg = sbn.packageName
                 pkg != null && pkg != packageName && isSelected(pkg, selected) &&
+                    !Logic.isNewlySelectedWithSmsAlias(
+                        pkg, newlySelected, defaultSmsPackage(),
+                    ) &&
                     Logic.shouldCatchUp(
                         effectiveTime(sbn), lastAliveBeforeConnect, now,
                         alreadyRecorded = false
@@ -978,18 +1071,23 @@ class SpeakService : NotificationListenerService() {
         // 去重身份只认标题正文，同一条只念一次。
         // 多行盐（字符串）：发布时间加已念次数，新相同
         // 内容/移除重发不被 30 秒重复窗口误拦。短信双包
-        // 盐不带发布时间（两包差几毫秒），只认已念次数，
-        // 同一条短信只念一次。
+        // 盐带 5 秒时间桶（两包差几毫秒同桶），同一条
+        // 短信只念一次，划掉后真第二条同文跨桶照常念；
+        // 普通短信无会话时间时同理走时间桶盐。
         val isSmsAlias = Logic.isSmsAliasPackage(
             packageName, defaultSmsPackage(),
         )
         val dedupeSalt = when {
             extracted.pendingInboxSeen != null && isSmsAlias ->
-                Logic.smsInboxDedupeSalt(extracted.pendingInboxSeen)
+                Logic.smsInboxDedupeSalt(
+                    extracted.pendingInboxSeen, sbn.postTime,
+                )
             extracted.pendingInboxSeen != null ->
                 Logic.inboxDedupeSalt(
                     sbn.postTime, extracted.pendingInboxSeen,
                 )
+            isSmsAlias && extracted.messageTimeMs == 0L ->
+                Logic.smsPlainDedupeSalt(sbn.postTime)
             else -> extracted.messageTimeMs.toString()
         }
         val hash = if (isSmsAlias) {

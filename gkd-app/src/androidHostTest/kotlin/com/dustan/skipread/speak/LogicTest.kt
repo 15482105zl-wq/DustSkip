@@ -1438,30 +1438,39 @@ class LogicTest {
 
     @Test
     fun smsDualPackageSaltAndFutureCapAndRenew() {
-        // 短信双包多行：盐不带发布时间，两包差毫秒盐相同。
+        // 短信双包多行：盐带 5 秒时间桶，两包差毫秒同桶盐相同。
         val seen = mapOf("验证码".hashCode() to 1)
         assertEquals(
-            Logic.smsInboxDedupeSalt(seen),
-            Logic.smsInboxDedupeSalt(seen),
+            Logic.smsInboxDedupeSalt(seen, 100_000L),
+            Logic.smsInboxDedupeSalt(seen, 100_003L),
         )
         assertEquals(
-            Logic.smsDedupeHash("10000", "验证码", Logic.smsInboxDedupeSalt(seen)),
-            Logic.smsDedupeHash("10000", "验证码", Logic.smsInboxDedupeSalt(seen)),
+            Logic.smsDedupeHash(
+                "10000", "验证码",
+                Logic.smsInboxDedupeSalt(seen, 100_000L),
+            ),
+            Logic.smsDedupeHash(
+                "10000", "验证码",
+                Logic.smsInboxDedupeSalt(seen, 100_003L),
+            ),
         )
         // 新相同内容次数变，盐变照常念。
         assertTrue(
-            Logic.smsInboxDedupeSalt(seen) !=
-                Logic.smsInboxDedupeSalt(mapOf("验证码".hashCode() to 2)),
+            Logic.smsInboxDedupeSalt(seen, 100_000L) !=
+                Logic.smsInboxDedupeSalt(
+                    mapOf("验证码".hashCode() to 2), 100_000L,
+                ),
         )
         // 字符串盐不做加法：发布时间差 1 次数差 1 不碰撞。
         assertTrue(
             Logic.inboxDedupeSalt(1000L, mapOf(1 to 2)) !=
                 Logic.inboxDedupeSalt(1001L, mapOf(1 to 1)),
         )
-        // when 在未来封顶到现在，漏收不被挡死。
+        // when 在未来直接忽略：刚发布的倒计时按发布
+        // 时间算，漏收不被挡死。
         val now = 1_800_000_000_000L
         assertEquals(
-            now,
+            now - 60_000L,
             Logic.effectiveNotificationTime(
                 now - 60_000L, now + 86_400_000L, 0L, now,
             ),
@@ -1521,5 +1530,117 @@ class LogicTest {
                 setOf("com.vivo.message"), "com.vivo.message",
             ),
         )
+    }
+
+    @Test
+    fun fingerprintMigrationFutureIgnoreAndSmsBucket() {
+        val key = "0|pkg|1|null|10123"
+        // 指纹迁移：同 key 同发布时间旧指纹登记续期
+        // 新指纹，只登记不补。
+        val ids = setOf(key + "|1000|111")
+        assertEquals(
+            listOf(key + "|1000|222"),
+            Logic.fingerprintMigrationIds(
+                ids, listOf(Triple(key, 1000L, 222)),
+            ),
+        )
+        // 已是新指纹登记的不迁移。
+        assertEquals(
+            emptyList<String>(),
+            Logic.fingerprintMigrationIds(
+                setOf(key + "|1000|222"),
+                listOf(Triple(key, 1000L, 222)),
+            ),
+        )
+        // 没旧登记的真新消息不迁移，照常补念。
+        assertEquals(
+            emptyList<String>(),
+            Logic.fingerprintMigrationIds(
+                emptySet(), listOf(Triple(key, 1000L, 222)),
+            ),
+        )
+        // 同 key 不同发布时间的新帖不迁移，不被吞。
+        assertEquals(
+            emptyList<String>(),
+            Logic.fingerprintMigrationIds(
+                ids, listOf(Triple(key, 2000L, 222)),
+            ),
+        )
+        // 旧格式无指纹登记也迁移。
+        assertEquals(
+            listOf(key + "|1000|222"),
+            Logic.fingerprintMigrationIds(
+                setOf(key + "|1000"),
+                listOf(Triple(key, 1000L, 222)),
+            ),
+        )
+        // 未来 when 不封顶：昨天发布、when 明天，年龄
+        // 按昨天算，超过 2 小时不补、不挤占封顶。
+        val now = 1_800_000_000_000L
+        val yesterday = now - 86_400_000L
+        assertEquals(
+            yesterday,
+            Logic.effectiveNotificationTime(
+                yesterday, now + 86_400_000L, 0L, now,
+            ),
+        )
+        assertFalse(
+            Logic.shouldReconcileMissed(
+                Logic.effectiveNotificationTime(
+                    yesterday, now + 86_400_000L, 0L, now,
+                ),
+                now, false, false,
+            ),
+        )
+        // 发布时间旧、消息时间新、when 未来：按消息
+        // 时间算，真更新漏收照常补。
+        assertEquals(
+            now - 60_000L,
+            Logic.effectiveNotificationTime(
+                yesterday, now + 86_400_000L, now - 60_000L, now,
+            ),
+        )
+        // 分量全在未来返回 0，按极旧不补。
+        assertEquals(
+            0L,
+            Logic.effectiveNotificationTime(
+                now + 60_000L, now + 86_400_000L, 0L, now,
+            ),
+        )
+        // 短信盐时间桶：双包同桶只念一次，划掉后真
+        // 第二条同文跨桶盐变照常念。
+        val seen = mapOf("验证码".hashCode() to 1)
+        assertEquals(
+            Logic.smsInboxDedupeSalt(seen, 100_000L),
+            Logic.smsInboxDedupeSalt(seen, 104_999L),
+        )
+        assertTrue(
+            Logic.smsInboxDedupeSalt(seen, 100_000L) !=
+                Logic.smsInboxDedupeSalt(seen, 105_000L),
+        )
+        assertTrue(
+            Logic.smsDedupeHash(
+                "10000", "验证码",
+                Logic.smsInboxDedupeSalt(seen, 100_000L),
+            ) != Logic.smsDedupeHash(
+                "10000", "验证码",
+                Logic.smsInboxDedupeSalt(seen, 130_000L),
+            ),
+        )
+        // 普通短信盐同桶口径。
+        assertEquals(
+            Logic.smsPlainDedupeSalt(100_000L),
+            Logic.smsPlainDedupeSalt(100_003L),
+        )
+        assertTrue(
+            Logic.smsPlainDedupeSalt(100_000L) !=
+                Logic.smsPlainDedupeSalt(130_000L),
+        )
+        // 续期刷新 LRU 位置：没到封顶也把续期条目挪
+        // 到队尾，表填满时不先挤长活通知。
+        val renewed = Logic.mergeProcessedIds(
+            listOf("a", "b", "c"), listOf("a"),
+        )
+        assertEquals(listOf("b", "c", "a"), renewed)
     }
 }

@@ -1182,11 +1182,21 @@ object Logic {
         "inbox|" + postTimeMs + "|" + seenCounts.values.sum()
 
     /** 短信双包多行盐：默认应用与系统组件各发一条时
-     *  发布时间差几毫秒，盐里带发布时间同一条短信会念
-     *  两遍；只认已念总次数，两包盐相同只念一次，新来
-     *  相同内容次数变大照常念。 */
-    fun smsInboxDedupeSalt(seenCounts: Map<Int, Int>): String =
-        "sms-inbox|" + seenCounts.values.sum()
+     *  发布时间差几毫秒，盐带 5 秒时间桶加已念总次数，
+     *  两包同桶盐相同只念一次；第一条划掉后真第二条
+     *  同文跨桶盐变、照常念，不被 30 秒窗口吞。取舍：
+     *  双包恰好跨桶边界（差几毫秒却分属两桶）会念两
+     *  遍，概率低；同桶内真第二条仍被窗口拦。 */
+    fun smsInboxDedupeSalt(
+        seenCounts: Map<Int, Int>, postTimeMs: Long,
+    ): String =
+        "sms-inbox|" + (postTimeMs / 5000L) + "|" +
+            seenCounts.values.sum()
+
+    /** 普通短信（无多行/会话时间）双包盐：同 5 秒时间
+     *  桶口径，划掉后真第二条同文跨桶照常念。 */
+    fun smsPlainDedupeSalt(postTimeMs: Long): String =
+        "sms-plain|" + (postTimeMs / 5000L)
 
     /** 新勾选判定含短信别名双向：新勾选默认短信应用时
      *  系统组件的旧通知也只登记不补念；新勾选组件时
@@ -1206,19 +1216,20 @@ object Logic {
     fun contentFingerprint(parts: List<String>): Int =
         parts.joinToString("\u0001").hashCode()
 
-    /** 通知年龄基准：发布时间、when、消息时间取最大，
-     *  更新型通知不因发布时间旧被当过期。未来分量封顶
-     *  到现在：日历倒计时 when 在未来时，漏收不被未来
-     *  时间挡死永不补。超过 2 小时的旧帖只有更新带新
-     *  内容（指纹变）才进对账，年龄按更新时间算。 */
+    /** 通知年龄基准：发布时间、when、消息时间里不超
+     *  过现在的分量取最大，更新型通知不因发布时间旧
+     *  被当过期。未来分量直接忽略、不封顶到现在：
+     *  昨天发布、when 在明天的日历通知年龄按昨天算，
+     *  不绕过 2 小时上限挤占补念封顶；刚发布、when
+     *  在未来的倒计时按发布时间算，漏收照常补。分量
+     *  全在未来或全为 0 时返回 0（按极旧处理不补，
+     *  时钟走过发布时间后下一轮对账再判）。 */
     fun effectiveNotificationTime(
         postTimeMs: Long, whenMs: Long, messageTimeMs: Long,
         nowMs: Long = Long.MAX_VALUE,
-    ): Long = maxOf(
-        minOf(postTimeMs, nowMs),
-        minOf(whenMs, nowMs),
-        minOf(messageTimeMs, nowMs),
-    )
+    ): Long = listOf(postTimeMs, whenMs, messageTimeMs)
+        .filter { it in 1..nowMs }
+        .maxOrNull() ?: 0L
 
     /** 新格式登记身份里的通知 key：key 本身带竖线，
      *  剥掉末尾发布时间与指纹两段才是 key。 */
@@ -1256,6 +1267,35 @@ object Logic {
         fingerprint: Int,
     ): Boolean = processedNotificationId(key, postTimeMs, fingerprint) in ids ||
         (key + "|" + postTimeMs) in ids
+
+    /** 登记表里有没有同 key 同发布时间的旧登记（指纹
+     *  是旧格式算的、或旧格式无指纹）：指纹扩字段升级
+     *  后每条指纹都变，靠它认出这条其实处理过。 */
+    fun hasSameKeyPostTimeRegistration(
+        ids: Set<String>, key: String, postTimeMs: Long,
+    ): Boolean {
+        val prefix = key + "|" + postTimeMs
+        return ids.any { entry ->
+            entry == prefix || entry.startsWith(prefix + "|")
+        }
+    }
+
+    /** 指纹迁移：活跃通知里同 key 同发布时间已有旧
+     *  登记、但新指纹没登记的，续期成新指纹登记只
+     *  登记不补念，升级第一轮不批量误判漏收刷屏。
+     *  没旧登记的真新消息、同 key 不同发布时间的新
+     *  帖都不迁移，照常补念。调用方只在升级后第一
+     *  次连接/对账跑一次（版本门在 Prefs），之后同
+     *  key 同发布时间指纹变是真更新，不再迁移吞掉。 */
+    fun fingerprintMigrationIds(
+        ids: Set<String>,
+        active: List<Triple<String, Long, Int>>,
+    ): List<String> = active.filter { (key, postTimeMs, fingerprint) ->
+        hasSameKeyPostTimeRegistration(ids, key, postTimeMs) &&
+            !isProcessedRegistered(ids, key, postTimeMs, fingerprint)
+    }.map { (key, postTimeMs, fingerprint) ->
+        processedNotificationId(key, postTimeMs, fingerprint)
+    }
 
     // ---- InboxStyle 多行通知 ----
     /**
