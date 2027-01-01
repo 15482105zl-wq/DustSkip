@@ -30,6 +30,12 @@ actual suspend fun carrierQuietCheck(): CarrierQuietActionResult =
 actual suspend fun carrierQuietChainOff(): CarrierQuietActionResult =
     CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
 
+actual suspend fun carrierQuietSetPresetEnabled(
+    packageName: String,
+    enabled: Boolean,
+): CarrierQuietActionResult =
+    CarrierQuietActionResult(false, CarrierQuietActionError.Unsupported)
+
 actual fun carrierQuietMarkFirstConfirmSeen() = Unit
 
 actual suspend fun carrierQuietLookupCustom(

@@ -5,7 +5,6 @@ import androidx.compose.ui.Modifier
 import com.dustan.skipread.quiet.QuietCustomReject
 import com.dustan.skipread.quiet.QuietGroup
 import com.dustan.skipread.quiet.quietRestoreRetryVisible
-import com.dustan.skipread.quiet.quietRerunVisible
 import kotlinx.coroutines.flow.StateFlow
 
 /** Real state of one known carrier component, as last read back. */
@@ -50,6 +49,15 @@ data class CarrierQuietTargetUi(
     /** Carrier or vendor-data section on the page. */
     val group: QuietGroup = QuietGroup.CARRIER,
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
+    /** This known component's own switch as displayed: on while
+     *  the master switch governs it and it has not been
+     *  individually switched off; off while its own restore is
+     *  unfinished. */
+    val enabled: Boolean = true,
+    val restoreIncomplete: Boolean = false,
+    /** True = confirmed key role; false = confirmed not; null =
+     *  could not be read (fail closed for silencing). */
+    val keyRole: Boolean? = false,
     /** Real-state detail lines from the last check, empty before it. */
     val detail: String = "",
     /** Which item keeps it from silenced （联网/权限/进程）,
@@ -169,38 +177,58 @@ data class CarrierQuietUiSnapshot(
                 it.state != CarrierQuietTargetState.SystemSkipped
         }
 
-    /** The master switch governs every component: preset and
-     *  user-added alike. A user-added component switched on
-     *  while the master switch reads off is the pre-1.7.43
-     *  legacy state; it still counts the preset components as
-     *  wanted, so the circle can never claim 已静默 while a
-     *  known component (vivo on the boss device) is not
-     *  silenced. Individually switched-off user-added
-     *  components are not wanted and never count as failure. */
+    /** The master switch governs every component by default:
+     *  preset and user-added alike. A user-added component
+     *  switched on while the master switch reads off is the
+     *  pre-1.7.43 legacy state; it still counts the preset
+     *  components as wanted. A known component individually
+     *  switched off (its own switch) is the one explicit
+     *  exception and is not wanted. */
     val presetWanted: Boolean
         get() = enabled || custom.any {
             it.enabled && !it.restoreIncomplete && it.installed
         }
 
-    /** Everything wanted is read back as silenced. Unknown
-     *  (not checked yet) blocks 已静默: only a real read-back
-     *  claims it. System-identity preset components are
-     *  skipped and never counted. */
-    val allSilenced: Boolean
-        get() = anyExecutableInstalled &&
-            (!presetWanted || targets.filter {
-                it.installed &&
+    /** Wanted preset rows: installed, executable, own switch on. */
+    val wantedTargets: List<CarrierQuietTargetUi>
+        get() = if (!presetWanted) {
+            emptyList()
+        } else {
+            targets.filter {
+                it.installed && it.enabled &&
+                    !it.restoreIncomplete &&
                     it.state != CarrierQuietTargetState.SystemSkipped
-            }.all { it.state == CarrierQuietTargetState.Silenced }) &&
-            custom.filter {
-                it.enabled && !it.restoreIncomplete && it.installed
-            }.all { it.state == CarrierQuietTargetState.Silenced }
+            }
+        }
+
+    val wantedCustom: List<CarrierQuietCustomUi>
+        get() = custom.filter {
+            it.enabled && !it.restoreIncomplete && it.installed
+        }
+
+    /** Everything wanted is read back as silenced AND the
+     *  chain3 networking master switch read back on: with
+     *  chain3 off (or unreadable) a per-package deny flag does
+     *  not restrict anything, so it is never 已静默. Unknown
+     *  (not checked yet) blocks 已静默 too. */
+    val allSilenced: Boolean
+        get() = chainEnabled == true &&
+            (wantedTargets.isNotEmpty() ||
+                wantedCustom.isNotEmpty()) &&
+            wantedTargets.all {
+                it.state == CarrierQuietTargetState.Silenced
+            } &&
+            wantedCustom.all {
+                it.state == CarrierQuietTargetState.Silenced
+            }
 
     /** The one 已静默 judgement both the home row and the
      *  quiet-page circle display, so the two can never
      *  disagree. */
     val displaySilenced: Boolean
-        get() = allSilenced && !restoreIncomplete && presetWanted
+        get() = allSilenced && !restoreIncomplete &&
+            targets.none { it.restoreIncomplete } &&
+            custom.none { it.restoreIncomplete }
 
     /** Restore unfinished: offer 再次关闭恢复 directly, since the
      *  switch already displays off and cannot be toggled off. */
@@ -220,57 +248,69 @@ data class CarrierQuietUiSnapshot(
     val customAddedCount: Int get() = custom.size
 
     /** Circle count: every wanted component (preset while
-     *  wanted, plus switched-on installed user-added), and
-     *  how many read back silenced. */
+     *  wanted and individually on, plus switched-on installed
+     *  user-added), and how many read back silenced with
+     *  chain3 actually on. Chain3 off/unreadable counts zero
+     *  silenced, never a fake full count. */
     val wantedCount: Int
-        get() = (if (presetWanted) {
-            targets.count {
-                it.installed &&
-                    it.state != CarrierQuietTargetState.SystemSkipped
-            }
-        } else {
-            0
-        }) + custom.count {
-            it.enabled && !it.restoreIncomplete && it.installed
-        }
+        get() = wantedTargets.size + wantedCustom.size
 
     val wantedSilencedCount: Int
-        get() = (if (presetWanted) {
-            targets.count {
-                it.installed &&
-                    it.state == CarrierQuietTargetState.Silenced
-            }
-        } else {
+        get() = if (chainEnabled != true) {
             0
-        }) + custom.count {
-            it.enabled && !it.restoreIncomplete && it.installed &&
+        } else {
+            wantedTargets.count {
                 it.state == CarrierQuietTargetState.Silenced
+            } + wantedCustom.count {
+                it.state == CarrierQuietTargetState.Silenced
+            }
         }
 
     /** Wanted components not read back as silenced, with the
      *  item each is stuck on, for the list under the circle.
-     *  Key-role user-added rows name that reason first. */
+     *  Chain3 off/unreadable is named once for everything;
+     *  key-role rows name that reason first. */
     val failedItems: List<CarrierQuietFailedItem>
         get() = buildList {
-            if (presetWanted) {
-                targets.filter {
-                    it.installed &&
-                        it.state !=
-                        CarrierQuietTargetState.SystemSkipped &&
-                        it.state != CarrierQuietTargetState.Silenced
-                }.forEach {
-                    add(
-                        CarrierQuietFailedItem(
-                            name = it.note,
-                            stuckReason = it.stuckReason,
-                            state = it.state,
-                        ),
-                    )
-                }
+            if (chainEnabled != true &&
+                (wantedTargets.isNotEmpty() ||
+                    wantedCustom.isNotEmpty())
+            ) {
+                add(
+                    CarrierQuietFailedItem(
+                        name = "联网限制总开关",
+                        stuckReason = if (chainEnabled == false) {
+                            "未打开，限制不生效"
+                        } else {
+                            "状态读不到，不能确认已静默"
+                        },
+                        state = if (chainEnabled == false) {
+                            CarrierQuietTargetState.Partial
+                        } else {
+                            CarrierQuietTargetState.Unknown
+                        },
+                    ),
+                )
             }
-            custom.filter {
-                it.enabled && !it.restoreIncomplete && it.installed &&
-                    it.state != CarrierQuietTargetState.Silenced
+            wantedTargets.filter {
+                it.state != CarrierQuietTargetState.Silenced
+            }.forEach {
+                add(
+                    CarrierQuietFailedItem(
+                        name = it.note,
+                        stuckReason = when {
+                            it.keyRole == true ->
+                                "关键角色，不能静默"
+                            it.keyRole == null ->
+                                "关键角色读不到，不能静默"
+                            else -> it.stuckReason
+                        },
+                        state = it.state,
+                    ),
+                )
+            }
+            wantedCustom.filter {
+                it.state != CarrierQuietTargetState.Silenced
             }.forEach {
                 add(
                     CarrierQuietFailedItem(
@@ -297,30 +337,36 @@ data class CarrierQuietUiSnapshot(
                 it.state == CarrierQuietTargetState.NotSilenced
         }
 
-    /** 全部恢复 button up top: partial success or an unfinished
-     *  restore must always be closable without scrolling to
-     *  the bottom to hunt for 重新执行. */
+    /** 全部恢复 button up top: present whenever anything is
+     *  on or a restore is unfinished — fully silenced,
+     *  partial, unknown or chain3-off alike — so turning
+     *  everything back is always one tap away. */
     val showRestoreAll: Boolean
         get() = supported &&
-            (showPartial || restoreIncomplete ||
-                custom.any { it.restoreIncomplete }) &&
-            (presetWanted || restoreIncomplete ||
-                custom.any { it.restoreIncomplete })
+            (enabled || restoreIncomplete ||
+                targets.any { it.restoreIncomplete } ||
+                custom.any {
+                    it.enabled || it.restoreIncomplete
+                })
 
+    /** Switched-on installed user-added components read back
+     *  silenced with chain3 on; a switched-off row that still
+     *  reads restricted never inflates the count. */
     val customSilencedCount: Int
-        get() = custom.count {
-            it.installed &&
+        get() = if (chainEnabled != true) {
+            0
+        } else {
+            wantedCustom.count {
                 it.state == CarrierQuietTargetState.Silenced
+            }
         }
 
     /** Banner only for a switched-on component it actually
      *  blocks: a switched-off row's unreadable key role
      *  changes nothing and must not raise the banner. */
     val keyRoleUnreadable: Boolean
-        get() = custom.any {
-            it.installed && it.enabled &&
-                !it.restoreIncomplete && it.keyRole == null
-        }
+        get() = wantedTargets.any { it.keyRole == null } ||
+            wantedCustom.any { it.keyRole == null }
 
     /** A user-added component is on or mid-restore: the
      *  networking master switch must stay on for it too. */
@@ -345,39 +391,31 @@ data class CarrierQuietUiSnapshot(
     val showChainOff: Boolean
         get() = supported && !enabled && !restoreIncomplete &&
             !anyCustomActive &&
+            targets.none { it.restoreIncomplete } &&
             chainEnabled == true
 
     /** Something the user wants silenced is not silenced yet:
-     *  offer 重新执行 directly. Preset components count while
-     *  the master switch is on; a switched-on installed
-     *  user-added component counts on its own, even with the
-     *  master switch off or no preset component installed.
-     *  System-skipped, uninstalled and key-role rows never
-     *  count: the re-run would skip them, so offering the
-     *  button for them alone would do nothing. */
+     *  offer 重新执行 directly. Chain3 off/unreadable counts
+     *  as pending even when every row reads silenced, because
+     *  the re-run is what turns chain3 back on. System-skipped
+     *  and key-role rows never count: the re-run would skip
+     *  them, so offering the button for them alone would do
+     *  nothing. */
     val showRerun: Boolean
-        get() = quietRerunVisible(
-            supported = supported,
-            enabled = enabled,
-            installedCount = targets.count { it.installed },
-            silencedCount = targets.count {
-                it.installed &&
-                    it.state == CarrierQuietTargetState.Silenced
-            },
-            systemSkippedCount = targets.count {
-                it.installed &&
-                    it.state == CarrierQuietTargetState.SystemSkipped
-            },
-            customPendingCount = custom.count {
-                it.enabled && !it.restoreIncomplete && it.installed &&
-                    it.keyRole == false &&
-                    it.state != CarrierQuietTargetState.Silenced &&
+        get() = supported && !restoreIncomplete &&
+            (wantedTargets.any {
+                it.keyRole == false &&
+                    (chainEnabled != true ||
+                        it.state !=
+                        CarrierQuietTargetState.Silenced)
+            } || wantedCustom.any {
+                it.keyRole == false &&
                     it.state !=
                     CarrierQuietTargetState.SystemSkipped &&
-                    it.state !=
-                    CarrierQuietTargetState.NotInstalled
-            },
-        )
+                    (chainEnabled != true ||
+                        it.state !=
+                        CarrierQuietTargetState.Silenced)
+            })
 }
 
 enum class CarrierQuietActionError {
@@ -439,6 +477,17 @@ expect suspend fun carrierQuietCheck(): CarrierQuietActionResult
  */
 expect suspend fun carrierQuietChainOff(): CarrierQuietActionResult
 
+/**
+ * One known component's own switch: off restores only it (the
+ * master switch stays on for the rest), on silences only it
+ * again. While the master switch is off, turning one on is
+ * routed by the page to the master switch instead.
+ */
+expect suspend fun carrierQuietSetPresetEnabled(
+    packageName: String,
+    enabled: Boolean,
+): CarrierQuietActionResult
+
 expect fun carrierQuietMarkFirstConfirmSeen()
 
 /**
@@ -452,7 +501,9 @@ expect suspend fun carrierQuietLookupCustom(
 ): CarrierQuietCustomLookup
 
 /**
- * Adds the confirmed package with its switch off. Re-validates
+ * Adds the confirmed package: switch on and silenced with the
+ * rest while the master switch is on, switch off while it is
+ * off. Re-validates
  * under the operation mutex; returns the reject reason when it
  * can no longer be added, null on success.
  */

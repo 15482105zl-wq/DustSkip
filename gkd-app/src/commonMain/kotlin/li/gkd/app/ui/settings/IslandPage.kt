@@ -459,15 +459,50 @@ fun IslandPage() {
                         )
                     }
                     GkUnifiedDivider()
+                    // 形象动画开关无反应要明说：没选形象/岛关着
+                    // 时副标题直接写清原因，拨开关再弹提示，
+                    // 不让用户对着没变化的画面猜。
+                    val mascotAnimationHint =
+                        IslandLogic.mascotAnimationHint(mascot, enabled)
                     GkUnifiedSwitchRow(
                         title = stringResource(
                             Res.string.island_mascot_animation_title,
                         ),
                         subtitle = stringResource(
-                            Res.string.island_mascot_animation_subtitle,
+                            when (mascotAnimationHint) {
+                                IslandLogic.MascotAnimationHint
+                                    .NEED_MASCOT ->
+                                    Res.string
+                                        .island_mascot_animation_need_mascot
+                                IslandLogic.MascotAnimationHint
+                                    .NEED_ISLAND ->
+                                    Res.string
+                                        .island_mascot_animation_need_island
+                                IslandLogic.MascotAnimationHint.NONE ->
+                                    Res.string
+                                        .island_mascot_animation_subtitle
+                            },
                         ),
                         checked = mascotAnimation,
-                        onCheckedChange = { setIslandMascotAnimation(it) },
+                        onCheckedChange = { checked ->
+                            setIslandMascotAnimation(checked)
+                            if (checked &&
+                                mascotAnimationHint !=
+                                IslandLogic.MascotAnimationHint.NONE
+                            ) {
+                                ToastUtils.show(
+                                    when (mascotAnimationHint) {
+                                        IslandLogic.MascotAnimationHint
+                                            .NEED_MASCOT ->
+                                            Res.string
+                                                .island_mascot_animation_need_mascot
+                                        else ->
+                                            Res.string
+                                                .island_mascot_animation_need_island
+                                    }.getSync(),
+                                )
+                            }
+                        },
                     )
                     GkUnifiedDivider()
                     Column(

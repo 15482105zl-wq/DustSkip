@@ -45,6 +45,37 @@ class A11yCloseDecisionTest {
     }
 
     @Test
+    fun sentinelCountDoesNotGrowWithinSameKillEpisode() {
+        // 用户自己关的清零，不留着误判下一次正常开关。
+        assertEquals(
+            0,
+            a11ySentinelCountAfter(A11yCloseDecision.UserClosed, 3, true),
+        )
+        assertEquals(
+            0L,
+            a11ySentinelLastAtAfter(A11yCloseDecision.UserClosed, now),
+        )
+        // 读不到写入者的首次只记 1。
+        assertEquals(
+            1,
+            a11ySentinelCountAfter(A11yCloseDecision.UnknownFirst, 0, false),
+        )
+        // 新一轮被清涨 1；同一轮还没稳定/重置，重复销毁不重复涨。
+        assertEquals(
+            1,
+            a11ySentinelCountAfter(A11yCloseDecision.KilledBySystem, 0, false),
+        )
+        assertEquals(
+            1,
+            a11ySentinelCountAfter(A11yCloseDecision.KilledBySystem, 1, true),
+        )
+        assertEquals(
+            now,
+            a11ySentinelLastAtAfter(A11yCloseDecision.KilledBySystem, now),
+        )
+    }
+
+    @Test
     fun unknownWriterSecondTimeWithin10MinIsKilledBySystem() {
         assertEquals(
             A11yCloseDecision.KilledBySystem,

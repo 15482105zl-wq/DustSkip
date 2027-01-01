@@ -35,3 +35,28 @@ fun decideA11yClose(
             A11yCloseDecision.KilledBySystem
         else -> A11yCloseDecision.UnknownFirst
     }
+
+/**
+ * 哨兵计数怎么变：用户自己关的清零（不留着把下一次正常开关误判成
+ * 被清）；读不到写入者的首次只记 1；被系统清且还没稳定/重置过
+ * （alreadyKilledBySystem）是同一轮，不重复涨数。
+ */
+fun a11ySentinelCountAfter(
+    decision: A11yCloseDecision,
+    currentCount: Int,
+    alreadyKilledBySystem: Boolean,
+): Int =
+    when (decision) {
+        A11yCloseDecision.UserClosed -> 0
+        A11yCloseDecision.UnknownFirst -> 1
+        A11yCloseDecision.KilledBySystem ->
+            if (alreadyKilledBySystem) maxOf(currentCount, 1)
+            else currentCount + 1
+    }
+
+/** 哨兵最近一次外部关闭时间：用户自己关的清零，其余记本次。 */
+fun a11ySentinelLastAtAfter(
+    decision: A11yCloseDecision,
+    now: Long,
+): Long =
+    if (decision == A11yCloseDecision.UserClosed) 0L else now

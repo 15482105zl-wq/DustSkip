@@ -18,7 +18,11 @@ class CallDndAutoOffReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 when (intent.action) {
-                    ACTION_AUTO_OFF -> CallDndController.restoreFromAlarm()
+                    ACTION_AUTO_OFF ->
+                        CallDndController.restoreFromAlarm(
+                            intent.getLongExtra(EXTRA_DEADLINE, -1L)
+                                .takeIf { it > 0 },
+                        )
                     ACTION_TURN_OFF, ACTION_RESTORE -> {
                         val snapshot = CallDndController.snapshot.value
                         val simLabel =
@@ -40,5 +44,8 @@ class CallDndAutoOffReceiver : BroadcastReceiver() {
         const val ACTION_AUTO_OFF = "li.gkd.app.calldnd.AUTO_OFF"
         const val ACTION_TURN_OFF = "li.gkd.app.calldnd.TURN_OFF"
         const val ACTION_RESTORE = "li.gkd.app.calldnd.RESTORE"
+
+        /** Deadline the alarm was armed for; -1 when unknown. */
+        const val EXTRA_DEADLINE = "li.gkd.app.calldnd.DEADLINE"
     }
 }

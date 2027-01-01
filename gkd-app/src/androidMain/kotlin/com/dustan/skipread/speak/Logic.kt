@@ -197,17 +197,52 @@ object Logic {
     }
 
     /**
-     * A group summary duplicates its children. Skip it when a child
-     * is present (whatever the setting), or when the user turned on
-     * "合并通知不念". A lone summary follows the setting as before.
+     * A group summary duplicates its children only once a child
+     * really carries the content: the child finished speaking
+     * (or the user stopped it), not merely because a child
+     * notification exists. A child still queued makes the
+     * summary wait for that outcome instead of being skipped
+     * for good; children that were all blocked or failed leave
+     * the summary as the only carrier, so it speaks. The
+     * "合并通知不念" setting still skips a count-only summary
+     * outright, child outcome or not: there is nothing in it
+     * worth carrying.
      */
+    enum class SummarySpeakAction { SPEAK, SKIP, WAIT_FOR_CHILD }
+
+    const val SUMMARY_WAITING_CHILD_REASON = "合并通知，等子通知念完"
+
+    fun summarySpeakAction(
+        isGroupSummary: Boolean,
+        skipSetting: Boolean,
+        summaryHasRealContent: Boolean,
+        childPresent: Boolean,
+        childSpoken: Boolean,
+        childPending: Boolean,
+    ): SummarySpeakAction = when {
+        !isGroupSummary -> SummarySpeakAction.SPEAK
+        skipSetting && !summaryHasRealContent ->
+            SummarySpeakAction.SKIP
+        childSpoken -> SummarySpeakAction.SKIP
+        childPending -> SummarySpeakAction.WAIT_FOR_CHILD
+        // Children present but none spoken or queued: every
+        // child was blocked or failed, the summary carries it.
+        childPresent -> SummarySpeakAction.SPEAK
+        else -> SummarySpeakAction.SPEAK
+    }
+
     fun shouldSkipGroupSummary(
         isGroupSummary: Boolean,
         skipSetting: Boolean,
         hasChildInGroup: Boolean,
         summaryHasRealContent: Boolean = false
-    ): Boolean = isGroupSummary &&
-        (hasChildInGroup || (skipSetting && !summaryHasRealContent))
+    ): Boolean = summarySpeakAction(
+        isGroupSummary, skipSetting, summaryHasRealContent,
+        childPresent = hasChildInGroup,
+        // Legacy form: "has child" meant the child carries it.
+        childSpoken = hasChildInGroup,
+        childPending = false,
+    ) == SummarySpeakAction.SKIP
 
     /**
      * A summary body that is only a count ("3条新消息", "[2条]") has
@@ -584,6 +619,10 @@ object Logic {
         val hasContent: Boolean,
         val isProgressLike: Boolean = false,
         val groupHasChildren: Boolean = false,
+        /** A group child really finished speaking (summary skip). */
+        val groupChildSpoken: Boolean = false,
+        /** A group child is queued/speaking (summary waits). */
+        val groupChildPending: Boolean = false,
         val mediaVolumeZero: Boolean = false,
         val doNotDisturb: Boolean = false,
         /** "勿扰时不念" switch; off means DND does not block speech. */
@@ -603,10 +642,21 @@ object Logic {
     fun ignoreReason(input: Input): String? = when {
         !input.masterEnabled -> "总开关已暂停"
         !input.appSelected -> "不是勾选的应用"
-        shouldSkipGroupSummary(
+        summarySpeakAction(
             input.isGroupSummary, input.skipGroupSummary,
-            input.groupHasChildren, input.groupSummaryHasContent
-        ) -> "合并通知，已跳过"
+            input.groupSummaryHasContent,
+            childPresent = input.groupHasChildren,
+            childSpoken = input.groupChildSpoken,
+            childPending = input.groupChildPending,
+        ) == SummarySpeakAction.SKIP -> "合并通知，已跳过"
+        summarySpeakAction(
+            input.isGroupSummary, input.skipGroupSummary,
+            input.groupSummaryHasContent,
+            childPresent = input.groupHasChildren,
+            childSpoken = input.groupChildSpoken,
+            childPending = input.groupChildPending,
+        ) == SummarySpeakAction.WAIT_FOR_CHILD ->
+            SUMMARY_WAITING_CHILD_REASON
         input.quietEnabled && input.inQuietWindow -> "夜里不打扰时段"
         input.dndNoSpeak && input.doNotDisturb -> "勿扰模式"
         input.silentChannel && !input.isCallNotification -> "这条通知是静音的"
@@ -626,6 +676,52 @@ object Logic {
         else -> null
     }
 
+    /**
+     * Whether a not-spoken reason is a temporary block or a
+     * terminal decision. Temporary blocks (quiet hours, DND,
+     * silent channel/ringer, volume 0, screen on, master paused,
+     * in a call, queue full/expired) must not consume the
+     * registrations -- processed registry, chat watermark,
+     * inbox seen-lines, SMS dual-package dedupe -- or the
+     * notification is lost for good when the block lifts while
+     * it is still active; reconcile retries it instead.
+     * Terminal decisions (ignore word, progress, repeat, no
+     * content, summary carried by a spoken child, dismissed,
+     * call already ended, app unticked) commit the
+     * registrations, so reconcile never resurrects them.
+     * Unknown reasons are terminal: never retry-loop on a
+     * reason this table does not know lifts by itself.
+     */
+    enum class BlockKind { TEMPORARY, TERMINAL }
+
+    fun blockKind(reason: String?): BlockKind? = when (reason) {
+        null -> null
+        "总开关已暂停", "夜里不打扰时段", "勿扰模式",
+        "这条通知是静音的", "媒体音量是 0", "亮屏时不念",
+        "手机静音或震动", "通话中", "响铃中",
+        SUMMARY_WAITING_CHILD_REASON,
+        "排队太多，已跳过", "排队太久，已过期",
+        -> BlockKind.TEMPORARY
+        else -> BlockKind.TERMINAL
+    }
+
+    fun isTemporaryBlock(reason: String?): Boolean =
+        blockKind(reason) == BlockKind.TEMPORARY
+
+    /**
+     * Backoff before reconcile retries an item whose queueing
+     * or speaking really failed (engine failure, queue full,
+     * queue expiry): first retry in 2 minutes, then 5, then
+     * 15. The catch-up age cap bounds the total retries, and
+     * the single history entry is updated in place, so a
+     * failing item neither loops every reconcile round nor
+     * spams the history.
+     */
+    fun failureRetryDelayMs(failureCount: Int): Long = when {
+        failureCount <= 1 -> 2L * 60 * 1000
+        failureCount == 2 -> 5L * 60 * 1000
+        else -> 15L * 60 * 1000
+    }
 
     // ---- DND whitelist / silent channel / volume routing ----
 
@@ -1302,6 +1398,27 @@ object Logic {
     ): Boolean = lastPackage != null &&
         lastPackage != packageName &&
         kotlin.math.abs(postTimeMs - lastPostTimeMs) <= 5_000L
+
+    /**
+     * Dual-package repeat against both registrations: the
+     * committed one (the other package really spoke / really
+     * showed on the island) and the pending one (the other
+     * package is queued / on its way to the island). A package
+     * that was merely judged -- silent channel, DND, no body --
+     * registers neither, so the other package carrying the
+     * real content still speaks / pops. Pending only holds
+     * the duplicate back until the first outcome: failure
+     * rolls it back and the held-back copy retries.
+     */
+    fun smsDualPackageRepeat(
+        committedPackage: String?, committedPostTimeMs: Long,
+        pendingPackage: String?, pendingPostTimeMs: Long,
+        packageName: String, postTimeMs: Long,
+    ): Boolean = smsDualPackageRepeat(
+        committedPackage, committedPostTimeMs, packageName, postTimeMs,
+    ) || smsDualPackageRepeat(
+        pendingPackage, pendingPostTimeMs, packageName, postTimeMs,
+    )
 
     /** 新格式登记身份里的通知 key：key 本身带竖线，
      *  剥掉末尾发布时间与指纹两段才是 key。 */

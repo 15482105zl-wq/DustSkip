@@ -268,6 +268,45 @@ class SubscriptionUpdateLogicTest {
                 hasEnabled = true,
             ),
         )
+        // 订阅开着但没规则：不假报已开启，与没启用分开报。
+        assertEquals(
+            HomeSkipAdsStatus.NoRules,
+            homeSkipAdsStatus(
+                serviceEnabled = true,
+                enableMatch = true,
+                subscriptionsState = Loadable.Ready(Unit),
+                hasEnabledSubscription = true,
+                hasEnabledRules = false,
+            ),
+        )
+    }
+
+    @Test
+    fun enabledSubscriptionNeedsReadableRules() {
+        val empty = RawSubscription(id = 667L, name = "667", version = 1)
+        val withApp = RawSubscription(
+            id = 667L,
+            name = "667",
+            version = 1,
+            apps = listOf(RawSubscription.RawApp(id = "com.example", name = null)),
+        )
+        // 开着但原始订阅读不出来：没规则。
+        assertEquals(false, enabledSubscriptionHasRules(listOf(667L), emptyMap()))
+        // 开着但一条规则都没有：没规则。
+        assertEquals(
+            false,
+            enabledSubscriptionHasRules(listOf(667L), mapOf(667L to empty)),
+        )
+        // 有应用规则才算有规则在跳。
+        assertEquals(
+            true,
+            enabledSubscriptionHasRules(listOf(667L), mapOf(667L to withApp)),
+        )
+        // 没启用的订阅有规则也不算。
+        assertEquals(
+            false,
+            enabledSubscriptionHasRules(emptyList(), mapOf(667L to withApp)),
+        )
     }
 
     @Test

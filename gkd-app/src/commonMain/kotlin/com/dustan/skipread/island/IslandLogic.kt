@@ -125,6 +125,85 @@ object IslandLogic {
     }
 
     /**
+     * 条目实际排队优先级：充电弹一下虽走当前条队列，级别
+     * 必须最低——排在一切真实通知/来电之后，后到的真实
+     * 通知也能插到它前面，不越级占屏、挤队。
+     */
+    fun eventPriority(event: Event): Int =
+        if (event.key == "charging-transient") 0 else priority(event.kind)
+
+    /** 短信系统组件包名：与默认短信应用双发同一条短信。 */
+    const val SMS_SERVICE_PACKAGE = "com.android.mms.service"
+
+    /** 双包短信去重窗：两包先后到岛的间隔在此内算同一条。 */
+    const val SMS_DUAL_PACKAGE_WINDOW_MS = 30_000L
+
+    /**
+     * 双包短信同一条判定：不同 key、不同包、其中一个是
+     * 系统短信组件，正文相同且标题相同（或一边空白），
+     * 到达时刻相差在去重窗内。同包同文是真第二条，不拦；
+     * 两个普通应用同文也不拦，只认短信双包这一对。
+     */
+    fun isSmsDualPackageDuplicate(event: Event, other: Event): Boolean {
+        if (event.kind != Kind.NOTIFICATION ||
+            other.kind != Kind.NOTIFICATION
+        ) return false
+        if (event.key == other.key ||
+            event.packageName == other.packageName
+        ) return false
+        if (event.packageName != SMS_SERVICE_PACKAGE &&
+            other.packageName != SMS_SERVICE_PACKAGE
+        ) return false
+        if (event.body.isBlank() || event.body != other.body) return false
+        if (event.title.isNotBlank() && other.title.isNotBlank() &&
+            event.title != other.title
+        ) return false
+        if (event.at <= 0L || other.at <= 0L) return true
+        return abs(event.at - other.at) <= SMS_DUAL_PACKAGE_WINDOW_MS
+    }
+
+    /** 岛右侧状态图标：充电电池 / 静音 / 不显示。画出来，不用 emoji。 */
+    enum class StatusIcon { BATTERY, MUTE, NONE }
+
+    fun statusIcon(
+        chargingEvent: Boolean,
+        kind: Kind,
+        willSpeak: Boolean,
+    ): StatusIcon = when {
+        chargingEvent -> StatusIcon.BATTERY
+        kind == Kind.NOTIFICATION && !willSpeak -> StatusIcon.MUTE
+        else -> StatusIcon.NONE
+    }
+
+    /**
+     * 子通知「真弹过」登记时机：只有它正当当前条、预览
+     * 没占屏、窗口真可见且未被抑制时才登记。排队中、
+     * 锁屏/横屏/全屏藏着、建窗失败时都不算真弹，
+     * 登记推迟到真露面那一刻，不提前压迟到汇总。
+     */
+    fun shouldFireShownCallback(
+        isCurrent: Boolean,
+        previewShowing: Boolean,
+        rootVisible: Boolean,
+        attachedOrPending: Boolean,
+        suppressed: Boolean,
+    ): Boolean = isCurrent && !previewShowing && rootVisible &&
+        attachedOrPending && !suppressed
+
+    /** 形象动画开关提示：没选形象/岛关着时开关拨了也没反应，要明说。 */
+    enum class MascotAnimationHint { NONE, NEED_MASCOT, NEED_ISLAND }
+
+    fun mascotAnimationHint(
+        mascot: Int,
+        islandEnabled: Boolean,
+    ): MascotAnimationHint = when {
+        clampMascot(mascot) == MASCOT_OFF ->
+            MascotAnimationHint.NEED_MASCOT
+        !islandEnabled -> MascotAnimationHint.NEED_ISLAND
+        else -> MascotAnimationHint.NONE
+    }
+
+    /**
      * 只弹新提醒：常驻通知（音乐播放条、下载进度、保活）、
      * 进度类、自己的通知、无内容，都不弹。
      * 音乐常驻走 MediaSession，不走通知。
@@ -310,6 +389,16 @@ object IslandLogic {
         state == PLAYBACK_NONE || state == PLAYBACK_STOPPED ||
             state == PLAYBACK_PAUSED || state == PLAYBACK_ERROR
 
+    /**
+     * 音乐缓冲等过渡状态最长保留常驻时长：缓冲/连接超过
+     * 这个时长还没真播放，常驻收起不永驻（回调保留，
+     * 真播放回来重新上岛；手动抑制不清除）。
+     */
+    const val MUSIC_TRANSIENT_TIMEOUT_MS = 30_000L
+
+    fun musicTransientExpired(since: Long, now: Long): Boolean =
+        since > 0L && now - since >= MUSIC_TRANSIENT_TIMEOUT_MS
+
     /** 位置微调写入与迁移返回共用同一范围，旧存储超范围也夹回来。 */
     fun clampOffsetX(xDp: Int): Int = xDp.coerceIn(-60, 60)
     fun clampOffsetY(yDp: Int): Int = yDp.coerceIn(-44, 80)
@@ -336,6 +425,18 @@ object IslandLogic {
         powerSave: Boolean,
         animatorsEnabled: Boolean,
     ): Boolean = speaking && !powerSave && animatorsEnabled
+
+    /**
+     * 声波动画只认真在出声：willSpeak 是转发时的预测
+     * （排队等念/复查被拦都可能没声），预测成立但引擎
+     * 还没真念时声波只静态显示不跳；听歌与试弹照常跳。
+     */
+    fun waveAnimationAllowed(
+        willSpeak: Boolean,
+        isMusic: Boolean,
+        isPreview: Boolean,
+        actuallySpeaking: Boolean,
+    ): Boolean = isMusic || isPreview || (willSpeak && actuallySpeaking)
 
     /**
      * 常驻形象动画该不该跑：只看动画开关与省电。
@@ -696,11 +797,25 @@ object IslandLogic {
      * 后封顶 60 秒。常驻/形象还在等显示时按此重试，不一直
      * 不显示；成功即清零。
      */
-    /** 建窗重试封顶次数：到顶停链，等下次开岛/权限变化再试。 */
+    /** 建窗重试封顶次数：到顶停链，冷却后可重新一轮。 */
     const val MAX_WINDOW_RETRY_ATTEMPTS = 10
 
     fun windowRetryAllowed(attempt: Int): Boolean =
         attempt < MAX_WINDOW_RETRY_ATTEMPTS
+
+    /**
+     * 建窗重试耗尽冷却：耗尽后不是永久放弃——冷却满后
+     * 下一次触发（新内容/看门狗对账）重置次数重新一轮，
+     * 系统状态恢复了岛能自己回来，不等用户开关岛。
+     */
+    const val WINDOW_RETRY_COOLDOWN_MS = 60_000L
+
+    fun windowRetryResetDue(
+        attempt: Int,
+        exhaustedAt: Long,
+        now: Long,
+    ): Boolean = attempt >= MAX_WINDOW_RETRY_ATTEMPTS &&
+        exhaustedAt > 0L && now - exhaustedAt >= WINDOW_RETRY_COOLDOWN_MS
 
     fun windowRetryDelayMs(attempt: Int): Long = when {
         attempt <= 0 -> 2_000L
@@ -782,6 +897,47 @@ object IslandLogic {
         private var currentDeadlineAt: Long? = null
         var currentRenewals: Int = 0
             private set
+        // 抑制暂停（锁屏/横屏/全屏）：暂停期间当前条计时与
+        // 排队 TTL 冻结，不在看不见时把队列烧完；恢复时
+        // 整体平移截止时刻，剩余时长原样保留。来电不冻
+        // （通话照常走，靠活跃对账续命与绝对上限兜底）。
+        private var pausedSince: Long? = null
+        val isPaused: Boolean get() = pausedSince != null
+
+        /** 暂停/恢复队列计时；返回有没有发生切换。 */
+        fun setPaused(paused: Boolean, now: Long): Boolean {
+            val since = pausedSince
+            if (paused) {
+                if (since != null) return false
+                pausedSince = now
+                return true
+            }
+            if (since == null) return false
+            pausedSince = null
+            val shift = (now - since).coerceAtLeast(0L)
+            if (shift == 0L) return true
+            val cur = current
+            if (cur != null && cur.kind != Kind.CALL) {
+                current = cur.copy(at = cur.at + shift)
+                currentStartedAt += shift
+                currentFirstShownAt += shift
+                currentDeadlineAt = currentDeadlineAt?.plus(shift)
+            }
+            for (i in queue.indices) {
+                val item = queue[i]
+                if (item.event.kind != Kind.CALL) {
+                    queue[i] = Queued(
+                        item.event.copy(at = item.event.at + shift),
+                        item.enqueuedAt + shift,
+                        item.seq,
+                    )
+                }
+            }
+            return true
+        }
+
+        /** 暂停期间新条目的计时起点冻结在暂停时刻。 */
+        private fun effectiveNow(now: Long): Long = pausedSince ?: now
 
         val queuedCount: Int get() = queue.size
 
@@ -837,13 +993,13 @@ object IslandLogic {
                 )
                 val changed = !sameContent(cur, merged)
                 current = merged
-                // 内容没变不续命：对账确认还在通话但正文没变时
-                // 不重置 10 分钟上限；内容变了才续，绝对上限
-                // 在 currentExpiresAt 里封顶。
-                if (changed) {
-                    currentStartedAt = now
-                    currentDeadlineAt = null
-                }
+                // 更新/活跃对账确认还在通话就续命，内容没变
+                // 也续：拨号器正文不带计时（恒为「通话中」）
+                // 时只靠内容变化续命，长通话 10 分钟必消失。
+                // 返回值仍只表示内容变没变（要不要重画）；
+                // 绝对上限在 currentExpiresAt 里封顶防永驻。
+                currentStartedAt = now
+                currentDeadlineAt = null
                 return changed
             }
             val idx = queue.indexOfFirst {
@@ -885,6 +1041,9 @@ object IslandLogic {
 
         /** 当前条是否已到期（计时丢失/睡眠暂停后靠它强制收）。 */
         fun isCurrentExpired(now: Long): Boolean {
+            val cur = current ?: return false
+            // 抑制暂停期间普通条不烧计时；来电照常到期兜底。
+            if (isPaused && cur.kind != Kind.CALL) return false
             val expiresAt = currentExpiresAt() ?: return false
             return now >= expiresAt
         }
@@ -917,15 +1076,21 @@ object IslandLogic {
         fun restartCurrentTimer(now: Long) {
             val cur = current ?: return
             if (cur.kind == Kind.CALL) return
-            currentStartedAt = now
+            val start = effectiveNow(now)
+            currentStartedAt = start
             currentRenewals = 0
-            currentDeadlineAt = now + SHOW_MS
+            currentDeadlineAt = start + SHOW_MS
         }
 
         /** 下一条排队普通条的过期时刻，调用方据此排清理计时；来电豁免 TTL。 */
         fun nextQueueExpiryAt(): Long? =
-            queue.filter { it.event.kind != Kind.CALL && it.enqueuedAt > 0L }
-                .minOfOrNull { it.enqueuedAt + QUEUE_TTL_MS }
+            if (isPaused) {
+                null
+            } else {
+                queue.filter {
+                    it.event.kind != Kind.CALL && it.enqueuedAt > 0L
+                }.minOfOrNull { it.enqueuedAt + QUEUE_TTL_MS }
+            }
 
         /**
          * 丢掉排队超 TTL 的普通条（来电豁免），返回有没有变化。
@@ -933,7 +1098,7 @@ object IslandLogic {
          * 重新排队堵队列，内容变了才放行。
          */
         fun pruneQueue(now: Long): Boolean {
-            if (now <= 0L) return false
+            if (now <= 0L || isPaused) return false
             val victims = queue.filter {
                 it.event.kind != Kind.CALL &&
                     it.enqueuedAt > 0L && now - it.enqueuedAt >= QUEUE_TTL_MS
@@ -970,8 +1135,8 @@ object IslandLogic {
             // 优先级高者靠前；同级按序号 FIFO，被抢占回队的旧条
             // 序号小，仍排在同级新条前面，不被挤到队尾。
             val idx = queue.indexOfFirst {
-                priority(it.event.kind) < priority(event.kind) ||
-                    (priority(it.event.kind) == priority(event.kind) &&
+                eventPriority(it.event) < eventPriority(event) ||
+                    (eventPriority(it.event) == eventPriority(event) &&
                         it.seq > seq)
             }
             val item = Queued(event, enqueuedAt, seq)
@@ -987,10 +1152,16 @@ object IslandLogic {
         private fun enforceCap(now: Long, protectedSeq: Long? = null) {
             while (queue.size > MAX_QUEUE) {
                 val victim = if (protectedSeq != null) {
-                    queue.filter { it.seq != protectedSeq }.minByOrNull { it.seq }
-                } else {
-                    queue.filter { it.event.kind == Kind.NOTIFICATION }
+                    queue.filter { it.seq != protectedSeq }
                         .minByOrNull { it.seq }
+                } else {
+                    // 充电弹一下先淘汰，不挤真实通知；其次
+                    // 最旧普通条，全是来电才丢最旧来电。
+                    queue.filter { it.event.key == "charging-transient" }
+                        .minByOrNull { it.seq }
+                        ?: queue.filter {
+                            it.event.kind == Kind.NOTIFICATION
+                        }.minByOrNull { it.seq }
                         ?: queue.minByOrNull { it.seq }
                 } ?: return
                 queue.remove(victim)
@@ -1019,7 +1190,9 @@ object IslandLogic {
                 currentDeadlineAt = null
                 currentRenewals = 0
             } else {
-                setCurrent(next.event, now, next.seq)
+                // 暂停期间顶上来的条计时冻结在暂停时刻，
+                // 恢复后才开始走，不在藏着时烧完。
+                setCurrent(next.event, effectiveNow(now), next.seq)
             }
         }
 
@@ -1081,6 +1254,9 @@ object IslandLogic {
                 if (now > 0L) suppressedCallAt[event.key] = now
                 return OfferResult.DROPPED
             }
+            // 暂停期间普通条计时冻结在暂停时刻；来电不冻。
+            val startNow = if (event.kind == Kind.CALL) now
+                else effectiveNow(now)
             val cur = current
             if (cur != null && cur.key == event.key) {
                 if (cur.kind != Kind.CALL && event.kind == Kind.CALL) {
@@ -1097,18 +1273,18 @@ object IslandLogic {
                 }
                 current = event
                 if (currentRenewals < MAX_RENEWALS &&
-                    now < currentStartedAt + MAX_CURRENT_MS
+                    startNow < currentStartedAt + MAX_CURRENT_MS
                 ) {
                     currentRenewals++
                     currentDeadlineAt = min(
-                        now + SHOW_MS,
+                        startNow + SHOW_MS,
                         currentStartedAt + MAX_CURRENT_MS,
                     )
                 } else if (currentDeadlineAt == null ||
-                    (currentDeadlineAt ?: 0L) <= now
+                    (currentDeadlineAt ?: 0L) <= startNow
                 ) {
                     // 续命封顶且原计时已到点：尽快让位，不再拖。
-                    currentDeadlineAt = now
+                    currentDeadlineAt = startNow
                 }
                 return OfferResult.IMMEDIATE
             }
@@ -1125,9 +1301,14 @@ object IslandLogic {
                         setCurrent(event, now, old.seq)
                         return OfferResult.IMMEDIATE
                     }
-                    if (priority(event.kind) > priority(curNow.kind)) {
+                    if (eventPriority(event) > eventPriority(curNow)) {
                         val protectedSeq = currentSeq
-                        insertQueued(curNow, now, protectedSeq)
+                        // 被抢的是充电弹一下就直接收起不回队。
+                        if (curNow.key != "charging-transient") {
+                            insertQueued(
+                                curNow, effectiveNow(now), protectedSeq,
+                            )
+                        }
                         setCurrent(event, now, old.seq)
                         enforceCap(now, protectedSeq)
                         return OfferResult.IMMEDIATE
@@ -1147,6 +1328,24 @@ object IslandLogic {
                 // 换内容不续排队 TTL、不改先后，防高频更新饿死别人。
                 queue[queuedIdx] = Queued(event, old.enqueuedAt, old.seq)
                 return OfferResult.QUEUED
+            }
+            // 短信双包岛侧去重：默认短信应用与系统组件各发
+            // 一条，岛只弹一遍。第一条还在当前/排队/已见里
+            // 就认出第二条丢掉；第一条被过滤没进岛时第二条
+            // 照常弹，不因转发侧提前登记两条都丢。
+            if (event.kind == Kind.NOTIFICATION &&
+                event.key != "charging-transient"
+            ) {
+                val dualDuplicate =
+                    (cur != null &&
+                        isSmsDualPackageDuplicate(event, cur)) ||
+                        queue.any {
+                            isSmsDualPackageDuplicate(event, it.event)
+                        } ||
+                        seen.values.any {
+                            isSmsDualPackageDuplicate(event, it.event)
+                        }
+                if (dualDuplicate) return OfferResult.DROPPED
             }
             if (event.kind == Kind.NOTIFICATION &&
                 event.key != "charging-transient"
@@ -1188,7 +1387,7 @@ object IslandLogic {
                 ) {
                     markDismissed(curSummary, now)
                     dropQueuedSummaries()
-                    setCurrent(event, now, currentSeq)
+                    setCurrent(event, startNow, currentSeq)
                     return OfferResult.IMMEDIATE
                 }
                 if (queuedSummaries.isNotEmpty() &&
@@ -1217,17 +1416,36 @@ object IslandLogic {
                 }
             }
             if (current == null) {
-                setCurrent(event, now, nextSeq++)
+                setCurrent(event, startNow, nextSeq++)
                 return OfferResult.IMMEDIATE
             }
-            if (priority(event.kind) > priority(current!!.kind)) {
+            if (current!!.key == "charging-transient" &&
+                event.key != "charging-transient" &&
+                (event.kind == Kind.NOTIFICATION ||
+                    event.kind == Kind.CALL)
+            ) {
+                // 真实通知/来电不排在充电弹一下后面：充电条
+                // 直接让位收起（不回队、不记已见），真实条
+                // 立即上岛，排队条顺序不变。
+                setCurrent(event, startNow, nextSeq++)
+                return OfferResult.IMMEDIATE
+            }
+            if (eventPriority(event) > eventPriority(current!!)) {
                 // 来电抢占普通通知：被抢的按优先级回队且保住，
                 // 满队时淘汰最旧排队条（非回队条）。
                 val protectedSeq = currentSeq
-                insertQueued(current!!, now, protectedSeq)
-                setCurrent(event, now, nextSeq++)
+                insertQueued(current!!, effectiveNow(now), protectedSeq)
+                setCurrent(event, startNow, nextSeq++)
                 enforceCap(now, protectedSeq)
                 return OfferResult.IMMEDIATE
+            }
+            if (event.key == "charging-transient" &&
+                queue.size >= MAX_QUEUE &&
+                queue.none { it.event.key == "charging-transient" }
+            ) {
+                // 队列已满真实条：充电弹一下自己丢，
+                // 不挤掉任何真实通知/来电。
+                return OfferResult.DROPPED
             }
             if (event.kind == Kind.NOTIFICATION &&
                 queue.size >= MAX_QUEUE &&
@@ -1237,7 +1455,7 @@ object IslandLogic {
                 return OfferResult.DROPPED
             }
             // 新来电进全来电满队不丢新条：入队后淘汰最旧来电。
-            insertQueued(event, now, nextSeq++)
+            insertQueued(event, startNow, nextSeq++)
             enforceCap(now)
             return OfferResult.QUEUED
         }
@@ -1326,12 +1544,20 @@ object IslandLogic {
         }
 
         /**
-         * 服务断开清理：当前+排队全清并记已见/来电抑制，
-         * 重连后旧条目 repost 不重复弹；常驻不在这里清。
+         * 服务断开清理：当前+排队全清，普通条记已见防重连
+         * repost 重复弹；来电不记抑制——正通话的来电重连
+         * 回放要能重新上岛，记了抑制回放会被挡死、通话岛
+         * 重连消失。手动收起的来电抑制不在当前/排队里，
+         * 不受这里影响，仍不复活。常驻不在这里清。
          */
         fun clearTransientForDisconnect(now: Long) {
-            current?.let { markDismissed(it, now) }
-            queue.forEach { markDismissed(it.event, now) }
+            current?.takeIf { it.kind != Kind.CALL }
+                ?.let { markDismissed(it, now) }
+            queue.forEach {
+                if (it.event.kind != Kind.CALL) {
+                    markDismissed(it.event, now)
+                }
+            }
             current = null
             queue.clear()
             currentDeadlineAt = null
@@ -1391,6 +1617,7 @@ object IslandLogic {
         }
 
         fun clearAll() {
+            pausedSince = null
             current = null
             music = null
             charging = null

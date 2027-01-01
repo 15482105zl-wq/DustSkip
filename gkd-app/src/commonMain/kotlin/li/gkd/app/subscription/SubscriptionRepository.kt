@@ -177,6 +177,20 @@ object SubscriptionRepository {
                 if (!isFirstInstall && !marker.exists()) {
                     return@withStateLock
                 }
+                // 先落标记再种：本地订阅已建、667 还没种上时进程被杀，
+                // 下次启动表里已有本地订阅、不再算首次安装，
+                // 没有标记就永远不重种。标记在种成功并回读确认后才删，
+                // 用户明确删 667 时也会清掉，不会把删掉的又种回来。
+                try {
+                    marker.parentFile?.mkdirs()
+                    if (!marker.exists()) {
+                        marker.writeText(
+                            "${System.currentTimeMillis()} seeding",
+                        )
+                    }
+                } catch (e: Exception) {
+                    LogUtils.w("内嵌订阅 seeding 标记写入失败: ${e.message}")
+                }
                 // 首次种子失败重试：同一次启动内试 3 次（资产读/
                 // 解析/落盘的瞬时失败），仍失败写标记+页面提示，
                 // 下次启动或点重试再种，不再一次失败永久没订阅。
@@ -209,6 +223,13 @@ object SubscriptionRepository {
                                 ),
                             insertItem = true,
                         )
+                        // 回读确认 667 真落库了才删标记，写一半被中断
+                        // 或落库没生效时标记留着，下次启动继续种。
+                        if (Db.subsItemDao.queryAll().none { it.id == 667L }) {
+                            throw IllegalStateException(
+                                "embedded subscription seed not persisted",
+                            )
+                        }
                         marker.delete()
                         if (updateStates.value[667L]?.failure ==
                             UpdateFailure.Seed

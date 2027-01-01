@@ -27,7 +27,10 @@ enum class QuietStatus {
  * granted, with networking allowed is not silenced at all — never
  * 部分成功. Unreadable networking is unknown, not a guess.
  */
-fun quietStatus(state: PackageState?): QuietStatus {
+fun quietStatus(
+    state: PackageState?,
+    chainEnabled: Boolean? = true,
+): QuietStatus {
     if (state == null) return QuietStatus.UNKNOWN
 
     val requested = state.permissions.filter { it.requested }
@@ -41,7 +44,11 @@ fun quietStatus(state: PackageState?): QuietStatus {
 
     return when (state.networking) {
         NetworkingState.DENY ->
-            if (permissionsOff == true && processStopped == true) {
+            // Chain3 off or unreadable: the deny flag restricts
+            // nothing, so this is at best partial, never silenced.
+            if (chainEnabled == true &&
+                permissionsOff == true && processStopped == true
+            ) {
                 QuietStatus.SILENCED
             } else {
                 QuietStatus.PARTIAL
@@ -201,15 +208,18 @@ data class QuietCounts(
     val systemSkipped: Int,
 )
 
-fun quietCounts(states: List<PackageState>): QuietCounts {
+fun quietCounts(
+    states: List<PackageState>,
+    chainEnabled: Boolean? = true,
+): QuietCounts {
     val skipped = states.count { it.systemSkipped }
     val silenced = states.count {
         !it.systemSkipped &&
-            quietStatus(it) == QuietStatus.SILENCED
+            quietStatus(it, chainEnabled) == QuietStatus.SILENCED
     }
     val partial = states.count {
         !it.systemSkipped &&
-            quietStatus(it) == QuietStatus.PARTIAL
+            quietStatus(it, chainEnabled) == QuietStatus.PARTIAL
     }
     return QuietCounts(
         silenced = silenced,

@@ -67,11 +67,13 @@ import li.gkd.app.state.Loadable
 import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.subscription.SubscriptionResult
+import li.gkd.app.subscription.enabledSubscriptionHasRules
 import li.gkd.app.subscription.matchesSearch
 import li.gkd.app.subscription.subscriptionCardCheckedMillis
 import li.gkd.app.subscription.subscriptionCompactDayTime
 import li.gkd.app.ui.subscription.subsDisplayName
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.component.GkAppBarTextField
 import li.gkd.app.ui.component.showSubscriptionUpdateResult
 import li.gkd.app.ui.component.GkAppFilterContent
@@ -407,20 +409,25 @@ fun subsManagePage(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Spacer(Modifier.height(8.dp))
-                        // 没启用任何订阅时规则为空，圆圈不假开启：
-                        // 服务与匹配都开着也如实显示未启用订阅。
-                        // 订阅列表还没加载完（state 为空）不误报。
-                        val hasEnabledSubs =
-                            state == null || subItems.any { it.enable }
+                        // 没启用订阅、或启用的订阅没规则时圆圈不假开启：
+                        // 服务与匹配都开着也如实显示无订阅。
+                        // 订阅还没加载完不算开启，加载完再按真规则判定。
+                        val subsReady = loadableState is Loadable.Ready
+                        val hasEnabledRules = subsReady &&
+                            enabledSubscriptionHasRules(
+                                subItems.filter { it.enable }.map { it.id },
+                                subsIdToRaw,
+                            )
                         val skipActive = platform.serviceEnabled &&
-                            store.enableMatch && hasEnabledSubs
+                            store.enableMatch && hasEnabledRules
                         GkStatusCircle(
                             text = stringResource(
                                 when {
                                     skipActive -> Res.string.circle_on
                                     platform.serviceEnabled &&
                                         store.enableMatch &&
-                                        !hasEnabledSubs ->
+                                        subsReady &&
+                                        !hasEnabledRules ->
                                         Res.string.circle_no_subs
                                     else -> Res.string.circle_off
                                 },
@@ -429,13 +436,19 @@ fun subsManagePage(
                             circleSize = unifiedCircleSize(circleWidth, 1000.dp),
                             compact = false,
                             onClick = {
-                                // 点圆圈开关跳广告匹配；服务没开先提示去开权限/工作模式。
+                                // 点圆圈开关跳广告匹配；服务没开时给真路径：
+                                // 缺授权先去对应页面，授权齐了直接启动服务，
+                                // 不再只弹一句提示让新装用户无路可走。
                                 if (platform.serviceEnabled) {
                                     vm.toggleMatching()
                                 } else {
-                                    ToastUtils.show(
-                                        Res.string.skip_circle_hint_off.getSync(),
-                                    )
+                                    val route =
+                                        platform.authorizationRoute(true, store)
+                                    if (route != null) {
+                                        mainVm.navigator.navigate(route)
+                                    } else {
+                                        switchAutomator()
+                                    }
                                 }
                             },
                         )

@@ -25,11 +25,15 @@ import li.gkd.app.ui.settings.CallDndBootAction
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndShizukuStatus
 import li.gkd.app.ui.settings.CallDndSimSelection
+import li.gkd.app.ui.settings.CallDndAlarmAction
 import li.gkd.app.ui.settings.CallDndUiSnapshot
+import li.gkd.app.ui.settings.callDndAggregateImsVerifiedOff
+import li.gkd.app.ui.settings.callDndAlarmAction
 import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndForceClearAllowed
 import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndParseImsRegistered
+import li.gkd.app.ui.settings.callDndRestoreSlotMapping
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 
 /**
@@ -44,7 +48,10 @@ import li.gkd.app.ui.settings.callDndTurnOnSlots
  * - A failed enable rolls back what it changed; a failed rollback or
  *   restore lands in PendingRestore and blocks re-enabling.
  * - Verification that cannot be read back is logged as unverified,
- *   never reported as success.
+ *   never reported as success: turn-on only lands in On when every
+ *   selected slot reads back not registered, otherwise it rolls
+ *   back. Even then only IMS is off; CS fallback may still ring,
+ *   and the UI says so instead of claiming a full block.
  */
 object CallDndController {
     private val mutex = Mutex()
@@ -99,7 +106,36 @@ object CallDndController {
     private fun refreshAvailableSlots(): List<Pair<Int, Int?>> {
         val slots = CallDndShizukuClient.activeSlots()
         availableSlots = slots.map { it.first }
+        reconcileRecordedSlots(slots)
         return slots
+    }
+
+    /**
+     * A SIM moved to another slot while the restriction is on:
+     * follow it by subscription id so the banner, page and
+     * notification name the slot the card is actually in now.
+     * The snapshot itself keeps the original slot; restore maps
+     * by subscription id again at restore time. A card that is
+     * gone keeps its recorded slot so the prompt still names it.
+     */
+    private fun reconcileRecordedSlots(active: List<Pair<Int, Int?>>) {
+        if (persisted.state == CallDndFeatureState.Off ||
+            persisted.slots.isEmpty()
+        ) {
+            return
+        }
+        val mapped = callDndRestoreSlotMapping(
+            persisted.slots.map { it.slot to it.subscriptionId },
+            active,
+        )
+        if (mapped.any { it == null }) return
+        val current = mapped.filterNotNull().distinct().sorted()
+        if (current != recordedSlots()) {
+            update { it.copy(activeSlots = current) }
+            appendLog(
+                "sim moved slot, restriction now on slots=$current",
+            )
+        }
     }
 
     private fun appendLog(line: String) {
@@ -111,8 +147,14 @@ object CallDndController {
         }
     }
 
-    /** App start / update: restore reminder, alarm and overdue check. */
-    fun initialize() {
+    /**
+     * App start: restore reminder, alarm and overdue check. This
+     * is also the force-stop recovery path: nothing can run while
+     * force-stopped (alarms and notifications are gone), so the
+     * next launch must re-arm or restore from the persisted
+     * snapshot instead of assuming the old alarm still exists.
+     */
+    fun initialize(forceScheduleAlarm: Boolean = false) {
         refreshAvailableSlots()
         snapshot.value = toSnapshot(persisted)
         when (persisted.state) {
@@ -121,7 +163,7 @@ object CallDndController {
                     scope.launch { restoreFromAlarm() }
                 } else {
                     CallDndNotifications.showOngoing(persisted.autoOffAtMillis, simLabel())
-                    scheduleAlarm()
+                    scheduleAlarm(force = forceScheduleAlarm)
                 }
             }
             CallDndFeatureState.PendingRestore ->
@@ -132,6 +174,22 @@ object CallDndController {
                 }
             else -> Unit
         }
+    }
+
+    /**
+     * App updated while a restriction is recorded: updating can
+     * cancel the alarm and the ongoing notification, so re-check
+     * expiry, re-arm the alarm and re-post the reminder right
+     * away instead of waiting for the user to open the app.
+     */
+    fun onPackageReplaced() {
+        if (persisted.state != CallDndFeatureState.Off) {
+            appendLog(
+                "app updated with restriction recorded, " +
+                    "re-checking alarm and reminder",
+            )
+        }
+        initialize(forceScheduleAlarm = true)
     }
 
     /**
@@ -160,7 +218,7 @@ object CallDndController {
                     "device rebooted before auto-off deadline, " +
                         "alarm re-armed",
                 )
-                scheduleAlarm()
+                scheduleAlarm(force = true)
                 CallDndNotifications.showOngoing(
                     persisted.autoOffAtMillis, simLabel(),
                 )
@@ -180,9 +238,33 @@ object CallDndController {
         }
     }
 
+    /**
+     * Opening the app, returning to the foreground, and the
+     * periodic page/home refresh all land here: refresh the
+     * snapshot blockers (Shizuku, notification permission, SIM
+     * slots) so the banner never shows stale state, restore
+     * immediately when overdue, keep the alarm armed for the
+     * current deadline and permission state, and re-post the
+     * reminder when notification permission was just granted.
+     */
     fun checkExpiredOnOpen() {
+        val notificationsWereGranted =
+            snapshot.value.notificationsGranted
         refreshAvailableSlots()
         snapshot.value = toSnapshot(persisted)
+        if (!notificationsWereGranted &&
+            snapshot.value.notificationsGranted
+        ) {
+            when (persisted.state) {
+                CallDndFeatureState.On ->
+                    CallDndNotifications.showOngoing(
+                        persisted.autoOffAtMillis, simLabel(),
+                    )
+                CallDndFeatureState.PendingRestore ->
+                    CallDndNotifications.showRestorePrompt(simLabel())
+                else -> Unit
+            }
+        }
         refreshImsRegistration()
         if (
             persisted.state != CallDndFeatureState.On &&
@@ -192,15 +274,12 @@ object CallDndController {
         }
         if (isOverdue()) {
             scope.launch { restoreFromAlarm() }
-        } else if (
-            persisted.state == CallDndFeatureState.On &&
-                lastAlarmExact != true
-        ) {
-            // Permission granted after the inexact fallback was
-            // scheduled, or the process restarted and no alarm has
-            // been scheduled in it yet (lastAlarmExact == null):
-            // (re)schedule, which upgrades to an exact alarm.
-            // Scheduling again is idempotent.
+        } else if (persisted.state == CallDndFeatureState.On) {
+            // Idempotent: scheduleAlarm only actually re-schedules
+            // when the deadline or the exact-alarm permission
+            // changed, so a revoked permission falls back to the
+            // inexact alarm and a granted one upgrades to exact,
+            // without log spam on every refresh.
             scheduleAlarm()
         }
     }
@@ -234,12 +313,19 @@ object CallDndController {
 
     fun setAutoOff(autoOff: CallDndAutoOff) {
         update { state ->
-            val deadline =
-                if (state.state == CallDndFeatureState.On) {
-                    autoOff.minutes?.let { System.currentTimeMillis() + it * 60_000L }
-                } else {
+            val deadline = when (state.state) {
+                // On: changing the tier restarts the countdown.
+                CallDndFeatureState.On ->
+                    autoOff.minutes?.let {
+                        System.currentTimeMillis() + it * 60_000L
+                    }
+                // Pending restore is already owed; the tier only
+                // applies to the next turn-on and must not cancel
+                // or postpone the restore that is still pending.
+                CallDndFeatureState.PendingRestore ->
                     state.autoOffAtMillis
-                }
+                else -> null
+            }
             state.copy(autoOff = autoOff, autoOffAtMillis = deadline)
         }
         if (persisted.state == CallDndFeatureState.On) {
@@ -298,7 +384,7 @@ object CallDndController {
         )
         try {
             CallDndShizukuClient.withCommandService(::appendLog) { session ->
-                turnOnLocked(session, selectedSlots)
+                turnOnLocked(session, selectedSlots, allActiveSlots)
             }
         } catch (throwable: Throwable) {
             appendLog("turn on failed: ${throwable.message ?: throwable.javaClass.simpleName}")
@@ -313,11 +399,18 @@ object CallDndController {
     private fun turnOnLocked(
         session: CallDndShizukuClient.CommandSession,
         selectedSlots: List<Pair<Int, Int?>>,
+        allActiveSlots: List<Pair<Int, Int?>>,
     ): CallDndActionResult {
-        // 1. Snapshot the selected slots before any change. Turning
-        // on only disables IMS, so no network-type original is needed
-        // for a new restriction; the mask fields stay for restoring a
-        // restriction recorded by a beta build.
+        // An untagged global read-back token is unambiguous only
+        // when the device has a single active SIM.
+        val allowUntagged = allActiveSlots.size <= 1
+        // 1. Snapshot the selected slots before any change,
+        // including each slot's original IMS registration, so
+        // restore can tell "back to how it was" from "still
+        // stuck" for a card that never registered. Turning on
+        // only disables IMS, so no network-type original is
+        // needed for a new restriction; the mask fields stay for
+        // restoring a restriction recorded by a beta build.
         val slots =
             selectedSlots.map { (slot, subscriptionId) ->
                 CallDndSlotSnapshot(
@@ -326,8 +419,16 @@ object CallDndController {
                     originalMaskRaw = "",
                     originalMaskBinary = null,
                     imsPackage = null,
+                    originalImsRegistered =
+                        readImsRegistered(session, slot, allowUntagged),
                 )
             }
+        appendLog(
+            "original ims registration: " +
+                slots.joinToString { slot ->
+                    "slot ${slot.slot}=${slot.originalImsRegistered}"
+                },
+        )
 
         // Persist the snapshot as pending before writing anything, so a
         // killed process still knows a restriction may be in place.
@@ -338,6 +439,7 @@ object CallDndController {
                 activeSlots = slots.map { slot -> slot.slot },
                 slots = slots,
                 failures = emptyList(),
+                imsVerifiedOff = null,
             )
         }
 
@@ -367,9 +469,35 @@ object CallDndController {
             }
         }
 
+        // 3. Read IMS registration back per slot, with delayed
+        // re-reads because deregistration is asynchronous. The
+        // turn-on only counts when every selected slot reads
+        // back explicitly not registered: a still-registered or
+        // unreadable slot is not a success to report, it rolls
+        // back. Even a verified IMS-off is never a full block;
+        // CS fallback is untouched and may still ring.
+        if (failure == null) {
+            val verifiedOff = readImsVerifiedOffWithRetries(
+                session, slots.map { it.slot }, allowUntagged,
+            )
+            if (verifiedOff == true) {
+                appendLog(
+                    "ims read-back: every selected slot not " +
+                        "registered; CS fallback calls may still " +
+                        "come through, not fully blocked",
+                )
+            } else {
+                failure =
+                    "ims read-back did not confirm off " +
+                        "(verifiedOff=$verifiedOff)"
+            }
+        }
+
         if (failure != null) {
             appendLog("turn on failed: $failure, rolling back")
-            val rolledBack = restoreSlots(session, attempted).second.isEmpty()
+            val rolledBack =
+                restoreSlots(session, attempted, allActiveSlots)
+                    .second.isEmpty()
             return if (rolledBack) {
                 update {
                     it.copy(
@@ -396,26 +524,6 @@ object CallDndController {
             }
         }
 
-        // 3. Read IMS registration back. Only IMS is turned off;
-        // CS fallback is untouched, so even a verified IMS-off
-        // is never reported as fully blocked. An unreadable or
-        // still-registered read-back is recorded as such and the
-        // page says 未全拦 instead of claiming 已拦.
-        val verifiedOff = readImsVerifiedOff(session, slots.map { it.slot })
-        appendLog(
-            when (verifiedOff) {
-                true ->
-                    "ims read-back: not registered; CS fallback " +
-                        "calls may still come through, not fully blocked"
-                false ->
-                    "ims read-back: still registered; calls are " +
-                        "not fully blocked"
-                null ->
-                    "ims read-back: unreadable, unverified; calls " +
-                        "may still come through, not fully blocked"
-            },
-        )
-
         val now = System.currentTimeMillis()
         val deadline = persisted.autoOff.minutes?.let { now + it * 60_000L }
         update {
@@ -424,7 +532,7 @@ object CallDndController {
                 enabledAtMillis = now,
                 autoOffAtMillis = deadline,
                 failures = emptyList(),
-                imsVerifiedOff = verifiedOff,
+                imsVerifiedOff = true,
             )
         }
         scheduleAlarm()
@@ -434,27 +542,81 @@ object CallDndController {
     }
 
     /**
-     * IMS registration read-back: true = not registered,
-     * false = still registered, null = unreadable.
+     * One slot's IMS registration: true = registered,
+     * false = not registered, null = unreadable. The slot tag
+     * in the command output is re-checked here, so another
+     * card's token can never decide this card's state.
+     */
+    private fun readImsRegistered(
+        session: CallDndShizukuClient.CommandSession,
+        slot: Int,
+        allowUntagged: Boolean,
+    ): Boolean? {
+        val result = session.execute(
+            "ims-registration",
+            slot,
+            if (allowUntagged) "global-ok" else null,
+        )
+        if (result.stdout.isBlank()) return null
+        return callDndParseImsRegistered(
+            result.stdout, slot, allowUntagged,
+        )
+    }
+
+    /**
+     * Aggregated verified-off across slots: true only when
+     * every slot read back not registered, false when any is
+     * still registered, null when some slot is unreadable.
      */
     private fun readImsVerifiedOff(
         session: CallDndShizukuClient.CommandSession,
         slots: List<Int>,
+        allowUntagged: Boolean,
+    ): Boolean? = callDndAggregateImsVerifiedOff(
+        slots.distinct().map { slot ->
+            readImsRegistered(session, slot, allowUntagged)
+        },
+    )
+
+    /**
+     * Verified-off with delayed re-reads: deregistration lags
+     * the disable command, so a still-registered or unreadable
+     * first reading is re-read before the turn-on is judged.
+     */
+    private fun readImsVerifiedOffWithRetries(
+        session: CallDndShizukuClient.CommandSession,
+        slots: List<Int>,
+        allowUntagged: Boolean,
     ): Boolean? {
-        // 多卡逐卡按 slot 回读：任一卡还注册着就不算全关，
-        // 全部明确未注册才算关，读不到如实返回 null。
-        var sawNotRegistered = false
-        for (slot in slots.distinct()) {
-            val result = session.execute("ims-registration", slot)
-            if (result.exitCode != 0 && result.stdout.isBlank()) continue
-            when (callDndParseImsRegistered(result.stdout)) {
-                true -> return false
-                false -> sawNotRegistered = true
-                null -> Unit
-            }
+        var verifiedOff =
+            readImsVerifiedOff(session, slots, allowUntagged)
+        for (delayMs in IMS_REREAD_DELAYS_MS) {
+            if (verifiedOff == true) break
+            if (!sleepBeforeReread(delayMs)) break
+            verifiedOff =
+                readImsVerifiedOff(session, slots, allowUntagged)
+            appendLog(
+                "ims read-back re-read: verifiedOff=$verifiedOff",
+            )
         }
-        return if (sawNotRegistered) true else null
+        return verifiedOff
     }
+
+    /**
+     * Sleeps on the command IO thread under the feature mutex,
+     * like every other turn-on/restore step. An interrupt is
+     * restored, not swallowed: later blocking steps then fail
+     * fast and the slot stays unconfirmed instead of being
+     * reported as verified.
+     */
+    private fun sleepBeforeReread(delayMs: Long): Boolean =
+        try {
+            Thread.sleep(delayMs)
+            true
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
 
     @Volatile private var lastImsReadBackAt: Long = 0L
 
@@ -487,12 +649,15 @@ object CallDndController {
                 ) {
                     return@withLock
                 }
+                val active = refreshAvailableSlots()
                 val slots = recordedSlots().ifEmpty { listOf(0) }
                 val verifiedOff = runCatching {
                     CallDndShizukuClient.withCommandService(
                         log = {},
                     ) { session ->
-                        readImsVerifiedOff(session, slots)
+                        readImsVerifiedOff(
+                            session, slots, active.size <= 1,
+                        )
                     }
                 }.getOrNull()
                 if (verifiedOff != persisted.imsVerifiedOff) {
@@ -509,25 +674,53 @@ object CallDndController {
     /** Normal turn-off, emergency restore and alarm expiry share this. */
     suspend fun restore(): CallDndActionResult = mutex.withLock { restoreLocked() }
 
-    suspend fun restoreFromAlarm() {
+    /**
+     * Auto-off alarm firing. [intentDeadline] is the deadline the
+     * alarm was armed for, carried in the intent so an early or
+     * stale firing is recognisable in the log. Firing before the
+     * current deadline never restores early and never drops the
+     * auto-off: it re-arms for the real deadline.
+     */
+    suspend fun restoreFromAlarm(intentDeadline: Long? = null) {
         val label = simLabel()
         var attempted = false
         val result = mutex.withLock {
-            if (
-                (persisted.state != CallDndFeatureState.On &&
-                    persisted.state != CallDndFeatureState.PendingRestore) ||
-                    // Stale alarm from a previous turn-on: the user
-                    // turned off and on again with a later
-                    // deadline, so this firing must not restore
-                    // the new restriction early.
-                    (persisted.state == CallDndFeatureState.On &&
-                        !isOverdue())
-            ) {
-                CallDndActionResult(true)
-            } else {
-                attempted = true
-                appendLog("auto turn-off due, restoring")
-                restoreLocked()
+            when (callDndAlarmAction(
+                persisted.state,
+                persisted.autoOffAtMillis,
+                System.currentTimeMillis(),
+            )) {
+                CallDndAlarmAction.Ignore -> {
+                    appendLog(
+                        "auto-off alarm ignored, state=" +
+                            "${persisted.state} " +
+                            "intentDeadline=$intentDeadline",
+                    )
+                    if (persisted.state ==
+                        CallDndFeatureState.On
+                    ) {
+                        cancelAlarm()
+                    }
+                    CallDndActionResult(true)
+                }
+                CallDndAlarmAction.RearmAlarm -> {
+                    appendLog(
+                        "auto-off alarm fired early or stale, " +
+                            "intentDeadline=$intentDeadline " +
+                            "deadline=${persisted.autoOffAtMillis}, " +
+                            "re-arming instead of restoring early",
+                    )
+                    scheduleAlarm(force = true)
+                    CallDndNotifications.showOngoing(
+                        persisted.autoOffAtMillis, simLabel(),
+                    )
+                    CallDndActionResult(true)
+                }
+                CallDndAlarmAction.RestoreNow -> {
+                    attempted = true
+                    appendLog("auto turn-off due, restoring")
+                    restoreLocked()
+                }
             }
         }
         if (attempted) {
@@ -551,18 +744,21 @@ object CallDndController {
             )
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
-        // Restore follows the slots recorded at turn-on, never the
-        // current choice. A missing snapshot still gets an IMS enable
-        // attempt per recorded slot; a required mask restore then
-        // fails honestly instead of pretending.
+        // Restore follows the SIMs recorded at turn-on, never the
+        // current choice, and finds each one by subscription id
+        // in whatever slot it occupies now. A missing snapshot
+        // still gets an IMS enable attempt per recorded slot; a
+        // required mask restore then fails honestly instead of
+        // pretending.
         val recorded = recordedSlots()
+        val activeSlots = refreshAvailableSlots()
         val slots =
             if (wasOff) {
                 // Emergency restore stays available while off: force IMS
                 // back on for every active SIM, not only the selected
                 // ones, even when no restriction is recorded. The
                 // stuck card may be the one that is not selected now.
-                refreshAvailableSlots().map { (slot, subscriptionId) ->
+                activeSlots.map { (slot, subscriptionId) ->
                     CallDndSlotSnapshot(
                         slot = slot,
                         subscriptionId = subscriptionId,
@@ -578,12 +774,14 @@ object CallDndController {
                     // recovery attempt; with no active SIM the
                     // force-clear exit below remains.
                     val fallbackSlots = recorded.ifEmpty {
-                        refreshAvailableSlots().map { it.first }
+                        activeSlots.map { it.first }
                     }
                     fallbackSlots.map { slot ->
                         CallDndSlotSnapshot(
                             slot = slot,
-                            subscriptionId = null,
+                            subscriptionId = activeSlots
+                                .firstOrNull { it.first == slot }
+                                ?.second,
                             originalMaskRaw = "",
                             originalMaskBinary = null,
                             imsPackage = null,
@@ -625,7 +823,7 @@ object CallDndController {
         val (restoredSlots, failedSlots) =
             try {
                 CallDndShizukuClient.withCommandService(::appendLog) { session ->
-                    restoreSlots(session, slots)
+                    restoreSlots(session, slots, activeSlots)
                 }
             } catch (throwable: Throwable) {
                 appendLog(
@@ -704,129 +902,187 @@ object CallDndController {
     }
 
     /**
-     * Restores every slot, continuing past individual failures.
-     * Returns the restored slots to the failed slots; a slot counts
-     * as restored only when every required command for it succeeded
-     * and any required mask read-back matches the snapshot original.
+     * Restores every recorded SIM, continuing past individual
+     * failures. Each SIM is restored in the slot it occupies now
+     * (mapped by subscription id from [activeSlots]); a recorded
+     * SIM that is no longer active fails honestly and the card
+     * now sitting in its old slot is never touched. Returns the
+     * restored recorded slots to the failed recorded slots; a
+     * slot counts as restored only when every required command
+     * for it succeeded, any required mask read-back matches the
+     * snapshot original, and the IMS read-back confirms restore
+     * against the snapshot's original registration.
      */
     private fun restoreSlots(
         session: CallDndShizukuClient.CommandSession,
         slots: List<CallDndSlotSnapshot>,
+        activeSlots: List<Pair<Int, Int?>>,
     ): Pair<List<Int>, List<Int>> {
-        // Only a beta-recorded restriction changed the network types;
-        // a new turn-on never does, so its restore skips the mask.
-        val restoreMask = persisted.maskRestoreRequired
+        val distinctSlots =
+            slots.distinctBy { it.slot to it.subscriptionId }
+        val mapping = callDndRestoreSlotMapping(
+            distinctSlots.map { it.slot to it.subscriptionId },
+            activeSlots,
+        )
+        val effective = distinctSlots.zip(mapping)
+        // Only a beta-recorded restriction changed the network
+        // types; a new turn-on never does, so its restore skips
+        // the mask. The per-slot snapshot mark is authoritative:
+        // one slot's mark must not force a mask restore (with an
+        // unknown original) onto the other card. The global flag
+        // only covers legacy records where no slot is marked.
+        val legacyMaskRestore = persisted.maskRestoreRequired &&
+            distinctSlots.none { it.maskChanged }
+        fun maskRequired(slot: CallDndSlotSnapshot): Boolean =
+            slot.maskChanged || legacyMaskRestore
+
         val failed = mutableSetOf<Int>()
-        for (slot in slots) {
+        val commandOk = mutableSetOf<Int>()
+        for ((slot, currentSlot) in effective) {
+            if (currentSlot == null) {
+                appendLog(
+                    "slot ${slot.slot} subscription " +
+                        "${slot.subscriptionId} is not active now " +
+                        "(removed, swapped out, or ambiguous); " +
+                        "not touching the card in that slot",
+                )
+                failed += slot.slot
+                continue
+            }
+            if (currentSlot != slot.slot) {
+                appendLog(
+                    "sim from slot ${slot.slot} is now in slot " +
+                        "$currentSlot, restoring it there",
+                )
+            }
             var slotOk = true
             // Old snapshots only: this build never disables packages.
             for (pkg in slot.disabledPackages) {
-                if (!session.execute("pm-enable", slot.slot, pkg).success) slotOk = false
-            }
-            if (restoreMask || slot.maskChanged) {
-                val original = slot.originalMaskBinary
-                if (original == null) {
-                    appendLog("slot ${slot.slot} original mask unknown, cannot restore mask")
-                    slotOk = false
-                } else if (!session.execute("set-mask", slot.slot, original).success) {
+                if (!session.execute(
+                        "pm-enable", currentSlot, pkg,
+                    ).success
+                ) {
                     slotOk = false
                 }
             }
-            if (!session.execute("ims-enable", slot.slot).success) slotOk = false
-            if (!slotOk) failed += slot.slot
-        }
-        if (restoreMask || slots.any { it.maskChanged }) {
-            for (slot in slots.filter { restoreMask || it.maskChanged }) {
+            if (maskRequired(slot)) {
                 val original = slot.originalMaskBinary
                 if (original == null) {
-                    failed += slot.slot
-                    continue
-                }
-                val readBack = session.execute("get-mask", slot.slot)
-                val parsed = NetworkMask.parse(readBack.stdout.trim())
-                if (parsed == null || !NetworkMask.sameTypes(parsed, original)) {
-                    appendLog("mask restore verify mismatch on slot ${slot.slot}")
-                    failed += slot.slot
+                    appendLog(
+                        "slot ${slot.slot} original mask unknown, " +
+                            "cannot restore mask",
+                    )
+                    slotOk = false
+                } else if (!session.execute(
+                        "set-mask", currentSlot, original,
+                    ).success
+                ) {
+                    slotOk = false
                 }
             }
-        }
-        // IMS 回读：命令成功不算恢复完，逐卡确认已重新注册。
-        // 明确未注册的卡落失败；读不到（null）也不放行——先
-        // 留下未确认痕迹，延迟复读一次，复读仍读不到同样落
-        // 失败，上层进 PendingRestore（可重试、也有强制清除
-        // 出口），绝不把读不到假报成已恢复。
-        fun readRegistered(slot: Int): Boolean? {
-            val result = session.execute("ims-registration", slot)
-            return if (result.exitCode != 0 && result.stdout.isBlank()) {
-                null
+            if (!session.execute(
+                    "ims-enable", currentSlot,
+                ).success
+            ) {
+                slotOk = false
+            }
+            if (slotOk) {
+                commandOk += slot.slot
             } else {
-                callDndParseImsRegistered(result.stdout)
+                failed += slot.slot
             }
         }
-        val unconfirmed = mutableListOf<Int>()
-        for (slot in slots.distinctBy { it.slot }) {
-            if (slot.slot in failed) continue
-            when (val registered = readRegistered(slot.slot)) {
-                false -> {
-                    appendLog(
-                        "ims read-back slot ${slot.slot}: " +
-                            "not registered after restore",
-                    )
-                    failed += slot.slot
-                }
-                null -> {
-                    appendLog(
-                        "ims read-back slot ${slot.slot}: " +
-                            "unreadable, restore unconfirmed, " +
-                            "delayed re-read scheduled",
-                    )
-                    unconfirmed += slot.slot
-                }
-                true -> Unit
+        // Mask read-back against the snapshot original, per slot
+        // that actually had its mask changed.
+        for ((slot, currentSlot) in effective) {
+            if (currentSlot == null || !maskRequired(slot)) continue
+            val original = slot.originalMaskBinary
+            if (original == null) {
+                failed += slot.slot
+                continue
+            }
+            val readBack = session.execute("get-mask", currentSlot)
+            val parsed = NetworkMask.parse(readBack.stdout.trim())
+            if (parsed == null ||
+                !NetworkMask.sameTypes(parsed, original)
+            ) {
+                appendLog(
+                    "mask restore verify mismatch on slot " +
+                        "${slot.slot} (now slot $currentSlot)",
+                )
+                failed += slot.slot
             }
         }
-        if (unconfirmed.isNotEmpty()) {
-            // Registration can lag the enable command; give it a
-            // moment, then read the unconfirmed slots once more.
-            // This runs on the command IO thread under the feature
-            // mutex, like every other restore step.
-            try {
-                Thread.sleep(IMS_RESTORE_REREAD_DELAY_MS)
-            } catch (interrupted: InterruptedException) {
-                // Restore the interrupt flag the sleep cleared:
-                // swallowing it would hide the interruption from
-                // every later blocking step on this thread. With
-                // the flag set, the re-read below fails fast
-                // (its future.get throws at once), so the slot
-                // stays unconfirmed and lands in pending restore
-                // instead of a false 已恢复. Structure unchanged.
-                Thread.currentThread().interrupt()
+        // IMS 回读：命令成功不算恢复完。注册是异步的，明确未注册
+        // 和读不到都延迟复读，不是一读未注册就判失败；原本就没
+        // 注册的卡（快照 originalImsRegistered=false）启用命令
+        // 成功即回到原状，不要求它注册出一个原本没有的状态。
+        // 原本注册着或原始状态不明的卡，没有一次读到已注册就
+        // 落 PendingRestore，绝不把读不到假报成已恢复。
+        val allowUntagged = activeSlots.size <= 1
+        val toConfirm = effective.filter { (slot, currentSlot) ->
+            currentSlot != null && slot.slot in commandOk &&
+                slot.slot !in failed
+        }
+        val readings = mutableMapOf<Int, MutableList<Boolean?>>()
+        var attempt = 0
+        while (true) {
+            for ((slot, currentSlot) in toConfirm) {
+                val confirmed = callDndImsRestoreConfirmed(
+                    slot.originalImsRegistered,
+                    readings[slot.slot].orEmpty(),
+                )
+                if (attempt > 0 && confirmed) continue
+                readings.getOrPut(slot.slot) { mutableListOf() } +=
+                    readImsRegistered(
+                        session, currentSlot!!, allowUntagged,
+                    )
             }
-            for (slot in unconfirmed) {
-                val second = readRegistered(slot)
-                if (callDndImsRestoreConfirmed(null, second)) {
-                    appendLog(
-                        "ims read-back slot $slot: registered " +
-                            "on delayed re-read",
-                    )
-                } else {
-                    appendLog(
-                        "ims read-back slot $slot: still " +
-                            (if (second == false) {
-                                "not registered"
-                            } else {
-                                "unreadable"
-                            }) +
-                            " after delayed re-read, restore " +
-                            "unconfirmed, pending restore " +
-                            "(retry or force-clear)",
-                    )
-                    failed += slot
-                }
+            val unconfirmed = toConfirm.filter { (slot, _) ->
+                !callDndImsRestoreConfirmed(
+                    slot.originalImsRegistered,
+                    readings[slot.slot].orEmpty(),
+                )
+            }
+            if (unconfirmed.isEmpty() ||
+                attempt >= IMS_REREAD_DELAYS_MS.size
+            ) {
+                break
+            }
+            if (!sleepBeforeReread(IMS_REREAD_DELAYS_MS[attempt])) {
+                break
+            }
+            attempt++
+        }
+        for ((slot, currentSlot) in toConfirm) {
+            val slotReadings = readings[slot.slot].orEmpty()
+            if (callDndImsRestoreConfirmed(
+                    slot.originalImsRegistered, slotReadings,
+                )
+            ) {
+                appendLog(
+                    "ims read-back slot ${slot.slot} " +
+                        "(now slot $currentSlot): restore " +
+                        "confirmed, original=" +
+                        "${slot.originalImsRegistered} " +
+                        "readings=$slotReadings",
+                )
+            } else {
+                appendLog(
+                    "ims read-back slot ${slot.slot} " +
+                        "(now slot $currentSlot): restore " +
+                        "unconfirmed, original=" +
+                        "${slot.originalImsRegistered} " +
+                        "readings=$slotReadings, pending restore " +
+                        "(retry or force-clear)",
+                )
+                failed += slot.slot
             }
         }
-        val allSlots = slots.map { it.slot }.distinct().sorted()
-        return allSlots.filter { it !in failed } to allSlots.filter { it in failed }
+        val allSlots =
+            distinctSlots.map { it.slot }.distinct().sorted()
+        return allSlots.filter { it !in failed } to
+            allSlots.filter { it in failed }
     }
 
     // ---- Exact alarm auto turn-off ----
@@ -848,18 +1104,52 @@ object CallDndController {
         return runCatching { app.startActivity(intent) }.isSuccess
     }
 
-    private fun alarmPendingIntent(): PendingIntent =
+    /**
+     * Opens this app's notification settings: the fix entry for
+     * a blocked ongoing/restore reminder. Falls back to the app
+     * details page on ROMs without the notification screen.
+     */
+    fun openNotificationSettings(): Boolean {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { app.startActivity(intent) }.isSuccess) {
+            return true
+        }
+        val fallback = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${app.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { app.startActivity(fallback) }.isSuccess
+    }
+
+    private fun alarmPendingIntent(deadline: Long?): PendingIntent =
         PendingIntent.getBroadcast(
             app,
             ALARM_REQUEST_CODE,
             Intent(app, CallDndAutoOffReceiver::class.java)
-                .setAction(CallDndAutoOffReceiver.ACTION_AUTO_OFF),
+                .setAction(CallDndAutoOffReceiver.ACTION_AUTO_OFF)
+                .putExtra(
+                    CallDndAutoOffReceiver.EXTRA_DEADLINE,
+                    deadline ?: -1L,
+                ),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
     private var lastAlarmExact: Boolean? = null
 
-    private fun scheduleAlarm() {
+    /**
+     * Deadline + exact-permission state the current alarm was
+     * armed for. Refresh paths call scheduleAlarm freely; it
+     * only actually re-schedules when this key changes (or
+     * [force] is set after boot/update/early firing, where the
+     * old alarm may be gone even though the key looks the same),
+     * so a revoked permission falls back to inexact, a granted
+     * one upgrades to exact, and neither spams the log.
+     */
+    private var scheduledAlarmKey: Pair<Long, Boolean>? = null
+
+    private fun scheduleAlarm(force: Boolean = false) {
         // Exact-alarm permission can be revoked between the check
         // and the schedule call (SecurityException), and the
         // service itself can be unavailable: never crash, fall
@@ -872,30 +1162,40 @@ object CallDndController {
             if (persisted.state != CallDndFeatureState.On ||
                 deadline == null
             ) {
-                runCatching { manager.cancel(alarmPendingIntent()) }
+                runCatching {
+                    manager.cancel(alarmPendingIntent(deadline))
+                }
                 lastAlarmExact = null
+                scheduledAlarmKey = null
                 return
             }
-            val exactScheduled = exactAlarmGranted() &&
+            val key = deadline to exactAlarmGranted()
+            if (!force && key == scheduledAlarmKey) return
+            val exactScheduled = key.second &&
                 runCatching {
                     manager.setExactAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
                         deadline,
-                        alarmPendingIntent(),
+                        alarmPendingIntent(deadline),
                     )
                 }.isSuccess
             if (exactScheduled) {
                 lastAlarmExact = true
+                scheduledAlarmKey = key
                 appendLog("exact alarm scheduled at $deadline")
             } else {
                 val inexactScheduled = runCatching {
                     manager.setAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
                         deadline,
-                        alarmPendingIntent(),
+                        alarmPendingIntent(deadline),
                     )
                 }.isSuccess
                 lastAlarmExact = false
+                // Only remember the key when an alarm really got
+                // armed; a total failure retries on next refresh.
+                scheduledAlarmKey =
+                    if (inexactScheduled) key else null
                 appendLog(
                     if (inexactScheduled) {
                         "exact alarm not granted, inexact fallback " +
@@ -913,15 +1213,21 @@ object CallDndController {
     private fun cancelAlarm() {
         runCatching {
             app.getSystemService(AlarmManager::class.java)
-                ?.cancel(alarmPendingIntent())
+                ?.cancel(alarmPendingIntent(persisted.autoOffAtMillis))
         }
         lastAlarmExact = null
+        scheduledAlarmKey = null
     }
 
     private const val ALARM_REQUEST_CODE = 1201
     private const val MAX_LOG_CHARS = 30_000
     private const val IMS_READBACK_THROTTLE_MS = 60_000L
 
-    /** Wait before the one delayed IMS re-read on restore. */
-    private const val IMS_RESTORE_REREAD_DELAY_MS = 3_000L
+    /**
+     * Waits before delayed IMS re-reads on turn-on and restore:
+     * registration and deregistration both lag their commands,
+     * so judgement waits through these re-reads instead of
+     * trusting the first reading.
+     */
+    private val IMS_REREAD_DELAYS_MS = listOf(1_500L, 3_000L)
 }

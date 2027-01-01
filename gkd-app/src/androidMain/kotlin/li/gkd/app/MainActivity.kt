@@ -166,6 +166,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning to the foreground (including from system
+        // settings after fixing a permission): refresh the
+        // call-DND banner state and restore immediately if the
+        // auto-off deadline passed while away. Force-stop
+        // recovery also lands here via the next launch.
+        try {
+            CallDndController.checkExpiredOnOpen()
+        } catch (t: Throwable) {
+            android.util.Log.e("MainActivity", "callDnd check failed", t)
+        }
         // DustSkip：切回前台查更新（冷启动打开也算），每天最多查一次，
         // 查到新版直接弹；应用常驻后台时靠这个，不靠进程初始化
         try {

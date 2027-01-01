@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import li.gkd.app.META
 import li.gkd.app.model.findOption
 import li.gkd.app.network.AppLinks
+import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.rule.RuleGroupSummary
 import li.gkd.app.settings.AutomatorMode
@@ -120,18 +122,21 @@ import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandWindowStatus
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
-import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
+import li.gkd.app.ui.settings.callDndCheckExpiredOnOpen
+import li.gkd.app.ui.settings.callDndOpenNotificationSettings
 import li.gkd.app.ui.settings.callDndStateFlow
+import li.gkd.app.ui.settings.carrierQuietCheck
 import li.gkd.app.ui.settings.carrierQuietStateFlow
 import li.gkd.app.ui.share.LocalDarkTheme
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.subscription.HomeSkipAdsStatus
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.enabledSubscriptionHasRules
 import li.gkd.app.subscription.homeSkipAdsStatus
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.app.util.ToastUtils
@@ -139,6 +144,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -233,6 +239,10 @@ fun dashboardPage(
         enableMatch = store.enableMatch,
         subscriptionsState = subscriptionsState,
         hasEnabledSubscription = enabledSubItems.isNotEmpty(),
+        hasEnabledRules = enabledSubscriptionHasRules(
+            enabledSubItems.map { it.id },
+            subscriptionsState.value?.subscriptions.orEmpty(),
+        ),
     )
     val heroSubItem =
         enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
@@ -295,6 +305,16 @@ fun dashboardPage(
         },
     ) { padding ->
         val callDndSnapshot by callDndStateFlow().collectAsStateWithLifecycle()
+        // Keep the call-DND banner honest while home is open:
+        // Shizuku stopping, notification permission changing, a
+        // SIM moving slot, or the auto-off deadline passing must
+        // not leave stale banner state on screen.
+        LaunchedEffect(Unit) {
+            while (true) {
+                callDndCheckExpiredOnOpen()
+                delay(15_000)
+            }
+        }
         val carrierQuietSnapshot by carrierQuietStateFlow()
             .collectAsStateWithLifecycle()
         val islandEnabled by observeIslandEnabled()
@@ -325,6 +345,24 @@ fun dashboardPage(
         val playEntrance =
             remember { animationsEnabled && !HomeEntranceState.played }
         LaunchedEffect(Unit) { HomeEntranceState.played = true }
+        // 首页运营商静默状态实际回读：开关开着/未恢复时进首页
+        // 先读一次、之后每 15 秒复读，不拿旧快照冒充已静默；
+        // Shizuku 没就绪时检查会把旧状态清成未检查。
+        LaunchedEffect(Unit) {
+            while (true) {
+                val quiet = carrierQuietStateFlow().value
+                if (quiet.supported && quiet.anyInstalled &&
+                    (quiet.enabled || quiet.restoreIncomplete ||
+                        quiet.targets.any { it.restoreIncomplete } ||
+                        quiet.custom.any {
+                            it.enabled || it.restoreIncomplete
+                        })
+                ) {
+                    runCatching { carrierQuietCheck() }
+                }
+                kotlinx.coroutines.delay(15_000)
+            }
+        }
         var refreshing by remember { mutableStateOf(false) }
         val refreshScope = rememberCoroutineScope()
         val onRefresh = { retryId: Long? ->
@@ -362,7 +400,7 @@ fun dashboardPage(
             // 条件块（来电提示条、权限卡、警告卡）排在圆圈下面、功能列表上面，
             // 圆圈位置和比例不被提醒挤动；全完成时一块都不显示。
             // 高度估算含各自下面的 10dp 间距，放不下整页滚动。
-            val optionalHeight = if (showBanner) 56.dp + 10.dp else 0.dp
+            val optionalHeight = if (showBanner) 84.dp + 10.dp else 0.dp
             // 主卡高估算（圆圈 + 省时行 + 状态行）：宁可多算，
             // 估算只影响空隙分配，实际放不下会滚动，不裁内容。
             val mainCardHeight = 228.dp + 30.dp * fontScale
@@ -427,7 +465,10 @@ fun dashboardPage(
                                             listenerEnabled,
                                         callDndSnapshot.state ==
                                             CallDndFeatureState.On,
-                                        carrierQuietSnapshot.enabled,
+                                        carrierQuietSnapshot.enabled ||
+                                            carrierQuietSnapshot.custom.any {
+                                                it.enabled
+                                            },
                                     ).count { it },
                                 status = serviceSubtitle,
                                 serviceEnabled = platform.serviceEnabled,
@@ -463,24 +504,71 @@ fun dashboardPage(
                         }
                         Spacer(Modifier.height(gapMiddle))
                         if (showBanner) {
+                            // Solid, bold, bordered: this banner is
+                            // the warning that calls may be
+                            // restricted (or not fully blocked)
+                            // and that a restore is still owed. A
+                            // pale tint was too easy to miss.
+                            val bannerBlocked =
+                                !callDndSnapshot.shizukuReady ||
+                                    !callDndSnapshot.notificationsGranted ||
+                                    callDndSnapshot.state ==
+                                        CallDndFeatureState.PendingRestore ||
+                                    callDndSnapshot.imsVerifiedOff != true
                             Card(
                                 modifier =
                                     Modifier.fillMaxWidth()
-                                        .clickable { mainVm.navigator.navigate(CallDndRoute) },
+                                        .clickable {
+                                            if (callDndSnapshot.shizukuReady &&
+                                                !callDndSnapshot
+                                                    .notificationsGranted
+                                            ) {
+                                                // Straight to the fix:
+                                                // notification settings,
+                                                // not just the feature
+                                                // page saying it is off.
+                                                val result =
+                                                    callDndOpenNotificationSettings()
+                                                if (result !is
+                                                    PlatformResult.Success ||
+                                                    !result.value
+                                                ) {
+                                                    mainVm.navigator
+                                                        .navigate(
+                                                            CallDndRoute,
+                                                        )
+                                                }
+                                            } else {
+                                                mainVm.navigator.navigate(
+                                                    CallDndRoute,
+                                                )
+                                            }
+                                        },
                                 shape = MaterialTheme.shapes.large,
                                 colors =
                                     CardDefaults.cardColors(
                                         containerColor =
-                                            if (!callDndSnapshot.shizukuReady ||
-                                                !callDndSnapshot.notificationsGranted
-                                            ) {
-                                                MaterialTheme.colorScheme.error
-                                                    .copy(alpha = 0.18f)
+                                            if (bannerBlocked) {
+                                                MaterialTheme.colorScheme
+                                                    .error
                                             } else {
-                                                MaterialTheme.colorScheme.primary
-                                                    .copy(alpha = 0.15f)
+                                                MaterialTheme.colorScheme
+                                                    .primary
+                                            },
+                                        contentColor =
+                                            if (bannerBlocked) {
+                                                MaterialTheme.colorScheme
+                                                    .onError
+                                            } else {
+                                                MaterialTheme.colorScheme
+                                                    .onPrimary
                                             },
                                     ),
+                                border = BorderStroke(
+                                    2.dp,
+                                    MaterialTheme.colorScheme.onSurface
+                                        .copy(alpha = 0.35f),
+                                ),
                             ) {
                                 Text(
                                     text = when {
@@ -495,6 +583,14 @@ fun dashboardPage(
                                                     .call_dnd_home_banner_blocked_notification,
                                             )
                                         callDndSnapshot.state ==
+                                            CallDndFeatureState.On &&
+                                            callDndSnapshot
+                                                .imsVerifiedOff != true ->
+                                            stringResource(
+                                                Res.string
+                                                    .calldnd_banner_unverified,
+                                            )
+                                        callDndSnapshot.state ==
                                             CallDndFeatureState.On ->
                                             stringResource(
                                                 Res.string.call_dnd_home_banner_on,
@@ -505,8 +601,10 @@ fun dashboardPage(
                                         )
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(
+                                        horizontal = 16.dp, vertical = 14.dp,
+                                    ),
                                 )
                             }
                             Spacer(Modifier.height(10.dp))
@@ -536,6 +634,10 @@ fun dashboardPage(
                                         // 首页不假报已开启。
                                         HomeSkipAdsStatus.NoneEnabled ->
                                             stringResource(Res.string.subs_none_enabled) to
+                                                MaterialTheme.colorScheme.error
+                                        // 订阅开着但没规则在跳，如实说，不假报已开启。
+                                        HomeSkipAdsStatus.NoRules ->
+                                            stringResource(Res.string.subs_no_rules) to
                                                 MaterialTheme.colorScheme.error
                                         HomeSkipAdsStatus.Enabled ->
                                             stringResource(
@@ -884,12 +986,22 @@ private fun HomeFeatureList(
                         val deadline = callDndSnapshot.autoOffAtMillis
                         if (deadline == null) {
                             stringResource(Res.string.home_call_dnd_status_on) to
-                                MaterialTheme.colorScheme.primary
+                                if (callDndSnapshot.imsVerifiedOff == true) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
                         } else {
                             stringResource(
                                 Res.string.home_call_dnd_status_on_auto,
                                 formatAutoOffClock(deadline),
-                            ) to MaterialTheme.colorScheme.primary
+                            ) to if (
+                                callDndSnapshot.imsVerifiedOff == true
+                            ) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
                         }
                     }
                     CallDndFeatureState.PendingRestore ->
@@ -1266,13 +1378,13 @@ fun SkipAdsPermissionHeader(vm: HomeViewModel) {
     RefreshPermissions()
     val batteryUnrestricted = ignoresBatteryOptimizations()
     val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
-    val a11yRequired = automatorMode == AutomatorMode.A11y
-    val remainingPermissions =
-        listOfNotNull(
-                if (a11yRequired) platform.a11yEnabled else null,
-                batteryUnrestricted,
-            )
-            .count { !it }
+    // 自动化模式数特权服务，不只数电池：特权没连时胶囊不能报已完成。
+    val remainingPermissions = skipAdsPermissionRemaining(
+        useA11y = automatorMode == AutomatorMode.A11y,
+        a11yEnabled = platform.a11yEnabled,
+        privilegeReady = platform.privilegeReady,
+        batteryUnrestricted = batteryUnrestricted,
+    )
     val showRestrictionDetails by vm.showRestrictionDetails.collectAsStateWithLifecycle()
     if (showRestrictionDetails) {
         GkPermissionRestrictionDialog(

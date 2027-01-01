@@ -118,6 +118,7 @@ object QuietParsers {
         if (user0Start < 0) return null
 
         val result = mutableMapOf<String, Boolean>()
+        var sawRuntime = false
         var inRuntime = false
         var runtimeIndent = -1
         for (i in user0Start + 1 until lines.size) {
@@ -128,6 +129,7 @@ object QuietParsers {
                 !trimmed.startsWith("User 0:")
             ) break
             if (trimmed == "runtime permissions:") {
+                sawRuntime = true
                 inRuntime = true
                 runtimeIndent = line.length - line.trimStart().length
                 continue
@@ -151,6 +153,8 @@ object QuietParsers {
                 }
             }
         }
-        return result
+        // No runtime section at all is unreadable, not an
+        // empty grant list: fail closed.
+        return if (sawRuntime) result else null
     }
 }

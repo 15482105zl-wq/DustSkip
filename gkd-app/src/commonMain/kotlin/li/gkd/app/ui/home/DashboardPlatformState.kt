@@ -30,6 +30,10 @@ data class DashboardPlatformState(
     val serviceEnabled: Boolean
         get() = a11yRunning || automationRunning
 
+    /** 特权服务真连上且 ADB 未受限，自动化模式才算有路可走。 */
+    val privilegeReady: Boolean
+        get() = privilegeAvailable && privilegeCapabilities?.restricted != true
+
     fun subtitle(
         store: SettingsStore,
     ): StringResource =
@@ -74,3 +78,21 @@ data class DashboardPlatformState(
 }
 
 @androidx.compose.runtime.Composable expect fun dashboardPlatformState(): DashboardPlatformState
+
+/**
+ * 跳广告还差几项条件：无障碍模式数主无障碍，自动化模式数特权服务，
+ * 电池两边都数。自动化模式以前只数电池，特权没连也报全部就绪，
+ * 新装默认自动化的人照着引导走完还是开不了服务。
+ * 电池状态还没回来（null）不计入，避免首帧误报。
+ */
+fun skipAdsPermissionRemaining(
+    useA11y: Boolean,
+    a11yEnabled: Boolean,
+    privilegeReady: Boolean,
+    batteryUnrestricted: Boolean?,
+): Int =
+    listOfNotNull(
+            if (useA11y) a11yEnabled else privilegeReady,
+            batteryUnrestricted,
+        )
+        .count { !it }

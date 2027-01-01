@@ -67,7 +67,9 @@ object CallDndShizukuClient {
     // process from an older build is not reused. 9: the
     // quiet-unstop-alt / quiet-pm-enable restore fallbacks joined.
     // 10: quiet-pm-disable (restore original disabled state).
-    private const val USER_SERVICE_VERSION = 10
+    // 11: slot-tagged ims-registration read-back, no global
+    // fallback on multi-SIM devices.
+    private const val USER_SERVICE_VERSION = 11
     private const val EXECUTE_TIMEOUT_MILLIS = 20_000L
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
@@ -242,39 +244,48 @@ object CallDndShizukuClient {
 
     /**
      * Slots with an active subscription, plus subscription ids when the
-     * system exposes them without a phone permission. Falls back to SIM
-     * state when the subscription list is not visible.
+     * system exposes them without a phone permission.
+     *
+     * The subscription list alone must not decide: without phone
+     * permission it can expose only one of two SIMs, and returning
+     * it as-is made "both SIMs" silently lock only that one card.
+     * Ready SIM slots from TelephonyManager are merged in (with no
+     * subscription id), and the scan covers every supported slot,
+     * not just the currently active modem count, so a second card
+     * in a slot beyond the active modems is still seen.
      */
     fun activeSlots(): List<Pair<Int, Int?>> {
+        val bySlot = sortedMapOf<Int, Int?>()
         val subscriptions =
             runCatching {
                     app.getSystemService(SubscriptionManager::class.java)
                         .activeSubscriptionInfoList
                 }
                 .getOrNull()
-        if (!subscriptions.isNullOrEmpty()) {
-            return subscriptions
-                .map { it.simSlotIndex to it.subscriptionId }
-                .filter { it.first in 0..15 }
-                .distinctBy { it.first }
-                .sortedBy { it.first }
-        }
+        subscriptions.orEmpty()
+            .filter { it.simSlotIndex in 0..15 }
+            .forEach { bySlot[it.simSlotIndex] = it.subscriptionId }
         val telephony = app.getSystemService(TelephonyManager::class.java)
-        // Slot count comes from the modem, not a hard-coded 0/1:
-        // multi-eSIM devices report more slots.
-        val modemCount = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                telephony.activeModemCount
-            } else {
-                @Suppress("DEPRECATION") telephony.phoneCount
+        if (telephony != null) {
+            val slotCount = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    maxOf(
+                        telephony.supportedModemCount,
+                        telephony.activeModemCount,
+                    )
+                } else {
+                    @Suppress("DEPRECATION") telephony.phoneCount
+                }
+            }.getOrNull()?.coerceIn(1, 16) ?: 2
+            for (slot in 0 until slotCount) {
+                if (slot in bySlot) continue
+                val ready = runCatching {
+                    telephony.getSimState(slot)
+                }.getOrNull() == TelephonyManager.SIM_STATE_READY
+                if (ready) bySlot[slot] = null
             }
-        }.getOrNull()?.coerceIn(1, 16) ?: 2
-        return (0 until modemCount)
-            .filter { slot ->
-                runCatching { telephony.getSimState(slot) }.getOrNull() ==
-                    TelephonyManager.SIM_STATE_READY
-            }
-            .map { it to null }
+        }
+        return bySlot.entries.map { it.key to it.value }
     }
 
     /** Runs the read-only probe and returns the copyable report text. */

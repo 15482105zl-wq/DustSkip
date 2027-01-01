@@ -262,10 +262,51 @@ class LogicTest {
     }
 
     @Test
-    fun groupSummarySkippedOnlyWithChildrenOrSetting() {
-        // Children present: summary always skipped, setting or not.
-        assertTrue(Logic.shouldSkipGroupSummary(true, skipSetting = false, hasChildInGroup = true))
-        assertTrue(Logic.shouldSkipGroupSummary(true, skipSetting = true, hasChildInGroup = true))
+    fun groupSummarySkippedOnlyWhenChildReallySpoke() {
+        // 子真念过才跳过汇总；子只是存在（全被拦/失败）
+        // 汇总照念，子在排队汇总等结果不终局跳过。
+        assertEquals(
+            Logic.SummarySpeakAction.SKIP,
+            Logic.summarySpeakAction(
+                isGroupSummary = true, skipSetting = false,
+                summaryHasRealContent = true, childPresent = true,
+                childSpoken = true, childPending = false,
+            ),
+        )
+        assertEquals(
+            Logic.SummarySpeakAction.SPEAK,
+            Logic.summarySpeakAction(
+                isGroupSummary = true, skipSetting = false,
+                summaryHasRealContent = true, childPresent = true,
+                childSpoken = false, childPending = false,
+            ),
+        )
+        assertEquals(
+            Logic.SummarySpeakAction.WAIT_FOR_CHILD,
+            Logic.summarySpeakAction(
+                isGroupSummary = true, skipSetting = false,
+                summaryHasRealContent = true, childPresent = true,
+                childSpoken = false, childPending = true,
+            ),
+        )
+        // 真内容汇总即使开了合并通知不念，子全被拦也照念；
+        // 计数汇总开了不念就跳过，没内容可带。
+        assertEquals(
+            Logic.SummarySpeakAction.SPEAK,
+            Logic.summarySpeakAction(
+                isGroupSummary = true, skipSetting = true,
+                summaryHasRealContent = true, childPresent = true,
+                childSpoken = false, childPending = false,
+            ),
+        )
+        assertEquals(
+            Logic.SummarySpeakAction.SKIP,
+            Logic.summarySpeakAction(
+                isGroupSummary = true, skipSetting = true,
+                summaryHasRealContent = false, childPresent = true,
+                childSpoken = false, childPending = true,
+            ),
+        )
         // Lone summary follows the setting, unless it carries real
         // content no child carries: then it must not be lost.
         assertFalse(Logic.shouldSkipGroupSummary(true, skipSetting = false, hasChildInGroup = false))
@@ -281,14 +322,112 @@ class LogicTest {
         assertFalse(Logic.summaryHasRealContent(""))
         // Children themselves are never skipped by this rule.
         assertFalse(Logic.shouldSkipGroupSummary(false, skipSetting = true, hasChildInGroup = true))
+        // 判定层同口径：子真念过跳过、子排队等待、
+        // 子全被拦（只存在）汇总照念。
         assertEquals(
             "合并通知，已跳过",
             Logic.ignoreReason(
-                baseInput().copy(isGroupSummary = true, groupHasChildren = true)
+                baseInput().copy(
+                    isGroupSummary = true, groupHasChildren = true,
+                    groupChildSpoken = true,
+                    groupSummaryHasContent = true,
+                )
+            )
+        )
+        assertEquals(
+            Logic.SUMMARY_WAITING_CHILD_REASON,
+            Logic.ignoreReason(
+                baseInput().copy(
+                    isGroupSummary = true, groupHasChildren = true,
+                    groupChildPending = true,
+                    groupSummaryHasContent = true,
+                )
+            )
+        )
+        assertNull(
+            Logic.ignoreReason(
+                baseInput().copy(
+                    isGroupSummary = true, groupHasChildren = true,
+                    groupSummaryHasContent = true,
+                )
             )
         )
         assertNull(
             Logic.ignoreReason(baseInput().copy(isGroupSummary = true))
+        )
+    }
+
+    @Test
+    fun temporaryBlocksDoNotConsumeRegistrations() {
+        // 临时拦截不提交已处理/水位/已念行/双包去重，
+        // 解除后对账重试；终局决定才提交不再复活。
+        for (reason in listOf(
+            "总开关已暂停", "夜里不打扰时段", "勿扰模式",
+            "这条通知是静音的", "媒体音量是 0", "亮屏时不念",
+            "手机静音或震动", "通话中", "响铃中",
+            Logic.SUMMARY_WAITING_CHILD_REASON,
+            "排队太多，已跳过", "排队太久，已过期",
+        )) {
+            assertTrue(reason, Logic.isTemporaryBlock(reason))
+        }
+        for (reason in listOf(
+            "不是勾选的应用", "合并通知，已跳过",
+            "带不想听的词", "进行中的通知，已跳过",
+            "重复的通知", "没有可念的内容", "没有新消息",
+            "通知已划掉", "来电已结束",
+        )) {
+            assertFalse(reason, Logic.isTemporaryBlock(reason))
+        }
+        assertNull(Logic.blockKind(null))
+        // 排队/引擎失败退避递增，对账不每轮重试刷屏。
+        assertEquals(120_000L, Logic.failureRetryDelayMs(1))
+        assertEquals(300_000L, Logic.failureRetryDelayMs(2))
+        assertEquals(900_000L, Logic.failureRetryDelayMs(3))
+        assertEquals(900_000L, Logic.failureRetryDelayMs(9))
+    }
+
+    @Test
+    fun smsDualRepeatOnlyAfterCommitOrWhilePending() {
+        val service = Logic.SMS_SERVICE_PACKAGE
+        val smsApp = "com.example.sms"
+        // 第一包静音被拦：没提交没占位，另一包带正文照念。
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                committedPackage = null, committedPostTimeMs = 0L,
+                pendingPackage = null, pendingPostTimeMs = 0L,
+                packageName = smsApp, postTimeMs = 100_003L,
+            )
+        )
+        // 第一包排队占位中：第二包先 hold，不念两遍。
+        assertTrue(
+            Logic.smsDualPackageRepeat(
+                committedPackage = null, committedPostTimeMs = 0L,
+                pendingPackage = service, pendingPostTimeMs = 100_000L,
+                packageName = smsApp, postTimeMs = 100_003L,
+            )
+        )
+        // 第一包真念成已提交：第二包重复跳过。
+        assertTrue(
+            Logic.smsDualPackageRepeat(
+                committedPackage = service, committedPostTimeMs = 100_000L,
+                pendingPackage = null, pendingPostTimeMs = 0L,
+                packageName = smsApp, postTimeMs = 100_003L,
+            )
+        )
+        // 同包真第二条不算双包重复；跨 5 秒也不算。
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                committedPackage = smsApp, committedPostTimeMs = 100_000L,
+                pendingPackage = smsApp, pendingPostTimeMs = 100_000L,
+                packageName = smsApp, postTimeMs = 100_003L,
+            )
+        )
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                committedPackage = service, committedPostTimeMs = 100_000L,
+                pendingPackage = service, pendingPostTimeMs = 100_000L,
+                packageName = smsApp, postTimeMs = 106_000L,
+            )
         )
     }
 

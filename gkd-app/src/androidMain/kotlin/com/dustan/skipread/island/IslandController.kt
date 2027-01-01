@@ -16,7 +16,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -41,6 +43,7 @@ import android.widget.TextView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import li.gkd.app.service.A11yService
+import com.dustan.skipread.speak.SpeakEngine
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -81,7 +84,18 @@ object IslandController {
     private var titleView: TextView? = null
     private var bodyView: TextView? = null
     private var waveView: WaveView? = null
-    private var muteView: TextView? = null
+    // 静音/电池图标自绘，不用 emoji（字体缺字乱码、基线偏顶）。
+    private var muteView: StatusIconView? = null
+    // 子通知真弹登记回调：排队/抑制/建窗失败时先存着，
+    // 真露面（render 成功且窗口可见）才报真弹；没露面就
+    // 被移除/过期/收起则报没弹，调用方回滚占位不永久 hold。
+    private class PendingShown(
+        val onShown: () -> Unit,
+        val onNotShown: () -> Unit,
+    )
+
+    private val pendingShownCallbacks =
+        mutableMapOf<String, MutableList<PendingShown>>()
     // 常驻形象（默认关）：闲时趴在小胶囊下沿偏右探头，内容来让位。
     private var mascotView: ImageView? = null
     // 手动帧循环（约 30fps）：同一时间只一条，停帧即移除回调。
@@ -230,6 +244,8 @@ object IslandController {
     // 建窗失败自恢复：重试链与已重试次数（成功清零）。
     private var windowRetryRunnable: Runnable? = null
     private var windowRetryAttempt = 0
+    // 建窗重试耗尽时刻：冷却满后重置次数重新一轮。
+    private var windowRetryExhaustedAt = 0L
     // 活跃通知种子失败重试次数（连上/开岛时清零，上限 3 次）。
     private var seedRetryAttempt = 0
     private var seedRetryRunnable: Runnable? = null
@@ -383,7 +399,22 @@ object IslandController {
      */
     private fun scheduleWindowRetry(context: Context) {
         if (windowRetryRunnable != null) return
-        if (!IslandLogic.windowRetryAllowed(windowRetryAttempt)) return
+        if (!IslandLogic.windowRetryAllowed(windowRetryAttempt)) {
+            // 耗尽不永久放弃：冷却满后重置重新一轮，
+            // 新内容/看门狗触发都能把岛救回来。
+            if (IslandLogic.windowRetryResetDue(
+                    windowRetryAttempt, windowRetryExhaustedAt, now(),
+                )
+            ) {
+                windowRetryAttempt = 0
+                windowRetryExhaustedAt = 0L
+            } else {
+                if (windowRetryExhaustedAt == 0L) {
+                    windowRetryExhaustedAt = now()
+                }
+                return
+            }
+        }
         if (!IslandPrefs.enabled(context) && previewEvent == null) return
         val ctx = context.applicationContext
         val delay = IslandLogic.windowRetryDelayMs(windowRetryAttempt)
@@ -432,6 +463,72 @@ object IslandController {
         windowRetryRunnable?.let { handler.removeCallbacks(it) }
         windowRetryRunnable = null
         windowRetryAttempt = 0
+        windowRetryExhaustedAt = 0L
+    }
+
+    /**
+     * 抑制状态同步到逻辑层暂停：锁屏/横屏/全屏/熄屏期间
+     * 当前条计时与排队 TTL 冻结，恢复时平移截止时刻并
+     * 补排计时，不在看不见时把队列烧完。暂停切换时取消
+     * 已排的自灭/排队清理计时，恢复切换时补排。
+     */
+    private fun syncSuppressionPause(context: Context) {
+        val suppressed = isSuppressed(context)
+        val changed = state.setPaused(suppressed, now())
+        if (!changed) return
+        if (suppressed) {
+            cancelDismissTimer()
+            cancelQueuePrune()
+        } else {
+            ensureCurrentTimer(context)
+            scheduleQueuePrune(context)
+            scheduleWatchdog(context)
+        }
+    }
+
+    /** 真露面才触发登记回调；没露面继续存着等下次 render。 */
+    private fun fireShownCallbackIfVisible(
+        context: Context,
+        key: String?,
+    ) {
+        if (key == null || pendingShownCallbacks.isEmpty()) return
+        val rootView = root ?: return
+        val fire = IslandLogic.shouldFireShownCallback(
+            isCurrent = state.current?.key == key,
+            previewShowing = previewEvent != null,
+            rootVisible = rootView.visibility == View.VISIBLE,
+            attachedOrPending = rootView.isAttachedToWindow ||
+                windowPendingAttach(rootView),
+            suppressed = isSuppressed(context),
+        )
+        if (!fire) return
+        val callbacks = pendingShownCallbacks.remove(key) ?: return
+        callbacks.forEach { runCatching { it.onShown.invoke() } }
+    }
+
+    /** 没真弹就清掉一条登记回调并回报没显示。 */
+    private fun dropPendingShown(key: String?) {
+        if (key == null) return
+        val callbacks = pendingShownCallbacks.remove(key) ?: return
+        callbacks.forEach { runCatching { it.onNotShown.invoke() } }
+    }
+
+    /** 全部没真弹的登记回调清掉并回报没显示（断开/撤销/关岛）。 */
+    private fun dropAllPendingShown() {
+        if (pendingShownCallbacks.isEmpty()) return
+        val all = pendingShownCallbacks.values.flatten()
+        pendingShownCallbacks.clear()
+        all.forEach { runCatching { it.onNotShown.invoke() } }
+    }
+
+    /** 清掉已不在当前/排队里的登记回调并回报没显示。 */
+    private fun pruneShownCallbacks() {
+        if (pendingShownCallbacks.isEmpty()) return
+        val keep = mutableSetOf<String>()
+        state.current?.key?.let { keep.add(it) }
+        keep.addAll(state.queuedKeys())
+        val stale = pendingShownCallbacks.keys.filter { it !in keep }
+        stale.forEach { dropPendingShown(it) }
     }
 
     /**
@@ -592,6 +689,7 @@ object IslandController {
         trackedCallKeys.clear()
         callWillSpeakOverrides.clear()
         contentIntents.clear()
+        dropAllPendingShown()
         musicSessionToken = null
         musicSessionActivity = null
         albumBitmap = null
@@ -813,6 +911,7 @@ object IslandController {
                 state.clearTransientForDisconnect(now())
                 state.clearMusicEventKeepSuppression()
                 contentIntents.clear()
+                dropAllPendingShown()
                 musicSessionActivity = null
                 albumBitmap = null
                 cancelDismissTimer()
@@ -1090,12 +1189,23 @@ object IslandController {
     /** 排队 TTL 清理计时：到点丢过期条并刷新小泡/岛宽。 */
     private fun scheduleQueuePrune(context: Context) {
         cancelQueuePrune()
+        // 抑制暂停期间排队 TTL 冻结，不排清理计时烧队列；
+        // 恢复时 syncSuppressionPause 补排。
+        if (isSuppressed(context)) {
+            syncSuppressionPause(context)
+            return
+        }
         val expiry = state.nextQueueExpiryAt() ?: return
         val delay = (expiry - now()).coerceAtLeast(0L) + 50L
         val r = Runnable {
             try {
+                if (isSuppressed(context)) {
+                    syncSuppressionPause(context)
+                    return@Runnable
+                }
                 if (state.pruneQueue(now())) renderBubble(resize = true)
                 pruneContentIntents()
+                pruneShownCallbacks()
                 scheduleQueuePrune(context)
             } catch (e: Exception) {
                 logSwallowed("scheduleQueuePrune#1", e)
@@ -1383,11 +1493,35 @@ object IslandController {
         silentChannel: Boolean = false,
         dndBlocked: Boolean = false,
         onShown: (() -> Unit)? = null,
+        onNotShown: (() -> Unit)? = null,
     ) {
+        // 真显示/没显示只报一次：调用方靠它提交或回滚
+        // 去重登记（如短信双包占位），漏报会把另一包
+        // 永久 hold 住，重复报会误回滚已提交登记。
+        var outcomeReported = false
+        fun reportShown() {
+            if (outcomeReported) return
+            outcomeReported = true
+            runCatching { onShown?.invoke() }
+        }
+        fun reportNotShown() {
+            if (outcomeReported) return
+            outcomeReported = true
+            runCatching { onNotShown?.invoke() }
+        }
         try {
-            val n = sbn.notification ?: return
-            val extras = n.extras ?: return
-            if (IslandLogic.isSystemOverlayReminder(sbn.packageName, title, body)) return
+            val n = sbn.notification ?: run {
+                reportNotShown()
+                return
+            }
+            val extras = n.extras ?: run {
+                reportNotShown()
+                return
+            }
+            if (IslandLogic.isSystemOverlayReminder(sbn.packageName, title, body)) {
+                reportNotShown()
+                return
+            }
             val isCall = n.category == "call"
             val show = IslandLogic.shouldShow(
                 isOngoing = sbn.isOngoing,
@@ -1400,7 +1534,10 @@ object IslandController {
                 silentChannel = silentChannel,
                 dndBlocked = dndBlocked,
             )
-            if (!show) return
+            if (!show) {
+                reportNotShown()
+                return
+            }
             val event = IslandLogic.Event(
                 key = sbn.key ?: "${sbn.packageName}:${sbn.id}",
                 packageName = sbn.packageName,
@@ -1423,7 +1560,10 @@ object IslandController {
             val epoch = listenerEpoch
             handler.post {
                 // 旧连接排队的通知不进新连接状态。
-                if (epoch != listenerEpoch) return@post
+                if (epoch != listenerEpoch) {
+                    reportNotShown()
+                    return@post
+                }
                 try {
                     if (capturedIntent != null) {
                         contentIntents[event.key] = capturedIntent
@@ -1442,10 +1582,14 @@ object IslandController {
                             else seededActive[event.key] = fingerprint
                         }
                         checkPermissionAtEntry(context)
+                        reportNotShown()
                         return@post
                     }
                     checkPermissionAtEntry(context)
                     ensureReceivers(context)
+                    // 抑制期入队先冻结计时：锁屏/横屏/全屏
+                    // 到的通知排队等恢复，不烧 TTL。
+                    syncSuppressionPause(context)
                     // 事件对账兜底：先清已结束的旧来电、到期
                     // 卡死条再收新条，队列不被堵死。
                     reconcileCallEntries(context)
@@ -1474,6 +1618,9 @@ object IslandController {
                                 render(context, expanded = true)
                             }
                             ensureCurrentTimer(context)
+                            // 已在岛上（显示/排队）：去重登记
+                            // 按已显示提交，不放行双包重弹。
+                            reportShown()
                             return@post
                         }
                     }
@@ -1484,14 +1631,27 @@ object IslandController {
                         if (seedFingerprint == null ||
                             seedFingerprint == fingerprint
                         ) {
+                            reportNotShown()
                             return@post
                         }
                         seededActive.remove(event.key)
                     }
                     val beforeQueued = state.queuedCount
+                    // 真弹登记不提前：先存回调，render 真露面
+                    // 才触发；排队/抑制/建窗失败都等真显示，
+                    // 被丢弃/移除则清掉不登记。只关心没显示
+                    // 的调用方也要存，露面时才知道不用回滚。
+                    val shownCallback = PendingShown(
+                        onShown = { reportShown() },
+                        onNotShown = { reportNotShown() },
+                    )
+                    if (onShown != null || onNotShown != null) {
+                        pendingShownCallbacks
+                            .getOrPut(event.key) { mutableListOf() }
+                            .add(shownCallback)
+                    }
                     when (state.offer(event, now())) {
                         IslandLogic.OfferResult.IMMEDIATE -> {
-                            runCatching { onShown?.invoke() }
                             mascotDismissedThisRound = false
                             try {
                                 cancelPreview()
@@ -1500,30 +1660,51 @@ object IslandController {
                                 // render 异常计时也要排上。
                                 scheduleDismiss(context, event)
                             }
+                            fireShownCallbackIfVisible(context, event.key)
                         }
                         // 排队只刷新小泡并缩岛宽，绝不设计时；顶上来时才计时。
                         IslandLogic.OfferResult.QUEUED -> {
-                            runCatching { onShown?.invoke() }
                             mascotDismissedThisRound = false
                             renderBubble(resize = true)
                         }
-                        IslandLogic.OfferResult.UNCHANGED,
-                        IslandLogic.OfferResult.DROPPED,
-                        -> if (state.queuedCount != beforeQueued) {
-                            renderBubble(resize = true)
+                        IslandLogic.OfferResult.UNCHANGED -> {
+                            // 已在岛上：正显示就补登记，排队中
+                            // 继续等顶上来真露面。
+                            fireShownCallbackIfVisible(context, event.key)
+                            if (state.queuedCount != beforeQueued) {
+                                renderBubble(resize = true)
+                            }
+                        }
+                        IslandLogic.OfferResult.DROPPED -> {
+                            // 没弹成不登记：清掉刚存的回调，
+                            // 回报没显示让调用方回滚占位。
+                            pendingShownCallbacks[event.key]
+                                ?.remove(shownCallback)
+                            if (pendingShownCallbacks[event.key]
+                                    ?.isEmpty() == true
+                            ) {
+                                pendingShownCallbacks.remove(event.key)
+                            }
+                            reportNotShown()
+                            if (state.queuedCount != beforeQueued) {
+                                renderBubble(resize = true)
+                            }
                         }
                     }
+                    pruneShownCallbacks()
                     scheduleQueuePrune(context)
                     // 排队/未变/被丢也要确保当前条计时还在：
                     // 新通知进队不能堵在一条没计时的当前条后面。
                     ensureCurrentTimer(context)
                 } catch (e: Exception) {
                     logSwallowed("onNotification#empty1", e)
+                    reportNotShown()
                     hide()
                 }
             }
         } catch (e: Exception) {
             logSwallowed("onNotification#empty2", e)
+            reportNotShown()
             // 岛出错只收岛
         }
     }
@@ -1541,6 +1722,8 @@ object IslandController {
                     trackedCallKeys.remove(key)
                     callWillSpeakOverrides.remove(key)
                     contentIntents.remove(key)
+                    // 没真弹就被移除：回报没显示回滚占位。
+                    dropPendingShown(key)
                     if (!IslandPrefs.enabled(context)) {
                         state.removeByKey(key, now())
                         scheduleCallReconcile(context)
@@ -1687,6 +1870,7 @@ object IslandController {
         }
         val playingIdx = IslandLogic.selectPlayingIndex(states, updateTimes)
         if (playingIdx >= 0) {
+            musicTransientSince = 0L
             val playing = controllers[playingIdx]
             registerMediaCallback(context, playing)
             refreshMusic(context, playing)
@@ -1717,11 +1901,14 @@ object IslandController {
                 -1
             }
             val target = controllers[if (keepIdx >= 0) keepIdx else transientIdx]
+            // 缓冲计时从第一次见到过渡态算，看门狗超时收常驻。
+            if (musicTransientSince == 0L) musicTransientSince = now()
             registerMediaCallback(context, target)
             // 过渡态只补专辑图，不新弹常驻、不复活手动收起。
             refreshMusic(context, target)
             return
         }
+        musicTransientSince = 0L
         albumBitmap = null
         unregisterMediaCallback()
         musicSessionToken = null
@@ -1749,6 +1936,12 @@ object IslandController {
             !IslandLogic.isTransientPlaybackState(playback)
         ) {
             return
+        }
+        // 缓冲计时：真播放清零，过渡态第一次见到记起点。
+        if (playback == PlaybackState.STATE_PLAYING) {
+            musicTransientSince = 0L
+        } else if (musicTransientSince == 0L) {
+            musicTransientSince = now()
         }
         // 缓冲等过渡状态只补专辑图，不新弹常驻、不复活手动收起。
         val meta = controller.metadata
@@ -2200,9 +2393,16 @@ object IslandController {
                                         val shown = previewEvent
                                             ?: state.showing
                                         val speaking = shown != null &&
-                                            (shown.willSpeak ||
-                                                shown.kind ==
-                                                IslandLogic.Kind.MUSIC)
+                                            IslandLogic.waveAnimationAllowed(
+                                                willSpeak = shown.willSpeak,
+                                                isMusic = shown.kind ==
+                                                    IslandLogic.Kind.MUSIC,
+                                                isPreview =
+                                                    previewEvent != null,
+                                                actuallySpeaking =
+                                                    SpeakEngine
+                                                        .speakingState.value,
+                                            )
                                         if (IslandLogic.shouldStartWave(
                                                 speaking,
                                                 powerSave = false,
@@ -2218,9 +2418,10 @@ object IslandController {
                                 }
                                 Intent.ACTION_SCREEN_OFF -> {
                                     mascotSuppressedCache = true
-                                    // 息屏先对账清到期条与无电充电条，
-                                    // 再藏画面；未到期计时照常推进。
-                                    state.pruneExpiredOnWake(now())
+                                    // 息屏冻结当前条计时与排队 TTL，
+                                    // 不在看不见时烧完队列；充电条
+                                    // 按电量真值对账，解锁恢复计时。
+                                    syncSuppressionPause(c)
                                     refreshBattery(c, plugTransition = false)
                                     cancelAnimations()
                                     waveView?.stop()
@@ -2240,6 +2441,9 @@ object IslandController {
                                     // 时按 uptime 暂停，只靠它不够。
                                     mascotSuppressedCache =
                                         suppressedNow(c)
+                                    // 解锁/转回竖屏先恢复冻结计时
+                                    // （平移截止时刻），再清真到期条。
+                                    syncSuppressionPause(c)
                                     refreshBattery(c, plugTransition = false)
                                     expireDueBeforeShow(c)
                                     reconcileCallEntries(c, force = true)
@@ -2554,6 +2758,8 @@ object IslandController {
 
     /** 到期当前条/排队过期条清掉并重画下一条；没到期不动。 */
     private fun expireDueBeforeShow(context: Context) {
+        syncSuppressionPause(context)
+        if (state.isPaused) return
         if (!state.pruneExpiredOnWake(now())) return
         cancelDismissTimer()
         if (previewEvent != null) {
@@ -2766,6 +2972,42 @@ object IslandController {
             reconcileWatchdogWindow(context)
         }
         if (!IslandPrefs.enabled(context)) return
+        // 抑制进出同步暂停/恢复，恢复补排计时。
+        syncSuppressionPause(context)
+        // 建窗重试耗尽后靠看门狗冷却复活：还有内容/形象
+        // 等显示但窗口没附着时触发重试链（冷却判定在
+        // scheduleWindowRetry 内），不永久不显示。
+        if ((state.showing != null || previewEvent != null ||
+                idleMascotWanted(context)) &&
+            root?.isAttachedToWindow != true &&
+            !windowPendingAttach(root) && !state.isPaused &&
+            (canShow(context) || previewEvent != null)
+        ) {
+            scheduleWindowRetry(context)
+        }
+        // 声波认真出声对账：预测念的条真念起来补启动，
+        // 念完/被拦停下，不靠预测一直跳。
+        val shownForWave = previewEvent ?: state.showing
+        if (shownForWave != null &&
+            waveView?.visibility == View.VISIBLE &&
+            root?.visibility == View.VISIBLE
+        ) {
+            val animate = IslandLogic.waveAnimationAllowed(
+                willSpeak = shownForWave.willSpeak,
+                isMusic = shownForWave.kind == IslandLogic.Kind.MUSIC,
+                isPreview = previewEvent != null,
+                actuallySpeaking = SpeakEngine.speakingState.value,
+            )
+            if (animate && waveView?.isRunning() != true &&
+                IslandLogic.shouldStartWave(
+                    true, powerSaveMode(context), animationsEnabled(),
+                )
+            ) {
+                waveView?.start()
+            } else if (!animate && waveView?.isRunning() == true) {
+                waveView?.stop()
+            }
+        }
         // 无电充电条清掉（拔电广播全漏也收）。
         val hasCharging = state.charging != null ||
             state.current?.key == "charging-transient" ||
@@ -2788,51 +3030,73 @@ object IslandController {
         }
         if (state.pruneQueue(t)) renderBubble(resize = true)
         pruneContentIntents()
+        pruneShownCallbacks()
         // 纯音乐常驻兜底（5 秒节流）：主动查会话对账，
         // provider 不可用时看已注册控制器的实时播放状态，
-        // 已暂停/停止/销毁就清残留，不等回调。
+        // 已暂停/停止/销毁就清残留，不等回调。缓冲等过渡
+        // 状态超时收常驻不分 provider 可用与否：provider
+        // 可用时过渡态对账只保留常驻，超时不清会永驻。
         if (state.music != null && t - lastMusicWatchdogAt >= 5_000L) {
             lastMusicWatchdogAt = t
-            if (!pullMediaSessions(context)) {
+            val pulled = pullMediaSessions(context)
+            if (state.music != null) {
                 val playback = try {
                     mediaController?.playbackState?.state
                 } catch (e: Exception) {
                     logSwallowed("watchdogTick#empty1", e)
                     null
                 }
-                if (playback != null &&
-                    IslandLogic.isTransientPlaybackState(playback)
-                ) {
-                    // 过渡态（缓冲/连接）超时不清会永驻：30 秒
-                    // 还没真播放就清常驻。
-                    if (musicTransientSince == 0L) {
-                        musicTransientSince = t
-                    } else if (t - musicTransientSince >= 30_000L) {
+                when {
+                    playback != null &&
+                        IslandLogic.isTransientPlaybackState(playback) -> {
+                        if (musicTransientSince == 0L) {
+                            musicTransientSince = t
+                        } else if (IslandLogic.musicTransientExpired(
+                                musicTransientSince, t,
+                            )
+                        ) {
+                            // 缓冲超 30 秒还没真播放：收常驻
+                            // 不永驻。保留手动抑制与回调，
+                            // 真播放回来重新上岛。
+                            musicTransientSince = 0L
+                            albumBitmap = null
+                            musicSessionActivity = null
+                            state.clearMusicEventKeepSuppression()
+                            if (previewEvent == null) {
+                                val showing = state.showing
+                                if (showing == null) hide()
+                                else render(
+                                    context,
+                                    expanded = expandedOf(showing),
+                                )
+                            }
+                        }
+                    }
+                    playback == PlaybackState.STATE_PLAYING -> {
                         musicTransientSince = 0L
-                        albumBitmap = null
-                        musicSessionToken = null
-                        musicSessionActivity = null
-                        state.clearMusic()
-                        if (previewEvent == null &&
-                            state.showing == null
-                        ) hide()
                     }
-                } else {
-                    musicTransientSince = 0L
-                }
-                if (playback != null &&
-                    IslandLogic.isEndedPlaybackState(playback)
-                ) {
-                    albumBitmap = null
-                    musicSessionToken = null
-                    musicSessionActivity = null
-                    state.clearMusic()
-                    if (previewEvent == null) {
-                        val showing = state.showing
-                        if (showing == null) hide()
-                        else render(context, expanded = expandedOf(showing))
+                    playback != null &&
+                        IslandLogic.isEndedPlaybackState(playback) -> {
+                        musicTransientSince = 0L
+                        if (!pulled) {
+                            albumBitmap = null
+                            musicSessionToken = null
+                            musicSessionActivity = null
+                            state.clearMusic()
+                            if (previewEvent == null) {
+                                val showing = state.showing
+                                if (showing == null) hide()
+                                else render(
+                                    context,
+                                    expanded = expandedOf(showing),
+                                )
+                            }
+                        }
                     }
+                    else -> Unit
                 }
+            } else {
+                musicTransientSince = 0L
             }
         }
         // 窗口对账：预览已在上面对账过，这里只对真实内容。
@@ -2849,6 +3113,16 @@ object IslandController {
 
     /** 当前条结束推进队列（计时到点/看门狗强制收共用）。 */
     private fun advanceCurrent(context: Context) {
+        // 抑制期间计时到点也不推进队列：冻结等恢复，
+        // 不在锁屏/横屏/全屏时把排队条一条条烧完。
+        // 来电到期兜底除外（通话结束对账/绝对上限）。
+        if (isSuppressed(context) &&
+            state.current?.kind != IslandLogic.Kind.CALL
+        ) {
+            syncSuppressionPause(context)
+            cancelDismissTimer()
+            return
+        }
         cancelDismissTimer()
         if (previewEvent != null) {
             // 预览占着时真实条到期只推进队列，不抢画面，
@@ -2856,14 +3130,22 @@ object IslandController {
             // 看门狗在预览超时后也会结束预览，不会卡住。
             val dismissedKey = state.current?.key
             state.dismissCurrent(now())
-            if (dismissedKey != null) contentIntents.remove(dismissedKey)
+            if (dismissedKey != null) {
+                contentIntents.remove(dismissedKey)
+                dropPendingShown(dismissedKey)
+            }
+            pruneShownCallbacks()
             renderBubble(resize = true)
             scheduleQueuePrune(context)
             return
         }
         val dismissedKey = state.current?.key
         val next = state.dismissCurrent(now())
-        if (dismissedKey != null) contentIntents.remove(dismissedKey)
+        if (dismissedKey != null) {
+            contentIntents.remove(dismissedKey)
+            dropPendingShown(dismissedKey)
+        }
+        pruneShownCallbacks()
         if (next == null) {
             hide()
         } else {
@@ -2880,12 +3162,21 @@ object IslandController {
     /**
      * 当前条自灭计时：普通条按 deadline/15 秒硬上限，
      * 来电按 10 分钟硬上限（正常靠挂断移除与活跃名单
-     * 对账提前收）。锁屏抑制只藏画面，计时照常推进。
+     * 对账提前收）。锁屏/横屏/全屏抑制期间普通条计时
+     * 冻结不排，恢复后按剩余时长补排，不烧队列。
      * 传入条目已不是当前条时绝不取消现有计时（旧 finally
      * 拿旧条目调用会把新当前条计时误杀成永驻），
      * 改为给真正的当前条补排。
      */
     private fun scheduleDismiss(context: Context, event: IslandLogic.Event) {
+        if (isSuppressed(context) &&
+            state.current?.kind != IslandLogic.Kind.CALL
+        ) {
+            syncSuppressionPause(context)
+            cancelDismissTimer()
+            scheduleWatchdog(context)
+            return
+        }
         val cur = state.current
         if (cur == null) {
             cancelDismissTimer()
@@ -2959,10 +3250,20 @@ object IslandController {
                     mascotFrameRunnable == null &&
                     IslandPrefs.mascotAnimation(ctx) &&
                     !powerSaveMode(ctx)
+                val shownForWave = previewEvent ?: state.showing
                 val waveWanted = root?.visibility == View.VISIBLE &&
                     waveView?.visibility == View.VISIBLE &&
                     waveView?.isRunning() != true &&
-                    !powerSaveMode(ctx)
+                    !powerSaveMode(ctx) &&
+                    shownForWave != null &&
+                    IslandLogic.waveAnimationAllowed(
+                        willSpeak = shownForWave.willSpeak,
+                        isMusic =
+                            shownForWave.kind == IslandLogic.Kind.MUSIC,
+                        isPreview = previewEvent != null,
+                        actuallySpeaking =
+                            SpeakEngine.speakingState.value,
+                    )
                 if (mascotWanted) renderIdleMascot(ctx)
                 if (waveWanted) {
                     if (animationsEnabled()) {
@@ -3170,18 +3471,26 @@ object IslandController {
             setPadding(dp(ctx, 14), dp(ctx, 5), dp(ctx, 14), dp(ctx, 5))
         }
         val icon = ImageView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24))
+            layoutParams = LinearLayout.LayoutParams(
+                dp(ctx, 24), dp(ctx, 24),
+            ).apply { gravity = Gravity.CENTER_VERTICAL }
         }
         val texts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-            ).apply { leftMargin = dp(ctx, 10); rightMargin = dp(ctx, 8) }
+            ).apply {
+                leftMargin = dp(ctx, 10)
+                rightMargin = dp(ctx, 8)
+                gravity = Gravity.CENTER_VERTICAL
+            }
         }
         val title = TextView(ctx).apply {
             setTextColor(Color.WHITE)
             textSize = 14f
             maxLines = 1
+            includeFontPadding = false
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
@@ -3189,16 +3498,23 @@ object IslandController {
             setTextColor(Color.argb(210, 210, 220, 235))
             textSize = 12.5f
             maxLines = 1
+            includeFontPadding = false
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         texts.addView(title)
         texts.addView(body)
         val wave = WaveView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 34), dp(ctx, 22))
+            layoutParams = LinearLayout.LayoutParams(
+                dp(ctx, 34), dp(ctx, 22),
+            ).apply { gravity = Gravity.CENTER_VERTICAL }
         }
-        val mute = TextView(ctx).apply {
-            text = "🔇"
-            textSize = 14f
+        // 静音/电池自绘图标：固定尺寸垂直居中，不用 emoji
+        // 文本（缺字乱码、基线偏顶卡在卡片上沿）。
+        val mute = StatusIconView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                dp(ctx, 24), dp(ctx, 24),
+            ).apply { gravity = Gravity.CENTER_VERTICAL }
+            visibility = View.GONE
         }
         island.addView(icon)
         island.addView(texts)
@@ -3209,6 +3525,7 @@ object IslandController {
             setTextColor(Color.WHITE)
             textSize = 12f
             gravity = Gravity.CENTER
+            includeFontPadding = false
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.BLACK)
@@ -3424,6 +3741,9 @@ object IslandController {
                     mascotSuppressedCache = suppress
                     handler.post {
                         try {
+                            // 全屏进出同步冻结/恢复队列计时，
+                            // 全屏看视频期间不烧排队条。
+                            syncSuppressionPause(ctx)
                             if (suppress) {
                                 cancelAnimations()
                                 waveView?.stop()
@@ -3741,6 +4061,7 @@ object IslandController {
                     ensureCurrentTimer(context)
                 }
             }
+            pruneShownCallbacks()
             scheduleQueuePrune(context)
             scheduleWatchdog(context)
         } catch (e: Exception) {
@@ -3798,6 +4119,9 @@ object IslandController {
         // 不走快路，声波该停停、该恢复恢复。
         powerSaveMode(context).toString(),
         animationsEnabled().toString(),
+        // 真出声状态进签名：预测念但还没出声时声波静态，
+        // 真念起来重画启动，不拿预测冒充在念。
+        SpeakEngine.speakingState.value.toString(),
     ).joinToString("|")
 
     private fun updateIcon(context: Context, event: IslandLogic.Event) {
@@ -3830,6 +4154,9 @@ object IslandController {
         expanded: Boolean,
         eventOverride: IslandLogic.Event? = null,
     ) {
+        // 抑制进出先同步暂停/恢复：恢复时截止时刻平移，
+        // 当前条剩余时长原样保留再画。
+        syncSuppressionPause(context)
         // 窗口被系统摘掉后先对账再画，不拿旧常驻条假装还在。
         if (root != null && root?.isAttachedToWindow != true &&
             !windowPendingAttach(root)
@@ -3876,6 +4203,9 @@ object IslandController {
             displayGeneration++
             renderBubble()
             positionWindow(ctx, ctx.resources.displayMetrics.widthPixels)
+            if (eventOverride == null) {
+                fireShownCallbackIfVisible(context, signatureEvent.key)
+            }
             return
         }
         cancelAnimations()
@@ -3923,33 +4253,48 @@ object IslandController {
         if (chargingEvent) {
             iconView?.visibility = View.GONE
             titleView?.setTextColor(Color.rgb(74, 222, 128))
-            muteView?.text = "🔋"
-            muteView?.visibility = View.VISIBLE
         } else {
             titleView?.setTextColor(Color.WHITE)
-            muteView?.text = "🔇"
         }
+        // 静音/电池自绘图标居中显示，不用 emoji。
+        val statusIcon = IslandLogic.statusIcon(
+            chargingEvent, event.kind, event.willSpeak,
+        )
+        muteView?.mode = when (statusIcon) {
+            IslandLogic.StatusIcon.BATTERY -> StatusIconView.Mode.BATTERY
+            IslandLogic.StatusIcon.MUTE -> StatusIconView.Mode.MUTE
+            IslandLogic.StatusIcon.NONE -> StatusIconView.Mode.NONE
+        }
+        muteView?.visibility =
+            if (statusIcon == IslandLogic.StatusIcon.NONE) {
+                View.GONE
+            } else {
+                View.VISIBLE
+            }
         val speaking = event.willSpeak || event.kind == IslandLogic.Kind.MUSIC
         waveView?.visibility = if (speaking) View.VISIBLE else View.GONE
-        // 省电/系统动画关时声波静态，与形象呼吸同口径；
-        // 关省电由广播补启动，签名含省电状态兜底重画。
+        // 声波动画认真出声：willSpeak 只是预测，排队等念/
+        // 复查被拦时静态显示；听歌/试弹照常跳。省电/系统
+        // 动画关时同样静态，关省电由广播补启动。
+        val waveAnimate = IslandLogic.waveAnimationAllowed(
+            willSpeak = event.willSpeak,
+            isMusic = event.kind == IslandLogic.Kind.MUSIC,
+            isPreview = eventOverride != null,
+            actuallySpeaking = SpeakEngine.speakingState.value,
+        )
         if (IslandLogic.shouldStartWave(
-                speaking, powerSaveMode(ctx), animationsEnabled(),
+                waveAnimate, powerSaveMode(ctx), animationsEnabled(),
             )
         ) {
             waveView?.start()
         } else {
             waveView?.stop()
-            if (speaking && !powerSaveMode(ctx) &&
+            if (waveAnimate && !powerSaveMode(ctx) &&
                 !animationsEnabled()
             ) {
                 // 只因系统动画关着没启动：打开后自恢复。
                 scheduleAnimationRecovery()
             }
-        }
-        if (!chargingEvent) {
-            muteView?.visibility =
-                if (!speaking && event.kind == IslandLogic.Kind.NOTIFICATION) View.VISIBLE else View.GONE
         }
 
         // 大小档位：大/超大宽高字号同比例放大（不超屏宽）。
@@ -3958,11 +4303,17 @@ object IslandController {
         fun sdp(value: Int): Int = (dp(ctx, value) * scale).toInt()
         islandView?.setPadding(sdp(14), sdp(5), sdp(14), sdp(5))
         (islandView?.background as? GradientDrawable)?.cornerRadius = sdp(28).toFloat()
-        iconView?.layoutParams = LinearLayout.LayoutParams(sdp(24), sdp(24))
+        iconView?.layoutParams = LinearLayout.LayoutParams(
+            sdp(24), sdp(24),
+        ).apply { gravity = Gravity.CENTER_VERTICAL }
         titleView?.textSize = 14f * scale
         bodyView?.textSize = 12.5f * scale
-        muteView?.textSize = 14f * scale
-        waveView?.layoutParams = LinearLayout.LayoutParams(sdp(34), sdp(22))
+        muteView?.layoutParams = LinearLayout.LayoutParams(
+            sdp(24), sdp(24),
+        ).apply { gravity = Gravity.CENTER_VERTICAL }
+        waveView?.layoutParams = LinearLayout.LayoutParams(
+            sdp(34), sdp(22),
+        ).apply { gravity = Gravity.CENTER_VERTICAL }
         bubbleView?.layoutParams =
             FrameLayout.LayoutParams(sdp(30), sdp(30), Gravity.TOP or Gravity.END)
         bubbleView?.textSize = 12f * scale
@@ -3997,6 +4348,10 @@ object IslandController {
         displayGeneration++
         renderBubble()
         positionWindow(ctx, screenWidth)
+        // 真露面这一刻才登记子通知真弹过。
+        if (eventOverride == null) {
+            fireShownCallbackIfVisible(context, event.key)
+        }
     }
 
     private fun positionWindow(context: Context, screenWidth: Int) {
@@ -4859,6 +5214,7 @@ object IslandController {
             }
             cancelSuppressionRecheck()
             contentIntents.clear()
+            dropAllPendingShown()
             musicSessionActivity = null
             releaseMascotBitmap()
         } catch (e: Exception) {
@@ -5002,6 +5358,79 @@ object IslandController {
             mediaCallback = cb
         } catch (e: Exception) {
             logSwallowed("onSessionDestroyed#2", e)
+        }
+    }
+
+    /**
+     * 静音/电池状态图标自绘：不用 emoji 文本，字体缺字
+     * 不乱码、基线不偏顶，固定尺寸在卡片里垂直居中。
+     */
+    class StatusIconView(context: Context) : View(context) {
+        enum class Mode { NONE, MUTE, BATTERY }
+
+        var mode: Mode = Mode.NONE
+            set(value) {
+                if (field != value) {
+                    field = value
+                    invalidate()
+                }
+            }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            when (mode) {
+                Mode.NONE -> Unit
+                Mode.MUTE -> drawMute(canvas, w, h)
+                Mode.BATTERY -> drawBattery(canvas, w, h)
+            }
+        }
+
+        private fun drawMute(canvas: Canvas, w: Float, h: Float) {
+            // 喇叭：小方块加喇叭口，右下斜线表示静音。
+            paint.color = Color.argb(220, 210, 220, 235)
+            paint.style = Paint.Style.FILL
+            val speaker = Path().apply {
+                moveTo(w * 0.12f, h * 0.40f)
+                lineTo(w * 0.30f, h * 0.40f)
+                lineTo(w * 0.52f, h * 0.22f)
+                lineTo(w * 0.52f, h * 0.78f)
+                lineTo(w * 0.30f, h * 0.60f)
+                lineTo(w * 0.12f, h * 0.60f)
+                close()
+            }
+            canvas.drawPath(speaker, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = w * 0.09f
+            paint.color = Color.rgb(248, 113, 113)
+            canvas.drawLine(w * 0.62f, h * 0.36f, w * 0.88f, h * 0.64f, paint)
+            canvas.drawLine(w * 0.88f, h * 0.36f, w * 0.62f, h * 0.64f, paint)
+        }
+
+        private fun drawBattery(canvas: Canvas, w: Float, h: Float) {
+            // 电池：外框加电量填充加正极头，绿色。
+            val green = Color.rgb(74, 222, 128)
+            paint.color = green
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = w * 0.08f
+            val body = RectF(w * 0.08f, h * 0.30f, w * 0.80f, h * 0.70f)
+            canvas.drawRoundRect(body, w * 0.10f, w * 0.10f, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawRect(
+                RectF(w * 0.84f, h * 0.42f, w * 0.92f, h * 0.58f),
+                paint,
+            )
+            canvas.drawRoundRect(
+                RectF(w * 0.16f, h * 0.38f, w * 0.62f, h * 0.62f),
+                w * 0.06f, w * 0.06f, paint,
+            )
         }
     }
 

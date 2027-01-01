@@ -1,6 +1,7 @@
 package li.gkd.app.ui.settings
 
 import com.dustan.skipread.quiet.CommandResult
+import li.gkd.app.platform.PlatformResult
 import kotlinx.coroutines.flow.StateFlow
 
 /** Shizuku readiness for the call do-not-disturb page. */
@@ -128,39 +129,150 @@ fun callDndCommandSucceeded(
  * a filtered `dumpsys phone` read-back. True = registered,
  * false = not registered, null = nothing recognisable. Any
  * registered token wins, so a still-registered slot is never
- * reported as off.
+ * reported as off. Slot-tagged lines (`slot=<n> ims...=...`, as
+ * the command service emits) only count for [slot]: another
+ * card's token must never decide this card's read-back. Untagged
+ * tokens count only when [allowUntagged] is set, which callers
+ * do solely when the device has a single active SIM and a global
+ * token cannot belong to another card.
  */
-fun callDndParseImsRegistered(stdout: String): Boolean? {
+fun callDndParseImsRegistered(
+    stdout: String,
+    slot: Int? = null,
+    allowUntagged: Boolean = true,
+): Boolean? {
     var sawNotRegistered = false
     val token = Regex(
-        """ims[a-z_]*regist[a-z_]*\s*[=:]\s*([A-Za-z0-9_]+)""",
+        """ims[a-z_]*regist[a-z_]*\s*[=:]\s*([A-Za-z0-9_-]+)""",
         RegexOption.IGNORE_CASE,
     )
-    for (match in token.findAll(stdout)) {
-        when (match.groupValues[1].lowercase().replace("-", "_")) {
-            "true", "1", "registered", "reg_state_registered" ->
-                return true
-            "false", "0", "not_registered", "unregistered",
-            "deregistered", "notregistered",
-            -> sawNotRegistered = true
+    val slotTag = Regex("""^slot\s*=\s*(\d+)\b""", RegexOption.IGNORE_CASE)
+    for (rawLine in stdout.lineSequence()) {
+        val line = rawLine.trim()
+        val tag = slotTag.find(line)?.groupValues?.get(1)?.toIntOrNull()
+        if (tag != null) {
+            if (slot == null || tag != slot) continue
+        } else if (!allowUntagged) {
+            continue
+        }
+        for (match in token.findAll(line)) {
+            val value = match.groupValues[1].lowercase().replace("-", "_")
+            when {
+                value in setOf("true", "1", "registered") ||
+                    (value.endsWith("_registered") &&
+                        !value.contains("not_registered") &&
+                        !value.contains("unregistered")) ->
+                    return true
+                value in setOf(
+                    "false", "0", "not_registered", "unregistered",
+                    "deregistered", "notregistered",
+                ) || value.endsWith("_not_registered") ||
+                    value.endsWith("_unregistered") ||
+                    value.endsWith("_deregistered") ->
+                    sawNotRegistered = true
+            }
         }
     }
     return if (sawNotRegistered) false else null
 }
 
 /**
- * Whether one slot's IMS restore is confirmed by its read-backs:
- * the first reading after ims-enable, and — only when that was
- * unreadable (null) — a delayed second reading. Registered on
- * either reading confirms; explicitly not registered, or still
- * unreadable after the delayed re-read, does not. An unreadable
- * read-back must never be reported as restored: the slot stays
- * pending-restore, where retry and the force-clear exit live.
+ * Aggregates per-slot IMS read-backs into the verified-off claim:
+ * true only when every slot read back explicitly not registered,
+ * false when any slot is still registered, null otherwise (some
+ * slot unreadable). One card reading not-registered must never
+ * cover for a second card that could not be read.
+ */
+fun callDndAggregateImsVerifiedOff(readings: List<Boolean?>): Boolean? = when {
+    readings.isEmpty() -> null
+    readings.any { it == true } -> false
+    readings.all { it == false } -> true
+    else -> null
+}
+
+/**
+ * Whether one slot's IMS restore is confirmed. Registration is
+ * asynchronous, so callers pass every reading taken after
+ * ims-enable (immediate plus delayed re-reads): registered on
+ * any reading confirms. A slot that was already not registered
+ * in the turn-on snapshot ([originalRegistered] == false) is
+ * back to its original state once the enable command itself
+ * succeeded, even if it still reads not-registered or
+ * unreadable — demanding registration it never had would trap
+ * the feature in pending-restore forever. With an originally
+ * registered or unknown snapshot, no registered reading means
+ * unconfirmed: pending-restore, never a fake 已恢复.
  */
 fun callDndImsRestoreConfirmed(
-    first: Boolean?,
-    delayedSecond: Boolean?,
-): Boolean = first == true || delayedSecond == true
+    originalRegistered: Boolean?,
+    readings: List<Boolean?>,
+): Boolean =
+    readings.any { it == true } || originalRegistered == false
+
+/**
+ * Maps each recorded slot to the slot its SIM occupies now, by
+ * subscription id, so a card moved to another slot is restored
+ * where it actually is and the card now sitting in the old slot
+ * is never touched. A recorded subscription that is no longer
+ * active maps to null (restore must fail honestly for it, not
+ * enable whatever card replaced it). Legacy records without a
+ * subscription id, and devices whose active list carries no
+ * subscription ids at all, fall back to the recorded slot when
+ * it is still active. Two records claiming the same current
+ * slot are ambiguous and both map to null.
+ */
+fun callDndRestoreSlotMapping(
+    recorded: List<Pair<Int, Int?>>,
+    active: List<Pair<Int, Int?>>,
+): List<Int?> {
+    val activeSlots = active.map { it.first }.distinct()
+    val activeSubIds = active.mapNotNull { it.second }
+    val mapped = recorded.map { (slot, subscriptionId) ->
+        when {
+            subscriptionId != null && subscriptionId in activeSubIds ->
+                active.first { it.second == subscriptionId }.first
+            subscriptionId != null && activeSubIds.isNotEmpty() -> null
+            slot in activeSlots -> slot
+            else -> null
+        }
+    }
+    val claims = mapped.filterNotNull().groupingBy { it }.eachCount()
+    return mapped.map { slot ->
+        if (slot != null && (claims[slot] ?: 0) > 1) null else slot
+    }
+}
+
+/** What an auto-off alarm firing must do. */
+enum class CallDndAlarmAction {
+    /** Nothing is on; a leftover alarm does nothing. */
+    Ignore,
+
+    /** Deadline reached: restore now. */
+    RestoreNow,
+
+    /**
+     * Fired before the current deadline (early firing, or a stale
+     * alarm from a previous turn-on): never restore early, and
+     * re-arm for the real deadline so the auto-off is not lost.
+     */
+    RearmAlarm,
+}
+
+fun callDndAlarmAction(
+    state: CallDndFeatureState,
+    autoOffAtMillis: Long?,
+    nowMillis: Long,
+): CallDndAlarmAction = when (state) {
+    CallDndFeatureState.On -> when {
+        autoOffAtMillis == null -> CallDndAlarmAction.Ignore
+        nowMillis >= autoOffAtMillis -> CallDndAlarmAction.RestoreNow
+        else -> CallDndAlarmAction.RearmAlarm
+    }
+    // A pending restore is already owed; an alarm firing is a
+    // fine moment to retry it regardless of the old deadline.
+    CallDndFeatureState.PendingRestore -> CallDndAlarmAction.RestoreNow
+    else -> CallDndAlarmAction.Ignore
+}
 
 /** What boot must do with a restriction that survived reboot. */
 enum class CallDndBootAction {
@@ -237,3 +349,11 @@ expect fun callDndMarkFirstConfirmSeen()
 expect fun callDndCheckExpiredOnOpen()
 
 expect fun callDndOpenExactAlarmSettings(): Boolean
+
+/**
+ * Opens the system notification settings for this app, so a
+ * blocked ongoing/restore reminder has a real fix entry instead
+ * of a banner that only says the permission is off. Success
+ * means the settings screen was handed to the OS.
+ */
+expect fun callDndOpenNotificationSettings(): PlatformResult<Boolean>

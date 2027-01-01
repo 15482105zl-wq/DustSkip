@@ -123,7 +123,7 @@ fun subscriptionVersionDecision(
  * 启用的订阅才算 Enabled，计数与状态行共用这一份判定。
  */
 enum class HomeSkipAdsStatus {
-    Enabled, Paused, NoneEnabled, LoadFailed, Loading, Disabled
+    Enabled, Paused, NoneEnabled, NoRules, LoadFailed, Loading, Disabled
 }
 
 fun homeSkipAdsStatus(
@@ -131,14 +131,32 @@ fun homeSkipAdsStatus(
     enableMatch: Boolean,
     subscriptionsState: Loadable<*>,
     hasEnabledSubscription: Boolean,
+    hasEnabledRules: Boolean = true,
 ): HomeSkipAdsStatus = when {
     !serviceEnabled -> HomeSkipAdsStatus.Disabled
     !enableMatch -> HomeSkipAdsStatus.Paused
     subscriptionsState is Loadable.Failure -> HomeSkipAdsStatus.LoadFailed
     subscriptionsState is Loadable.Loading -> HomeSkipAdsStatus.Loading
     !hasEnabledSubscription -> HomeSkipAdsStatus.NoneEnabled
+    // 订阅开着但规则读不出来或一条规则都没有，实际没在跳，
+    // 不能只看启用开关就报已开启。
+    !hasEnabledRules -> HomeSkipAdsStatus.NoRules
     else -> HomeSkipAdsStatus.Enabled
 }
+
+/**
+ * 启用的订阅里有没有真规则：条目开着不算，原始订阅要读得出来
+ * 且应用规则或全局规则至少有一条。没启用任何订阅是另一回事，
+ * 首页已有单独提示，这里只回答有没有规则在跳。
+ */
+fun enabledSubscriptionHasRules(
+    enabledIds: Collection<Long>,
+    subscriptions: Map<Long, RawSubscription>,
+): Boolean =
+    enabledIds.any { id ->
+        val raw = subscriptions[id] ?: return@any false
+        raw.apps.isNotEmpty() || raw.globalGroups.isNotEmpty()
+    }
 
 /**
  * 后台更新失败是否让 WorkManager 退避重试：整轮失败或

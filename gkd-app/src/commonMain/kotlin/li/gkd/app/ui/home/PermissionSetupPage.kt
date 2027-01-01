@@ -41,6 +41,7 @@ import li.gkd.app.resources.*
 import li.gkd.app.settings.AutomatorMode
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.RestrictedSettingsRoute
 import li.gkd.app.ui.component.GkExpandableSection
 import li.gkd.app.ui.component.dialogFillColor
@@ -76,7 +77,8 @@ enum class PermissionOwner {
 /**
  * 引导页“开启 N 项权限”，按功能拆开：
  * - 跳广告（PermissionSetupRoute）：无障碍（仅工作模式选“无障碍”时）+ 电池；
- *   选“自动化”时点击滑动走特权服务，不需要主无障碍，那步不显示。
+ *   选“自动化”时点击滑动走特权服务，不需要主无障碍，改显示特权服务步，
+ *   特权没连上不算全部就绪。
  * - 朗读（SpeakPermissionSetupRoute）：只通知使用权。
  * - 电池/自启动归首页保活引导（boss 定留首页），朗读页不重复一份；
  *   跳广告引导保留电池步，因为跳广告后台运行也要它。
@@ -92,16 +94,22 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val listenerEnabled = notificationListenerEnabled()
     val batteryUnrestricted = ignoresBatteryOptimizations()
-    // 主无障碍服务只在工作模式选了“无障碍”时才要求，且只归跳广告。
+    // 主无障碍服务只在工作模式选了“无障碍”时才要求，且只归跳广告；
+    // 选“自动化”时要求特权服务连上，没连不能报全部就绪。
+    val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
     val a11yRequired =
-        owner == PermissionOwner.SkipAds &&
-            AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
+        owner == PermissionOwner.SkipAds && automatorMode == AutomatorMode.A11y
+    val privilegeRequired =
+        owner == PermissionOwner.SkipAds && automatorMode == AutomatorMode.Automation
     val listenerRequired = owner == PermissionOwner.Speak
     val batteryRequired = owner == PermissionOwner.SkipAds
-    val total = listOf(a11yRequired, listenerRequired, batteryRequired).count { it }
+    val total =
+        listOf(a11yRequired, privilegeRequired, listenerRequired, batteryRequired)
+            .count { it }
     val remaining =
         listOfNotNull(
                 if (a11yRequired) platform.a11yEnabled else null,
+                if (privilegeRequired) platform.privilegeReady else null,
                 if (listenerRequired) listenerEnabled else null,
                 if (batteryRequired) batteryUnrestricted else null,
             )
@@ -203,6 +211,21 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
                     onRestrictedClick = {
                         mainVm.navigator.navigate(RestrictedSettingsRoute)
                     },
+                )
+            }
+            if (privilegeRequired) {
+                SetupStepCard(
+                    step = 1,
+                    imageVector = GkIcons.Memory,
+                    title = stringResource(Res.string.privilege_service),
+                    description = stringResource(Res.string.setup_privilege_why),
+                    purpose = stringResource(Res.string.setup_purpose_a11y),
+                    satisfied = platform.privilegeReady,
+                    onEnable = {
+                        mainVm.navigator.navigate(PrivilegeServiceRoute)
+                    },
+                    howTo = stringResource(Res.string.setup_privilege_how),
+                    howLabel = stringResource(Res.string.setup_how_to),
                 )
             }
             if (listenerRequired) SetupStepCard(

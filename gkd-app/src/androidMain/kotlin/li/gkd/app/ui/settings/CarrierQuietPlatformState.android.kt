@@ -42,6 +42,12 @@ actual suspend fun carrierQuietCheck(): CarrierQuietActionResult =
 actual suspend fun carrierQuietChainOff(): CarrierQuietActionResult =
     CarrierQuietController.chainOff()
 
+actual suspend fun carrierQuietSetPresetEnabled(
+    packageName: String,
+    enabled: Boolean,
+): CarrierQuietActionResult =
+    CarrierQuietController.setPresetEnabled(packageName, enabled)
+
 actual fun carrierQuietMarkFirstConfirmSeen() =
     CarrierQuietController.markFirstConfirmSeen()
 

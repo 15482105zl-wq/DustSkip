@@ -200,6 +200,8 @@ fun AdvancedPage() {
                     // set, so automatic reopening stayed off forever.
                     // Clear the whole killed state and ask for a restart
                     // so an accessibility-mode user gets the service back.
+                    // 被清后 enableAutomator 已被关掉，只请求重启是空转：
+                    // 无障碍模式下重置即恢复意图，先把开关打开再重启。
                     SettingsRepository.updateSettings {
                         it.copy(
                             a11yExternalCloseCount = 0,
@@ -209,10 +211,34 @@ fun AdvancedPage() {
                             a11yKilledNoticePending = false,
                             a11yKilledNoticeSwitched = false,
                             a11yKilledBySource = null,
+                            enableAutomator =
+                                if (it.useA11y) true else it.enableAutomator,
                         )
                     }
-                    requestAutomatorRestart()
-                    ToastUtils.show(Res.string.a11y_killed_reset_done.getSync())
+                    // 回读实际状态再报结果，不无条件弹已重置。
+                    val after = SettingsRepository.settings.value
+                    val cleared =
+                        after.a11yExternalCloseCount == 0 &&
+                            after.a11yExternalCloseLastAt == 0L &&
+                            !after.a11yKilledBySystem &&
+                            !after.a11yKilledNoticeShown &&
+                            !after.a11yKilledNoticePending
+                    when {
+                        !cleared ->
+                            ToastUtils.show(
+                                Res.string.a11y_killed_reset_failed.getSync(),
+                            )
+                        after.useA11y && after.enableAutomator -> {
+                            requestAutomatorRestart()
+                            ToastUtils.show(
+                                Res.string.a11y_killed_reset_restarting.getSync(),
+                            )
+                        }
+                        else ->
+                            ToastUtils.show(
+                                Res.string.a11y_killed_reset_done.getSync(),
+                            )
+                    }
                 },
             )
             GkTextSwitch(

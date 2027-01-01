@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import li.gkd.app.a11y.A11yCloseDecision
+import li.gkd.app.a11y.a11ySentinelCountAfter
+import li.gkd.app.a11y.a11ySentinelLastAtAfter
 import li.gkd.app.a11y.decideA11yClose
 import li.gkd.app.app
 import li.gkd.app.appScope
@@ -193,13 +195,20 @@ private fun readEnabledA11yLastWriter(): String? {
 
 private fun onA11yKilledBySystem(sourcePackage: String?) {
     LogUtils.i("onA11yKilledBySystem source=$sourcePackage")
-    val automationAvailable = privilegeContextFlow.value != null
+    // 先验证再登记：特权上下文在不等于自动化能连上（受限、被占用、
+    // 连接抛错都会失败）。真连上了才切工作模式并说已切换；
+    // 没连上保持无障碍模式，不把用户晾在开不了的自动化模式里。
+    var switched = false
+    if (privilegeContextFlow.value != null) {
+        AutomationService.tryConnect()
+        switched = uiAutomationFlow.value != null
+    }
     // The dialog still shows only once, but a later kill switches the
     // work mode again: that must never happen silently, so repeat
     // kills get a toast with the same wording.
     if (settings.value.a11yKilledNoticeShown) {
         ToastUtils.show(
-            if (automationAvailable) {
+            if (switched) {
                 Res.string.a11y_killed_switched.getSync()
             } else {
                 Res.string.a11y_killed_not_switched.getSync()
@@ -207,23 +216,62 @@ private fun onA11yKilledBySystem(sourcePackage: String?) {
             forced = true,
         )
     }
+    val now = System.currentTimeMillis()
     SettingsRepository.updateSettings {
         it.copy(
-            a11yExternalCloseCount = it.a11yExternalCloseCount + 1,
-            a11yExternalCloseLastAt = System.currentTimeMillis(),
+            a11yExternalCloseCount = a11ySentinelCountAfter(
+                A11yCloseDecision.KilledBySystem,
+                it.a11yExternalCloseCount,
+                it.a11yKilledBySystem,
+            ),
+            a11yExternalCloseLastAt = a11ySentinelLastAtAfter(
+                A11yCloseDecision.KilledBySystem,
+                now,
+            ),
             a11yKilledBySystem = true,
             a11yKilledNoticePending = !it.a11yKilledNoticeShown,
-            a11yKilledNoticeSwitched = automationAvailable,
+            a11yKilledNoticeSwitched = switched,
             a11yKilledBySource = sourcePackage,
             automatorMode =
-                if (automationAvailable) AutomatorMode.Automation.value else it.automatorMode,
-            enableAutomator = automationAvailable,
+                if (switched) AutomatorMode.Automation.value else it.automatorMode,
+            enableAutomator = switched,
         )
     }
-    if (automationAvailable) {
-        AutomationService.tryConnect()
+    // 回读登记结果：说已切换就必须模式与开关都真落下去了。
+    val after = settings.value
+    if (switched &&
+        (after.automatorMode != AutomatorMode.Automation.value ||
+            !after.enableAutomator)
+    ) {
+        LogUtils.w(
+            "onA11yKilledBySystem switch not persisted: " +
+                "mode=${after.automatorMode} enableAutomator=${after.enableAutomator}",
+        )
     }
     CompanionServiceController.update()
+}
+
+/** 用户自己关的：清哨兵计数与时间，不留着误判下一次正常开关。 */
+private fun clearA11ySentinel() {
+    val current = settings.value
+    if (current.a11yExternalCloseCount == 0 &&
+        current.a11yExternalCloseLastAt == 0L
+    ) {
+        return
+    }
+    SettingsRepository.updateSettings {
+        it.copy(
+            a11yExternalCloseCount = a11ySentinelCountAfter(
+                A11yCloseDecision.UserClosed,
+                it.a11yExternalCloseCount,
+                it.a11yKilledBySystem,
+            ),
+            a11yExternalCloseLastAt = a11ySentinelLastAtAfter(
+                A11yCloseDecision.UserClosed,
+                System.currentTimeMillis(),
+            ),
+        )
+    }
 }
 
 /**
@@ -236,6 +284,7 @@ private fun onA11yKilledBySystem(sourcePackage: String?) {
  */
 fun onA11yDestroyedCheckExternal() {
     if (System.currentTimeMillis() - lastOwnA11yCloseAt <= A11Y_OWN_CLOSE_WINDOW) {
+        clearA11ySentinel()
         ToastUtils.show(Res.string.a11y_stopped.getSync())
         updateEnableAutomator(false)
         return
@@ -263,7 +312,9 @@ fun onA11yDestroyedCheckExternal() {
                 )
             ) {
                 A11yCloseDecision.UserClosed -> {
-                    // 用户在系统里自己关的，或我们自己写的名单，按原逻辑处理。
+                    // 用户在系统里自己关的，或我们自己写的名单，按原逻辑处理；
+                    // 哨兵清零，不把下一次正常开关误判成被清。
+                    clearA11ySentinel()
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
                     updateEnableAutomator(false)
                 }
@@ -272,7 +323,17 @@ fun onA11yDestroyedCheckExternal() {
                     // 读不到写入者（没有 DUMP 权限都会读不到）且不是 10 分钟内第二次，
                     // 不当被清：只记一次外部关闭，按用户自己关处理。
                     SettingsRepository.updateSettings {
-                        it.copy(a11yExternalCloseCount = 1, a11yExternalCloseLastAt = now)
+                        it.copy(
+                            a11yExternalCloseCount = a11ySentinelCountAfter(
+                                A11yCloseDecision.UnknownFirst,
+                                it.a11yExternalCloseCount,
+                                it.a11yKilledBySystem,
+                            ),
+                            a11yExternalCloseLastAt = a11ySentinelLastAtAfter(
+                                A11yCloseDecision.UnknownFirst,
+                                now,
+                            ),
+                        )
                     }
                     ToastUtils.show(Res.string.a11y_stopped.getSync())
                     updateEnableAutomator(false)

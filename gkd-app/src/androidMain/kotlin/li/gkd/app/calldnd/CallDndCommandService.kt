@@ -32,11 +32,20 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
     }
 
     override fun execute(operation: String?, slot: Int, argument: String?): String {
-        if (operation == "ims-registration" && slot in 0..15) {
+        if (operation == "ims-registration" && slot in 0..15 &&
+            (argument == null || argument == "global-ok")
+        ) {
             // Read-only IMS registration read-back, filtered to
-            // registration-state tokens only (same whitelist the
-            // probe uses); no identifiers leave the service.
-            return runShell(imsRegistrationCommand(slot)).toString()
+            // slot-tagged registration-state tokens only; no
+            // identifiers leave the service. "global-ok" is set
+            // by the caller only when the device has a single
+            // active SIM, so an untagged token cannot belong to
+            // another card; with several SIMs there is no global
+            // fallback and an unsectioned dump reads as unknown
+            // instead of borrowing the other card's state.
+            return runShell(
+                imsRegistrationCommand(slot, argument == "global-ok"),
+            ).toString()
         }
         val command = buildCommand(operation, slot, argument)
             ?: return JSONObject()
@@ -303,21 +312,35 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private const val EXIT_FAILURE = -1
 
         /**
-         * Per-slot IMS registration read-back: keep only the
-         * dumpsys section for this slot when section markers
-         * exist; builds without markers fall back to the global
-         * token scan (any registered token still wins upstream).
+         * Per-slot IMS registration read-back. Only explicit
+         * section headers (phoneId/slotId keys, or an anchored
+         * "Phone N:" / "Slot N" line) switch the current slot;
+         * tokens are emitted tagged with the slot whose section
+         * they were found in, and the caller re-checks the tag.
+         * Tokens before any header are emitted untagged only
+         * under [globalOk] (single active SIM); otherwise they
+         * are dropped, never attributed to the requested slot.
          */
-        private fun imsRegistrationCommand(slot: Int): String =
-            "dumpsys phone | awk -v slot=$slot '" +
-                "BEGIN{cur=-1;found=0} " +
-                "{line=tolower(\$0); " +
-                "if(match(line,/(phone|slot)[^0-9]*[0-9]+/)){" +
-                "s=substr(line,RSTART,RLENGTH);gsub(/[^0-9]/,\"\",s);" +
-                "cur=s+0;if(cur==slot)found=1} " +
-                "if(cur==slot)print; all=all \$0 ORS} " +
-                "END{if(!found)print all}' | grep -i -o -E " +
-                "\"ims[a-z_]*regist[a-z_]*[ ]?[=:][ ]?[a-z0-9_]+\" | sort -u"
+        private fun imsRegistrationCommand(
+            slot: Int,
+            globalOk: Boolean,
+        ): String =
+            "dumpsys phone | awk -v slot=$slot " +
+                "-v global=${if (globalOk) 1 else 0} '" +
+                "BEGIN{cur=-1} " +
+                "{line=tolower(\$0);hdr=\"\";" +
+                "if(match(line,/(^|[^a-z])(mphoneid|mslotid|phoneid|slotid|phone_id|slot_id|simslotindex|slotindex)[^0-9]*[0-9]+/))" +
+                "hdr=substr(line,RSTART,RLENGTH);" +
+                "else if(match(line,/^[][ \t*-]*(phone|slot)[ \t]+[0-9]+([ \t]*[]: \t-]|\$)/))" +
+                "hdr=substr(line,RSTART,RLENGTH);" +
+                "if(hdr!=\"\"){s=hdr;gsub(/[^0-9]/,\"\",s);cur=s+0}" +
+                "rest=line;" +
+                "while(match(rest,/ims[a-z_]*regist[a-z_]*[ \t]*[=:][ \t]*[a-z0-9_-]+/)){" +
+                "tok=substr(rest,RSTART,RLENGTH);" +
+                "if(cur==slot)print \"slot=\"cur\" \"tok;" +
+                "else if(cur==-1&&global)print tok;" +
+                "rest=substr(rest,RSTART+RLENGTH)}}" +
+                "' | sort -u"
 
         private val BINARY_MASK = Regex("[01]{16,32}")
         private val PACKAGE_NAME = Regex("[A-Za-z0-9._]+")

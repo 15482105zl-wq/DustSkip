@@ -2,6 +2,7 @@ package li.gkd.app.ui.settings
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import li.gkd.app.platform.PlatformResult
 
 actual fun callDndShizukuStatus(): CallDndShizukuStatus = CallDndShizukuStatus.Unsupported
 
@@ -34,3 +35,6 @@ actual fun callDndMarkFirstConfirmSeen() = Unit
 actual fun callDndCheckExpiredOnOpen() = Unit
 
 actual fun callDndOpenExactAlarmSettings(): Boolean = false
+
+actual fun callDndOpenNotificationSettings(): PlatformResult<Boolean> =
+    PlatformResult.Unsupported

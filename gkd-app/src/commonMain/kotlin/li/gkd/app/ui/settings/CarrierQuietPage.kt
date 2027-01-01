@@ -282,7 +282,8 @@ fun CarrierQuietPage() {
                                     Res.string
                                         .carrier_quiet_attention_no_rerun_subtitle
                             }
-                        isOn -> Res.string.carrier_quiet_status_on_subtitle
+                        isOn -> Res.string
+                            .carrier_quiet_status_on_unknown_subtitle
                         else -> Res.string.carrier_quiet_status_off_subtitle
                     },
                 ),
@@ -301,7 +302,9 @@ fun CarrierQuietPage() {
             }
             // 部分成功：正下方直接列出哪几个没静默、卡在哪
             // 一项（联网/权限/进程），点圆圈只重试这几个。
-            if (snapshot.showPartial) {
+            if (snapshot.showPartial ||
+                snapshot.chainEnabled != true
+            ) {
                 snapshot.failedItems.forEach { failed ->
                     Text(
                         text = failed.name + "：" +
@@ -317,8 +320,8 @@ fun CarrierQuietPage() {
                     )
                 }
             }
-            // 全部恢复放上面：部分成功/未恢复时随时关得掉，
-            // 不用滑到最底下找按钮。
+            // 全部恢复放上面：只要开关开着或恢复没完成就一直在，
+            // 已静默/部分成功/未检查都随时关得掉。
             if (snapshot.showRestoreAll) {
                 Button(
                     onClick = { vm.restoreAll(::showMessage) },
@@ -555,6 +558,35 @@ fun CarrierQuietPage() {
                                             .error,
                                     )
                                 }
+                                val targetHint = when {
+                                    target.restoreIncomplete ->
+                                        Res.string
+                                            .carrier_quiet_custom_restore_incomplete_hint
+                                    target.keyRole == true &&
+                                        target.state !=
+                                        CarrierQuietTargetState.Silenced ->
+                                        Res.string
+                                            .carrier_quiet_custom_key_role_hint
+                                    target.keyRole == null &&
+                                        target.state !=
+                                        CarrierQuietTargetState.Silenced ->
+                                        Res.string
+                                            .carrier_quiet_custom_key_role_unreadable_hint
+                                    snapshot.enabled &&
+                                        !target.enabled ->
+                                        Res.string
+                                            .carrier_quiet_target_off_hint
+                                    else -> null
+                                }
+                                if (targetHint != null) {
+                                    Text(
+                                        text = stringResource(targetHint),
+                                        style = MaterialTheme.typography
+                                            .bodyMedium,
+                                        color = MaterialTheme.colorScheme
+                                            .error,
+                                    )
+                                }
                             }
                             Text(
                                 text = stringResource(
@@ -591,6 +623,21 @@ fun CarrierQuietPage() {
                                         MaterialTheme.colorScheme
                                             .onSurfaceVariant
                                 },
+                            )
+                            // 已知组件单开关：单独关只恢复它，
+                            // 单独开只静默它；总开关管全部。
+                            GkSwitch(
+                                checked = target.enabled,
+                                onCheckedChange = {
+                                    vm.onPresetToggle(
+                                        target, ::showMessage,
+                                    )
+                                },
+                                enabled = !busy &&
+                                    snapshot.supported &&
+                                    target.state !=
+                                    CarrierQuietTargetState
+                                        .SystemSkipped,
                             )
                         }
                         if (target.packageName in expandedTargets &&
@@ -1048,7 +1095,10 @@ fun CarrierQuietPage() {
                     )
                     // 开启前列清单：会处理哪些组件先看清。
                     val listed = snapshot.targets.filter {
-                        it.installed
+                        it.installed &&
+                            it.state !=
+                            CarrierQuietTargetState.SystemSkipped &&
+                            it.keyRole == false
                     }
                     if (listed.isNotEmpty()) {
                         Text(
@@ -1070,7 +1120,10 @@ fun CarrierQuietPage() {
                         }
                     }
                     val listedCustom = snapshot.custom.filter {
-                        it.installed
+                        it.installed &&
+                            it.state !=
+                            CarrierQuietTargetState.SystemSkipped &&
+                            it.keyRole == false
                     }
                     listedCustom.forEach { item ->
                         Text(

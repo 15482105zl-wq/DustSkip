@@ -53,6 +53,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIcon
@@ -258,6 +259,22 @@ fun CallDndPage() {
                 )
                 GkCircleHint(text = autoOffLine(snapshot, nowMillis))
             }
+            if ((isOn || isPending) && snapshot.activeSlots.isNotEmpty()) {
+                // Name the restricted card(s) even when only one
+                // SIM is present and the selector below would
+                // otherwise be hidden: "both" must never silently
+                // mean one card.
+                GkCircleHint(
+                    text = stringResource(
+                        if (isPending) {
+                            Res.string.calldnd_pending_slots
+                        } else {
+                            Res.string.calldnd_active_slots
+                        },
+                        callDndSlotLabel(snapshot.activeSlots),
+                    ),
+                )
+            }
             if (busy) {
                 GkCircleHint(text = stringResource(Res.string.call_dnd_working))
             }
@@ -375,6 +392,58 @@ fun CallDndPage() {
                     textAlign = TextAlign.Center,
                 )
             }
+            if (!snapshot.notificationsGranted) {
+                // Real fix entry, not just a warning: without
+                // notification permission the ongoing and
+                // pending-restore reminders cannot be posted.
+                Spacer(modifier = Modifier.height(8.dp))
+                GkUnifiedCard {
+                    Column(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                Res.string
+                                    .calldnd_notification_permission_title,
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = stringResource(
+                                Res.string
+                                    .calldnd_notification_permission_body,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                val result =
+                                    callDndOpenNotificationSettings()
+                                if (result !is PlatformResult.Success ||
+                                    !result.value
+                                ) {
+                                    ToastUtils.show(
+                                        Res.string
+                                            .platform_action_unsupported
+                                            .getSync(),
+                                    )
+                                }
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string
+                                        .calldnd_notification_permission_button,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
             // 拦截哪张卡：卡槽按实际在用的卡动态显示（多 eSIM
             // 含 0/1 之外的槽位）；只有一张卡且选的正是它时不
             // 显示，选的卡被拔掉时必须显示出来让用户改选，绝不
@@ -399,7 +468,7 @@ fun CallDndPage() {
                     snapshot.selectedSlots,
                     snapshot.availableSlots,
                 ).isEmpty()
-            if (simSlotsShown.size > 1 || selectionMismatch) {
+            if (simSlotsShown.size > 1 || selectionMismatch || simLocked) {
                 Row(
                     modifier = Modifier.fillMaxWidth().titleItemPadding(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -499,7 +568,9 @@ fun CallDndPage() {
                                 },
                             ),
                         selected = snapshot.autoOff == option,
-                        enabled = !busy,
+                        // Pending restore is already owed; the
+                        // tier must not look like it can cancel it.
+                        enabled = !busy && !isPending,
                         onClick = { vm.setAutoOff(option) },
                     )
                 }
@@ -519,6 +590,16 @@ fun CallDndPage() {
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.itemPadding(),
                 )
+                TextButton(
+                    onClick = { callDndOpenExactAlarmSettings() },
+                    modifier = Modifier.itemPadding(),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.call_dnd_exact_alarm_settings,
+                        ),
+                    )
+                }
             }
 
             // 这个功能能做什么卡片：每条前面一个绿色对勾。

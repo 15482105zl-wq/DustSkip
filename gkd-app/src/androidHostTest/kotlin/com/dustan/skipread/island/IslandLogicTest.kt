@@ -907,17 +907,26 @@ class IslandLogicTest {
 
     @Test
     fun clearChargingAllOnUnplug() {
-        // 常驻 + 当前弹一下：拔电一并清，下一条顶上
+        // 常驻 + 当前弹一下时真实通知直接抢占弹一下（不越级
+        // 占屏），拔电只清常驻，真实条继续显示。
         val s = IslandLogic.State()
         s.offer(event("charging", IslandLogic.Kind.CHARGING, at = 1000), 1000)
         s.offer(event("charging-transient", at = 1000), 1000)
-        s.offer(event("a", at = 1000), 1000)
+        assertTrue(immediate(s.offer(event("a", at = 1000), 1000)))
         assertEquals(
-            IslandLogic.RemoveResult.CURRENT,
+            IslandLogic.RemoveResult.NONE,
             s.clearChargingAll(2000),
         )
         assertNull(s.charging)
         assertEquals("a", s.current?.key)
+        // 当前弹一下没被抢占时拔电一并清掉。
+        val s0 = IslandLogic.State()
+        s0.offer(event("charging-transient", at = 1000), 1000)
+        assertEquals(
+            IslandLogic.RemoveResult.CURRENT,
+            s0.clearChargingAll(2000),
+        )
+        assertNull(s0.showing)
 
         // 常驻 + 排队弹一下：拔电清排队，当前条不动
         val s2 = IslandLogic.State()
@@ -1513,7 +1522,10 @@ class IslandLogicTest {
         assertTrue(
             s.isCurrentExpired(540_000 + IslandLogic.CALL_MAX_CURRENT_MS),
         )
-        // 内容没变不续命、不要求重画；不在岛上返回 false。
+        // 内容没变不要求重画，但对账确认还在通话照样续命：
+        // 拨号器正文恒为「通话中」不带计时时，长通话靠
+        // 活跃对账续命，10 分钟不消失（复现：旧逻辑只在
+        // 内容变化时续命，不变正文到点必消失）。
         assertFalse(
             s.updateCall(
                 event(
@@ -1523,8 +1535,11 @@ class IslandLogicTest {
                 600_000,
             ),
         )
-        assertTrue(
+        assertFalse(
             s.isCurrentExpired(540_000 + IslandLogic.CALL_MAX_CURRENT_MS),
+        )
+        assertTrue(
+            s.isCurrentExpired(600_000 + IslandLogic.CALL_MAX_CURRENT_MS),
         )
         assertFalse(
             s.updateCall(
@@ -1853,6 +1868,283 @@ class IslandLogicTest {
         assertEquals(
             IslandLogic.OfferResult.DROPPED,
             s.offer(ev("sum2", true, 500), 500),
+        )
+    }
+
+    @Test
+    fun callReconnectAfterDisconnectReshows() {
+        // 通话岛重连消失复现：断开清理给当前来电记抑制，
+        // 重连回放 offer 被挡死。修后断开不清手动抑制、
+        // 也不给正通话来电记抑制，回放照常上岛。
+        val s = IslandLogic.State()
+        s.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s.offer(event("a", at = 1000), 1000)
+        s.clearTransientForDisconnect(2000)
+        assertNull(s.showing)
+        assertTrue(
+            immediate(
+                s.offer(event("call", IslandLogic.Kind.CALL, at = 3000), 3000),
+            ),
+        )
+        // 普通条断开后 repost 仍去重不重复弹。
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(event("a", at = 3000), 3000),
+        )
+        // 手动收起的来电断开重连也不复活。
+        val s2 = IslandLogic.State()
+        s2.offer(event("call", IslandLogic.Kind.CALL, at = 1000), 1000)
+        s2.dismissCurrent(2000)
+        s2.clearTransientForDisconnect(3000)
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s2.offer(event("call", IslandLogic.Kind.CALL, at = 4000), 4000),
+        )
+    }
+
+    @Test
+    fun suppressionPauseFreezesQueueAndCurrent() {
+        // 锁屏/横屏/全屏队列烧完复现：抑制期间当前条计时
+        // 与排队 TTL 冻结，恢复后剩余时长原样保留。
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 0), 0)
+        s.offer(event("b", at = 1000), 1000)
+        assertTrue(s.setPaused(true, 2000))
+        assertFalse(s.setPaused(true, 3000))
+        assertFalse(s.pruneQueue(100_000))
+        assertFalse(s.isCurrentExpired(100_000))
+        assertNull(s.nextQueueExpiryAt())
+        // 抑制期间新到的也排队冻结，不烧 TTL。
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("c", at = 50_000), 50_000),
+        )
+        assertTrue(s.setPaused(false, 62_000))
+        // a 原截止 4500 平移 60 秒，恢复时还剩 2.5 秒。
+        assertEquals(2500L, s.dismissDelayMs(62_000))
+        // b 排队过期时刻同样平移，不一恢复就被清掉。
+        assertEquals(91_000L, s.nextQueueExpiryAt())
+        assertEquals(listOf("b", "c"), s.queuedKeys())
+        assertEquals("b", s.dismissCurrent(62_000)?.key)
+        assertEquals(4500L, s.dismissDelayMs(62_000))
+        // 来电不冻结：暂停期间照常按硬上限到期兜底。
+        val s2 = IslandLogic.State()
+        s2.offer(event("call", IslandLogic.Kind.CALL, at = 0), 0)
+        s2.setPaused(true, 1000)
+        assertTrue(s2.isCurrentExpired(IslandLogic.CALL_MAX_CURRENT_MS))
+    }
+
+    @Test
+    fun smsDualPackageDedupOnIsland() {
+        fun sms(key: String, pkg: String, at: Long, title: String = "10086") =
+            IslandLogic.Event(
+                key, pkg, "短信", title, "验证码 123456", false,
+                IslandLogic.Kind.NOTIFICATION, at,
+            )
+        val s = IslandLogic.State()
+        // 默认短信应用先到上岛，系统组件同文第二条丢掉。
+        assertTrue(immediate(s.offer(sms("k1", "com.example.sms", 1000), 1000)))
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s.offer(sms("k2", IslandLogic.SMS_SERVICE_PACKAGE, 2000), 2000),
+        )
+        assertEquals(0, s.queuedCount)
+        // 同包真第二条同文照常排队，不误拦。
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(sms("k3", "com.example.sms", 3000), 3000),
+        )
+        // 第一条已收起记已见，第二包迟到仍认出丢掉；
+        // 超过去重窗的同文是新短信照常弹。
+        val s2 = IslandLogic.State()
+        s2.offer(sms("k1", IslandLogic.SMS_SERVICE_PACKAGE, 1000), 1000)
+        s2.dismissCurrent(2000)
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s2.offer(sms("k2", "com.example.sms", 5000), 5000),
+        )
+        assertTrue(
+            immediate(s2.offer(sms("k2", "com.example.sms", 40_000), 40_000)),
+        )
+        // 一边标题空白也算同一条；两个普通应用同文不拦。
+        assertTrue(
+            IslandLogic.isSmsDualPackageDuplicate(
+                sms("x", "com.example.sms", 1000, title = ""),
+                sms("y", IslandLogic.SMS_SERVICE_PACKAGE, 1500),
+            ),
+        )
+        assertFalse(
+            IslandLogic.isSmsDualPackageDuplicate(
+                sms("x", "com.example.a", 1000),
+                sms("y", "com.example.b", 1500),
+            ),
+        )
+    }
+
+    @Test
+    fun chargingTransientNeverOutranksRealNotifications() {
+        // 充电越级：弹一下排在真实通知之后，后到的真实
+        // 通知插到它前面；正显示时真实通知直接抢占。
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 0), 0)
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("charging-transient", at = 100), 100),
+        )
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s.offer(event("b", at = 200), 200),
+        )
+        assertEquals(listOf("b", "charging-transient"), s.queuedKeys())
+        assertEquals("b", s.dismissCurrent(300)?.key)
+
+        val s2 = IslandLogic.State()
+        s2.offer(event("charging-transient", at = 0), 0)
+        assertTrue(immediate(s2.offer(event("a", at = 100), 100)))
+        assertEquals("a", s2.current?.key)
+        assertEquals(0, s2.queuedCount)
+
+        // 队列满真实条时充电弹一下自己丢，不挤真实条；
+        // 新真实条进满队先淘汰排队的充电弹一下。
+        val s3 = IslandLogic.State()
+        s3.offer(event("cur", at = 0), 0)
+        repeat(IslandLogic.MAX_QUEUE) { i ->
+            s3.offer(event("q$i", at = 100L + i), 100L + i)
+        }
+        assertEquals(
+            IslandLogic.OfferResult.DROPPED,
+            s3.offer(event("charging-transient", at = 500), 500),
+        )
+        assertEquals(IslandLogic.MAX_QUEUE, s3.queuedCount)
+
+        val s4 = IslandLogic.State()
+        s4.offer(event("cur", at = 0), 0)
+        s4.offer(event("charging-transient", at = 100), 100)
+        repeat(IslandLogic.MAX_QUEUE - 1) { i ->
+            s4.offer(event("q$i", at = 200L + i), 200L + i)
+        }
+        assertEquals(
+            IslandLogic.OfferResult.QUEUED,
+            s4.offer(event("fresh", at = 500), 500),
+        )
+        assertFalse("charging-transient" in s4.queuedKeys())
+        assertTrue("fresh" in s4.queuedKeys())
+    }
+
+    @Test
+    fun musicTransientTimeoutWindowRetryCooldownAndWaveTruth() {
+        // 音乐缓冲常驻：过渡态超 30 秒收常驻判定。
+        assertFalse(IslandLogic.musicTransientExpired(0L, 100_000L))
+        assertFalse(IslandLogic.musicTransientExpired(1000L, 30_999L))
+        assertTrue(IslandLogic.musicTransientExpired(1000L, 31_000L))
+        // 建窗重试耗尽：冷却满才重置重新一轮。
+        assertFalse(
+            IslandLogic.windowRetryResetDue(
+                IslandLogic.MAX_WINDOW_RETRY_ATTEMPTS, 1000L, 60_999L,
+            ),
+        )
+        assertTrue(
+            IslandLogic.windowRetryResetDue(
+                IslandLogic.MAX_WINDOW_RETRY_ATTEMPTS, 1000L, 61_000L,
+            ),
+        )
+        assertFalse(IslandLogic.windowRetryResetDue(3, 1000L, 1_000_000L))
+        // 声波预测不冒充真出声：预测念但没出声不跳，
+        // 真出声/听歌/试弹才跳。
+        assertFalse(
+            IslandLogic.waveAnimationAllowed(
+                willSpeak = true, isMusic = false,
+                isPreview = false, actuallySpeaking = false,
+            ),
+        )
+        assertTrue(
+            IslandLogic.waveAnimationAllowed(
+                willSpeak = true, isMusic = false,
+                isPreview = false, actuallySpeaking = true,
+            ),
+        )
+        assertTrue(
+            IslandLogic.waveAnimationAllowed(
+                willSpeak = false, isMusic = true,
+                isPreview = false, actuallySpeaking = false,
+            ),
+        )
+        assertFalse(
+            IslandLogic.waveAnimationAllowed(
+                willSpeak = false, isMusic = false,
+                isPreview = false, actuallySpeaking = true,
+            ),
+        )
+        // 状态图标自绘口径：充电电池、静音通知静音、其余无。
+        assertEquals(
+            IslandLogic.StatusIcon.BATTERY,
+            IslandLogic.statusIcon(
+                true, IslandLogic.Kind.NOTIFICATION, false,
+            ),
+        )
+        assertEquals(
+            IslandLogic.StatusIcon.MUTE,
+            IslandLogic.statusIcon(
+                false, IslandLogic.Kind.NOTIFICATION, false,
+            ),
+        )
+        assertEquals(
+            IslandLogic.StatusIcon.NONE,
+            IslandLogic.statusIcon(
+                false, IslandLogic.Kind.NOTIFICATION, true,
+            ),
+        )
+        assertEquals(
+            IslandLogic.StatusIcon.NONE,
+            IslandLogic.statusIcon(false, IslandLogic.Kind.CALL, false),
+        )
+        // 形象动画开关提示口径。
+        assertEquals(
+            IslandLogic.MascotAnimationHint.NEED_MASCOT,
+            IslandLogic.mascotAnimationHint(
+                IslandLogic.MASCOT_OFF, islandEnabled = true,
+            ),
+        )
+        assertEquals(
+            IslandLogic.MascotAnimationHint.NEED_ISLAND,
+            IslandLogic.mascotAnimationHint(
+                IslandLogic.MASCOT_BOY, islandEnabled = false,
+            ),
+        )
+        assertEquals(
+            IslandLogic.MascotAnimationHint.NONE,
+            IslandLogic.mascotAnimationHint(
+                IslandLogic.MASCOT_BOY, islandEnabled = true,
+            ),
+        )
+        // 子真弹登记时机：排队/抑制/预览占屏都不登记。
+        assertTrue(
+            IslandLogic.shouldFireShownCallback(
+                isCurrent = true, previewShowing = false,
+                rootVisible = true, attachedOrPending = true,
+                suppressed = false,
+            ),
+        )
+        assertFalse(
+            IslandLogic.shouldFireShownCallback(
+                isCurrent = false, previewShowing = false,
+                rootVisible = true, attachedOrPending = true,
+                suppressed = false,
+            ),
+        )
+        assertFalse(
+            IslandLogic.shouldFireShownCallback(
+                isCurrent = true, previewShowing = false,
+                rootVisible = true, attachedOrPending = true,
+                suppressed = true,
+            ),
+        )
+        assertFalse(
+            IslandLogic.shouldFireShownCallback(
+                isCurrent = true, previewShowing = true,
+                rootVisible = true, attachedOrPending = true,
+                suppressed = false,
+            ),
         )
     }
 

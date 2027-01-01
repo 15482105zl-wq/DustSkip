@@ -56,6 +56,12 @@ data class SelectedApp(
      *  so restore never pm-enables a component that was
      *  disabled before it was silenced. */
     val applicationEnabled: Boolean? = true,
+    /** Key-role reading for this package: true = confirmed
+     *  key role, false = confirmed not, null = unreadable.
+     *  Silencing fails closed unless this is false; restore
+     *  and check always run. Applies to preset and
+     *  user-added components alike. */
+    val keyRole: Boolean? = false,
 ) {
     /** System-identity packages are skipped entirely: no command is
      *  ever sent for them. See isSystemIdentity. */

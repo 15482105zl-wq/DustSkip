@@ -378,28 +378,21 @@ fun quietCustomDeleteNeedsRestore(
 
 /**
  * Whether the force-stop state counts as cleared on restore.
- * Read back as not stopped is proof. A still-stopped read-back
- * (true) is never talked away — not even by a non-empty running
- * pid list: the two readings disagree (a process can linger or
- * be reported while the package is marked stopped), and the
- * stopped flag is the one that decides whether the component
- * can start again, so it wins outright. Only when the stopped
- * flag itself cannot be parsed on this ROM (null) does a
- * running process count as proof, and failing that the
- * un-stop command succeeding is the exit: without it the
- * switch would stay restore-unfinished forever on a phone whose
- * dumpsys simply has no stopped flag, even though networking
- * and permissions already came back.
+ * Only an actual read-back counts: the stopped flag reading
+ * false, or a running process while the flag itself is
+ * unreadable. A still-stopped read-back (true) is never
+ * talked away, and an un-stop command merely claiming
+ * success proves nothing — the restore stays unfinished and
+ * retryable instead of reporting a解除 that never happened.
  */
 fun quietStoppedCleared(
     state: PackageState?,
-    unstopCommandSucceeded: Boolean,
+    unstopCommandSucceeded: Boolean = false,
 ): Boolean = when {
     state == null -> false
     state.stopped == true -> false
     state.stopped == false -> true
-    state.runningPids?.isNotEmpty() == true -> true
-    else -> unstopCommandSucceeded
+    else -> state.runningPids?.isNotEmpty() == true
 }
 
 /**
@@ -407,11 +400,9 @@ fun quietStoppedCleared(
  * networking is back to what it was before the silence
  * ([expectedNetworking], ALLOW when no networking record exists),
  * every recorded permission that is still requested is granted
- * again, and the force-stop state is cleared (see
- * [quietStoppedCleared] for the unreadable-flag exit, which
- * additionally needs the networking and permission read-backs
- * above to have passed). Anything else unreadable is not
- * complete; the record is kept so the restore can retry.
+ * again, and the force-stop state is read back cleared.
+ * Anything unreadable is not complete; the record is kept so
+ * the restore can retry.
  */
 fun quietRestoreConfirmed(
     state: PackageState?,

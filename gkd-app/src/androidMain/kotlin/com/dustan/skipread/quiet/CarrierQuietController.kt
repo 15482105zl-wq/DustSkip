@@ -76,6 +76,13 @@ object CarrierQuietController {
      *  key, apart from the preset switch state. */
     private const val KEY_CUSTOM_ENTRIES = "custom_entries"
 
+    /** Known components individually switched off while the
+     *  master switch stays on for the rest, and known
+     *  components whose own restore is unfinished. */
+    private const val KEY_PRESET_OPT_OUT = "preset_opt_out"
+    private const val KEY_PRESET_RESTORE_INCOMPLETE =
+        "preset_restore_incomplete"
+
     /** Re-run polling after reboot: Shizuku is usually not up yet when
      *  the app process starts, so wait for it instead of giving up. */
     private const val CUSTOM_RECORDS_PREFS =
@@ -151,6 +158,24 @@ object CarrierQuietController {
     private fun installMarkerKey(packageName: String): String =
         "install_time_$packageName"
 
+    private fun presetOptOut(): Set<String> =
+        prefs.getStringSet(KEY_PRESET_OPT_OUT, emptySet())
+            ?.toSet() ?: emptySet()
+
+    private fun setPresetOptOut(value: Set<String>) {
+        prefs.edit().putStringSet(KEY_PRESET_OPT_OUT, value).commit()
+    }
+
+    private fun presetRestoreIncomplete(): Set<String> =
+        prefs.getStringSet(KEY_PRESET_RESTORE_INCOMPLETE, emptySet())
+            ?.toSet() ?: emptySet()
+
+    private fun setPresetRestoreIncomplete(value: Set<String>) {
+        prefs.edit()
+            .putStringSet(KEY_PRESET_RESTORE_INCOMPLETE, value)
+            .commit()
+    }
+
     private fun switchState(): QuietSwitchState = QuietSwitchState(
         enabled = enabled(),
         restoreIncomplete = restoreIncomplete(),
@@ -204,7 +229,8 @@ object CarrierQuietController {
      *  installed, judged from the last refresh. */
     private fun autoWantedInstalled(): Boolean {
         val snap = snapshot.value
-        return (shouldAutoSilence() && snap.anyExecutableInstalled) ||
+        return (shouldAutoSilence() &&
+            snap.wantedTargets.isNotEmpty()) ||
             snap.custom.any {
                 it.installed && it.enabled && !it.restoreIncomplete
             }
@@ -404,11 +430,15 @@ object CarrierQuietController {
                         refreshInstalledLocked(keepReport = true)
                     } else {
                         setEnabled(false)
+                        setPresetOptOut(emptySet())
+                        setPresetRestoreIncomplete(emptySet())
                         refreshInstalledLocked(keepReport = true)
                     }
                     return@withLock
                 }
                 setEnabled(true)
+                setPresetOptOut(emptySet())
+                setPresetRestoreIncomplete(emptySet())
                 // A restored on-switch supersedes an unfinished
                 // restore on this phone.
                 setRestoreIncomplete(false)
@@ -747,7 +777,7 @@ object CarrierQuietController {
     private enum class Operation {
         Silence, Restore, Check, ChainOff,
         CustomSilence, CustomRestore, CustomDelete, AutoSilence,
-        Rerun,
+        Rerun, PresetSilence, PresetRestore,
     }
 
     suspend fun turnOn(): CarrierQuietActionResult =
@@ -768,6 +798,16 @@ object CarrierQuietController {
 
     suspend fun turnOff(): CarrierQuietActionResult =
         runOperation(Operation.Restore)
+
+    /** One known component's own switch. */
+    suspend fun setPresetEnabled(
+        packageName: String,
+        enabled: Boolean,
+    ): CarrierQuietActionResult = runOperation(
+        if (enabled) Operation.PresetSilence
+        else Operation.PresetRestore,
+        customPackage = packageName,
+    )
 
     suspend fun check(): CarrierQuietActionResult =
         runOperation(Operation.Check)
@@ -793,8 +833,9 @@ object CarrierQuietController {
     }
 
     /**
-     * Adds the confirmed package with its switch off (never
-     * silences on add). Re-validates everything under the mutex,
+     * Adds the confirmed package: switch on and silenced with
+     * the rest while the master switch is on, switch off while
+     * it is off. Re-validates everything under the mutex,
      * so a package uninstalled or turned into a system identity
      * between lookup and confirm is refused here. Returns the
      * reject reason, or null once added.
@@ -975,12 +1016,24 @@ object CarrierQuietController {
 
     /** True when the package holds a key role, or when that
      *  cannot be read (fail closed before silencing). */
-    private fun isKeyRole(packageName: String): Boolean {
-        // Unreadable package info is unconfirmed, not safe:
-        // refuse rather than guess it holds no key role.
-        val info = rawPackageInfo(packageName) ?: return true
-        return keyRoles(packageName, info.applicationInfo)
-            ?.isKeyRole ?: true
+    private fun isKeyRole(packageName: String): Boolean =
+        keyRoleState(packageName) != false
+
+    /** Tri-state key-role reading: null = unreadable. */
+    private fun keyRoleState(
+        packageName: String,
+        info: PackageInfo? = rawPackageInfo(packageName),
+        readings: KeyRoleReadings? = keyRoleReadings(),
+    ): Boolean? {
+        if (info == null || readings == null) return null
+        if (isSystemIdentity(
+                info.applicationInfo?.uid, info.sharedUserId,
+            )
+        ) {
+            return false
+        }
+        return keyRoles(packageName, info.applicationInfo, readings)
+            ?.isKeyRole
     }
 
     /** lookupCustom without the mutex, for callers holding it. */
@@ -1083,6 +1136,7 @@ object CarrierQuietController {
             // restore is unfinished.
             if (operation == Operation.ChainOff &&
                 (displayEnabled() || restoreIncomplete() ||
+                    presetRestoreIncomplete().isNotEmpty() ||
                     customEntries().any {
                         it.enabled || it.restoreIncomplete
                     })
@@ -1209,6 +1263,61 @@ object CarrierQuietController {
                 }
             }
 
+            // One known component's own switch with nothing to
+            // run: uninstalled, or already individually off with
+            // no record (never restricted by us).
+            if (operation == Operation.PresetSilence ||
+                operation == Operation.PresetRestore
+            ) {
+                val presetApp = presetInstalled.firstOrNull {
+                    it.packageName == customPackage
+                }
+                if (customPackage == null ||
+                    customPackage !in QuietValidator.TARGET_PACKAGES
+                ) {
+                    refreshInstalledLocked(keepReport = true)
+                    return@withLock CarrierQuietActionResult(
+                        false, CarrierQuietActionError.NoComponent,
+                    )
+                }
+                if (presetApp == null) {
+                    if (operation == Operation.PresetRestore) {
+                        setPresetOptOut(
+                            presetOptOut() + customPackage,
+                        )
+                        setPresetRestoreIncomplete(
+                            presetRestoreIncomplete() - customPackage,
+                        )
+                        refreshInstalledLocked(keepReport = true)
+                        return@withLock CarrierQuietActionResult(true)
+                    }
+                    refreshInstalledLocked(keepReport = true)
+                    return@withLock CarrierQuietActionResult(
+                        false, CarrierQuietActionError.NoComponent,
+                    )
+                }
+                if (operation == Operation.PresetRestore &&
+                    !presetRecords().hasRecord(customPackage)
+                ) {
+                    // No original record: this component was
+                    // never restricted by us (key-role/system
+                    // skip, or already restored), so turning
+                    // its switch off must not run restore
+                    // commands that would reopen networking
+                    // the user restricted themselves. It is
+                    // also the exit for a restore-incomplete
+                    // intent recorded while Shizuku was down.
+                    setPresetOptOut(
+                        presetOptOut() + customPackage,
+                    )
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() - customPackage,
+                    )
+                    refreshInstalledLocked(keepReport = true)
+                    return@withLock CarrierQuietActionResult(true)
+                }
+            }
+
             // A component silenced here that has since become a
             // system identity still gets its restorative commands
             // on restore/delete (record proves we restricted it);
@@ -1230,8 +1339,14 @@ object CarrierQuietController {
             // never silenced; they stay wanted and show as the
             // failure reason instead of being force-stopped.
             val keyRoleCustomPackages = customInstalled
-                .filter { isKeyRole(it.packageName) }
+                .filter { it.keyRole != false }
                 .map { it.packageName }.toSet()
+            val keyRolePresetPackages = presetInstalled
+                .filter { it.keyRole != false }
+                .map { it.packageName }.toSet()
+            // Key-role rows join a manual silence so the engine
+            // names the skip in the log; a re-run excludes them
+            // (the button is not offered for them alone).
             val silensableCustom = customInstalled.filter {
                 !it.systemIdentity &&
                     it.packageName !in keyRoleCustomPackages
@@ -1239,29 +1354,41 @@ object CarrierQuietController {
             // Retry-failed (circle tap while 部分成功）: only
             // wanted components not read back as silenced.
             val snapshotBefore = snapshot.value
-            val failedPresetPackages = snapshotBefore.targets
+            // Chain3 off/unreadable makes every wanted row
+            // pending again, even ones reading silenced: the
+            // re-run is what turns chain3 back on.
+            val chainPending = snapshotBefore.chainEnabled != true
+            val failedPresetPackages = snapshotBefore.wantedTargets
                 .filter {
-                    it.installed &&
-                        it.state !=
-                        CarrierQuietTargetState.Silenced &&
-                        it.state !=
-                        CarrierQuietTargetState.SystemSkipped
+                    chainPending ||
+                        it.state != CarrierQuietTargetState.Silenced
                 }.map { it.packageName }.toSet()
-            val failedCustomPackages = snapshotBefore.custom
+            val failedCustomPackages = snapshotBefore.wantedCustom
                 .filter {
-                    it.enabled && !it.restoreIncomplete &&
-                        it.installed &&
-                        it.state !=
-                        CarrierQuietTargetState.Silenced
+                    chainPending ||
+                        it.state != CarrierQuietTargetState.Silenced
                 }.map { it.packageName }.toSet()
             val installed: List<SelectedApp> = when (operation) {
                 // Master switch on silences everything: preset
                 // plus every user-added component.
                 Operation.Silence ->
-                    presetInstalled + silensableCustom
-                // 全部恢复 restores everything too.
+                    presetInstalled + customInstalled.filter {
+                        !it.systemIdentity
+                    }
+                // 全部恢复 restores everything still wanted or
+                // still holding a record. An individually-off
+                // component already restored (no record) is left
+                // alone: restoring it again would reopen
+                // networking that was restricted before us.
                 Operation.Restore ->
-                    presetInstalled.map(::restoreOnly) +
+                    presetInstalled.filter { app ->
+                        (displayEnabled() &&
+                            app.packageName !in presetOptOut()) ||
+                            app.packageName in
+                            presetRestoreIncomplete() ||
+                            presetRecords()
+                                .hasRecord(app.packageName)
+                    }.map(::restoreOnly) +
                         customInstalled.filter { app ->
                             val entry = entries.firstOrNull {
                                 it.packageName == app.packageName
@@ -1278,16 +1405,32 @@ object CarrierQuietController {
                 Operation.CustomRestore,
                 Operation.CustomDelete ->
                     listOfNotNull(customApp?.let(::restoreOnly))
+                Operation.PresetSilence ->
+                    presetInstalled.filter {
+                        it.packageName == customPackage
+                    }
+                Operation.PresetRestore ->
+                    presetInstalled.filter {
+                        it.packageName == customPackage
+                    }.map(::restoreOnly)
                 Operation.AutoSilence ->
-                    (if (shouldAutoSilence()) presetInstalled
-                    else emptyList()) +
+                    (if (shouldAutoSilence()) {
+                        presetInstalled.filter {
+                            it.packageName !in presetOptOut() &&
+                                it.packageName !in
+                                presetRestoreIncomplete() &&
+                                it.keyRole == false
+                        }
+                    } else {
+                        emptyList()
+                    }) +
                         customInstalled.filter { app ->
                             entries.firstOrNull {
                                 it.packageName == app.packageName
                             }?.shouldAutoSilence == true &&
                                 // Became a key role since adding:
                                 // never re-silence it automatically.
-                                !isKeyRole(app.packageName)
+                                app.keyRole == false
                         }
                 Operation.Rerun ->
                     // Circle tap while 部分成功 retries only the
@@ -1297,7 +1440,8 @@ object CarrierQuietController {
                     // gets its first silence. Nothing failed
                     // means nothing runs.
                     presetInstalled.filter {
-                        it.packageName in failedPresetPackages
+                        it.packageName in failedPresetPackages &&
+                            it.keyRole == false
                     } + silensableCustom.filter { app ->
                         app.packageName in failedCustomPackages &&
                             entries.firstOrNull {
@@ -1305,17 +1449,8 @@ object CarrierQuietController {
                             }?.shouldAutoSilence == true
                     }
             }
-            val anyExecutable =
-                presetInstalled.any {
-                    !it.systemIdentity ||
-                        presetRecords().hasRecord(it.packageName)
-                }
-            val anyCustomRestorable = customInstalled.any {
-                !it.systemIdentity ||
-                    customRecords().hasRecord(it.packageName)
-            } || entries.any { it.enabled || it.restoreIncomplete }
-            if (operation == Operation.Restore && !anyExecutable &&
-                !anyCustomRestorable
+            if (operation == Operation.Restore &&
+                installed.isEmpty()
             ) {
                 // Every preset component was uninstalled (or only
                 // system-skipped ones remain, which were never
@@ -1325,6 +1460,8 @@ object CarrierQuietController {
                 // were already dropped by the refresh above.
                 setEnabled(false)
                 setRestoreIncomplete(false)
+                setPresetOptOut(emptySet())
+                setPresetRestoreIncomplete(emptySet())
                 setAttention(false)
                 saveCustomEntries(entries.map {
                     it.copy(enabled = false, restoreIncomplete = false)
@@ -1371,20 +1508,70 @@ object CarrierQuietController {
                 return@withLock CarrierQuietActionResult(true)
             }
             if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
-                // Shizuku not ready: behavior unchanged. In
-                // particular a first turn-off does not mark the
-                // restore unfinished and the switch stays on; an
-                // already unfinished restore simply stays so.
-                // Attention is the preset flag: a custom-only
-                // re-run (master switch off) never sets it.
-                if (operation == Operation.Silence ||
-                    (operation == Operation.Rerun &&
-                        shouldAutoSilence() &&
-                        presetInstalled.isNotEmpty())
-                ) {
-                    setAttention(true)
+                // Shizuku not ready: a closing intent is still
+                // persisted right now. The restore is marked
+                // unfinished (switch displays off, records kept,
+                // nothing re-silences automatically when Shizuku
+                // comes back), and the page offers 再次关闭恢复 /
+                // 全部恢复 to finish it. Dropping the intent here
+                // used to leave the switch on and let the next
+                // Shizuku start re-silence against the user's
+                // just-expressed wish.
+                when (operation) {
+                    Operation.Restore -> {
+                        setRestoreIncomplete(true)
+                        setPresetRestoreIncomplete(
+                            presetRestoreIncomplete() +
+                                installed.filter { !it.custom }
+                                    .map { it.packageName },
+                        )
+                        saveCustomEntries(customEntries().map {
+                            if (it.enabled || it.restoreIncomplete) {
+                                it.copy(restoreIncomplete = true)
+                            } else {
+                                it
+                            }
+                        })
+                        setAttention(true)
+                    }
+                    Operation.CustomRestore,
+                    Operation.CustomDelete -> customPackage?.let { pkg ->
+                        updateCustomEntry(pkg) {
+                            it.copy(restoreIncomplete = true)
+                        }
+                    }
+                    Operation.PresetRestore -> customPackage?.let { pkg ->
+                        setPresetOptOut(presetOptOut() + pkg)
+                        setPresetRestoreIncomplete(
+                            presetRestoreIncomplete() + pkg,
+                        )
+                        setAttention(true)
+                    }
+                    Operation.Silence, Operation.PresetSilence -> {
+                        if (operation == Operation.Silence) {
+                            setAttention(true)
+                        }
+                    }
+                    Operation.Rerun -> {
+                        if (shouldAutoSilence() &&
+                            presetInstalled.isNotEmpty()
+                        ) {
+                            setAttention(true)
+                        }
+                    }
+                    else -> Unit
                 }
-                refreshInstalledLocked(keepReport = true)
+                // No read-back happened: stale 已静默 must not
+                // survive a check (or a closing attempt) that
+                // could not read the real state.
+                refreshInstalledLocked(
+                    keepReport = true,
+                    clearReadback = operation == Operation.Check ||
+                        operation == Operation.Restore ||
+                        operation == Operation.CustomRestore ||
+                        operation == Operation.CustomDelete ||
+                        operation == Operation.PresetRestore,
+                )
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.ShizukuNotReady,
                 )
@@ -1393,12 +1580,22 @@ object CarrierQuietController {
             // Capture a custom restore's expected end state before
             // the engine runs: a confirmed restore clears the
             // records, so afterwards they can no longer be read.
-            val customRecorded = customPackage?.let {
-                customRecords().get(it)
+            val isCustomOperation =
+                operation == Operation.CustomSilence ||
+                    operation == Operation.CustomRestore ||
+                    operation == Operation.CustomDelete
+            val customRecorded = if (isCustomOperation) {
+                customPackage?.let { customRecords().get(it) }
+            } else {
+                null
             }
-            val customExpectedNetworking = customPackage?.let {
-                customRecords().getNetworking(it)
-            } ?: NetworkingState.ALLOW
+            val customExpectedNetworking = if (isCustomOperation) {
+                customPackage?.let {
+                    customRecords().getNetworking(it)
+                } ?: NetworkingState.ALLOW
+            } else {
+                NetworkingState.ALLOW
+            }
 
             // Persist the user's switch intent before running
             // commands, so a reboot mid-operation still knows what
@@ -1412,6 +1609,8 @@ object CarrierQuietController {
                 Operation.Silence -> {
                     setEnabled(true)
                     setRestoreIncomplete(false)
+                    setPresetOptOut(emptySet())
+                    setPresetRestoreIncomplete(emptySet())
                     // Master on resets individual offs: every
                     // user-added component joins.
                     saveCustomEntries(customEntries().map {
@@ -1424,6 +1623,11 @@ object CarrierQuietController {
                 }
                 Operation.Restore -> {
                     setRestoreIncomplete(true)
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() +
+                            installed.filter { !it.custom }
+                                .map { it.packageName },
+                    )
                     saveCustomEntries(customEntries().map {
                         if (it.enabled || it.restoreIncomplete) {
                             it.copy(restoreIncomplete = true)
@@ -1447,6 +1651,18 @@ object CarrierQuietController {
                             it.copy(restoreIncomplete = true)
                         }
                     }
+                Operation.PresetSilence -> customPackage?.let { pkg ->
+                    setPresetOptOut(presetOptOut() - pkg)
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() - pkg,
+                    )
+                }
+                Operation.PresetRestore -> customPackage?.let { pkg ->
+                    setPresetOptOut(presetOptOut() + pkg)
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() + pkg,
+                    )
+                }
                 // Rerun writes no switch at all: the master
                 // switch stays exactly as it was (on, off, or
                 // mid-restore), and custom switches are already
@@ -1501,13 +1717,26 @@ object CarrierQuietController {
                             presetRecords(), customRecords(),
                             customPackages,
                         ),
+                        stoppedReader = { pkg ->
+                            rawPackageInfo(pkg)?.applicationInfo
+                                ?.let { info ->
+                                    (info.flags and
+                                        ApplicationInfo.FLAG_STOPPED) != 0
+                                }
+                        },
+                        enabledReader = { pkg ->
+                            rawPackageInfo(pkg)?.applicationInfo
+                                ?.enabled
+                        },
                     )
                     when (operation) {
                         Operation.Silence, Operation.CustomSilence,
-                        Operation.AutoSilence, Operation.Rerun ->
+                        Operation.AutoSilence, Operation.Rerun,
+                        Operation.PresetSilence ->
                             engine.silence(installed)
                         Operation.Restore, Operation.CustomRestore,
-                        Operation.CustomDelete ->
+                        Operation.CustomDelete,
+                        Operation.PresetRestore ->
                             engine.restore(installed)
                         Operation.Check -> engine.check(installed)
                         Operation.ChainOff -> engine.chainOff(installed)
@@ -1535,12 +1764,22 @@ object CarrierQuietController {
                         it.copy(restoreIncomplete = true)
                     }
                 }
+                if (operation == Operation.PresetRestore &&
+                    customPackage != null
+                ) {
+                    setPresetOptOut(presetOptOut() + customPackage)
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() + customPackage,
+                    )
+                    setAttention(true)
+                }
                 refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(
                     false,
                     if (operation == Operation.Restore ||
                         operation == Operation.CustomRestore ||
-                        operation == Operation.CustomDelete
+                        operation == Operation.CustomDelete ||
+                        operation == Operation.PresetRestore
                     ) {
                         CarrierQuietActionError.RestoreIncomplete
                     } else {
@@ -1555,43 +1794,50 @@ object CarrierQuietController {
             val executableStates =
                 report.states.filter { !it.systemSkipped }
             // Restore completion is the engine's read-back verdict
-            // （恢复确认 step): networking and recorded permissions
-            // back. A stopped flag this ROM will not clear, or a
-            // grant command reporting failure while the permission
-            // reads back granted, must not brick the switch.
+            // （恢复确认 step): networking, recorded permissions,
+            // enabled state and the force-stop flag all read back
+            // restored. Anything unreadable stays unfinished.
             fun restoreConfirmedOk(packageName: String): Boolean =
                 report.steps.any {
                     it.packageName == packageName &&
                         it.action == "恢复确认" && it.success
                 }
-            val customRestoreOk = customApp != null &&
+            val customRestoreOk =
                 customPackage?.let { restoreConfirmedOk(it) } == true
             val restoreOperation = operation == Operation.Restore ||
                 operation == Operation.CustomRestore ||
-                operation == Operation.CustomDelete
+                operation == Operation.CustomDelete ||
+                operation == Operation.PresetRestore
             val wantedKeyRoleBlocked =
                 (operation == Operation.Silence &&
-                    keyRoleCustomPackages.isNotEmpty()) ||
+                    (keyRoleCustomPackages.isNotEmpty() ||
+                        keyRolePresetPackages.isNotEmpty())) ||
                     (operation == Operation.Rerun &&
-                        failedCustomPackages.any {
+                        (failedCustomPackages.any {
                             it in keyRoleCustomPackages
-                        })
+                        } || failedPresetPackages.any {
+                            it in keyRolePresetPackages
+                        }))
             val success = !wantedKeyRoleBlocked &&
                 (restoreOperation ||
                 report.failedSteps == 0) &&
                 when (operation) {
                     Operation.Silence, Operation.CustomSilence,
-                    Operation.AutoSilence, Operation.Rerun ->
+                    Operation.AutoSilence, Operation.Rerun,
+                    Operation.PresetSilence ->
                         report.chainEnabled == true &&
                             executableStates.isNotEmpty() &&
                             executableStates.all {
-                                quietStatus(it) == QuietStatus.SILENCED
+                                quietStatus(
+                                    it, report.chainEnabled,
+                                ) == QuietStatus.SILENCED
                             }
                     Operation.Restore ->
                         executableStates.all {
                             restoreConfirmedOk(it.packageName)
                         }
-                    Operation.CustomRestore, Operation.CustomDelete ->
+                    Operation.CustomRestore, Operation.CustomDelete,
+                    Operation.PresetRestore ->
                         customRestoreOk
                     Operation.Check -> true
                     Operation.ChainOff ->
@@ -1608,6 +1854,8 @@ object CarrierQuietController {
                     if (success) {
                         setEnabled(false)
                         setRestoreIncomplete(false)
+                        setPresetOptOut(emptySet())
+                        setPresetRestoreIncomplete(emptySet())
                         saveCustomEntries(customEntries().map {
                             it.copy(
                                 enabled = false,
@@ -1617,6 +1865,12 @@ object CarrierQuietController {
                     } else {
                         setRestoreIncomplete(true)
                         setAttention(true)
+                        setPresetRestoreIncomplete(
+                            installed.filter { !it.custom }
+                                .map { it.packageName }
+                                .filter { !restoreConfirmedOk(it) }
+                                .toSet(),
+                        )
                         // Per-component: confirmed restored ones
                         // switch off; the rest stay unfinished.
                         saveCustomEntries(customEntries().map {
@@ -1666,6 +1920,19 @@ object CarrierQuietController {
                         }
                     }
                 }
+                Operation.PresetRestore -> customPackage?.let { pkg ->
+                    if (success) {
+                        setPresetRestoreIncomplete(
+                            presetRestoreIncomplete() - pkg,
+                        )
+                    } else {
+                        setPresetOptOut(presetOptOut() + pkg)
+                        setPresetRestoreIncomplete(
+                            presetRestoreIncomplete() + pkg,
+                        )
+                        setAttention(true)
+                    }
+                }
                 else -> Unit
             }
             applyReport(report, operation)
@@ -1678,7 +1945,8 @@ object CarrierQuietController {
                     success -> CarrierQuietActionError.None
                     operation == Operation.Restore ||
                         operation == Operation.CustomRestore ||
-                        operation == Operation.CustomDelete ->
+                        operation == Operation.CustomDelete ||
+                        operation == Operation.PresetRestore ->
                         CarrierQuietActionError.RestoreIncomplete
                     else -> CarrierQuietActionError.CommandFailed
                 },
@@ -1721,9 +1989,25 @@ object CarrierQuietController {
      *  is usually its process running again (networking still
      *  denied, permissions still off) — named here instead
      *  of a bare 部分成功. */
-    private fun stuckReason(state: PackageState): String {
-        if (quietStatus(state) == QuietStatus.SILENCED) return ""
+    private fun stuckReason(
+        state: PackageState,
+        chainEnabled: Boolean?,
+    ): String {
+        if (quietStatus(state, chainEnabled) ==
+            QuietStatus.SILENCED
+        ) {
+            return ""
+        }
         val parts = mutableListOf<String>()
+        if (chainEnabled != true &&
+            state.networking == NetworkingState.DENY
+        ) {
+            parts += if (chainEnabled == false) {
+                "联网限制总开关未打开"
+            } else {
+                "联网限制总开关读不到"
+            }
+        }
         when (state.networking) {
             NetworkingState.ALLOW -> parts += "联网未限制"
             NetworkingState.UNKNOWN -> parts += "联网状态读不到"
@@ -1750,11 +2034,13 @@ object CarrierQuietController {
         return parts.joinToString("，")
     }
 
-    private fun targetStateOf(state: PackageState):
-        CarrierQuietTargetState = when {
+    private fun targetStateOf(
+        state: PackageState,
+        chainEnabled: Boolean?,
+    ): CarrierQuietTargetState = when {
         state.systemSkipped ->
             CarrierQuietTargetState.SystemSkipped
-        else -> when (quietStatus(state)) {
+        else -> when (quietStatus(state, chainEnabled)) {
             QuietStatus.SILENCED -> CarrierQuietTargetState.Silenced
             QuietStatus.PARTIAL -> CarrierQuietTargetState.Partial
             QuietStatus.NOT_SILENCED ->
@@ -1811,9 +2097,9 @@ object CarrierQuietController {
                     detail = "系统身份，已跳过，不做任何处理",
                 )
                 else -> ui.copy(
-                    state = targetStateOf(state),
+                    state = targetStateOf(state, report.chainEnabled),
                     detail = stateDetail(state),
-                    stuckReason = stuckReason(state),
+                    stuckReason = stuckReason(state, report.chainEnabled),
                 )
             }
         }
@@ -1846,9 +2132,9 @@ object CarrierQuietController {
                     detail = "系统身份，已跳过，不做任何处理",
                 )
                 else -> ui.copy(
-                    state = targetStateOf(state),
+                    state = targetStateOf(state, report.chainEnabled),
                     detail = stateDetail(state),
-                    stuckReason = stuckReason(state),
+                    stuckReason = stuckReason(state, report.chainEnabled),
                 )
             }
         }
@@ -1862,13 +2148,31 @@ object CarrierQuietController {
         // (preset + user-added): the boss screenshot read
         // 已静默 0 个 under a 12/12 circle because only the
         // preset side was counted here.
-        val counts = quietCounts(report.states)
+        // A check reads every installed component, including
+        // individually-off ones; the summary counts only the
+        // wanted ones so it cannot contradict the circle.
+        val wantedPackages = targets.filter {
+            it.enabled && !it.restoreIncomplete
+        }.map { it.packageName }.toSet() + custom.filter {
+            it.enabled && !it.restoreIncomplete
+        }.map { it.packageName }.toSet()
+        val summaryStates = if (operation == Operation.Check) {
+            report.states.filter {
+                it.packageName in wantedPackages ||
+                    it.systemSkipped
+            }
+        } else {
+            report.states
+        }
+        val counts = quietCounts(summaryStates, report.chainEnabled)
         val silenced = counts.silenced
         // A re-run with the master switch off ran user-added
         // components only, so it keeps the preset summary too.
         val customOnly = operation == Operation.CustomSilence ||
             operation == Operation.CustomRestore ||
-            operation == Operation.CustomDelete
+            operation == Operation.CustomDelete ||
+            operation == Operation.PresetSilence ||
+            operation == Operation.PresetRestore
         val summary = if (customOnly) {
             previous.summary
         } else {
@@ -1890,7 +2194,7 @@ object CarrierQuietController {
             }
         }
         val executableCount =
-            report.states.size - counts.systemSkipped
+            summaryStates.size - counts.systemSkipped
         val attention = when (operation) {
             Operation.Silence ->
                 report.failedSteps > 0 ||
@@ -1921,19 +2225,36 @@ object CarrierQuietController {
             // A completed restore clears attention even when a
             // system-skipped component is present: skipped was
             // never restricted and is not a failure.
-            Operation.Restore -> restoreIncomplete()
+            Operation.Restore -> restoreIncomplete() ||
+                presetRestoreIncomplete().isNotEmpty()
             Operation.Check ->
                 restoreIncomplete() ||
-                    ((displayEnabled() || customEntries().any {
-                        it.shouldAutoSilence
-                    }) && executableCount > 0 &&
-                        silenced != executableCount)
-            Operation.ChainOff -> restoreIncomplete()
+                    presetRestoreIncomplete().isNotEmpty() ||
+                    targets.any {
+                        it.enabled && !it.restoreIncomplete &&
+                            it.state !=
+                            CarrierQuietTargetState.SystemSkipped &&
+                            it.state !=
+                            CarrierQuietTargetState.Silenced
+                    } || custom.any {
+                        it.enabled && !it.restoreIncomplete &&
+                            it.installed &&
+                            it.state !=
+                            CarrierQuietTargetState.Silenced
+                    }
+            Operation.ChainOff -> restoreIncomplete() ||
+                presetRestoreIncomplete().isNotEmpty()
             // A user-added operation never moves the preset
             // attention flag.
             Operation.CustomSilence, Operation.CustomRestore,
             Operation.CustomDelete ->
                 prefs.getBoolean(KEY_ATTENTION, false)
+            Operation.PresetSilence ->
+                report.failedSteps > 0 ||
+                    report.chainEnabled != true ||
+                    silenced != executableCount
+            Operation.PresetRestore ->
+                presetRestoreIncomplete().isNotEmpty()
         }
         setAttention(attention)
         snapshot.value = CarrierQuietUiSnapshot(
@@ -1987,7 +2308,10 @@ object CarrierQuietController {
     }
 
     /** Caller must hold [mutex]. */
-    private fun refreshInstalledLocked(keepReport: Boolean = false) {
+    private fun refreshInstalledLocked(
+        keepReport: Boolean = false,
+        clearReadback: Boolean = false,
+    ) {
         runCatching {
             // 1.7.43 master-switch migration: user-added
             // components switched on under the old independent
@@ -2019,7 +2343,7 @@ object CarrierQuietController {
             quietRemoveConsumedPackages(
                 installUnknownPackages, unknownSnapshot,
             )
-            val merged = if (keepReport) {
+            val merged = if (keepReport && !clearReadback) {
                 val oldByPackage =
                     previous.targets.associateBy { it.packageName }
                 fresh.map { ui ->
@@ -2041,7 +2365,7 @@ object CarrierQuietController {
             } else {
                 fresh
             }
-            val mergedCustom = if (keepReport) {
+            val mergedCustom = if (keepReport && !clearReadback) {
                 val oldByPackage =
                     previous.custom.associateBy { it.packageName }
                 freshCustom.map { ui ->
@@ -2069,10 +2393,16 @@ object CarrierQuietController {
                 restoreIncomplete = restoreIncomplete(),
                 targets = merged,
                 custom = mergedCustom,
-                chainEnabled =
-                    if (keepReport) previous.chainEnabled else null,
-                chainDetail =
-                    if (keepReport) previous.chainDetail else "",
+                chainEnabled = if (keepReport && !clearReadback) {
+                    previous.chainEnabled
+                } else {
+                    null
+                },
+                chainDetail = if (keepReport && !clearReadback) {
+                    previous.chainDetail
+                } else {
+                    ""
+                },
                 summary = if (keepReport) previous.summary else "",
                 log = if (keepReport) previous.log else "",
                 attention = prefs.getBoolean(KEY_ATTENTION, false),
@@ -2181,7 +2511,9 @@ object CarrierQuietController {
 
     private fun customInstalledApps(
         entries: List<QuietCustomEntry>,
-    ): List<SelectedApp> = entries.mapNotNull { entry ->
+    ): List<SelectedApp> {
+        val readings = keyRoleReadings()
+        return entries.mapNotNull { entry ->
         val info = packageInfo(
             entry.packageName,
             withPermissions = true,
@@ -2196,7 +2528,11 @@ object CarrierQuietController {
             sharedUserId = info.sharedUserId,
             custom = true,
             applicationEnabled = info.applicationInfo?.enabled,
+            keyRole = keyRoleState(
+                entry.packageName, info, readings,
+            ),
         )
+        }
     }
 
     /** Package info with no side effects (no record clearing),
@@ -2230,35 +2566,53 @@ object CarrierQuietController {
     }
 
     /** Only installed components are listed; uninstalled ones never
-     *  render as rows. System-identity rows are marked up front. */
-    private fun targetUis(): List<CarrierQuietTargetUi> =
-        loadTargets().mapNotNull { target ->
+     *  render as rows. System-identity rows are marked up front,
+     *  key-role rows too (preset components included), and each
+     *  row carries its own switch state. */
+    private fun targetUis(): List<CarrierQuietTargetUi> {
+        val readings = keyRoleReadings()
+        val optOut = presetOptOut()
+        val incomplete = presetRestoreIncomplete()
+        return loadTargets().mapNotNull { target ->
             // Polling path: only whether the component is
             // installed (uid/sharedUserId ride along); requested
             // permissions are read only when an operation runs.
             val info = packageInfo(
                 target.packageName, withPermissions = false,
             ) ?: return@mapNotNull null
+            val systemIdentity = isSystemIdentity(
+                info.applicationInfo?.uid, info.sharedUserId,
+            )
             CarrierQuietTargetUi(
                 packageName = target.packageName,
                 note = target.note,
                 installed = true,
                 unverified = target.unverified,
                 group = target.group,
-                state = if (isSystemIdentity(
-                        info.applicationInfo?.uid,
-                        info.sharedUserId,
-                    )
-                ) {
+                state = if (systemIdentity) {
                     CarrierQuietTargetState.SystemSkipped
                 } else {
                     CarrierQuietTargetState.Unknown
                 },
+                enabled = displayEnabled() &&
+                    target.packageName !in optOut &&
+                    target.packageName !in incomplete,
+                restoreIncomplete =
+                    target.packageName in incomplete,
+                keyRole = if (systemIdentity) {
+                    false
+                } else {
+                    keyRoleState(
+                        target.packageName, info, readings,
+                    )
+                },
             )
         }
+    }
 
-    private fun installedApps(): List<SelectedApp> =
-        loadTargets().mapNotNull { target ->
+    private fun installedApps(): List<SelectedApp> {
+        val readings = keyRoleReadings()
+        return loadTargets().mapNotNull { target ->
             val info = packageInfo(
                 target.packageName, withPermissions = true,
             ) ?: return@mapNotNull null
@@ -2272,8 +2626,12 @@ object CarrierQuietController {
                 applicationEnabled = info.applicationInfo?.enabled,
                 unverified = target.unverified,
                 group = target.group,
+                keyRole = keyRoleState(
+                    target.packageName, info, readings,
+                ),
             )
         }
+    }
 
     private fun packageInfo(
         packageName: String,
@@ -2298,6 +2656,12 @@ object CarrierQuietController {
                 records.clear(packageName)
                 records.clearNetworking(packageName)
                 records.clearEnabled(packageName)
+                if (packageName in QuietValidator.TARGET_PACKAGES) {
+                    setPresetOptOut(presetOptOut() - packageName)
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() - packageName,
+                    )
+                }
                 prefs.edit()
                     .remove(installMarkerKey(packageName))
                     .commit()
@@ -2326,6 +2690,12 @@ object CarrierQuietController {
                 records.clear(packageName)
                 records.clearNetworking(packageName)
                 records.clearEnabled(packageName)
+                if (packageName in QuietValidator.TARGET_PACKAGES) {
+                    setPresetOptOut(presetOptOut() - packageName)
+                    setPresetRestoreIncomplete(
+                        presetRestoreIncomplete() - packageName,
+                    )
+                }
                 installChangedPackages += packageName
             }
             if (recorded != info.firstInstallTime) {

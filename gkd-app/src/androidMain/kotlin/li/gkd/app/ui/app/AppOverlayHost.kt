@@ -17,6 +17,7 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkPlatformWarningDialogs
 import li.gkd.app.ui.home.dashboardPlatformState
+import li.gkd.app.ui.home.skipAdsPermissionRemaining
 import li.gkd.app.ui.navigation.HomeRoute
 import li.gkd.app.ui.navigation.PermissionSetupRoute
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
@@ -55,7 +56,9 @@ fun AppOverlayHost() {
 /**
  * DustSkip 简化第一批（草稿 v1）：首次打开且权限没齐时直接进引导页。
  * 电池状态首次刷新前是 null，等它有值再算，避免首帧误判。
- * 只消费一次：不管这次权限齐不齐都把 setupGuideAutoShown 置 true，之后权限再被撤回也不自动跳，
+ * 只消费一次，但必须真把引导页打开了才消费：不在首页（深链/恢复的
+ * 页面）时不置标记，等回到首页再进，不把唯一一次机会白白吃掉。
+ * 权限真齐了才直接消费，之后权限再被撤回也不自动跳，
  * 跳广告页顶部权限卡仍是入口。
  */
 @Composable
@@ -63,22 +66,28 @@ private fun SetupGuideAutoOpen(mainVm: MainViewModel) {
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val platform = dashboardPlatformState()
     val battery = ignoresBatteryOptimizations()
-    // 首次引导只看跳广告自己的权限（无障碍+电池），不逼开朗读的通知使用权：
-    // 不用朗读的人不用开，朗读权限在朗读页自己开。
-    val a11yRequired =
-        AutomatorMode.entries.findOption(store.automatorMode) == AutomatorMode.A11y
-    val remaining =
-        listOfNotNull(
-                if (a11yRequired) platform.a11yEnabled else null,
-                battery,
-            )
-            .count { !it }
-    LaunchedEffect(store.setupGuideAutoShown, battery, remaining) {
+    // 首次引导只看跳广告自己的条件（无障碍或特权服务+电池），
+    // 不逼开朗读的通知使用权：不用朗读的人不用开，朗读权限在朗读页自己开。
+    val remaining = skipAdsPermissionRemaining(
+        useA11y =
+            AutomatorMode.entries.findOption(store.automatorMode) ==
+                AutomatorMode.A11y,
+        a11yEnabled = platform.a11yEnabled,
+        privilegeReady = platform.privilegeReady,
+        batteryUnrestricted = battery,
+    )
+    val topRoute = mainVm.navigator.topRoute
+    LaunchedEffect(store.setupGuideAutoShown, battery, remaining, topRoute) {
         if (store.setupGuideAutoShown || battery == null) return@LaunchedEffect
-        SettingsRepository.updateSettings { it.copy(setupGuideAutoShown = true) }
-        if (remaining > 0 && mainVm.navigator.topRoute is HomeRoute) {
-            mainVm.navigator.navigate(PermissionSetupRoute)
+        if (remaining == 0) {
+            SettingsRepository.updateSettings {
+                it.copy(setupGuideAutoShown = true)
+            }
+            return@LaunchedEffect
         }
+        if (topRoute !is HomeRoute) return@LaunchedEffect
+        mainVm.navigator.navigate(PermissionSetupRoute)
+        SettingsRepository.updateSettings { it.copy(setupGuideAutoShown = true) }
     }
 }
 

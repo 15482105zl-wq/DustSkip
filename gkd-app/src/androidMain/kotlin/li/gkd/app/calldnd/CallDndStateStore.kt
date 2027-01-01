@@ -20,6 +20,15 @@ data class CallDndSlotSnapshot(
     val disabledPackages: List<String> = emptyList(),
     val maskChanged: Boolean = false,
     val imsDisabled: Boolean = false,
+    /**
+     * IMS registration read back before this restriction disabled
+     * it: true = was registered, false = already not registered
+     * (no VoLTE, no coverage, IMS already off), null = unreadable
+     * or a snapshot recorded before this field existed. Restore
+     * judgement follows it: a card that never registered must not
+     * be held in pending-restore for failing to register.
+     */
+    val originalImsRegistered: Boolean? = null,
 )
 
 /**
@@ -109,7 +118,11 @@ object CallDndStateStore {
                                     JSONArray(slot.disabledPackages),
                                 )
                                 .put("maskChanged", slot.maskChanged)
-                                .put("imsDisabled", slot.imsDisabled),
+                                .put("imsDisabled", slot.imsDisabled)
+                                .put(
+                                    "originalImsRegistered",
+                                    slot.originalImsRegistered ?: JSONObject.NULL,
+                                ),
                         )
                     }
                 },
@@ -149,6 +162,12 @@ object CallDndStateStore {
                             .filter { it.isNotEmpty() },
                     maskChanged = item.optBoolean("maskChanged"),
                     imsDisabled = item.optBoolean("imsDisabled"),
+                    originalImsRegistered =
+                        if (item.isNull("originalImsRegistered")) {
+                            null
+                        } else {
+                            item.optBoolean("originalImsRegistered")
+                        },
                 )
             }
         fun intList(name: String): List<Int> {

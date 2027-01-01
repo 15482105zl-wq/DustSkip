@@ -680,6 +680,7 @@ class QuietTest {
             vararg states: CarrierQuietTargetState,
         ) = CarrierQuietUiSnapshot(
             enabled = enabled,
+            chainEnabled = true,
             targets = states.mapIndexed { index, state ->
                 CarrierQuietTargetUi(
                     packageName = "pkg$index",
@@ -742,6 +743,7 @@ class QuietTest {
         ) = CarrierQuietUiSnapshot(
             supported = supported,
             enabled = enabled,
+            chainEnabled = true,
             targets = targets,
             custom = custom,
         )
@@ -915,8 +917,8 @@ class QuietTest {
         )
         // Preset silenced but custom pending, master switch on:
         // still offered. Preset pending with the master switch
-        // off and the custom component silenced: not offered —
-        // preset components only count while the switch is on.
+        // off but a custom component on (legacy state) also
+        // counts as wanted, matching the failed list.
         val presetSilenced = CarrierQuietTargetUi(
             packageName = "pkg0",
             note = "组件0",
@@ -932,7 +934,7 @@ class QuietTest {
                 ),
             ).showRerun,
         )
-        assertFalse(
+        assertTrue(
             snapshot(
                 targets = listOf(
                     presetSilenced.copy(
@@ -1359,6 +1361,7 @@ class QuietTest {
         ) = CarrierQuietUiSnapshot(
             supported = supported,
             enabled = enabled,
+            chainEnabled = true,
             targets = states.mapIndexed { index, state ->
                 CarrierQuietTargetUi(
                     packageName = "pkg$index",
@@ -1447,6 +1450,7 @@ class QuietTest {
         )
         val beforeUpgrade = CarrierQuietUiSnapshot(
             enabled = true,
+            chainEnabled = true,
             targets = listOf(
                 CarrierQuietTargetUi(
                     packageName = app.packageName,
@@ -1477,6 +1481,7 @@ class QuietTest {
         device.running += analytics.packageName
         val afterUpgrade = CarrierQuietUiSnapshot(
             enabled = true,
+            chainEnabled = true,
             targets = listOf(
                 CarrierQuietTargetUi(
                     packageName = app.packageName,
@@ -1984,7 +1989,7 @@ class QuietTest {
     }
 
     @Test
-    fun restoreStillStoppedCompletesWhenNetworkingAndPermissionsBack() {
+    fun restoreStillStoppedStaysIncompleteUntilReallyCleared() {
         val device = FakeDevice()
         device.granted[app.packageName] =
             mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
@@ -2009,14 +2014,27 @@ class QuietTest {
 
         swallowUnstop = true
         val restored = engine.restore(listOf(app))
-        // The stopped step still reports honestly, but networking
-        // and permissions read back restored, so the restore
-        // completes and the record clears instead of bricking
-        // the switch in a retry loop (boss device, 1.7.36).
+        // Networking and permissions are back, but the
+        // force-stop flag still reads stopped: that is not a
+        // completed restore, and the record stays for retry.
         assertTrue(restored.failedSteps > 0)
         assertEquals(true, restored.states[0].stopped)
         assertTrue(
             restored.steps.any {
+                it.action == "恢复确认" && !it.success
+            },
+        )
+        assertEquals(
+            setOf("android.permission.ACCESS_FINE_LOCATION"),
+            records.get(app.packageName),
+        )
+        // Retry once the un-stop really applies: now the
+        // read-back clears and the record goes.
+        swallowUnstop = false
+        val retried = engine.restore(listOf(app))
+        assertEquals(false, retried.states[0].stopped)
+        assertTrue(
+            retried.steps.any {
                 it.action == "恢复确认" && it.success
             },
         )
@@ -2640,7 +2658,7 @@ class QuietTest {
     }
 
     @Test
-    fun restoreUnreadableStoppedFlagStillCompletes() {
+    fun restoreUnreadableStoppedFlagNeedsActualReadBack() {
         val device = FakeDevice()
         device.omitStoppedFlag = true
         device.granted[app.packageName] =
@@ -2650,18 +2668,35 @@ class QuietTest {
         engine.silence(listOf(app))
         assertEquals(false, device.networking[app.packageName])
 
-        // No stopped flag to parse, but the un-stop command
-        // succeeds and networking/permissions read back restored:
-        // the restore completes and the record is dropped,
-        // instead of the switch bricking restore-unfinished.
+        // No stopped flag to parse and no package-manager
+        // read-back either: a command claiming success is not
+        // proof the force-stop cleared, so the restore stays
+        // unfinished and the record stays.
         val restored = engine.restore(listOf(app))
-        assertEquals(0, restored.failedSteps)
+        assertTrue(restored.failedSteps > 0)
         assertNull(restored.states[0].stopped)
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            records.get(app.packageName),
+        )
+        // With an actual package-manager read-back saying not
+        // stopped, the same restore completes.
+        val withReader = QuietEngine(
+            device.executor(), records,
+            stoppedReader = { pkg -> pkg in device.stopped },
+        )
+        val confirmed = withReader.restore(listOf(app))
+        assertEquals(false, confirmed.states[0].stopped)
+        assertTrue(
+            confirmed.steps.any {
+                it.action == "恢复确认" && it.success
+            },
+        )
         assertNull(records.get(app.packageName))
     }
 
     @Test
-    fun restoreUnreadableStoppedFlagUnstopFailureStillCompletes() {
+    fun restoreUnreadableStoppedFlagUnstopFailureStaysIncomplete() {
         val device = FakeDevice()
         device.omitStoppedFlag = true
         val records = FakeRecords()
@@ -2679,16 +2714,14 @@ class QuietTest {
             "pm", "enable", "--user", "0", app.packageName,
         )
         val restored = engine.restore(listOf(app))
-        // Un-stop step reports honestly, but networking and
-        // permissions read back restored: restore completes and
-        // the record clears instead of bricking the switch.
+        // Nothing read back cleared: not complete, record kept.
         assertTrue(restored.failedSteps > 0)
         assertTrue(
             restored.steps.any {
-                it.action == "恢复确认" && it.success
+                it.action == "恢复确认" && !it.success
             },
         )
-        assertNull(records.get(app.packageName))
+        assertTrue(records.get(app.packageName) != null)
     }
 
     @Test
@@ -2773,6 +2806,7 @@ class QuietTest {
             customInstalled: Boolean = true,
         ) = CarrierQuietUiSnapshot(
             enabled = true,
+            chainEnabled = true,
             targets = listOf(
                 CarrierQuietTargetUi(
                     packageName = "com.vivo.devicereg",
@@ -2866,6 +2900,7 @@ class QuietTest {
         // count includes the user-added components.
         val snapshot = CarrierQuietUiSnapshot(
             enabled = false,
+            chainEnabled = true,
             targets = listOf(
                 CarrierQuietTargetUi(
                     packageName = "com.vivo.devicereg",
@@ -2964,6 +2999,7 @@ class QuietTest {
         }
         val snapshot = CarrierQuietUiSnapshot(
             enabled = true,
+            chainEnabled = true,
             targets = listOf(
                 CarrierQuietTargetUi(
                     packageName = "com.vivo.devicereg",
@@ -3064,13 +3100,14 @@ class QuietTest {
             quietStoppedCleared(state(true, listOf(1234)), true),
         )
         assertFalse(quietStoppedCleared(state(true, null), true))
-        // Not stopped is proof; unreadable flag falls back to a
-        // running process, then to the un-stop command.
+        // Not stopped is proof; an unreadable flag falls back
+        // only to a running process, never to the un-stop
+        // command merely claiming success.
         assertTrue(quietStoppedCleared(state(false, null), false))
         assertTrue(
             quietStoppedCleared(state(null, listOf(1234)), false),
         )
-        assertTrue(quietStoppedCleared(state(null, emptyList()), true))
+        assertFalse(quietStoppedCleared(state(null, emptyList()), true))
         assertFalse(
             quietStoppedCleared(state(null, emptyList()), false),
         )
@@ -3162,6 +3199,7 @@ class QuietTest {
             customInstalled: Boolean = true,
         ) = CarrierQuietUiSnapshot(
             enabled = false,
+            chainEnabled = true,
             targets = emptyList(),
             custom = listOf(
                 CarrierQuietCustomUi(
@@ -3291,6 +3329,7 @@ class QuietTest {
         // silenced: attention without a re-run button.
         val keyRoleOnly = CarrierQuietUiSnapshot(
             enabled = true,
+            chainEnabled = true,
             targets = listOf(
                 CarrierQuietTargetUi(
                     packageName = "pkg0", note = "组件0",
@@ -3363,4 +3402,277 @@ class QuietTest {
         assertFalse(none!!.isKeyRole)
     }
 
+    @Test
+    fun chainOffNeverCountsAsSilenced() {
+        val device = FakeDevice()
+        val engine = QuietEngine(device.executor(), FakeRecords())
+        val silenced = engine.silence(listOf(app))
+        assertEquals(
+            QuietStatus.SILENCED,
+            quietStatus(silenced.states[0], silenced.chainEnabled),
+        )
+        // Chain3 turned off afterwards: the deny flag restricts
+        // nothing, so status, counts and the snapshot all stop
+        // claiming 已静默 and the count is not a fake full one.
+        device.chainEnabled = false
+        val checked = engine.check(listOf(app))
+        assertEquals(false, checked.chainEnabled)
+        assertEquals(
+            QuietStatus.PARTIAL,
+            quietStatus(checked.states[0], checked.chainEnabled),
+        )
+        assertEquals(
+            0, quietCounts(checked.states, checked.chainEnabled)
+                .silenced,
+        )
+        fun snapshot(chain: Boolean?) = CarrierQuietUiSnapshot(
+            enabled = true,
+            chainEnabled = chain,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = app.packageName,
+                    note = app.label,
+                    installed = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+            ),
+        )
+        assertTrue(snapshot(true).displaySilenced)
+        for (chain in listOf(false, null)) {
+            val off = snapshot(chain)
+            assertFalse(off.displaySilenced)
+            assertEquals(1, off.wantedCount)
+            assertEquals(0, off.wantedSilencedCount)
+            assertTrue(off.showRerun)
+            assertTrue(off.showRestoreAll)
+            assertEquals(
+                "联网限制总开关", off.failedItems.first().name,
+            )
+        }
+        assertTrue(snapshot(false).showPartial)
+    }
+
+    @Test
+    fun restoreAllAlwaysAvailableWhileOn() {
+        fun snapshot(
+            enabled: Boolean,
+            state: CarrierQuietTargetState,
+            chain: Boolean? = true,
+        ) = CarrierQuietUiSnapshot(
+            enabled = enabled,
+            chainEnabled = chain,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = app.packageName,
+                    note = app.label,
+                    installed = true,
+                    state = state,
+                ),
+            ),
+        )
+        // Fully silenced, partial, unknown, chain off: the
+        // button is always there while the switch is on.
+        for (state in CarrierQuietTargetState.entries) {
+            assertTrue(snapshot(true, state).showRestoreAll)
+        }
+        assertTrue(
+            snapshot(
+                true, CarrierQuietTargetState.Silenced,
+                chain = false,
+            ).showRestoreAll,
+        )
+        // Off and nothing unfinished: nothing to restore.
+        assertFalse(
+            snapshot(false, CarrierQuietTargetState.NotSilenced)
+                .showRestoreAll,
+        )
+        // Restore unfinished alone keeps it.
+        assertTrue(
+            CarrierQuietUiSnapshot(restoreIncomplete = true)
+                .showRestoreAll,
+        )
+    }
+
+    @Test
+    fun presetRecordsAndRestoresOriginalNetworking() {
+        val device = FakeDevice()
+        // Preset component already restricted before silencing.
+        device.networking[app.packageName] = false
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(app))
+        assertEquals(
+            NetworkingState.DENY,
+            records.getNetworking(app.packageName),
+        )
+        val restored = engine.restore(listOf(app))
+        assertEquals(0, restored.failedSteps)
+        // Restore puts the original restriction back instead of
+        // reopening networking we never restricted.
+        assertEquals(false, device.networking[app.packageName])
+        assertNull(records.getNetworking(app.packageName))
+        assertNull(records.get(app.packageName))
+    }
+
+    @Test
+    fun missingPermissionInDumpsysIsUnreadableNotOff() {
+        // Runtime section exists but a requested permission is
+        // absent from it: unreadable, never "not granted".
+        val device = FakeDevice()
+        val executor = CommandExecutor { command ->
+            if (command[0] == "dumpsys") {
+                CommandResult(
+                    0,
+                    "Package [x]:\n  User 0: installed=true " +
+                        "enabled=0 stopped=false\n" +
+                        "    runtime permissions:\n" +
+                        "    android.permission.SEND_SMS: " +
+                        "granted=true, flags=[ ]\n",
+                    "",
+                )
+            } else {
+                device.executor().exec(command)
+            }
+        }
+        val records = FakeRecords()
+        val engine = QuietEngine(executor, records)
+        val report = engine.silence(listOf(app))
+        // ACCESS_FINE_LOCATION is requested but absent: the
+        // package is skipped, nothing revoked, no record.
+        assertTrue(report.steps.any { !it.success })
+        assertNull(records.get(app.packageName))
+        assertFalse(
+            device.commands.any {
+                it[0] == "pm" && it[1] == "revoke"
+            },
+        )
+        // Read-back likewise reports it unreadable, so it can
+        // never fake a silenced permission.
+        val checked = engine.check(listOf(app))
+        val fine = checked.states[0].permissions.first {
+            it.permission ==
+                "android.permission.ACCESS_FINE_LOCATION"
+        }
+        assertNull(fine.granted)
+        // No runtime section at all is unreadable too.
+        assertNull(
+            QuietParsers.parseUser0RuntimePermissions(
+                "  User 0: installed=true\n",
+            ),
+        )
+    }
+
+    @Test
+    fun presetKeyRoleIsNeverSilencedButRestores() {
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        device.running += app.packageName
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        for (keyRole in listOf(true, null)) {
+            device.commands.clear()
+            val report = engine.silence(
+                listOf(app.copy(keyRole = keyRole)),
+            )
+            assertTrue(report.steps.any { !it.success })
+            assertFalse(
+                device.commands.any {
+                    it.contains("set-package-networking-enabled") &&
+                        it.contains("false")
+                },
+            )
+            assertFalse(
+                device.commands.any {
+                    it[0] == "pm" && it[1] == "revoke"
+                },
+            )
+            assertFalse(
+                device.commands.any { it[0] == "am" },
+            )
+            assertNull(records.get(app.packageName))
+        }
+        // Restore still runs for a key-role component.
+        device.networking[app.packageName] = false
+        device.stopped += app.packageName
+        val restored = engine.restore(
+            listOf(app.copy(keyRole = true)),
+        )
+        assertEquals(true, device.networking[app.packageName])
+        assertFalse(app.packageName in device.stopped)
+        assertTrue(
+            restored.steps.any {
+                it.action == "恢复确认" && it.success
+            },
+        )
+    }
+
+    @Test
+    fun presetSingleSwitchOptOutIsNotWanted() {
+        fun snapshot(targetEnabled: Boolean) =
+            CarrierQuietUiSnapshot(
+                enabled = true,
+                chainEnabled = true,
+                targets = listOf(
+                    CarrierQuietTargetUi(
+                        packageName = app.packageName,
+                        note = app.label,
+                        installed = true,
+                        enabled = targetEnabled,
+                        state =
+                            CarrierQuietTargetState.NotSilenced,
+                    ),
+                    CarrierQuietTargetUi(
+                        packageName = other.packageName,
+                        note = other.label,
+                        installed = true,
+                        state = CarrierQuietTargetState.Silenced,
+                    ),
+                ),
+            )
+        // Individually off: not wanted, not a failure, the
+        // rest can still read 已静默.
+        val optOut = snapshot(targetEnabled = false)
+        assertEquals(1, optOut.wantedCount)
+        assertEquals(1, optOut.wantedSilencedCount)
+        assertTrue(optOut.displaySilenced)
+        assertFalse(optOut.showPartial)
+        assertTrue(optOut.failedItems.isEmpty())
+        assertFalse(optOut.showRerun)
+        // Individually on but not silenced: wanted and failed.
+        val on = snapshot(targetEnabled = true)
+        assertEquals(2, on.wantedCount)
+        assertFalse(on.displaySilenced)
+        assertTrue(on.showPartial)
+        assertTrue(on.showRerun)
+    }
+
+    @Test
+    fun customSilencedCountOnlyCountsWanted() {
+        fun custom(enabled: Boolean) = CarrierQuietCustomUi(
+            packageName = "com.example.data",
+            label = "示例",
+            installed = true,
+            enabled = enabled,
+            state = CarrierQuietTargetState.Silenced,
+        )
+        val on = CarrierQuietUiSnapshot(
+            enabled = true,
+            chainEnabled = true,
+            custom = listOf(custom(enabled = true)),
+        )
+        assertEquals(1, on.customSilencedCount)
+        // Switched off but still reading restricted: not
+        // counted, and chain off counts nothing silenced.
+        assertEquals(
+            0,
+            on.copy(custom = listOf(custom(enabled = false)))
+                .customSilencedCount,
+        )
+        assertEquals(
+            0, on.copy(chainEnabled = false).customSilencedCount,
+        )
+    }
 }

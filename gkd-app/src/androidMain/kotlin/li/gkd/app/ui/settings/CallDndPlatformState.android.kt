@@ -3,6 +3,7 @@ package li.gkd.app.ui.settings
 import kotlinx.coroutines.flow.StateFlow
 import li.gkd.app.calldnd.CallDndController
 import li.gkd.app.calldnd.CallDndShizukuClient
+import li.gkd.app.platform.PlatformResult
 
 actual fun callDndShizukuStatus(): CallDndShizukuStatus = CallDndShizukuClient.status()
 
@@ -34,3 +35,6 @@ actual fun callDndCheckExpiredOnOpen() = CallDndController.checkExpiredOnOpen()
 
 actual fun callDndOpenExactAlarmSettings(): Boolean =
     CallDndController.openExactAlarmSettings()
+
+actual fun callDndOpenNotificationSettings(): PlatformResult<Boolean> =
+    PlatformResult.Success(CallDndController.openNotificationSettings())

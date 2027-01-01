@@ -91,7 +91,33 @@ class CarrierQuietViewModel : BaseViewModel() {
      */
     private fun liveCheck() {
         if (busy.value || liveCheckRunning) return
-        if (shizukuStatus.value != CallDndShizukuStatus.Ready) return
+        if (shizukuStatus.value != CallDndShizukuStatus.Ready) {
+            // Cannot read the real state: a stale 已静默 from
+            // before Shizuku died must not stay on screen. One
+            // check attempt clears the read-back to 未检查.
+            val stale = snapshot.value
+            if (stale.supported &&
+                (stale.displaySilenced ||
+                    stale.chainEnabled == true) &&
+                (stale.anyInstalled ||
+                    stale.custom.any { it.installed })
+            ) {
+                liveCheckRunning = true
+                scope.launch {
+                    try {
+                        carrierQuietCheck()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                    } finally {
+                        liveCheckRunning = false
+                        shizukuStatus.value =
+                            callDndShizukuStatus()
+                    }
+                }
+            }
+            return
+        }
         val current = snapshot.value
         if (!current.supported) return
         if (!current.anyInstalled &&
@@ -175,7 +201,10 @@ class CarrierQuietViewModel : BaseViewModel() {
                 // (boss device, 1.7.36).
                 current.restoreIncomplete ->
                     if (!current.anyInstalled) {
-                        message(CarrierQuietMessage.NoComponent)
+                        // Nothing left to restore: tapping
+                        // finishes the turn-off and writes the
+                        // switch off instead of dead-ending.
+                        return@decideAfterRefresh turnOff(message)
                     } else if (shizukuStatus.value ==
                         CallDndShizukuStatus.Ready
                     ) {
@@ -190,6 +219,10 @@ class CarrierQuietViewModel : BaseViewModel() {
                 // 部分成功： circle tap retries only the
                 // failed ones; 全部恢复 is its own button up
                 // top. All silenced: circle tap turns off.
+                current.enabled && current.wantedCount == 0 ->
+                    // Everything individually switched off:
+                    // the circle turns the master switch off.
+                    return@decideAfterRefresh turnOff(message)
                 current.enabled && !current.displaySilenced ->
                     return@decideAfterRefresh rerunAction(message)
                 current.enabled ->
@@ -238,18 +271,16 @@ class CarrierQuietViewModel : BaseViewModel() {
     private fun turnOff(
         onMessage: (CarrierQuietMessage) -> Unit,
     ): Boolean {
-        // Nothing executable left to restore (all uninstalled or
-        // system-skipped): turning off needs no Shizuku.
-        if (snapshot.value.anyExecutableInstalled &&
-            shizukuStatus.value != CallDndShizukuStatus.Ready
-        ) {
-            notReadyDialog.value = shizukuStatus.value
-            return false
-        }
+        // Always run, even with Shizuku not ready: the
+        // controller persists the closing intent (restore
+        // unfinished) so nothing re-silences when Shizuku
+        // comes back, and 全部恢复 can finish it later.
         runAction(
             action = { carrierQuietTurnOff() },
             success = CarrierQuietMessage.TurnedOff,
             onMessage = onMessage,
+            notReadyMessage =
+                CarrierQuietMessage.RestoreIncomplete,
         )
         return true
     }
@@ -310,6 +341,7 @@ class CarrierQuietViewModel : BaseViewModel() {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
                 !current.enabled && !current.restoreIncomplete &&
+                    current.targets.none { it.restoreIncomplete } &&
                     current.custom.none {
                         it.enabled || it.restoreIncomplete
                     } -> Unit
@@ -330,21 +362,74 @@ class CarrierQuietViewModel : BaseViewModel() {
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.restoreIncomplete -> Unit
-                // Retry stays available with no component left:
-                // that is how the switch gets written off.
-                !current.anyExecutableInstalled ->
-                    return@decideAfterRefresh turnOff(message)
-                shizukuStatus.value ==
-                    CallDndShizukuStatus.Ready ->
-                    return@decideAfterRefresh turnOff(message)
-                shizukuStatus.value ==
-                    CallDndShizukuStatus.Unsupported ->
-                    message(CarrierQuietMessage.Unsupported)
-                else -> notReadyDialog.value = shizukuStatus.value
+                !current.restoreIncomplete &&
+                    current.targets.none { it.restoreIncomplete } ->
+                    Unit
+                // Always run: with Shizuku not ready the
+                // closing intent stays persisted and the
+                // not-ready dialog explains what is missing.
+                else -> return@decideAfterRefresh turnOff(message)
             }
             false
         }
+    }
+
+    /**
+     * One known component's own switch. Off restores only it;
+     * on silences only it again while the master switch is on.
+     * An unfinished own restore retries the restore first.
+     * While the master switch is off, turning one on goes
+     * through the master switch (it governs everything).
+     */
+    fun onPresetToggle(
+        item: CarrierQuietTargetUi,
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ) {
+        if (busy.value) return
+        val current = snapshot.value
+        if (!current.supported) {
+            onMessage(CarrierQuietMessage.Unsupported)
+            return
+        }
+        when {
+            item.restoreIncomplete ->
+                setPresetEnabled(item, false, onMessage)
+            item.enabled ->
+                setPresetEnabled(item, false, onMessage)
+            !current.enabled -> onToggleClick(onMessage)
+            else -> setPresetEnabled(item, true, onMessage)
+        }
+    }
+
+    private fun setPresetEnabled(
+        item: CarrierQuietTargetUi,
+        enabled: Boolean,
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ) {
+        // Opening needs Shizuku ready; closing always runs so
+        // the intent persists even when it is not.
+        if (enabled &&
+            callDndShizukuStatus() != CallDndShizukuStatus.Ready
+        ) {
+            shizukuStatus.value = callDndShizukuStatus()
+            notReadyDialog.value = shizukuStatus.value
+            return
+        }
+        runAction(
+            action = {
+                carrierQuietSetPresetEnabled(
+                    item.packageName, enabled,
+                )
+            },
+            success = if (enabled) {
+                CarrierQuietMessage.CustomTurnedOn
+            } else {
+                CarrierQuietMessage.CustomTurnedOff
+            },
+            onMessage = onMessage,
+            notReadyMessage =
+                CarrierQuietMessage.RestoreIncomplete,
+        )
     }
 
     fun check(onMessage: (CarrierQuietMessage) -> Unit) {
@@ -487,6 +572,11 @@ class CarrierQuietViewModel : BaseViewModel() {
                                 CarrierQuietMessage.Partial
                             },
                         )
+                    } else if (snapshot.value.enabled) {
+                        // Joined the master switch but Shizuku
+                        // is not ready: not silenced yet, the
+                        // row and 重新执行 say so.
+                        onMessage(CarrierQuietMessage.Partial)
                     } else {
                         onMessage(CarrierQuietMessage.CustomAdded)
                     }
@@ -523,10 +613,12 @@ class CarrierQuietViewModel : BaseViewModel() {
             return
         }
         when {
-            // Same as the master switch: restore-unfinished
-            // displays off, tapping means turn back on.
+            // Restore-unfinished displays off; tapping the
+            // switch retries the restore first (the row hint
+            // says so). Tap again after it completes to turn
+            // it back on.
             item.restoreIncomplete ->
-                setCustomEnabled(item, true, onMessage)
+                setCustomEnabled(item, false, onMessage)
             item.enabled ->
                 setCustomEnabled(item, false, onMessage)
             // Master switch governs everything: turning one
@@ -557,9 +649,11 @@ class CarrierQuietViewModel : BaseViewModel() {
         enabled: Boolean,
         onMessage: (CarrierQuietMessage) -> Unit,
     ) {
-        // Installed components need Shizuku ready, like the
-        // preset switch; uninstalled intent toggles do not.
-        if (item.installed &&
+        // Opening an installed component needs Shizuku ready;
+        // closing always runs so the intent persists even
+        // when it is not. Uninstalled intent toggles need
+        // neither.
+        if (enabled && item.installed &&
             callDndShizukuStatus() != CallDndShizukuStatus.Ready
         ) {
             shizukuStatus.value = callDndShizukuStatus()
@@ -570,6 +664,8 @@ class CarrierQuietViewModel : BaseViewModel() {
             action = {
                 carrierQuietSetCustomEnabled(item.packageName, enabled)
             },
+            notReadyMessage =
+                CarrierQuietMessage.RestoreIncomplete,
             success = when {
                 !enabled -> CarrierQuietMessage.CustomTurnedOff
                 !item.installed ->
@@ -595,17 +691,14 @@ class CarrierQuietViewModel : BaseViewModel() {
     ) {
         val item = customDeleteConfirm.value ?: return
         customDeleteConfirm.value = null
-        if (item.installed &&
-            (item.enabled || item.restoreIncomplete) &&
-            callDndShizukuStatus() != CallDndShizukuStatus.Ready
-        ) {
-            shizukuStatus.value = callDndShizukuStatus()
-            notReadyDialog.value = shizukuStatus.value
-            return
-        }
+        // Always run: with Shizuku not ready the controller
+        // persists the restore-unfinished intent and keeps
+        // the row, instead of dropping the delete wish.
         runAction(
             action = { carrierQuietDeleteCustom(item.packageName) },
             success = CarrierQuietMessage.CustomDeleted,
+            notReadyMessage =
+                CarrierQuietMessage.RestoreIncomplete,
             onMessage = { message ->
                 onMessage(
                     if (message ==
@@ -625,6 +718,8 @@ class CarrierQuietViewModel : BaseViewModel() {
         action: suspend () -> CarrierQuietActionResult,
         success: CarrierQuietMessage,
         onMessage: (CarrierQuietMessage) -> Unit,
+        notReadyMessage: CarrierQuietMessage =
+            CarrierQuietMessage.Failed,
     ) {
         busy.value = true
         scope.launch {
@@ -642,7 +737,7 @@ class CarrierQuietViewModel : BaseViewModel() {
                         result.error ==
                             CarrierQuietActionError.ShizukuNotReady -> {
                             notReadyDialog.value = callDndShizukuStatus()
-                            CarrierQuietMessage.Failed
+                            notReadyMessage
                         }
                         result.error ==
                             CarrierQuietActionError.RestoreIncomplete ->
