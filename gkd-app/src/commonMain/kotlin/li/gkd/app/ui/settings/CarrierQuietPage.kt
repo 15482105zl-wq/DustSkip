@@ -108,7 +108,14 @@ fun CarrierQuietPage() {
     val customDeleteConfirm by
         vm.customDeleteConfirm.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
-    var customExpanded by remember { mutableStateOf(false) }
+    // One expandable bar per app: name row always shows, tapping
+    // it expands that app's detail only.
+    var expandedCustom by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var expandedTargets by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     var showGuide by remember { mutableStateOf(false) }
     var showChainOffConfirm by remember { mutableStateOf(false) }
 
@@ -436,24 +443,47 @@ fun CarrierQuietPage() {
                         }
                         firstRow = false
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    expandedTargets =
+                                        if (target.packageName in
+                                            expandedTargets
+                                        ) {
+                                            expandedTargets -
+                                                target.packageName
+                                        } else {
+                                            expandedTargets +
+                                                target.packageName
+                                        }
+                                }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = target.note,
+                                    text = target.note + if (
+                                        target.packageName in
+                                        expandedTargets
+                                    ) {
+                                        " ▾"
+                                    } else {
+                                        " ▸"
+                                    },
                                     style =
                                         MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Text(
-                                    text = target.packageName,
-                                    style =
-                                        MaterialTheme.typography.bodyMedium,
-                                    color =
-                                        MaterialTheme.colorScheme
+                                if (target.packageName in
+                                    expandedTargets
+                                ) {
+                                    Text(
+                                        text = target.packageName,
+                                        style = MaterialTheme.typography
+                                            .bodyMedium,
+                                        color = MaterialTheme.colorScheme
                                             .onSurfaceVariant,
-                                )
+                                    )
+                                }
                                 if (target.unverified) {
                                     Text(
                                         text = stringResource(
@@ -504,7 +534,9 @@ fun CarrierQuietPage() {
                                 },
                             )
                         }
-                        if (target.detail.isNotEmpty()) {
+                        if (target.packageName in expandedTargets &&
+                            target.detail.isNotEmpty()
+                        ) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = target.detail,
@@ -533,11 +565,10 @@ fun CarrierQuietPage() {
                 }
             }
 
-            // 自选组件展开栏：默认收起不占整份大卡，点标题
-            // 行展开/收起；添加按钮放上面，列表在下面展开。
+            // 自选组件：添加按钮放上面；一个应用一个展开栏，
+            // 名字行常显，点开才看该应用详细。
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .clickable { customExpanded = !customExpanded }
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -558,11 +589,6 @@ fun CarrierQuietPage() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = if (customExpanded) " ▾" else " ▸",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
             }
             Button(
                 onClick = vm::openCustomAdd,
@@ -577,7 +603,6 @@ fun CarrierQuietPage() {
                     fontWeight = FontWeight.Bold,
                 )
             }
-            if (customExpanded) {
             if (snapshot.keyRoleUnreadable) {
                 Text(
                     text = stringResource(
@@ -609,7 +634,20 @@ fun CarrierQuietPage() {
                             Spacer(modifier = Modifier.height(14.dp))
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    expandedCustom =
+                                        if (item.packageName in
+                                            expandedCustom
+                                        ) {
+                                            expandedCustom -
+                                                item.packageName
+                                        } else {
+                                            expandedCustom +
+                                                item.packageName
+                                        }
+                                }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement =
                                 Arrangement.spacedBy(12.dp),
@@ -627,7 +665,14 @@ fun CarrierQuietPage() {
                                         Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = item.label,
+                                        text = item.label + if (
+                                            item.packageName in
+                                            expandedCustom
+                                        ) {
+                                            " ▾"
+                                        } else {
+                                            " ▸"
+                                        },
                                         style = MaterialTheme.typography
                                             .bodyLarge,
                                         fontWeight = FontWeight.SemiBold,
@@ -645,13 +690,17 @@ fun CarrierQuietPage() {
                                         )
                                     }
                                 }
-                                Text(
-                                    text = item.packageName,
-                                    style =
-                                        MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
+                                if (item.packageName in
+                                    expandedCustom
+                                ) {
+                                    Text(
+                                        text = item.packageName,
+                                        style = MaterialTheme.typography
+                                            .bodyMedium,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                    )
+                                }
                                 val hint = carrierQuietCustomHint(item)
                                 Text(
                                     text = stringResource(
@@ -716,6 +765,7 @@ fun CarrierQuietPage() {
                                 enabled = !busy && snapshot.supported,
                             )
                         }
+                        if (item.packageName in expandedCustom) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
@@ -744,6 +794,7 @@ fun CarrierQuietPage() {
                                     .onSurfaceVariant,
                             )
                         }
+                        }
                     }
                 }
             }
@@ -756,7 +807,6 @@ fun CarrierQuietPage() {
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 4.dp),
             )
-            }
 
             // 关闭没完全恢复：开关已显示关，给一个再次关闭恢复入口，
             // 用保留的原始记录把恢复做完。

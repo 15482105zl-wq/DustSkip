@@ -166,11 +166,27 @@ class CarrierQuietViewModel : BaseViewModel() {
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                // Turning off always has an exit, even when every
-                // component was uninstalled meanwhile: the
-                // controller writes the switch off then.
+                // Restore unfinished displays off, so tapping the
+                // switch means turn back on (silence again, which
+                // supersedes the unfinished restore). Turning off
+                // again stays on the 再次关闭恢复 button. Routing
+                // this tap to turnOff bricked the switch: restore
+                // could not finish and on could not be reached
+                // (boss device, 1.7.36).
                 current.restoreIncomplete ->
-                    return@decideAfterRefresh turnOff(message)
+                    if (!current.anyPresetInstalled) {
+                        message(CarrierQuietMessage.NoComponent)
+                    } else if (shizukuStatus.value ==
+                        CallDndShizukuStatus.Ready
+                    ) {
+                        return@decideAfterRefresh turnOn(message)
+                    } else if (shizukuStatus.value ==
+                        CallDndShizukuStatus.Unsupported
+                    ) {
+                        message(CarrierQuietMessage.Unsupported)
+                    } else {
+                        notReadyDialog.value = shizukuStatus.value
+                    }
                 current.enabled ->
                     return@decideAfterRefresh turnOff(message)
                 !current.anyPresetInstalled ->
@@ -465,8 +481,10 @@ class CarrierQuietViewModel : BaseViewModel() {
             return
         }
         when {
+            // Same as the master switch: restore-unfinished
+            // displays off, tapping means turn back on.
             item.restoreIncomplete ->
-                setCustomEnabled(item, false, onMessage)
+                setCustomEnabled(item, true, onMessage)
             item.enabled ->
                 setCustomEnabled(item, false, onMessage)
             !item.firstConfirmSeen ->
