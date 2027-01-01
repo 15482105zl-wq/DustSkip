@@ -880,8 +880,10 @@ class QuietTest {
                 ),
             ),
         )
+        // Not silenced + unreadable key role: the row now
+        // names the reason inline instead of a bare 未静默.
         assertEquals(
-            CarrierQuietCustomHint.NotSilenced,
+            CarrierQuietCustomHint.KeyRoleUnreadable,
             carrierQuietCustomHint(
                 custom(
                     CarrierQuietTargetState.NotSilenced,
