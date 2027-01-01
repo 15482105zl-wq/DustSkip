@@ -34,7 +34,7 @@ object Prefs {
         prefs(context).edit().putBoolean("volume_stop", value).apply()
 
     fun shakeStop(context: Context): Boolean =
-        prefs(context).getBoolean("shake_stop", true)
+        prefs(context).getBoolean("shake_stop", false)
 
     fun setShakeStop(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("shake_stop", value).apply()

@@ -805,8 +805,8 @@ object Logic {
         connectedAt: Long,
         lastDeliveryAt: Long,
         newestActivePostTime: Long,
-        lastReconcileAt: Long = 0L,
-        nowMs: Long = 0L,
+        lastReconcileAt: Long,
+        nowMs: Long,
     ): Boolean {
         if (connectedAt <= 0L || newestActivePostTime <= 0L) return false
         // 对账刚成功跑过（近 2 分钟）说明监听名单可读、
@@ -991,7 +991,13 @@ object Logic {
      */
     data class MessagingSeen(
         val timeMs: Long,
-        val countsAtTime: Map<String, Int> = emptyMap()
+        val countsAtTime: Map<String, Int> = emptyMap(),
+        /** Identities handled while stamped in the future: the
+         *  watermark itself is capped at now, so these counts are
+         *  what stops a repost of the same future message (and
+         *  the same message again once its time arrives) from
+         *  speaking twice. */
+        val futureCounts: Map<String, Int> = emptyMap()
     )
 
     data class MessagingResult(
@@ -1028,59 +1034,95 @@ object Logic {
         conversationTitle: String,
         isGroup: Boolean,
         messages: List<ChatMessage>,
-        lastSeen: MessagingSeen?
+        lastSeen: MessagingSeen?,
+        nowMs: Long
     ): MessagingResult {
         val usable = messages.filter { it.text.isNotBlank() && !it.isSelf }
-        val newestTime = messages.maxOfOrNull { it.timeMs }
+        // A message stamped in the future still speaks, but the
+        // watermark never moves past now: one future stamp used
+        // to poison it, and every normal message after that was
+        // judged old and never spoken. Future identities are
+        // counted separately so a repost does not speak twice.
+        fun capped(message: ChatMessage): Long =
+            minOf(message.timeMs, nowMs)
+        val lastTime = lastSeen?.timeMs?.let { minOf(it, nowMs) }
+        val lastFutureCounts = when {
+            lastSeen == null -> emptyMap()
+            lastSeen.timeMs > nowMs -> lastSeen.countsAtTime
+            else -> lastSeen.futureCounts
+        }
+        val futureCounts = (lastFutureCounts.keys +
+            messages.filter { it.timeMs > nowMs }
+                .map { messagingIdentity(it) }).associateWith { id ->
+            maxOf(
+                lastFutureCounts[id] ?: 0,
+                messages.count {
+                    it.timeMs > nowMs && messagingIdentity(it) == id
+                }
+            )
+        }
+        val newestCapped = messages.maxOfOrNull { capped(it) }
         val seen = when {
-            newestTime == null -> lastSeen ?: MessagingSeen(0L)
-            lastSeen == null || newestTime > lastSeen.timeMs ->
+            newestCapped == null -> lastSeen?.copy(
+                timeMs = lastTime ?: 0L, futureCounts = futureCounts,
+            ) ?: MessagingSeen(0L)
+            lastSeen == null || newestCapped > (lastTime ?: 0L) ->
                 MessagingSeen(
-                    newestTime,
-                    messages.filter { it.timeMs == newestTime }
-                        .groupingBy { messagingIdentity(it) }
-                        .eachCount()
+                    newestCapped,
+                    messages.filter {
+                        it.timeMs <= nowMs && capped(it) == newestCapped
+                    }.groupingBy { messagingIdentity(it) }.eachCount(),
+                    futureCounts,
                 )
-            newestTime == lastSeen.timeMs -> MessagingSeen(
-                newestTime,
+            newestCapped == lastTime -> MessagingSeen(
+                newestCapped,
                 // Merge, never shrink: the app may have trimmed
                 // older copies out of the list it reposts.
                 (lastSeen.countsAtTime.keys +
-                    messages.filter { it.timeMs == newestTime }
-                        .map { messagingIdentity(it) }).associateWith { id ->
+                    messages.filter {
+                        it.timeMs <= nowMs && capped(it) == newestCapped
+                    }.map { messagingIdentity(it) }).associateWith { id ->
                     maxOf(
                         lastSeen.countsAtTime[id] ?: 0,
                         messages.count {
-                            it.timeMs == newestTime &&
+                            it.timeMs <= nowMs &&
+                                capped(it) == newestCapped &&
                                 messagingIdentity(it) == id
                         }
                     )
-                }
+                },
+                futureCounts,
             )
-            else -> lastSeen // stale repost: watermark never regresses
+            else -> lastSeen.copy(
+                timeMs = lastTime ?: lastSeen.timeMs,
+                futureCounts = futureCounts,
+            )
         }
         val fresh = if (lastSeen == null) {
             usable.takeLast(5)
         } else {
             val seenSoFar = mutableMapOf<String, Int>()
             usable.filter { message ->
+                val id = messagingIdentity(message)
+                val occurrence = (seenSoFar[id] ?: 0) + 1
+                seenSoFar[id] = occurrence
                 when {
-                    message.timeMs > lastSeen.timeMs -> true
-                    message.timeMs < lastSeen.timeMs -> false
-                    else -> {
-                        val id = messagingIdentity(message)
-                        val occurrence = (seenSoFar[id] ?: 0) + 1
-                        seenSoFar[id] = occurrence
-                        occurrence > (lastSeen.countsAtTime[id] ?: 0)
-                    }
+                    // Already handled while future-stamped: a
+                    // repost, or the same message once its time
+                    // arrives, is not new again. A genuinely new
+                    // copy raises the occurrence past the count.
+                    occurrence <= (lastFutureCounts[id] ?: 0) &&
+                        (message.timeMs > nowMs ||
+                            capped(message) <= (lastTime ?: 0L)) -> false
+                    message.timeMs > nowMs -> true
+                    capped(message) > (lastTime ?: 0L) -> true
+                    capped(message) < (lastTime ?: 0L) -> false
+                    else -> occurrence >
+                        (lastSeen.countsAtTime[id] ?: 0)
                 }
             }
         }
         if (fresh.isEmpty()) {
-            // No new message: keep the title for island/history
-            // and still hand back the (advanced) watermark, but
-            // flag hasFresh=false so the speak decision skips it
-            // instead of reading the title on its own.
             return MessagingResult(
                 conversationTitle, "", seen, hasFresh = false
             )
@@ -1108,11 +1150,13 @@ object Logic {
         conversationTitle: String,
         isGroup: Boolean,
         messages: List<ChatMessage>,
-        lastSeenTimeMs: Long
+        lastSeenTimeMs: Long,
+        nowMs: Long
     ): Triple<String, String, Long> {
         val result = composeMessaging(
             conversationTitle, isGroup, messages,
-            if (lastSeenTimeMs > 0) MessagingSeen(lastSeenTimeMs) else null
+            if (lastSeenTimeMs > 0) MessagingSeen(lastSeenTimeMs) else null,
+            nowMs
         )
         return Triple(result.title, result.body, result.seen.timeMs)
     }
@@ -1226,10 +1270,38 @@ object Logic {
      *  时钟走过发布时间后下一轮对账再判）。 */
     fun effectiveNotificationTime(
         postTimeMs: Long, whenMs: Long, messageTimeMs: Long,
-        nowMs: Long = Long.MAX_VALUE,
+        nowMs: Long,
     ): Long = listOf(postTimeMs, whenMs, messageTimeMs)
         .filter { it in 1..nowMs }
         .maxOrNull() ?: 0L
+
+    /** 补记/对账年龄基准：分量全在未来时有效时间是 0，
+     *  按极旧处理永远补不上、种子登记还会把它吞掉。全
+     *  未来时取最早的未来分量：现在判定为太新不补、不
+     *  登记，时钟走过它之后下一轮对账按正常年龄补。 */
+    fun catchUpNotificationTime(
+        postTimeMs: Long, whenMs: Long, messageTimeMs: Long,
+        nowMs: Long,
+    ): Long {
+        val effective = effectiveNotificationTime(
+            postTimeMs, whenMs, messageTimeMs, nowMs,
+        )
+        if (effective > 0L) return effective
+        return listOf(postTimeMs, whenMs, messageTimeMs)
+            .filter { it > nowMs }
+            .minOrNull() ?: 0L
+    }
+
+    /** 短信双包跨 5 秒桶：默认应用与系统组件各发一条、
+     *  发布时间差几毫秒却分属两桶时，盐不同会念两遍。
+     *  另一包在 5 秒内发过同内容才算双包重复；同包真
+     *  第二条不拦。 */
+    fun smsDualPackageRepeat(
+        lastPackage: String?, lastPostTimeMs: Long,
+        packageName: String, postTimeMs: Long,
+    ): Boolean = lastPackage != null &&
+        lastPackage != packageName &&
+        kotlin.math.abs(postTimeMs - lastPostTimeMs) <= 5_000L
 
     /** 新格式登记身份里的通知 key：key 本身带竖线，
      *  剥掉末尾发布时间与指纹两段才是 key。 */

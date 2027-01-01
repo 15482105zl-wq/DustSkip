@@ -471,19 +471,39 @@ fun dashboardPage(
                                 colors =
                                     CardDefaults.cardColors(
                                         containerColor =
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                            if (!callDndSnapshot.shizukuReady ||
+                                                !callDndSnapshot.notificationsGranted
+                                            ) {
+                                                MaterialTheme.colorScheme.error
+                                                    .copy(alpha = 0.18f)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                                    .copy(alpha = 0.15f)
+                                            },
                                     ),
                             ) {
                                 Text(
-                                    text =
-                                        if (callDndSnapshot.state == CallDndFeatureState.On) {
-                                            stringResource(Res.string.call_dnd_home_banner_on)
-                                        } else {
+                                    text = when {
+                                        !callDndSnapshot.shizukuReady ->
                                             stringResource(
-                                                Res.string.call_dnd_home_banner_pending,
-                                                callDndSimLabel(callDndSnapshot),
+                                                Res.string
+                                                    .call_dnd_home_banner_blocked_shizuku,
                                             )
-                                        },
+                                        !callDndSnapshot.notificationsGranted ->
+                                            stringResource(
+                                                Res.string
+                                                    .call_dnd_home_banner_blocked_notification,
+                                            )
+                                        callDndSnapshot.state ==
+                                            CallDndFeatureState.On ->
+                                            stringResource(
+                                                Res.string.call_dnd_home_banner_on,
+                                            )
+                                        else -> stringResource(
+                                            Res.string.call_dnd_home_banner_pending,
+                                            callDndSimLabel(callDndSnapshot),
+                                        )
+                                    },
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

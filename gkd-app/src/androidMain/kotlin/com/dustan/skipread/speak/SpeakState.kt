@@ -11,13 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
  * A failed read keeps the last known values instead of crashing.
  */
 object SpeakState {
-    private val _masterEnabled = MutableStateFlow(true)
+    private val _masterEnabled = MutableStateFlow(false)
     val masterEnabled: StateFlow<Boolean> = _masterEnabled
 
     private val _volumeStop = MutableStateFlow(true)
     val volumeStop: StateFlow<Boolean> = _volumeStop
 
-    private val _shakeStop = MutableStateFlow(true)
+    private val _shakeStop = MutableStateFlow(false)
     val shakeStop: StateFlow<Boolean> = _shakeStop
 
     private val _shakeSensitivity = MutableStateFlow(80)

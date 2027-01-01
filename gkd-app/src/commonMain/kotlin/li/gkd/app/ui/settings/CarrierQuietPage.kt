@@ -83,7 +83,8 @@ import li.gkd.app.util.copyText
 import org.jetbrains.compose.resources.stringResource
 
 private const val CARRIER_QUIET_SHIZUKU_DOWNLOAD_URL =
-    "https://pan.quark.cn/s/e14531e7f49b"
+    "https://github.com/RikkaApps/Shizuku/releases"
+private const val CARRIER_QUIET_SHIZUKU_BACKUP_URL = "https://pan.quark.cn/s/e14531e7f49b"
 
 /**
  * 运营商静默功能页：总开关、每个已安装已知组件的真实状态、检查状态、说明。
@@ -316,7 +317,7 @@ fun CarrierQuietPage() {
                 )
                 when (status) {
                     CallDndShizukuStatus.NotInstalled,
-                    CallDndShizukuStatus.TooOld ->
+                    CallDndShizukuStatus.TooOld -> Column {
                         TextButton(
                             onClick = {
                                 SystemActionFeedback.openExternal(
@@ -332,6 +333,20 @@ fun CarrierQuietPage() {
                                 softWrap = false,
                             )
                         }
+                        TextButton(
+                            onClick = {
+                                SystemActionFeedback.openExternal(CARRIER_QUIET_SHIZUKU_BACKUP_URL)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.shizuku_download_backup,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     CallDndShizukuStatus.NotRunning ->
                         TextButton(onClick = ::openShizukuOrToast) {
                             Text(
@@ -1435,7 +1450,7 @@ fun CarrierQuietPage() {
             confirmButton = {
                 when (dialogStatus) {
                     CallDndShizukuStatus.NotInstalled,
-                    CallDndShizukuStatus.TooOld ->
+                    CallDndShizukuStatus.TooOld -> Column {
                         TextButton(
                             onClick = {
                                 vm.dismissNotReadyDialog()
@@ -1452,6 +1467,20 @@ fun CarrierQuietPage() {
                                 softWrap = false,
                             )
                         }
+                        TextButton(
+                            onClick = {
+                                SystemActionFeedback.openExternal(CARRIER_QUIET_SHIZUKU_BACKUP_URL)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.shizuku_download_backup,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     CallDndShizukuStatus.NotRunning ->
                         TextButton(
                             onClick = {

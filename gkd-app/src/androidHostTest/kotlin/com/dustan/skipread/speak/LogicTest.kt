@@ -1054,7 +1054,8 @@ class LogicTest {
             Logic.ChatMessage("李四", "第二条", 300, false)
         )
         val firstResult = Logic.composeMessaging(
-            "家人群", isGroup = true, messages, lastSeen = null
+            "家人群", isGroup = true, messages, lastSeen = null,
+            nowMs = 100_000L,
         )
         assertEquals("家人群", firstResult.title)
         assertEquals("张三：第一条；李四：第二条", firstResult.body)
@@ -1064,13 +1065,14 @@ class LogicTest {
         val body2 = Logic.composeMessaging(
             "家人群", true,
             messages + Logic.ChatMessage("张三", "第三条", 400, false),
-            lastSeen = firstResult.seen
+            lastSeen = firstResult.seen, nowMs = 100_000L,
         ).body
         assertEquals("张三：第三条", body2)
         // One-to-one: sender is the title, body is just the text.
         val (title3, body3, _) = Logic.composeMessaging(
             "", false,
-            listOf(Logic.ChatMessage("张三", "在吗", 100, false)), 0
+            listOf(Logic.ChatMessage("张三", "在吗", 100, false)), 0,
+            nowMs = 100_000L,
         )
         assertEquals("张三", title3)
         assertEquals("在吗", body3)
@@ -1079,13 +1081,13 @@ class LogicTest {
         val first = Logic.composeMessaging(
             "家人群", true,
             listOf(Logic.ChatMessage("张三", "好的", 500, false)),
-            lastSeen = null
+            lastSeen = null, nowMs = 100_000L,
         )
         assertEquals("张三：好的", first.body)
         val repost = Logic.composeMessaging(
             "家人群", true,
             listOf(Logic.ChatMessage("张三", "好的", 500, false)),
-            lastSeen = first.seen
+            lastSeen = first.seen, nowMs = 100_000L,
         )
         assertEquals("", repost.body)
         // No new message: hasFresh=false so the title is kept
@@ -1101,7 +1103,7 @@ class LogicTest {
                 Logic.ChatMessage("张三", "好的", 500, false),
                 Logic.ChatMessage("李四", "收到", 500, false)
             ),
-            lastSeen = first.seen
+            lastSeen = first.seen, nowMs = 100_000L,
         )
         assertEquals("张三：好的；李四：收到", sameMsNew.body)
         assertTrue(sameMsNew.hasFresh)
@@ -1111,7 +1113,7 @@ class LogicTest {
         val selfOnly = Logic.composeMessaging(
             "家人群", true,
             listOf(Logic.ChatMessage("我", "我发的", 600, true)),
-            lastSeen = sameMsNew.seen
+            lastSeen = sameMsNew.seen, nowMs = 100_000L,
         )
         assertEquals("", selfOnly.body)
         assertEquals(600L, selfOnly.seen.timeMs)
@@ -1220,12 +1222,12 @@ class LogicTest {
     @Test
     fun listenerDeafDetection() {
         // 连上后有晚 2 分钟以上的新通知且没投递：绑着但聋了。
-        assertTrue(Logic.isListenerDeaf(1_000, 1_000, 200_000))
+        assertTrue(Logic.isListenerDeaf(1_000, 1_000, 200_000, 0L, 200_000L))
         // 刚连上/有投递/没新通知：不误判。
-        assertFalse(Logic.isListenerDeaf(1_000, 1_000, 60_000))
-        assertFalse(Logic.isListenerDeaf(1_000, 190_000, 200_000))
-        assertFalse(Logic.isListenerDeaf(0, 0, 200_000))
-        assertFalse(Logic.isListenerDeaf(1_000, 1_000, 0))
+        assertFalse(Logic.isListenerDeaf(1_000, 1_000, 60_000, 0L, 60_000L))
+        assertFalse(Logic.isListenerDeaf(1_000, 190_000, 200_000, 0L, 200_000L))
+        assertFalse(Logic.isListenerDeaf(0, 0, 200_000, 0L, 200_000L))
+        assertFalse(Logic.isListenerDeaf(1_000, 1_000, 0, 0L, 0L))
     }
 
     @Test
@@ -1394,7 +1396,7 @@ class LogicTest {
         )
         // 年龄取最大。
         assertEquals(
-            300L, Logic.effectiveNotificationTime(100L, 300L, 200L),
+            300L, Logic.effectiveNotificationTime(100L, 300L, 200L, 1_000L),
         )
         // LRU：重复登记刷新位置，长活不被挤出。
         val ids = (1..300).map { "id$it" }
@@ -1413,6 +1415,7 @@ class LogicTest {
         assertTrue(
             Logic.isListenerDeaf(
                 now - 600_000L, now - 600_000L, now - 60_000L,
+                lastReconcileAt = 0L, nowMs = now,
             ),
         )
     }
@@ -1648,5 +1651,124 @@ class LogicTest {
             listOf("a", "b", "c"), listOf("a"),
         )
         assertEquals(listOf("b", "c", "a"), renewed)
+    }
+
+    @Test
+    fun futureMessageSpeaksWithoutPoisoningWatermark() {
+        val now = 1_800_000_000_000L
+        val future = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage(
+                    "张三", "未来消息", now + 86_400_000L, false,
+                ),
+            ),
+            lastSeen = null, nowMs = now,
+        )
+        assertEquals("张三：未来消息", future.body)
+        assertEquals(now, future.seen.timeMs)
+        // Repost of the same future message stays silent.
+        val repost = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage(
+                    "张三", "未来消息", now + 86_400_000L, false,
+                ),
+            ),
+            lastSeen = future.seen, nowMs = now + 60_000L,
+        )
+        assertEquals("", repost.body)
+        // A normal message after it is new, not "old".
+        val normal = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage(
+                    "张三", "未来消息", now + 86_400_000L, false,
+                ),
+                Logic.ChatMessage("李四", "正常消息", now + 120_000L, false),
+            ),
+            lastSeen = future.seen, nowMs = now + 120_000L,
+        )
+        assertEquals("李四：正常消息", normal.body)
+        // An already-poisoned watermark heals to now.
+        val healed = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage("李四", "又一条", now + 180_000L, false),
+            ),
+            lastSeen = Logic.MessagingSeen(
+                now + 86_400_000L,
+                mapOf("张三\u0001未来消息\u0001false" to 1),
+            ),
+            nowMs = now + 180_000L,
+        )
+        assertEquals("李四：又一条", healed.body)
+        assertEquals(now + 180_000L, healed.seen.timeMs)
+    }
+
+    @Test
+    fun allFutureNotificationCatchesUpAfterClockPasses() {
+        val now = 1_800_000_000_000L
+        val post = now + 120_000L
+        // All components future: effective time is 0, but the
+        // catch-up basis is the earliest future component, so
+        // now it is too new and later it ages normally.
+        assertEquals(
+            0L,
+            Logic.effectiveNotificationTime(
+                post, now + 86_400_000L, 0L, now,
+            ),
+        )
+        assertEquals(
+            post,
+            Logic.catchUpNotificationTime(
+                post, now + 86_400_000L, 0L, now,
+            ),
+        )
+        assertFalse(
+            Logic.shouldReconcileMissed(post, now, false, false),
+        )
+        assertTrue(
+            Logic.shouldReconcileMissed(
+                post, post + 60_000L, false, false,
+            ),
+        )
+        // Group child with a future when: effective time is
+        // its real post time, not tomorrow.
+        assertEquals(
+            now - 60_000L,
+            Logic.effectiveNotificationTime(
+                now - 60_000L, now + 86_400_000L, 0L, now,
+            ),
+        )
+    }
+
+    @Test
+    fun smsDualPackageCrossBucketRepeat() {
+        assertTrue(
+            Logic.smsDualPackageRepeat(
+                "com.android.mms", 104_999L,
+                "com.android.mms.service", 105_001L,
+            ),
+        )
+        // Same package: a true second message is not blocked.
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                "com.android.mms", 104_999L,
+                "com.android.mms", 105_001L,
+            ),
+        )
+        // Other package but far apart: not a dual delivery.
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                "com.android.mms", 100_000L,
+                "com.android.mms.service", 120_000L,
+            ),
+        )
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                null, 0L, "com.android.mms", 100_000L,
+            ),
+        )
     }
 }

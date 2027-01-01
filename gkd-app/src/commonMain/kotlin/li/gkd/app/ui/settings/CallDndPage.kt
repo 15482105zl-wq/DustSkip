@@ -83,7 +83,8 @@ import li.gkd.app.util.ToastUtils
 import li.gkd.app.util.copyText
 import org.jetbrains.compose.resources.stringResource
 
-private const val SHIZUKU_DOWNLOAD_URL = "https://pan.quark.cn/s/e14531e7f49b"
+private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/releases"
+private const val SHIZUKU_BACKUP_URL = "https://pan.quark.cn/s/e14531e7f49b"
 
 // 紧急还原红：深浅主题同色实底白字（主题 error 深色下是浅粉底，配白字看不清）。
 private val EmergencyRed = Color(0xFFC62828)
@@ -289,7 +290,7 @@ fun CallDndPage() {
                 )
                 when (status) {
                     CallDndShizukuStatus.NotInstalled,
-                    CallDndShizukuStatus.TooOld ->
+                    CallDndShizukuStatus.TooOld -> Column {
                         TextButton(
                             onClick = {
                                 SystemActionFeedback.openExternal(SHIZUKU_DOWNLOAD_URL)
@@ -304,6 +305,20 @@ fun CallDndPage() {
                                 softWrap = false,
                             )
                         }
+                        TextButton(
+                            onClick = {
+                                SystemActionFeedback.openExternal(SHIZUKU_BACKUP_URL)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.shizuku_download_backup,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     CallDndShizukuStatus.NotRunning ->
                         TextButton(onClick = ::openShizukuOrToast) {
                             Text(
@@ -764,7 +779,7 @@ fun CallDndPage() {
             confirmButton = {
                 when (dialogStatus) {
                     CallDndShizukuStatus.NotInstalled,
-                    CallDndShizukuStatus.TooOld ->
+                    CallDndShizukuStatus.TooOld -> Column {
                         TextButton(
                             onClick = {
                                 vm.dismissNotReadyDialog()
@@ -780,6 +795,20 @@ fun CallDndPage() {
                                         softWrap = false,
                                     )
                         }
+                        TextButton(
+                            onClick = {
+                                SystemActionFeedback.openExternal(SHIZUKU_BACKUP_URL)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.shizuku_download_backup,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     CallDndShizukuStatus.NotRunning ->
                         TextButton(
                             onClick = {

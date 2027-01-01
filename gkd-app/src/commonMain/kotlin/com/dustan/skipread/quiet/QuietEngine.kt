@@ -31,6 +31,20 @@ interface PermissionRecords {
     ): NetworkingState = state
 
     fun clearNetworking(packageName: String) {}
+
+    /** Original effective enabled state recorded before the
+     *  first silence, or null when there is no record (older
+     *  silences). Restore must not pm-enable a component
+     *  that was disabled before silencing, and puts a
+     *  recorded-disabled component back to disabled. */
+    fun getEnabled(packageName: String): Boolean? = null
+
+    fun putEnabledIfAbsent(
+        packageName: String,
+        enabled: Boolean,
+    ): Boolean = enabled
+
+    fun clearEnabled(packageName: String) {}
 }
 
 // Restore grants foreground location before background: Android
@@ -141,6 +155,34 @@ class QuietEngine(
             )
         }
 
+        if (records.getEnabled(pkg) == null) {
+            val originalEnabled = app.applicationEnabled
+            if (originalEnabled == null) {
+                steps += StepResult(
+                    pkg, app.label, "记录原始启用状态", false,
+                    "读不到原来的启用状态，为避免恢复时误启用，已跳过这个组件，其余继续。",
+                )
+                return false
+            }
+            val recordedEnabled =
+                records.putEnabledIfAbsent(pkg, originalEnabled)
+            if (records.getEnabled(pkg) != recordedEnabled) {
+                steps += StepResult(
+                    pkg, app.label, "记录原始启用状态", false,
+                    "原始启用状态没能保存，为避免恢复时误启用，已跳过这个组件，其余继续。",
+                )
+                return false
+            }
+            steps += StepResult(
+                pkg, app.label, "记录原始启用状态", true,
+                if (recordedEnabled) {
+                    "静默前是启用状态"
+                } else {
+                    "静默前已被停用，恢复时保持停用"
+                },
+            )
+        }
+
         if (app.custom && records.getNetworking(pkg) == null) {
             // User-added components also record the original
             // networking state: if it was already restricted
@@ -223,6 +265,8 @@ class QuietEngine(
             val commandsOk: Boolean,
             val unstop: List<CommandResult>,
             val expectedNetworking: NetworkingState,
+            val originalEnabled: Boolean?,
+            val disableResult: CommandResult?,
         )
         val pending = mutableListOf<PendingRestore>()
 
@@ -255,7 +299,13 @@ class QuietEngine(
             // still-stopped package can refuse the grants, and
             // some ROMs reject the --user form. pm enable is the
             // last fallback. Judged by the read-back below.
-            val unstop = listOf(
+            // pm enable only when the recorded original state
+            // was enabled: a component disabled before
+            // silencing (or silenced by an older build with
+            // no record) must not be enabled by restore. It
+            // is put back to disabled after grants below.
+            val originalEnabled = records.getEnabled(pkg)
+            val unstopCommands = mutableListOf(
                 listOf(
                     "cmd", "package", "set-stopped-state",
                     "--user", "0", pkg, "false",
@@ -263,8 +313,12 @@ class QuietEngine(
                 listOf(
                     "cmd", "package", "set-stopped-state", pkg, "false",
                 ),
-                listOf("pm", "enable", "--user", "0", pkg),
-            ).map { safeExec(it) }
+            )
+            if (originalEnabled == true) {
+                unstopCommands +=
+                    listOf("pm", "enable", "--user", "0", pkg)
+            }
+            val unstop = unstopCommands.map { safeExec(it) }
 
             // A user-added component goes back to the networking
             // state recorded before its first silence (which may
@@ -354,14 +408,33 @@ class QuietEngine(
             // read-back below decides, so a partial restore keeps
             // the record and can be retried with it. The chain3
             // master switch is deliberately left alone.
+            // Originally disabled: put it back to disabled
+            // last, after networking and grants (a disabled
+            // package can refuse grants), in case anything
+            // enabled it meanwhile.
+            val disableResult = if (originalEnabled == false) {
+                safeExec(listOf("pm", "disable", "--user", "0", pkg))
+            } else {
+                null
+            }
+            if (disableResult != null) {
+                steps += StepResult(
+                    pkg, app.label, "恢复原来的停用状态",
+                    disableResult.succeeded, disableResult.describe(),
+                )
+            }
             pending += PendingRestore(
                 app, recorded, allOk, unstop, expectedNetworking,
+                originalEnabled, disableResult,
             )
         }
 
         val (chainEnabled, chainDetail, states) = readStates(apps)
         val statesByPackage = states.associateBy { it.packageName }
-        for ((app, recorded, _, unstop, expectedNet) in pending) {
+        for (pendingRestore in pending) {
+            val (app, recorded, _, unstop, expectedNet) = pendingRestore
+            val originalEnabled = pendingRestore.originalEnabled
+            val disableResult = pendingRestore.disableResult
             val pkg = app.packageName
             val state = statesByPackage[pkg]
             val networkingOk = state?.networking == expectedNet
@@ -412,9 +485,18 @@ class QuietEngine(
             // unfinished forever bricked the switch (boss device,
             // 1.7.36: networking open, still 未恢复， retry loop).
             // The stopped step above still reports honestly.
-            if (networkingOk && permissionsOk) {
+            val enabledOk = when (originalEnabled) {
+                null -> true
+                true -> state?.enabledSetting == null ||
+                    state.enabledSetting in 0..1
+                false -> state?.enabledSetting in 2..4 ||
+                    (state?.enabledSetting == null &&
+                        disableResult?.succeeded == true)
+            }
+            if (networkingOk && permissionsOk && enabledOk) {
                 if (recorded != null) records.clear(pkg)
                 if (app.custom) records.clearNetworking(pkg)
+                records.clearEnabled(pkg)
                 steps += StepResult(
                     pkg, app.label, "恢复确认", true,
                     if (stoppedOk) {
@@ -597,6 +679,14 @@ class QuietEngine(
                 } else {
                     null
                 }
+            val enabledSetting =
+                if (dumpResult.exitCode == 0) {
+                    QuietParsers.parseUser0EnabledSetting(
+                        dumpResult.stdout,
+                    )
+                } else {
+                    null
+                }
 
             val pidResult = safeExec(listOf("pidof", pkg))
             val pids = QuietParsers.parsePidof(pidResult)
@@ -615,6 +705,7 @@ class QuietEngine(
                 runningPids = pids,
                 processDetail = processDetail,
                 stopped = stopped,
+                enabledSetting = enabledSetting,
             )
         }
         return Triple(chainEnabled, chainDetail, states)

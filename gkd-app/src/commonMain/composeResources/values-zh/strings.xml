@@ -1432,6 +1432,7 @@
     <string name="call_dnd_shizuku_too_old">这个 Shizuku 版本太旧，请更新后再试</string>
     <string name="call_dnd_shizuku_ready">Shizuku 已就绪</string>
     <string name="call_dnd_download_shizuku">下载 Shizuku</string>
+    <string name="shizuku_download_backup">网盘备用下载</string>
     <string name="call_dnd_open_shizuku">打开 Shizuku</string>
     <string name="call_dnd_authorize">去授权</string>
     <string name="call_dnd_ready">已就绪</string>
@@ -1489,6 +1490,8 @@
     <string name="call_dnd_confirm_not_now">先不开</string>
     <string name="call_dnd_home_banner_on">来电免打扰已开启，别人现在打不进来，点此关闭</string>
     <string name="call_dnd_home_banner_pending">%1$s的来电限制还没还原，点此还原</string>
+    <string name="call_dnd_home_banner_blocked_shizuku">来电限制还没还原：Shizuku 没就绪，点此处理</string>
+    <string name="call_dnd_home_banner_blocked_notification">来电限制还没还原：通知权限没开，提醒发不出来，点此处理</string>
     <string name="call_dnd_notif_title">来电免打扰已开启</string>
     <string name="call_dnd_notif_text">别人现在打不进来，点此关闭</string>
     <string name="call_dnd_notif_turn_off">关闭</string>

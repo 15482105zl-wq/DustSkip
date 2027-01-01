@@ -1438,6 +1438,7 @@
     <string name="call_dnd_shizuku_too_old">This Shizuku version is too old, please update it and try again</string>
     <string name="call_dnd_shizuku_ready">Shizuku is ready</string>
     <string name="call_dnd_download_shizuku">Download Shizuku</string>
+    <string name="shizuku_download_backup">Backup download (netdisk)</string>
     <string name="call_dnd_open_shizuku">Open Shizuku</string>
     <string name="call_dnd_authorize">Authorize</string>
     <string name="call_dnd_ready">Ready</string>
@@ -1495,6 +1496,8 @@
     <string name="call_dnd_confirm_not_now">Not now</string>
     <string name="call_dnd_home_banner_on">Call Do Not Disturb is on, callers cannot get through now, tap to turn it off</string>
     <string name="call_dnd_home_banner_pending">The call restriction for %1$s has not been restored yet, tap to restore</string>
+    <string name="call_dnd_home_banner_blocked_shizuku">Call restriction not restored yet: Shizuku is not ready, tap to fix</string>
+    <string name="call_dnd_home_banner_blocked_notification">Call restriction not restored yet: notification permission is off, tap to fix</string>
     <string name="call_dnd_notif_title">Call Do Not Disturb is on</string>
     <string name="call_dnd_notif_text">Callers cannot get through now, tap to turn it off</string>
     <string name="call_dnd_notif_turn_off">Turn off</string>

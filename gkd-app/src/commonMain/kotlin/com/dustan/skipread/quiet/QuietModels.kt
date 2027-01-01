@@ -51,6 +51,11 @@ data class SelectedApp(
      *  exit instead of being skipped forever. Only ever set for
      *  a restore operation, never for silence or check. */
     val restoreOnlySystemIdentity: Boolean = false,
+    /** Effective enabled state (ApplicationInfo.enabled) as
+     *  read before silencing; null when unreadable. Recorded
+     *  so restore never pm-enables a component that was
+     *  disabled before it was silenced. */
+    val applicationEnabled: Boolean? = true,
 ) {
     /** System-identity packages are skipped entirely: no command is
      *  ever sent for them. See isSystemIdentity. */
@@ -169,6 +174,9 @@ data class PackageState(
      *  dumpsys package; null = could not be read. Restore is only
      *  complete when this is false again. */
     val stopped: Boolean? = null,
+    /** User-0 enabled setting from dumpsys (0 default,
+     *  1 enabled, 2/3/4 disabled); null when unreadable. */
+    val enabledSetting: Int? = null,
     /** True when the package runs under a system identity and was
      *  skipped without any command being sent for it. */
     val systemSkipped: Boolean = false,

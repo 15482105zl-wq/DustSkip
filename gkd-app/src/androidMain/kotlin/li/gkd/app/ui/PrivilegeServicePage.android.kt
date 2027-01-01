@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +41,8 @@ import org.jetbrains.compose.resources.stringResource
 import priv.kit.ui.PrivilegeScaffold
 import priv.kit.ui.PrivilegeUiViewModel
 
-private const val SHIZUKU_DOWNLOAD_URL = "https://pan.quark.cn/s/e14531e7f49b"
+private const val SHIZUKU_DOWNLOAD_URL = "https://github.com/RikkaApps/Shizuku/releases"
+private const val SHIZUKU_BACKUP_URL = "https://pan.quark.cn/s/e14531e7f49b"
 private const val SHIZUKU_PROVIDER_ID = "shizuku"
 
 @Composable
@@ -184,6 +186,23 @@ private fun PrivilegeStatusAndShizukuCard(onAuthorizeOrStart: () -> Unit) {
                                         Res.string.privilege_shizuku_authorize
                                     else -> Res.string.privilege_shizuku_start
                                 },
+                            ),
+                        )
+                    }
+                }
+                if (shizukuStatus == CallDndShizukuStatus.NotInstalled ||
+                    shizukuStatus == CallDndShizukuStatus.TooOld
+                ) {
+                    TextButton(
+                        onClick = {
+                            SystemActionFeedback.openExternal(
+                                SHIZUKU_BACKUP_URL,
+                            )
+                        },
+                    ) {
+                        Text(
+                            stringResource(
+                                Res.string.shizuku_download_backup,
                             ),
                         )
                     }

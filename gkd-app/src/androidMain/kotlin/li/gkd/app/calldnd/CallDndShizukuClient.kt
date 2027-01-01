@@ -66,7 +66,8 @@ object CallDndShizukuClient {
     // Bumped when the command whitelist grows so a stale user-service
     // process from an older build is not reused. 9: the
     // quiet-unstop-alt / quiet-pm-enable restore fallbacks joined.
-    private const val USER_SERVICE_VERSION = 9
+    // 10: quiet-pm-disable (restore original disabled state).
+    private const val USER_SERVICE_VERSION = 10
     private const val EXECUTE_TIMEOUT_MILLIS = 20_000L
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }

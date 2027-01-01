@@ -17,13 +17,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import li.gkd.app.app
+import li.gkd.app.permission.PermissionStates
 import li.gkd.app.ui.settings.CallDndActionError
 import li.gkd.app.ui.settings.CallDndActionResult
 import li.gkd.app.ui.settings.CallDndAutoOff
+import li.gkd.app.ui.settings.CallDndBootAction
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndShizukuStatus
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
+import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndForceClearAllowed
 import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndParseImsRegistered
@@ -68,6 +71,13 @@ object CallDndController {
             log = state.log,
             selectedSlots = state.selectedSlots,
             imsVerifiedOff = state.imsVerifiedOff,
+            shizukuReady = runCatching {
+                CallDndShizukuClient.status() ==
+                    CallDndShizukuStatus.Ready
+            }.getOrDefault(false),
+            notificationsGranted = runCatching {
+                PermissionStates.notification.updateAndGet()
+            }.getOrDefault(false),
         )
 
     @Synchronized
@@ -124,16 +134,49 @@ object CallDndController {
         }
     }
 
-    /** Reboot: alarms are gone and Shizuku is not running; only remind. */
+    /**
+     * Reboot: alarms are gone, the deadline is not. Overdue
+     * restores right away (Shizuku not ready lands in
+     * pending-restore with the home banner naming the
+     * blocker); not yet due stays On and re-arms the alarm
+     * instead of dropping the timer into pending-restore
+     * forever. No deadline keeps the pending prompt.
+     */
     fun onBoot() {
-        if (
-            persisted.state == CallDndFeatureState.On ||
-                persisted.state == CallDndFeatureState.PendingRestore
-        ) {
-            update { it.copy(state = CallDndFeatureState.PendingRestore) }
-            appendLog("device rebooted with restriction unrestored, pending restore")
-            CallDndNotifications.cancelOngoing()
-            CallDndNotifications.showRestorePrompt(simLabel())
+        when (callDndBootAction(
+            persisted.state, persisted.autoOffAtMillis,
+            System.currentTimeMillis(),
+        )) {
+            CallDndBootAction.None -> Unit
+            CallDndBootAction.RestoreNow -> {
+                appendLog(
+                    "device rebooted past auto-off deadline, " +
+                        "restoring now",
+                )
+                scope.launch { restoreFromAlarm() }
+            }
+            CallDndBootAction.RearmAlarm -> {
+                appendLog(
+                    "device rebooted before auto-off deadline, " +
+                        "alarm re-armed",
+                )
+                scheduleAlarm()
+                CallDndNotifications.showOngoing(
+                    persisted.autoOffAtMillis, simLabel(),
+                )
+                snapshot.value = toSnapshot(persisted)
+            }
+            CallDndBootAction.PromptPending -> {
+                update {
+                    it.copy(state = CallDndFeatureState.PendingRestore)
+                }
+                appendLog(
+                    "device rebooted with restriction unrestored, " +
+                        "pending restore",
+                )
+                CallDndNotifications.cancelOngoing()
+                CallDndNotifications.showRestorePrompt(simLabel())
+            }
         }
     }
 
@@ -151,7 +194,6 @@ object CallDndController {
             scope.launch { restoreFromAlarm() }
         } else if (
             persisted.state == CallDndFeatureState.On &&
-                exactAlarmGranted() &&
                 lastAlarmExact != true
         ) {
             // Permission granted after the inexact fallback was

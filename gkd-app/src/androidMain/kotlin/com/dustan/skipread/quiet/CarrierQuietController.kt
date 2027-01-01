@@ -312,6 +312,7 @@ object CarrierQuietController {
                 for (pkg in customToClear) {
                     customRecords().clear(pkg)
                     customRecords().clearNetworking(pkg)
+                    customRecords().clearEnabled(pkg)
                     if (pkg !in knownCustomPackages) {
                         prefs.edit()
                             .remove(installMarkerKey(pkg))
@@ -337,6 +338,7 @@ object CarrierQuietController {
                 for (pkg in presetToClear) {
                     presetRecords().clear(pkg)
                     presetRecords().clearNetworking(pkg)
+                    presetRecords().clearEnabled(pkg)
                 }
                 if (importedCustom != null) {
                     val plan = quietCustomBackupPlan(
@@ -458,6 +460,7 @@ object CarrierQuietController {
                     )
                     customRecords().clear(entry.packageName)
                     customRecords().clearNetworking(entry.packageName)
+                    customRecords().clearEnabled(entry.packageName)
                     refreshInstalledLocked(keepReport = true)
                 }
             }
@@ -1177,6 +1180,7 @@ object CarrierQuietController {
                             customRecords().clear(customPackage)
                             customRecords()
                                 .clearNetworking(customPackage)
+                                .clearEnabled(customPackage)
                         }
                         refreshInstalledLocked(keepReport = true)
                         return@withLock CarrierQuietActionResult(true)
@@ -1190,6 +1194,7 @@ object CarrierQuietController {
                         )
                         customRecords().clear(customPackage)
                         customRecords().clearNetworking(customPackage)
+                        customRecords().clearEnabled(customPackage)
                         prefs.edit()
                             .remove(installMarkerKey(customPackage))
                             .commit()
@@ -1535,6 +1540,7 @@ object CarrierQuietController {
                         )
                         customRecords().clear(pkg)
                         customRecords().clearNetworking(pkg)
+                        customRecords().clearEnabled(pkg)
                         prefs.edit()
                             .remove(installMarkerKey(pkg))
                             .commit()
@@ -2007,6 +2013,7 @@ object CarrierQuietController {
             uid = info.applicationInfo?.uid,
             sharedUserId = info.sharedUserId,
             custom = true,
+            applicationEnabled = info.applicationInfo?.enabled,
         )
     }
 
@@ -2080,6 +2087,7 @@ object CarrierQuietController {
                     info.requestedPermissions?.toSet() ?: emptySet(),
                 uid = info.applicationInfo?.uid,
                 sharedUserId = info.sharedUserId,
+                applicationEnabled = info.applicationInfo?.enabled,
                 unverified = target.unverified,
                 group = target.group,
             )
@@ -2107,6 +2115,7 @@ object CarrierQuietController {
             runCatching {
                 records.clear(packageName)
                 records.clearNetworking(packageName)
+                records.clearEnabled(packageName)
                 prefs.edit()
                     .remove(installMarkerKey(packageName))
                     .commit()
@@ -2134,6 +2143,7 @@ object CarrierQuietController {
                 // switch is still on.
                 records.clear(packageName)
                 records.clearNetworking(packageName)
+                records.clearEnabled(packageName)
                 installChangedPackages += packageName
             }
             if (recorded != info.firstInstallTime) {
@@ -2230,9 +2240,38 @@ class SharedPrefsRecords(
         prefs.edit().remove(networkingKey(packageName)).commit()
     }
 
+    private fun enabledKey(packageName: String): String =
+        "enabled:$packageName"
+
+    override fun getEnabled(packageName: String): Boolean? =
+        when (prefs.getString(enabledKey(packageName), null)) {
+            "1" -> true
+            "0" -> false
+            else -> null
+        }
+
+    override fun putEnabledIfAbsent(
+        packageName: String,
+        enabled: Boolean,
+    ): Boolean {
+        getEnabled(packageName)?.let { return it }
+        val saved = prefs.edit()
+            .putString(enabledKey(packageName), if (enabled) "1" else "0")
+            .commit()
+        if (!saved) {
+            prefs.edit().remove(enabledKey(packageName)).commit()
+        }
+        return enabled
+    }
+
+    override fun clearEnabled(packageName: String) {
+        prefs.edit().remove(enabledKey(packageName)).commit()
+    }
+
     fun hasRecord(packageName: String): Boolean =
         prefs.contains(packageName) ||
-            prefs.contains(networkingKey(packageName))
+            prefs.contains(networkingKey(packageName)) ||
+            prefs.contains(enabledKey(packageName))
 
     fun hasAnyRecord(packageNames: Set<String>): Boolean =
         packageNames.any { hasRecord(it) }
@@ -2240,7 +2279,9 @@ class SharedPrefsRecords(
     /** Every package with a permission or networking record,
      *  for the backup-import orphan sweep. */
     fun recordedPackages(): Set<String> =
-        prefs.all.keys.map { it.removePrefix("net:") }.toSet()
+        prefs.all.keys.map {
+            it.removePrefix("net:").removePrefix("enabled:")
+        }.toSet()
 }
 
 /**
@@ -2281,4 +2322,16 @@ private class CompositeRecords(
 
     override fun clearNetworking(packageName: String) =
         recordsFor(packageName).clearNetworking(packageName)
+
+    override fun getEnabled(packageName: String): Boolean? =
+        recordsFor(packageName).getEnabled(packageName)
+
+    override fun putEnabledIfAbsent(
+        packageName: String,
+        enabled: Boolean,
+    ): Boolean =
+        recordsFor(packageName).putEnabledIfAbsent(packageName, enabled)
+
+    override fun clearEnabled(packageName: String) =
+        recordsFor(packageName).clearEnabled(packageName)
 }

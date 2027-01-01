@@ -143,6 +143,11 @@ class SpeakService : NotificationListenerService() {
 
     /** 同一条短信岛转发去重（默认应用与组件各发一条）。 */
     private val smsIslandForwardedAt = mutableMapOf<Int, Long>()
+    // 岛短信转发登记：无盐内容哈希 -> (包名, 发布时间)，
+    // 双包跨桶时靠它认出同一条。朗读侧同理一份。
+    private val smsIslandForwardedFrom =
+        mutableMapOf<Int, Pair<String, Long>>()
+    private val smsSpokenFrom = mutableMapOf<Int, Pair<String, Long>>()
     private val seenPackageRecordedAt = mutableMapOf<String, Long>()
     private var defaultSmsCacheAt = 0L
     private var defaultSmsCache: String? = null
@@ -203,7 +208,7 @@ class SpeakService : NotificationListenerService() {
         return Logic.contentFingerprint(parts)
     }
 
-    private fun effectiveTime(sbn: StatusBarNotification): Long {
+    private fun messageTimeMs(sbn: StatusBarNotification): Long {
         var msgTime = 0L
         sbn.notification?.extras
             ?.getParcelableArray(Notification.EXTRA_MESSAGES)
@@ -213,11 +218,22 @@ class SpeakService : NotificationListenerService() {
                     msgTime = maxOf(msgTime, b.getLong("time", 0L))
                 }
             }
-        return Logic.effectiveNotificationTime(
-            sbn.postTime, sbn.notification?.`when` ?: 0L, msgTime,
-            System.currentTimeMillis(),
-        )
+        return msgTime
     }
+
+    private fun effectiveTime(sbn: StatusBarNotification): Long =
+        Logic.effectiveNotificationTime(
+            sbn.postTime, sbn.notification?.`when` ?: 0L,
+            messageTimeMs(sbn), System.currentTimeMillis(),
+        )
+
+    /** 补记/对账用：全未来时取最早未来分量，不按极旧
+     *  永远补不上（见 Logic.catchUpNotificationTime）。 */
+    private fun catchUpTime(sbn: StatusBarNotification): Long =
+        Logic.catchUpNotificationTime(
+            sbn.postTime, sbn.notification?.`when` ?: 0L,
+            messageTimeMs(sbn), System.currentTimeMillis(),
+        )
 
     private fun processedIdFor(sbn: StatusBarNotification): String =
         Logic.processedNotificationId(
@@ -249,17 +265,47 @@ class SpeakService : NotificationListenerService() {
     private fun isSelected(pkg: String, selected: Set<String>): Boolean =
         Logic.isSelectedWithSmsAlias(pkg, selected, defaultSmsPackage())
 
-    /** 同一条短信只往岛转发一次（30 秒内同标题正文）。 */
-    private fun smsIslandFirstForward(title: String, body: String): Boolean {
-        val hash = Logic.smsDedupeHash(title, body)
+    /** 同一条短信只往岛转发一次：盐与朗读同一口径
+     *  （多行已念次数/普通时间桶），双包跨桶再靠另一
+     *  包 5 秒内发过同内容认出，不弹两遍；真第二条
+     *  同文跨桶照常弹。 */
+    private fun smsIslandFirstForward(
+        title: String, body: String, salt: String,
+        packageName: String, postTimeMs: Long,
+    ): Boolean {
+        val hash = Logic.smsDedupeHash(title, body, salt)
+        val contentHash = Logic.smsDedupeHash(title, body)
         val now = System.currentTimeMillis()
         val last = smsIslandForwardedAt[hash] ?: 0L
         if (now - last < Logic.REPEAT_WINDOW_MS) return false
+        val from = smsIslandForwardedFrom[contentHash]
+        if (Logic.smsDualPackageRepeat(
+                from?.first, from?.second ?: 0L,
+                packageName, postTimeMs,
+            )
+        ) return false
         smsIslandForwardedAt[hash] = now
+        smsIslandForwardedFrom[contentHash] = packageName to postTimeMs
         while (smsIslandForwardedAt.size > 50) {
             smsIslandForwardedAt.remove(smsIslandForwardedAt.keys.first())
         }
+        while (smsIslandForwardedFrom.size > 50) {
+            smsIslandForwardedFrom.remove(
+                smsIslandForwardedFrom.keys.first(),
+            )
+        }
         return true
+    }
+
+    /** 短信盐（朗读与岛共用同一口径）。 */
+    private fun smsSalt(
+        pendingInboxSeen: Map<Int, Int>?, postTimeMs: Long,
+        messageTimeMs: Long,
+    ): String = when {
+        pendingInboxSeen != null ->
+            Logic.smsInboxDedupeSalt(pendingInboxSeen, postTimeMs)
+        messageTimeMs == 0L -> Logic.smsPlainDedupeSalt(postTimeMs)
+        else -> messageTimeMs.toString()
     }
 
     /** 本实例连上时领到的代次；断开/重连都换新代次，
@@ -494,16 +540,22 @@ class SpeakService : NotificationListenerService() {
                 // 指纹迁移先于补记：同 key 同发布时间旧
                 // 登记续期新指纹只登记不补，升级第一轮
                 // 不把活跃旧通知全判漏收刷屏。
-                runCatching { migrateProcessedFingerprints(missed) }
-                    .onFailure {
-                        Log.w(TAG, "fingerprint migration failed", it)
-                    }
-                runCatching {
-                    catchUpMissed(
-                        missed, lastAliveBeforeConnect,
-                        persistedKnownSelected,
-                    )
-                }.onFailure { Log.e(TAG, "catch-up failed", it) }
+                // 迁移失败本轮跳过补记（旧指纹会把活跃旧
+                // 通知全判漏收刷屏），种子登记照跑，下一
+                // 轮对账再迁。
+                val migrated = runCatching {
+                    migrateProcessedFingerprints(missed)
+                }.onFailure {
+                    Log.w(TAG, "fingerprint migration failed", it)
+                }.isSuccess
+                if (migrated) {
+                    runCatching {
+                        catchUpMissed(
+                            missed, lastAliveBeforeConnect,
+                            persistedKnownSelected,
+                        )
+                    }.onFailure { Log.e(TAG, "catch-up failed", it) }
+                }
                 // 补记跑完再把仍活跃的勾选通知登记已处理：
                 // 连接前就挂着的旧通知不补念，之后对账也不
                 // 把它们当漏收。登记与历史分开，删历史不重念。
@@ -513,7 +565,12 @@ class SpeakService : NotificationListenerService() {
                         this,
                         missed.filter { sbn ->
                             val pkg = sbn.packageName
+                            // 发布时间在未来的不种子登记：
+                            // 登记了对账永远补不上，留给时钟
+                            // 走过发布时间后的对账。
                             pkg != null && pkg != packageName &&
+                                sbn.postTime <=
+                                System.currentTimeMillis() &&
                                 isSelected(pkg, selectedNow)
                         }.map { processedIdFor(it) },
                     )
@@ -542,6 +599,9 @@ class SpeakService : NotificationListenerService() {
         active: List<StatusBarNotification>,
     ) {
         if (Prefs.processedFingerprintVersion(this) >= 1) return
+        // 首连活跃名单为空不烧版本门：名单真拿到（非空）
+        // 才迁移并打门，空名单下一轮对账再迁。
+        if (active.isEmpty()) return
         val selected = Prefs.selectedApps(this)
         val migrateIds = Logic.fingerprintMigrationIds(
             Prefs.processedNotificationIds(this),
@@ -549,11 +609,17 @@ class SpeakService : NotificationListenerService() {
                 val pkg = sbn.packageName
                 pkg != null && pkg != packageName &&
                     isSelected(pkg, selected)
-            }.map { sbn ->
-                Triple(
-                    sbnKey(sbn), sbn.postTime,
-                    sbn.notification?.let { rawFingerprint(it) } ?: 0,
-                )
+            }.mapNotNull { sbn ->
+                // 逐条隔离：一条指纹算抛错只跳过它，不中止
+                // 整轮迁移/补记。
+                runCatching {
+                    Triple(
+                        sbnKey(sbn), sbn.postTime,
+                        sbn.notification?.let { rawFingerprint(it) } ?: 0,
+                    )
+                }.onFailure {
+                    Log.w(TAG, "fingerprint item failed", it)
+                }.getOrNull()
             },
         )
         if (migrateIds.isNotEmpty()) {
@@ -574,8 +640,14 @@ class SpeakService : NotificationListenerService() {
         if (!isConnected || instance !== this) return
         val active = activeNotifications ?: return
         // 连接时名单没拿到、迁移没跑成的话，对账第一
-        // 轮先迁再判漏收，不批量误判刷屏。
-        migrateProcessedFingerprints(active.toList())
+        // 轮先迁再判漏收，不批量误判刷屏。迁移抛错不
+        // 中止整轮：本轮只做新勾选种子，不判漏收，下
+        // 一轮再迁。
+        val migrated = runCatching {
+            migrateProcessedFingerprints(active.toList())
+        }.onFailure {
+            Log.w(TAG, "reconcile fingerprint migration failed", it)
+        }.isSuccess
         val now = System.currentTimeMillis()
         val selected = Prefs.selectedApps(this)
         // 新勾选应用：活跃旧通知只种子登记不补念。
@@ -600,6 +672,7 @@ class SpeakService : NotificationListenerService() {
                 )
             }
         }
+        if (!migrated) return
         var processedIds = Prefs.processedNotificationIds(this)
         val candidates = mutableListOf<StatusBarNotification>()
         // 活跃已登记通知每轮续期：长活不被 300 封顶挤出
@@ -640,7 +713,7 @@ class SpeakService : NotificationListenerService() {
                 continue
             }
             if (Logic.shouldReconcileMissed(
-                    effectiveTime(sbn), now,
+                    catchUpTime(sbn), now,
                     keyAlreadySeen = false,
                     alreadyRecorded = false,
                 )
@@ -657,7 +730,7 @@ class SpeakService : NotificationListenerService() {
         // 封顶最新 10 条：更旧的登记放弃，不逐条刷屏，
         // 也不留到下一轮继续补。
         val capped = candidates
-            .sortedBy { effectiveTime(it) }
+            .sortedBy { catchUpTime(it) }
             .takeLast(Logic.CATCH_UP_MAX_ITEMS)
         val dropped = candidates - capped.toSet()
         if (dropped.isNotEmpty()) {
@@ -734,7 +807,7 @@ class SpeakService : NotificationListenerService() {
                         pkg, newlySelected, defaultSmsPackage(),
                     ) &&
                     Logic.shouldCatchUp(
-                        effectiveTime(sbn), lastAliveBeforeConnect, now,
+                        catchUpTime(sbn), lastAliveBeforeConnect, now,
                         alreadyRecorded = false
                     )
             }
@@ -937,6 +1010,8 @@ class SpeakService : NotificationListenerService() {
         val groupHasChildren: Boolean,
         val groupHasChildrenIsland: Boolean,
         val dndBlocked: Boolean,
+        /** 去重盐：岛转发短信与朗读同一口径。 */
+        val dedupeSalt: String,
     )
 
     /** Channel facts from the listener ranking, when available:
@@ -1078,16 +1153,14 @@ class SpeakService : NotificationListenerService() {
             packageName, defaultSmsPackage(),
         )
         val dedupeSalt = when {
-            extracted.pendingInboxSeen != null && isSmsAlias ->
-                Logic.smsInboxDedupeSalt(
-                    extracted.pendingInboxSeen, sbn.postTime,
-                )
+            isSmsAlias -> smsSalt(
+                extracted.pendingInboxSeen, sbn.postTime,
+                extracted.messageTimeMs,
+            )
             extracted.pendingInboxSeen != null ->
                 Logic.inboxDedupeSalt(
                     sbn.postTime, extracted.pendingInboxSeen,
                 )
-            isSmsAlias && extracted.messageTimeMs == 0L ->
-                Logic.smsPlainDedupeSalt(sbn.postTime)
             else -> extracted.messageTimeMs.toString()
         }
         val hash = if (isSmsAlias) {
@@ -1114,7 +1187,24 @@ class SpeakService : NotificationListenerService() {
         // announcements are exempt from the spoken-record window:
         // a redial seconds later must announce again (the announced
         // key, cleared on removal, guards the same call).
-        val isRepeat = !isCallNotification && (
+        // 双包跨桶：另一包 5 秒内发过同内容，盐不同也
+        // 算重复；同包真第二条不拦。登记在判定后（不
+        // 管念没念，双包第二条的判定靠它）。
+        val smsContentHash =
+            if (isSmsAlias) Logic.smsDedupeHash(title, body) else null
+        val smsDualRepeat = smsContentHash != null &&
+            Logic.smsDualPackageRepeat(
+                smsSpokenFrom[smsContentHash]?.first,
+                smsSpokenFrom[smsContentHash]?.second ?: 0L,
+                packageName, sbn.postTime,
+            )
+        if (smsContentHash != null && !smsDualRepeat) {
+            smsSpokenFrom[smsContentHash] = packageName to sbn.postTime
+            while (smsSpokenFrom.size > 50) {
+                smsSpokenFrom.remove(smsSpokenFrom.keys.first())
+            }
+        }
+        val isRepeat = !isCallNotification && (smsDualRepeat ||
             Logic.isRepeat(
                 hash, Prefs.spokenRecords(this), now, Logic.REPEAT_WINDOW_MS
             ) || SpeakEngine.isActiveHash(hash)
@@ -1201,6 +1291,7 @@ class SpeakService : NotificationListenerService() {
                 sbn, notification, purpose = GroupPurpose.ISLAND,
             ),
             dndBlocked = doNotDisturb,
+            dedupeSalt = dedupeSalt,
         )
     }
 
@@ -1429,9 +1520,18 @@ class SpeakService : NotificationListenerService() {
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary && groupHasChildren) return
-        val extracted = extractText(notification, sbnKey(sbn))
+        val extracted = extractText(
+            notification, sbnKey(sbn), sbn.postTime,
+        )
         if (Logic.isSmsAliasPackage(packageName, defaultSmsPackage()) &&
-            !smsIslandFirstForward(extracted.title, extracted.body)
+            !smsIslandFirstForward(
+                extracted.title, extracted.body,
+                smsSalt(
+                    extracted.pendingInboxSeen, sbn.postTime,
+                    extracted.messageTimeMs,
+                ),
+                packageName, sbn.postTime,
+            )
         ) return
         forwardIslandWithFreshFacts(
             sbn, notification,
@@ -1836,7 +1936,10 @@ class SpeakService : NotificationListenerService() {
                         }
                         if (!Logic.isSmsAliasPackage(
                                 packageName, defaultSmsPackage(),
-                            ) || smsIslandFirstForward(title, body)
+                            ) || smsIslandFirstForward(
+                                title, body, decision.dedupeSalt,
+                                packageName, sbn.postTime,
+                            )
                         ) {
                             IslandController.onNotification(
                                 this, sbn,
@@ -2161,12 +2264,15 @@ class SpeakService : NotificationListenerService() {
                 ) {
                     false
                 } else {
-                    val effective = maxOf(
+                    // 子时间过滤未来分量：when 在明天的旧
+                    // 子不能永远算新子，误杀新汇总不念不弹。
+                    val effective = Logic.effectiveNotificationTime(
                         other.postTime,
                         other.notification.`when`,
                         extractText(
                             other.notification, sbnKey(other),
                         ).messageTimeMs,
+                        System.currentTimeMillis(),
                     )
                     groupChildCounts(
                         effective, sbn.postTime,
@@ -2252,6 +2358,13 @@ class SpeakService : NotificationListenerService() {
                                 current.countsAtTime[id] ?: 0,
                                 pending.countsAtTime[id] ?: 0
                             )
+                        },
+                    (current.futureCounts.keys + pending.futureCounts.keys)
+                        .associateWith { id ->
+                            maxOf(
+                                current.futureCounts[id] ?: 0,
+                                pending.futureCounts[id] ?: 0
+                            )
                         }
                 )
             }
@@ -2331,7 +2444,8 @@ class SpeakService : NotificationListenerService() {
                     conversationTitle = conversationTitle.ifEmpty { title },
                     isGroup = isGroup,
                     messages = messages,
-                    lastSeen = lastSeen
+                    lastSeen = lastSeen,
+                    nowMs = System.currentTimeMillis()
                 )
                 if (composed.title.isNotEmpty()) title = composed.title
                 body = composed.body

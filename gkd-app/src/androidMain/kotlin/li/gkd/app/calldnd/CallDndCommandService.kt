@@ -110,6 +110,11 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             "quiet-pm-enable" -> quietPackage(argument)?.let { pkg ->
                 listOf("pm", "enable", "--user", "0", pkg)
             }
+            // Restore-only mirror: put back a component that
+            // was disabled before it was silenced.
+            "quiet-pm-disable" -> quietPackage(argument)?.let { pkg ->
+                listOf("pm", "disable", "--user", "0", pkg)
+            }
             "quiet-pkg-net-off" -> quietPackage(argument)?.let { pkg ->
                 listOf(
                     "cmd", "connectivity",

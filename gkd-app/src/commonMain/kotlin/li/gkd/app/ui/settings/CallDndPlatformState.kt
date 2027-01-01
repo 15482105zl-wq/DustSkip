@@ -84,6 +84,12 @@ data class CallDndUiSnapshot(
      * read back. Never a claim that CS-fallback calls are blocked.
      */
     val imsVerifiedOff: Boolean? = null,
+    /** Restore blockers for the home banner: when the
+     *  restriction is on/pending and either is false, the
+     *  banner says so prominently instead of relying on a
+     *  notification the user may never see. */
+    val shizukuReady: Boolean = true,
+    val notificationsGranted: Boolean = true,
 )
 
 /**
@@ -155,6 +161,41 @@ fun callDndImsRestoreConfirmed(
     first: Boolean?,
     delayedSecond: Boolean?,
 ): Boolean = first == true || delayedSecond == true
+
+/** What boot must do with a restriction that survived reboot. */
+enum class CallDndBootAction {
+    /** Nothing recorded. */
+    None,
+
+    /** Deadline passed while off: restore right away. */
+    RestoreNow,
+
+    /** Deadline still ahead: stay on, re-arm the alarm. */
+    RearmAlarm,
+
+    /** No deadline (auto-off never) or already pending:
+     *  keep pending-restore and prompt. */
+    PromptPending,
+}
+
+fun callDndBootAction(
+    state: CallDndFeatureState,
+    autoOffAtMillis: Long?,
+    nowMillis: Long,
+): CallDndBootAction = when (state) {
+    CallDndFeatureState.On -> when {
+        autoOffAtMillis == null -> CallDndBootAction.PromptPending
+        nowMillis >= autoOffAtMillis -> CallDndBootAction.RestoreNow
+        else -> CallDndBootAction.RearmAlarm
+    }
+    CallDndFeatureState.PendingRestore ->
+        if (autoOffAtMillis != null && nowMillis >= autoOffAtMillis) {
+            CallDndBootAction.RestoreNow
+        } else {
+            CallDndBootAction.PromptPending
+        }
+    else -> CallDndBootAction.None
+}
 
 /** Force-clear is the pending-restore exit, and only that. */
 fun callDndForceClearAllowed(state: CallDndFeatureState): Boolean =

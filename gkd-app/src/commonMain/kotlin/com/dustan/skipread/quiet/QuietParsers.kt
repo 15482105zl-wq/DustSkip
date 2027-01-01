@@ -71,6 +71,27 @@ object QuietParsers {
         return null
     }
 
+    /** User-0 enabled setting from `dumpsys package PKG`
+     *  (`enabled=0..4` on the User 0 line); null when absent. */
+    fun parseUser0EnabledSetting(dumpsys: String): Int? {
+        var inUser0 = false
+        for (line in dumpsys.lines()) {
+            val trimmed = line.trimStart()
+            if (trimmed.startsWith("User 0:")) {
+                inUser0 = true
+            } else if (inUser0 &&
+                Regex("^User \\d+:").containsMatchIn(trimmed)
+            ) {
+                break
+            }
+            if (!inUser0) continue
+            val match = Regex("""\benabled=(\d+)\b""")
+                .find(trimmed) ?: continue
+            return match.groupValues[1].toIntOrNull()
+        }
+        return null
+    }
+
     /** 旧安卓没有 set-stopped-state 子命令时的识别。 */
     fun isSetStoppedStateUnsupported(result: CommandResult): Boolean {
         val text = (result.stdout + "\n" + result.stderr).lowercase()

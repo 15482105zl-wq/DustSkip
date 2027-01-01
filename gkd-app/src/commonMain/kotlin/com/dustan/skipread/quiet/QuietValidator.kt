@@ -91,8 +91,13 @@ object QuietValidator {
                 command[4] == "false" -> true
 
             // pm enable fallback for the un-stop, user 0 only.
+            // Only sent when the recorded original state was
+            // enabled (engine side); pm disable is its mirror,
+            // restoring a component that was disabled before
+            // silencing.
             command.size == 5 &&
-                command[0] == "pm" && command[1] == "enable" &&
+                command[0] == "pm" &&
+                (command[1] == "enable" || command[1] == "disable") &&
                 command[2] == "--user" && command[3] == "0" &&
                 pkg(command[4]) -> true
 
@@ -163,6 +168,10 @@ object QuietValidator {
             command.size == 5 && command[0] == "pm" &&
                 command[1] == "enable" ->
                 "quiet-pm-enable" to command[4]
+
+            command.size == 5 && command[0] == "pm" &&
+                command[1] == "disable" ->
+                "quiet-pm-disable" to command[4]
 
             command.size == 5 && command[2] == "set-package-networking-enabled" ->
                 (if (command[3] == "false") "quiet-pkg-net-off"

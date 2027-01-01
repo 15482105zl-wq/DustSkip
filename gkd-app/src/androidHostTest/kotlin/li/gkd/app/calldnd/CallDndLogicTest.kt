@@ -6,6 +6,8 @@ import li.gkd.app.ui.settings.callDndCommandSucceeded
 import li.gkd.app.ui.settings.callDndForceClearAllowed
 import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndParseImsRegistered
+import li.gkd.app.ui.settings.CallDndBootAction
+import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,6 +150,53 @@ class CallDndLogicTest {
         assertFalse(
             callDndForceClearAllowed(
                 CallDndFeatureState.Unsupported,
+            ),
+        )
+    }
+
+    @Test
+    fun bootRestoresOverdueAndRearmsFutureDeadline() {
+        val now = 1_800_000_000_000L
+        // On, deadline passed while off: restore at boot.
+        assertEquals(
+            CallDndBootAction.RestoreNow,
+            callDndBootAction(
+                CallDndFeatureState.On, now - 1_000L, now,
+            ),
+        )
+        // On, deadline still ahead: stay on, re-arm the alarm.
+        assertEquals(
+            CallDndBootAction.RearmAlarm,
+            callDndBootAction(
+                CallDndFeatureState.On, now + 3_600_000L, now,
+            ),
+        )
+        // On with no deadline: prompt to restore.
+        assertEquals(
+            CallDndBootAction.PromptPending,
+            callDndBootAction(CallDndFeatureState.On, null, now),
+        )
+        // Pending restore already overdue: try restoring.
+        assertEquals(
+            CallDndBootAction.RestoreNow,
+            callDndBootAction(
+                CallDndFeatureState.PendingRestore, now - 1_000L, now,
+            ),
+        )
+        assertEquals(
+            CallDndBootAction.PromptPending,
+            callDndBootAction(
+                CallDndFeatureState.PendingRestore, null, now,
+            ),
+        )
+        assertEquals(
+            CallDndBootAction.None,
+            callDndBootAction(CallDndFeatureState.Off, null, now),
+        )
+        assertEquals(
+            CallDndBootAction.None,
+            callDndBootAction(
+                CallDndFeatureState.Unsupported, now - 1_000L, now,
             ),
         )
     }

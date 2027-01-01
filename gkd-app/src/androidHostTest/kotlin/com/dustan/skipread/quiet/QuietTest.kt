@@ -60,6 +60,16 @@ class QuietTest {
         override fun clearNetworking(packageName: String) {
             networking.remove(packageName)
         }
+        val enabled = mutableMapOf<String, Boolean>()
+        override fun getEnabled(packageName: String): Boolean? =
+            enabled[packageName]
+        override fun putEnabledIfAbsent(
+            packageName: String,
+            enabled: Boolean,
+        ): Boolean = this.enabled.getOrPut(packageName) { enabled }
+        override fun clearEnabled(packageName: String) {
+            enabled.remove(packageName)
+        }
     }
 
     private class FakeDevice {
@@ -69,6 +79,7 @@ class QuietTest {
         val granted = mutableMapOf<String, MutableSet<String>>()
         val running = mutableSetOf<String>()
         val stopped = mutableSetOf<String>()
+        val disabled = mutableSetOf<String>()
         val failOn = mutableSetOf<List<String>>()
 
         /** ROM whose dumpsys has no stopped flag at all. */
@@ -121,6 +132,11 @@ class QuietTest {
                 }
                 command[0] == "pm" && command[1] == "enable" -> {
                     stopped.remove(command[4])
+                    disabled.remove(command[4])
+                    CommandResult(0, "", "")
+                }
+                command[0] == "pm" && command[1] == "disable" -> {
+                    disabled += command[4]
                     CommandResult(0, "", "")
                 }
                 command.size == 5 &&
@@ -182,6 +198,7 @@ class QuietTest {
                     CommandResult(
                         0,
                         "Package [$pkg]:\n  User 0: installed=true " +
+                            "enabled=${if (pkg in disabled) 2 else 0} " +
                             (if (omitStoppedFlag) {
                                 "\n"
                             } else {
@@ -315,13 +332,79 @@ class QuietTest {
 
         engine.restore(listOf(app))
         assertEquals(true, device.networking[app.packageName])
-        // No permission grants without a record (pm enable as an
-        // un-stop fallback is fine).
+        // No permission grants without a record, and no
+        // pm enable either: the original enabled state is
+        // unknown, so restore must not guess-enable it.
         assertFalse(
             device.commands.any {
                 it[0] == "pm" && it[1] == "grant"
             },
         )
+        assertFalse(
+            device.commands.any {
+                it[0] == "pm" && it[1] == "enable"
+            },
+        )
+    }
+
+    @Test
+    fun originallyDisabledComponentStaysDisabledAfterRestore() {
+        val device = FakeDevice()
+        val disabledApp = app.copy(applicationEnabled = false)
+        device.disabled += app.packageName
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.ACCESS_FINE_LOCATION")
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+
+        engine.silence(listOf(disabledApp))
+        assertEquals(false, records.getEnabled(app.packageName))
+        // Repeat silence never overwrites the original state.
+        engine.silence(listOf(app.copy(applicationEnabled = true)))
+        assertEquals(false, records.getEnabled(app.packageName))
+
+        device.commands.clear()
+        val restored = engine.restore(listOf(disabledApp))
+        assertFalse(
+            device.commands.any {
+                it[0] == "pm" && it[1] == "enable"
+            },
+        )
+        assertTrue(
+            device.commands.any {
+                it == listOf(
+                    "pm", "disable", "--user", "0", app.packageName,
+                )
+            },
+        )
+        assertTrue(app.packageName in device.disabled)
+        assertEquals(2, restored.states[0].enabledSetting)
+        assertNull(records.getEnabled(app.packageName))
+        assertEquals(0, restored.failedSteps)
+    }
+
+    @Test
+    fun originallyEnabledComponentMayPmEnableOnRestore() {
+        val device = FakeDevice()
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+        engine.silence(listOf(app))
+        assertEquals(true, records.getEnabled(app.packageName))
+        device.commands.clear()
+        engine.restore(listOf(app))
+        assertTrue(
+            device.commands.any {
+                it == listOf(
+                    "pm", "enable", "--user", "0", app.packageName,
+                )
+            },
+        )
+        assertFalse(
+            device.commands.any {
+                it[0] == "pm" && it[1] == "disable"
+            },
+        )
+        assertNull(records.getEnabled(app.packageName))
     }
 
     @Test
