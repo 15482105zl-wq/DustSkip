@@ -315,7 +315,13 @@ class QuietTest {
 
         engine.restore(listOf(app))
         assertEquals(true, device.networking[app.packageName])
-        assertFalse(device.commands.any { it[0] == "pm" })
+        // No permission grants without a record (pm enable as an
+        // un-stop fallback is fine).
+        assertFalse(
+            device.commands.any {
+                it[0] == "pm" && it[1] == "grant"
+            },
+        )
     }
 
     @Test
@@ -2570,7 +2576,7 @@ class QuietTest {
     }
 
     @Test
-    fun restoreUnreadableStoppedFlagUnstopFailureKeepsRecord() {
+    fun restoreUnreadableStoppedFlagUnstopFailureStillCompletes() {
         val device = FakeDevice()
         device.omitStoppedFlag = true
         val records = FakeRecords()
@@ -2580,10 +2586,24 @@ class QuietTest {
             "cmd", "package", "set-stopped-state",
             "--user", "0", app.packageName, "false",
         )
+        device.failOn += listOf(
+            "cmd", "package", "set-stopped-state",
+            app.packageName, "false",
+        )
+        device.failOn += listOf(
+            "pm", "enable", "--user", "0", app.packageName,
+        )
         val restored = engine.restore(listOf(app))
+        // Un-stop step reports honestly, but networking and
+        // permissions read back restored: restore completes and
+        // the record clears instead of bricking the switch.
         assertTrue(restored.failedSteps > 0)
-        // Record kept: the restore can be retried.
-        assertTrue(records.get(app.packageName) != null)
+        assertTrue(
+            restored.steps.any {
+                it.action == "恢复确认" && it.success
+            },
+        )
+        assertNull(records.get(app.packageName))
     }
 
     @Test
