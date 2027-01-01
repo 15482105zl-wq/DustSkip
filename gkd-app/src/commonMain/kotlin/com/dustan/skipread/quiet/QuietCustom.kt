@@ -130,8 +130,14 @@ fun quietCustomBasicReject(
  * siblings and checking each would still leave that collateral
  * restriction, and a sibling installed later would never have
  * been checked, so the shared identity itself is the refusal.
- * (Known preset components are a different, fixed list and keep
- * their own shared-identity handling.)
+ * (Known preset components are a different, fixed, vetted list:
+ * a system/phone shared identity among them is skipped as a
+ * system identity, while a preset component's own sharedUserId
+ * with a normal UID — the Unicom component is the known case —
+ * still silences, with the shared-UID impact stated in the
+ * engine log. Blocking that would make a known component
+ * unsilenceable; user-added packages get no such exception
+ * because nobody vetted their siblings.)
  */
 fun quietCustomIdentityReject(
     uid: Int?,

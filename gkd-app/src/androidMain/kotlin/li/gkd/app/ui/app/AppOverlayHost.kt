@@ -80,7 +80,7 @@ private fun SetupGuideAutoOpen(mainVm: MainViewModel) {
         useA11y =
             AutomatorMode.entries.findOption(store.automatorMode) ==
                 AutomatorMode.A11y,
-        a11yEnabled = platform.a11yReady,
+        a11yReady = platform.a11yReady,
         privilegeReady = platform.privilegeReady,
         batteryUnrestricted = battery,
     )

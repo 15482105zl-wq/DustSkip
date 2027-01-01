@@ -675,4 +675,49 @@ object Prefs {
     fun setProcessedFingerprintVersion(context: Context, value: Int) =
         prefs(context).edit()
             .putInt("processed_fingerprint_version", value).apply()
+
+    /** 子通知真念记录（限量持久化）：进程被杀后汇总
+     *  还挂着，重启靠它跳过汇总、不把子内容重念第二
+     *  遍。读时顺手修剪过期/超封顶并回写。 */
+    fun spokenChildRecords(
+        context: Context,
+        nowMs: Long,
+    ): List<Pair<String, Logic.SpokenChildRecord>> {
+        val raw = prefs(context)
+            .getString("spoken_child_records", "") ?: ""
+        val decoded = raw.split(RECORD).filter { it.isNotEmpty() }
+            .mapNotNull { Logic.decodeSpokenChildRecord(it) }
+        val pruned = Logic.pruneSpokenChildRecords(decoded, nowMs)
+        if (pruned.size != decoded.size) {
+            synchronized(lock) {
+                prefs(context).edit().putString(
+                    "spoken_child_records",
+                    pruned.joinToString(RECORD) { (groupId, record) ->
+                        Logic.encodeSpokenChildRecord(groupId, record)
+                    },
+                ).apply()
+            }
+        }
+        return pruned
+    }
+
+    fun recordSpokenChild(
+        context: Context,
+        groupId: String,
+        record: Logic.SpokenChildRecord,
+        nowMs: Long,
+    ) {
+        synchronized(lock) {
+            val existing = spokenChildRecords(context, nowMs)
+            val merged = Logic.pruneSpokenChildRecords(
+                existing + (groupId to record), nowMs,
+            )
+            prefs(context).edit().putString(
+                "spoken_child_records",
+                merged.joinToString(RECORD) { (g, r) ->
+                    Logic.encodeSpokenChildRecord(g, r)
+                },
+            ).apply()
+        }
+    }
 }

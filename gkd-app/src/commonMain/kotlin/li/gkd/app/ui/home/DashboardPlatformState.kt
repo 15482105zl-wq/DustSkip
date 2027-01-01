@@ -104,12 +104,12 @@ data class DashboardPlatformState(
  */
 fun skipAdsPermissionRemaining(
     useA11y: Boolean,
-    a11yEnabled: Boolean,
+    a11yReady: Boolean,
     privilegeReady: Boolean,
     batteryUnrestricted: Boolean?,
 ): Int =
     listOfNotNull(
-            if (useA11y) a11yEnabled else privilegeReady,
+            if (useA11y) a11yReady else privilegeReady,
             batteryUnrestricted,
         )
         .count { !it }

@@ -170,6 +170,27 @@ class QuietEngine(
             )
             return false
         }
+        // A preset component is the one deliberate exception:
+        // the fixed seven-package list was vetted as known
+        // carrier/vendor components, and at least one of them
+        // (the Unicom component) runs under its own
+        // sharedUserId with a normal UID — blocking every
+        // non-empty sharedUserId here would make that known
+        // component unsilenceable. A system/phone shared
+        // identity (android.uid.* or a system-range UID) is
+        // already skipped above as a system identity. What
+        // remains is stated plainly in the log instead of
+        // silently assumed away: the restriction acts on the
+        // shared UID, so a sibling package under the same
+        // identity is restricted with it.
+        if (!app.custom && app.sharedUserId != null) {
+            steps += StepResult(
+                pkg, app.label, "共享身份检查", true,
+                "预置组件自有共享身份（${app.sharedUserId}），" +
+                    "按已知组件静默；限制作用于共享身份，" +
+                    "同身份的其它包会一并受限",
+            )
+        }
         // Key roles (default home/dialer/SMS/input method,
         // persistent) are never silenced, preset or user-added:
         // force-stopping one breaks basic phone use. Unreadable
@@ -362,6 +383,49 @@ class QuietEngine(
         )
         val pending = mutableListOf<PendingRestore>()
 
+        // A DENY original only restricts anything while the
+        // chain3 master switch is on. Restore used to leave
+        // the switch alone, so with chain3 off the read-back
+        // could never confirm a DENY restore and every retry
+        // failed the same way — a dead loop with no exit but
+        // silencing something again. Open it here, before the
+        // per-package commands, whenever a component that was
+        // really silenced here (permission record present)
+        // must go back to restricted. It is a global switch:
+        // opening it also makes every other restricted app's
+        // networking restriction take effect, and the log
+        // says so instead of hiding the side effect. An
+        // ALLOW-only restore does not touch it.
+        val needsChainForDeny = apps.any { app ->
+            !app.restoreSkipped &&
+                records.get(app.packageName) != null &&
+                records.getNetworking(app.packageName) ==
+                NetworkingState.DENY
+        }
+        if (needsChainForDeny) {
+            val chain = safeExec(
+                listOf(
+                    "cmd", "connectivity",
+                    "set-chain3-enabled", "true",
+                ),
+            )
+            steps += StepResult(
+                packageName = null, label = null,
+                action = "打开联网限制总开关",
+                success = chain.succeeded,
+                detail = if (chain.succeeded) {
+                    "为恢复原来的联网限制，已打开联网限制" +
+                        "总开关；这是全局开关，打开后其他被" +
+                        "限制应用的联网限制也会生效"
+                } else {
+                    "为恢复原来的联网限制打开联网限制总开关" +
+                        "失败（${chain.describe()}）；这是全局" +
+                        "开关，打开后其他被限制应用的联网" +
+                        "限制也会生效"
+                },
+            )
+        }
+
         for (app in apps) {
             val pkg = app.packageName
             if (app.restoreSkipped) {
@@ -441,19 +505,35 @@ class QuietEngine(
             // may already have been restricted, preset and
             // user-added alike). A permission record with no
             // networking record is a legacy silence from before
-            // networking was recorded, and reopens. With
-            // neither record (only an enabled record, from a
-            // silence that never got to its commands) networking
-            // is left exactly as it is.
+            // networking was recorded, and reopens.
+            //
+            // No permission record at all (only an enabled
+            // and/or networking record) proves the silence
+            // never reached its commands: those two records
+            // are written first and the permission record
+            // last, before any command runs. Restoring then
+            // must send no command at all — changing the
+            // networking or disabling the package would undo
+            // a state the user set themselves. The leftover
+            // records are simply cleared once the read-back
+            // below confirms there is nothing of ours to undo.
+            // An empty permission record is different: it is
+            // a real record (nothing was granted), the silence
+            // commands did run, and restore proceeds normally.
             val expectedNetworking: NetworkingState? = when {
+                recorded == null -> null
                 recordedNetworking != null -> recordedNetworking
-                recorded != null -> NetworkingState.ALLOW
-                else -> null
+                else -> NetworkingState.ALLOW
             }
             if (expectedNetworking == null) {
                 steps += StepResult(
                     pkg, app.label, "恢复联网", true,
-                    "没有原始联网记录，未改动联网状态",
+                    if (recorded == null) {
+                        "没有原始权限记录，静默命令未执行，" +
+                            "未改动联网状态，只清除原始记录"
+                    } else {
+                        "没有原始联网记录，未改动联网状态"
+                    },
                 )
             } else {
                 val network = safeExec(
@@ -531,13 +611,18 @@ class QuietEngine(
             // The record is not dropped here: a command reporting
             // success is not proof the state came back. The
             // read-back below decides, so a partial restore keeps
-            // the record and can be retried with it. The chain3
-            // master switch is deliberately left alone.
+            // the record and can be retried with it.
             // Originally disabled: put it back to disabled
             // last, after networking and grants (a disabled
             // package can refuse grants), in case anything
-            // enabled it meanwhile.
-            val disableResult = if (originalEnabled == false) {
+            // enabled it meanwhile. Only with a permission
+            // record, though: without one the silence commands
+            // never ran, so disabling here would disable a
+            // package the user may have enabled themselves —
+            // the enabled record is cleared, nothing is sent.
+            val disableResult = if (recorded != null &&
+                originalEnabled == false
+            ) {
                 safeExec(listOf("pm", "disable", "--user", "0", pkg))
             } else {
                 null
@@ -546,6 +631,14 @@ class QuietEngine(
                 steps += StepResult(
                     pkg, app.label, "恢复原来的停用状态",
                     disableResult.succeeded, disableResult.describe(),
+                )
+            } else if (recorded == null &&
+                originalEnabled != null
+            ) {
+                steps += StepResult(
+                    pkg, app.label, "恢复原来的启用状态", true,
+                    "没有原始权限记录，静默命令未执行，" +
+                        "未改动启用状态，只清除原始记录",
                 )
             }
             pending += PendingRestore(
@@ -625,10 +718,15 @@ class QuietEngine(
             )
             // Enabled state likewise only counts read back: an
             // unreadable setting is not confirmation either way.
-            val enabledOk = when (originalEnabled) {
-                null -> true
-                true -> state?.enabledSetting in 0..1
-                false -> state?.enabledSetting in 2..4
+            // Without a permission record nothing of ours ran,
+            // so the current enabled state — whatever the user
+            // set it to — never blocks clearing the records.
+            val enabledOk = when {
+                recorded == null -> true
+                originalEnabled == null -> true
+                originalEnabled ->
+                    state?.enabledSetting in 0..1
+                else -> state?.enabledSetting in 2..4
             }
             // Networking, permissions and stopped state through
             // the shared confirmation: a DENY original also
@@ -647,7 +745,28 @@ class QuietEngine(
                 records.clearEnabled(pkg)
                 steps += StepResult(
                     pkg, app.label, "恢复确认", true,
-                    "联网、权限和强制停止已回读恢复",
+                    if (recorded == null) {
+                        "没有原始权限记录，静默命令未执行，" +
+                            "未改动联网、权限、启用状态和" +
+                            "强制停止，原始记录已清除"
+                    } else {
+                        // Name every item the read-back actually
+                        // judged, enabled state included; an
+                        // item with no record was not judged
+                        // and is not claimed.
+                        val judged = buildList {
+                            if (expectedNet != null) add("联网")
+                            add("权限")
+                            if (originalEnabled != null) {
+                                add("启用状态")
+                            }
+                            if (pendingRestore.needsUnstop) {
+                                add("强制停止")
+                            }
+                        }
+                        judged.joinToString("、") +
+                            "已回读恢复"
+                    },
                 )
             } else {
                 steps += StepResult(

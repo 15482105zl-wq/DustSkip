@@ -106,9 +106,11 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
     val total =
         listOf(a11yRequired, privilegeRequired, listenerRequired, batteryRequired)
             .count { it }
+    // 无障碍数真绑定（a11yReady），与自动引导、首页胶囊同一口径：
+    // 名单勾着但服务没绑上时引导页不能显示剩余 0/全部就绪。
     val remaining =
         listOfNotNull(
-                if (a11yRequired) platform.a11yEnabled else null,
+                if (a11yRequired) platform.a11yReady else null,
                 if (privilegeRequired) platform.privilegeReady else null,
                 if (listenerRequired) listenerEnabled else null,
                 if (batteryRequired) batteryUnrestricted else null,
@@ -204,7 +206,7 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
                     title = stringResource(Res.string.a11y_service_label),
                     description = stringResource(Res.string.setup_a11y_why),
                     purpose = stringResource(Res.string.setup_purpose_a11y),
-                    satisfied = platform.a11yEnabled,
+                    satisfied = platform.a11yReady,
                     onEnable = ::openA11ySettings,
                     howTo = stringResource(Res.string.setup_a11y_how),
                     howLabel = stringResource(Res.string.setup_how_to),

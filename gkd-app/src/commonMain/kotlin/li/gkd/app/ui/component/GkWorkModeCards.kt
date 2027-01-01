@@ -144,7 +144,7 @@ fun GkWorkModeCards(
                     if (!platform.writeSecureSettings) {
                         WorkModeSectionTitle(
                             text = stringResource(Res.string.work_mode_basic),
-                            ready = platform.a11yEnabled,
+                            ready = platform.a11yReady,
                         )
                         TextListItem(
                             modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),

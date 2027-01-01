@@ -1532,6 +1532,107 @@ object CarrierQuietController {
                             }?.shouldAutoSilence == true
                     }
             }
+            // Wanted components the selection above never
+            // sends to the engine: a user-added component that
+            // became a system identity (filtered out of a
+            // master silence), one that cannot be read at all
+            // (absent from the installed list, absence not
+            // proven), a preset component that cannot be read,
+            // and — on the automatic/re-run paths, which
+            // filter them out instead of letting the engine
+            // name the skip — shared-identity and key-role
+            // user-added components and key-role preset ones.
+            // Judging success on the executable remainder
+            // alone reported success over these while they sat
+            // unsilenced, so a non-empty set fails the
+            // operation and raises attention below. Proven-
+            // absent components are not in the set: their
+            // switch-on intent silences on reinstall. A preset
+            // system-identity component is not in the set
+            // either: it is a known component this feature
+            // deliberately skips on such a device, counted
+            // separately in the summary, unlike a user-added
+            // component the user explicitly picked.
+            val presetInstalledPackages = presetInstalled
+                .map { it.packageName }.toSet()
+            val customInstalledPackages = customInstalled
+                .map { it.packageName }.toSet()
+            val unreadablePresetPackages = loadTargets()
+                .map { it.packageName }
+                .filter { pkg ->
+                    pkg !in presetInstalledPackages &&
+                        packagePresence(pkg) ==
+                        QuietPackagePresence.Unreadable
+                }.toSet()
+            val unreadableCustomPackages = entries
+                .map { it.packageName }
+                .filter { pkg ->
+                    pkg !in customInstalledPackages &&
+                        packagePresence(pkg) ==
+                        QuietPackagePresence.Unreadable
+                }.toSet()
+            val systemCustomPackages = customInstalled
+                .filter { it.systemIdentity }
+                .map { it.packageName }.toSet()
+            val sharedCustomPackages = customInstalled
+                .filter {
+                    !it.systemIdentity && it.sharedUserId != null
+                }
+                .map { it.packageName }.toSet()
+            val excludedCustomPackages = systemCustomPackages +
+                sharedCustomPackages + keyRoleCustomPackages +
+                unreadableCustomPackages
+            val wantedExcludedPackages: Set<String> =
+                when (operation) {
+                    // Master on wants every preset component
+                    // and every user-added one; shared/key-role
+                    // user-added rows do reach the engine here
+                    // and fail there, so only the ones that
+                    // never reach it count here.
+                    Operation.Silence ->
+                        unreadablePresetPackages +
+                            entries.map { it.packageName }
+                                .filter { pkg ->
+                                    pkg in systemCustomPackages ||
+                                        pkg in
+                                        unreadableCustomPackages
+                                }
+                    Operation.AutoSilence -> {
+                        val presetWantedExcluded =
+                            if (shouldAutoSilence()) {
+                                loadTargets()
+                                    .map { it.packageName }
+                                    .filter { pkg ->
+                                        pkg !in presetOptOut() &&
+                                            pkg !in
+                                            presetRestoreIncomplete() &&
+                                            (pkg in
+                                                unreadablePresetPackages ||
+                                                pkg in
+                                                keyRolePresetPackages)
+                                    }.toSet()
+                            } else {
+                                emptySet()
+                            }
+                        presetWantedExcluded + entries
+                            .filter { it.shouldAutoSilence }
+                            .map { it.packageName }
+                            .filter { pkg ->
+                                pkg in excludedCustomPackages
+                            }
+                    }
+                    Operation.Rerun ->
+                        failedPresetPackages.filter { pkg ->
+                            pkg in unreadablePresetPackages ||
+                                pkg in keyRolePresetPackages
+                        }.toSet() + entries
+                            .filter { it.shouldAutoSilence }
+                            .map { it.packageName }
+                            .filter { pkg ->
+                                pkg in excludedCustomPackages
+                            }
+                    else -> emptySet()
+                }
             // Recorded components a 全部恢复 could not read:
             // not in the selection above, and not proven absent
             // either. They still owe their restore, so the
@@ -1591,15 +1692,24 @@ object CarrierQuietController {
                 return@withLock CarrierQuietActionResult(true)
             }
             // Retry-failed with nothing failed: no commands,
-            // no Shizuku demand, already all silenced.
+            // no Shizuku demand, already all silenced. A
+            // wanted-but-excluded component (system/shared
+            // identity, unreadable, key role) is not nothing:
+            // it stays unsilenced, so the re-run fails and
+            // attention is raised instead of claiming success
+            // over the empty selection.
             if (operation == Operation.Rerun && installed.isEmpty()) {
+                if (wantedExcludedPackages.isNotEmpty()) {
+                    setAttention(true)
+                }
                 refreshInstalledLocked(keepReport = true)
-                return@withLock CarrierQuietActionResult(
+                val nothingOwed =
                     failedCustomPackages.isEmpty() &&
-                        failedPresetPackages.isEmpty(),
-                    if (failedCustomPackages.isEmpty() &&
-                        failedPresetPackages.isEmpty()
-                    ) {
+                        failedPresetPackages.isEmpty() &&
+                        wantedExcludedPackages.isEmpty()
+                return@withLock CarrierQuietActionResult(
+                    nothingOwed,
+                    if (nothingOwed) {
                         CarrierQuietActionError.None
                     } else {
                         // Failed rows exist but none may be
@@ -1615,6 +1725,9 @@ object CarrierQuietController {
             if (installed.isEmpty() &&
                 operation == Operation.Silence
             ) {
+                if (wantedExcludedPackages.isNotEmpty()) {
+                    setAttention(true)
+                }
                 refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.NoComponent,
@@ -1624,7 +1737,19 @@ object CarrierQuietController {
                 operation == Operation.AutoSilence
             ) {
                 // Everything wanted on is uninstalled right now;
-                // nothing to do and nothing to claim.
+                // nothing to do and nothing to claim. Unless a
+                // wanted component was excluded (unreadable,
+                // system/shared identity, key role): that one
+                // is installed and unsilenced, so this fails
+                // with attention instead of reporting success.
+                if (wantedExcludedPackages.isNotEmpty()) {
+                    setAttention(true)
+                    refreshInstalledLocked(keepReport = true)
+                    return@withLock CarrierQuietActionResult(
+                        false,
+                        CarrierQuietActionError.CommandFailed,
+                    )
+                }
                 refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(true)
             }
@@ -1954,7 +2079,13 @@ object CarrierQuietController {
                         } || failedPresetPackages.any {
                             it in keyRolePresetPackages
                         }))
-            val success = !wantedKeyRoleBlocked &&
+            // A wanted component excluded from the engine
+            // (unreadable, or a user-added component that
+            // became a system/shared identity) is not silenced
+            // no matter how clean the executable remainder
+            // reads back: never success over it.
+            val success = wantedExcludedPackages.isEmpty() &&
+                !wantedKeyRoleBlocked &&
                 (restoreOperation ||
                 report.failedSteps == 0) &&
                 when (operation) {
@@ -2079,6 +2210,22 @@ object CarrierQuietController {
                 else -> Unit
             }
             applyReport(report, operation)
+            if (wantedExcludedPackages.isNotEmpty()) {
+                // applyReport judged attention on the report
+                // alone, where the excluded components never
+                // appear; raise it here, in the persisted flag
+                // and the snapshot the page is already showing,
+                // and name the count in the summary so the
+                // prompt is not a bare flag.
+                setAttention(true)
+                snapshot.value = snapshot.value.copy(
+                    attention = true,
+                    summary = snapshot.value.summary +
+                        "有 ${wantedExcludedPackages.size} 个" +
+                        "已开启的组件未能静默（读不到或身份" +
+                        "不允许），请看下面列表。",
+                )
+            }
             if (fromRerun && !success && shouldAutoSilence()) {
                 setAttention(true)
             }

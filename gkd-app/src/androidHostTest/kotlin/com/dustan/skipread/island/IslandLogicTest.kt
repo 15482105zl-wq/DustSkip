@@ -2166,4 +2166,25 @@ class IslandLogicTest {
         )
     }
 
+    @Test
+    fun pendingAttachListenerGateDeduplicates() {
+        val gate = PendingAttachListenerGate()
+        val rootA = Any()
+        val rootB = Any()
+        // 同窗口同条反复判定只挂一次。
+        assertTrue(gate.shouldRegister(rootA, "k1"))
+        assertFalse(gate.shouldRegister(rootA, "k1"))
+        assertFalse(gate.shouldRegister(rootA, "k1"))
+        // 换条或换窗放行重新挂（控制器先摘旧监听）。
+        assertTrue(gate.shouldRegister(rootA, "k2"))
+        assertFalse(gate.shouldRegister(rootA, "k2"))
+        assertTrue(gate.shouldRegister(rootB, "k2"))
+        // 旧监听迟到 clear 不清掉当前记录。
+        gate.clear(rootA, "k2")
+        assertFalse(gate.shouldRegister(rootB, "k2"))
+        // 当前监听触发后 clear，下一次可再挂。
+        gate.clear(rootB, "k2")
+        assertTrue(gate.shouldRegister(rootB, "k2"))
+    }
+
 }

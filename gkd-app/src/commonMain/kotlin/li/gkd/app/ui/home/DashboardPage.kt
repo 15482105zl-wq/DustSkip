@@ -1379,9 +1379,11 @@ fun SkipAdsPermissionHeader(vm: HomeViewModel) {
     val batteryUnrestricted = ignoresBatteryOptimizations()
     val automatorMode = AutomatorMode.entries.findOption(store.automatorMode)
     // 自动化模式数特权服务，不只数电池：特权没连时胶囊不能报已完成。
+    // 无障碍数真绑定（a11yReady），与自动引导、引导页同一口径：
+    // 名单勾着但服务没绑上时胶囊不能报已完成/剩余 0。
     val remainingPermissions = skipAdsPermissionRemaining(
         useA11y = automatorMode == AutomatorMode.A11y,
-        a11yEnabled = platform.a11yEnabled,
+        a11yReady = platform.a11yReady,
         privilegeReady = platform.privilegeReady,
         batteryUnrestricted = batteryUnrestricted,
     )

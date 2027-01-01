@@ -2035,6 +2035,123 @@ class LogicTest {
             emptyList<String>(),
             Logic.groupChildrenToMark(emptyList(), listOf("a")),
         )
+        // A suppressed snapshot child was never spoken and
+        // the summary body may not carry its new content:
+        // it is not marked, reconcile speaks it once the
+        // gate lifts instead of the snapshot swallowing it.
+        assertEquals(
+            listOf("a"),
+            Logic.groupChildrenToMark(
+                listOf("a", "b"), emptyList(), listOf("b"),
+            ),
+        )
+    }
+
+    @Test
+    fun futureMessageNotRespokenAfterItsStampPasses() {
+        val now = 1_800_000_000_000L
+        val stamp = now + 3_600_000L
+        val message = Logic.ChatMessage("张三", "未来消息", stamp, false)
+        val first = Logic.composeMessaging(
+            "家人群", true, listOf(message),
+            lastSeen = null, nowMs = now,
+        )
+        assertEquals("张三：未来消息", first.body)
+        // The clock passes the stamp while the watermark is
+        // still behind it: the same message reposted must
+        // not speak a second time.
+        val arrived = Logic.composeMessaging(
+            "家人群", true, listOf(message),
+            lastSeen = first.seen, nowMs = stamp + 10_000L,
+        )
+        assertEquals("", arrived.body)
+        assertFalse(arrived.hasFresh)
+        // A genuinely new second copy at the same stamp
+        // still speaks exactly once.
+        val secondCopy = Logic.composeMessaging(
+            "家人群", true, listOf(message, message),
+            lastSeen = first.seen, nowMs = stamp + 10_000L,
+        )
+        assertEquals("张三：未来消息", secondCopy.body)
+        // And a different new message after arrival speaks.
+        val newer = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                message,
+                Logic.ChatMessage(
+                    "李四", "新消息", stamp + 20_000L, false,
+                ),
+            ),
+            lastSeen = first.seen, nowMs = stamp + 30_000L,
+        )
+        assertEquals("李四：新消息", newer.body)
+    }
+
+    @Test
+    fun catchUpCapTakesOldestSoBacklogCannotStarve() {
+        val backlog = (1..25).toList()
+        val (capped, dropped) = Logic.catchUpCapSelection(backlog)
+        assertEquals((1..10).toList(), capped)
+        assertEquals((11..25).toList(), dropped)
+        // Next round the deferred oldest go first even with
+        // newer arrivals appended: nothing waits forever.
+        val (next, rest) = Logic.catchUpCapSelection(
+            dropped + listOf(26, 27),
+        )
+        assertEquals((11..20).toList(), next)
+        assertEquals(listOf(21, 22, 23, 24, 25, 26, 27), rest)
+        val (all, none) = Logic.catchUpCapSelection(listOf(1, 2))
+        assertEquals(listOf(1, 2), all)
+        assertEquals(emptyList<Int>(), none)
+    }
+
+    @Test
+    fun spokenChildRecordsEncodePruneCapAndExpire() {
+        val now = 1_800_000_000_000L
+        val record = Logic.SpokenChildRecord(
+            "key|123|456", now - 60_000L, now - 30_000L,
+        )
+        val line = Logic.encodeSpokenChildRecord("pkg|group", record)
+        assertEquals(
+            "pkg|group" to record,
+            Logic.decodeSpokenChildRecord(line),
+        )
+        assertEquals(null, Logic.decodeSpokenChildRecord("junk"))
+        assertEquals(
+            null,
+            Logic.decodeSpokenChildRecord("a\u0001b\u0001x\u00011"),
+        )
+        // Expired records are pruned, fresh ones kept.
+        val expired = "g" to Logic.SpokenChildRecord(
+            "old|1|1", now - 90_000_000L,
+            now - Logic.SPOKEN_CHILD_RECORD_MAX_AGE_MS - 1L,
+        )
+        val fresh = "g" to record
+        assertEquals(
+            listOf(fresh),
+            Logic.pruneSpokenChildRecords(
+                listOf(expired, fresh), now,
+            ),
+        )
+        // Same group+id keeps only the newest write.
+        val older = "g" to Logic.SpokenChildRecord(
+            "key|123|456", now - 120_000L, now - 90_000L,
+        )
+        assertEquals(
+            listOf(fresh),
+            Logic.pruneSpokenChildRecords(
+                listOf(older, fresh), now,
+            ),
+        )
+        // Cap keeps the newest records.
+        val many = (1..250).map { i ->
+            "g" to Logic.SpokenChildRecord(
+                "k|$i|1", now - i * 1_000L, now - i * 1_000L,
+            )
+        }
+        val pruned = Logic.pruneSpokenChildRecords(many, now)
+        assertEquals(Logic.SPOKEN_CHILD_RECORD_CAP, pruned.size)
+        assertEquals("k|250|1", pruned.last().second.processedId)
     }
 
     @Test
@@ -2089,16 +2206,52 @@ class LogicTest {
                 ),
             )
         }
-        // Suppression exemption is capped at the catch-up
-        // age limit, boundary inclusive.
+        // Suppression exemption never expires by age: a
+        // temporarily held item still catches up after the
+        // gate lifts, even past 2 hours.
         assertTrue(
             Logic.suppressionExemptionActive(
                 now - Logic.CATCH_UP_MAX_AGE_MS, now,
             ),
         )
-        assertFalse(
+        assertTrue(
             Logic.suppressionExemptionActive(
                 now - Logic.CATCH_UP_MAX_AGE_MS - 1L, now,
+            ),
+        )
+        assertTrue(
+            Logic.suppressionExemptionActive(
+                now - 7L * 24 * 60 * 60 * 1000, now,
+            ),
+        )
+        // Only items WITH a suppression record bypass the
+        // age limit; unrecorded old notifications keep it,
+        // so a shade full of ancient posts never floods.
+        val ancient = now - Logic.CATCH_UP_MAX_AGE_MS - 60_000L
+        assertFalse(
+            Logic.shouldReconcileMissed(ancient, now, false, false),
+        )
+        assertTrue(
+            Logic.shouldReconcileMissed(
+                ancient, now, false, false,
+                hasSuppressionRecord = true,
+            ),
+        )
+        assertFalse(
+            Logic.shouldCatchUp(ancient, ancient - 60_000L, now, false),
+        )
+        assertTrue(
+            Logic.shouldCatchUp(
+                ancient, ancient - 60_000L, now, false,
+                hasSuppressionRecord = true,
+            ),
+        )
+        // A suppressed item stamped far in the future still
+        // waits for the clock.
+        assertFalse(
+            Logic.shouldReconcileMissed(
+                now + 3_600_000L, now, false, false,
+                hasSuppressionRecord = true,
             ),
         )
         // Capped drops retry after the first failure backoff

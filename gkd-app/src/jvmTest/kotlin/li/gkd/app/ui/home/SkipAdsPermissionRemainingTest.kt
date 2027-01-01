@@ -15,7 +15,7 @@ class SkipAdsPermissionRemainingTest {
             1,
             skipAdsPermissionRemaining(
                 useA11y = false,
-                a11yEnabled = false,
+                a11yReady = false,
                 privilegeReady = false,
                 batteryUnrestricted = true,
             ),
@@ -25,7 +25,7 @@ class SkipAdsPermissionRemainingTest {
             0,
             skipAdsPermissionRemaining(
                 useA11y = false,
-                a11yEnabled = false,
+                a11yReady = false,
                 privilegeReady = true,
                 batteryUnrestricted = true,
             ),
@@ -35,7 +35,7 @@ class SkipAdsPermissionRemainingTest {
             1,
             skipAdsPermissionRemaining(
                 useA11y = false,
-                a11yEnabled = true,
+                a11yReady = true,
                 privilegeReady = false,
                 batteryUnrestricted = true,
             ),
@@ -48,7 +48,7 @@ class SkipAdsPermissionRemainingTest {
             2,
             skipAdsPermissionRemaining(
                 useA11y = true,
-                a11yEnabled = false,
+                a11yReady = false,
                 privilegeReady = true,
                 batteryUnrestricted = false,
             ),
@@ -57,7 +57,7 @@ class SkipAdsPermissionRemainingTest {
             0,
             skipAdsPermissionRemaining(
                 useA11y = true,
-                a11yEnabled = true,
+                a11yReady = true,
                 privilegeReady = false,
                 batteryUnrestricted = true,
             ),
@@ -67,7 +67,7 @@ class SkipAdsPermissionRemainingTest {
             0,
             skipAdsPermissionRemaining(
                 useA11y = true,
-                a11yEnabled = true,
+                a11yReady = true,
                 privilegeReady = false,
                 batteryUnrestricted = null,
             ),
@@ -128,6 +128,19 @@ class SkipAdsPermissionRemainingTest {
             platform(a11yEnabled = true, a11yRunning = true).a11yReady,
         )
         assertFalse(platform().a11yReady)
+        // 三处（自动引导/胶囊/引导页）共用同一计数：名单勾着
+        // 未绑定时剩余不为 0，电池已放行也仍差无障碍 1 项。
+        assertEquals(
+            1,
+            skipAdsPermissionRemaining(
+                useA11y = true,
+                a11yReady =
+                    platform(a11yEnabled = true, a11yRunning = false)
+                        .a11yReady,
+                privilegeReady = false,
+                batteryUnrestricted = true,
+            ),
+        )
     }
 
     @Test

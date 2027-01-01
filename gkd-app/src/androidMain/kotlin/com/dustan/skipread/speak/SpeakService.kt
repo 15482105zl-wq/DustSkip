@@ -211,22 +211,53 @@ class SpeakService : NotificationListenerService() {
         }
     }
 
-    /** 子真念完/被停下才记，绑登记身份与子时间。 */
+    /** 子真念完/被停下才记，绑登记身份与子时间；
+     *  同步限量落 Prefs：子念完进程被杀、汇总还挂着，
+     *  重启恢复记录后汇总照样跳过，不重念第二遍。 */
     private fun recordChildSpoken(
         groupId: String,
         processedId: String,
         sbn: StatusBarNotification,
     ) {
-        val byId = spokenChildrenByGroup.getOrPut(groupId) {
-            mutableMapOf()
-        }
-        byId[processedId] = Logic.SpokenChildRecord(
+        val record = Logic.SpokenChildRecord(
             processedId = processedId,
             childTimeMs = effectiveTime(sbn).takeIf { it > 0L }
                 ?: sbn.postTime,
             spokenAtMs = System.currentTimeMillis(),
         )
+        val byId = spokenChildrenByGroup.getOrPut(groupId) {
+            mutableMapOf()
+        }
+        // 重记刷新位置，封顶先挤最久没动的。
+        byId.remove(processedId)
+        byId[processedId] = record
         while (byId.size > 50) byId.remove(byId.keys.first())
+        boundGroupMaps()
+        runCatching {
+            Prefs.recordSpokenChild(
+                applicationContext, groupId, record,
+                record.spokenAtMs,
+            )
+        }.onFailure {
+            Log.w(TAG, "persist spoken child failed", it)
+        }
+    }
+
+    /** 连接时恢复持久化的子真念记录（过期/超封顶在
+     *  Prefs 读时已修剪）：内存里已有的不覆盖。 */
+    private fun restoreSpokenChildren() {
+        val nowMs = System.currentTimeMillis()
+        for ((groupId, record) in Prefs.spokenChildRecords(
+            applicationContext, nowMs,
+        )) {
+            val byId = spokenChildrenByGroup.getOrPut(groupId) {
+                mutableMapOf()
+            }
+            if (record.processedId !in byId) {
+                byId[record.processedId] = record
+            }
+            while (byId.size > 50) byId.remove(byId.keys.first())
+        }
         boundGroupMaps()
     }
 
@@ -252,6 +283,11 @@ class SpeakService : NotificationListenerService() {
     /** 上一轮对账见到的勾选集合：新勾选应用的旧通知只
      *  种子登记不补念，不刷屏。连接时初始化。 */
     private var lastKnownSelected: Set<String>? = null
+
+    /** 本实例是否已补记过进程内登记（聊天水位/短信
+     *  双包）：连接时迁移失败没补成的，对账迁移成功
+     *  后补一次，不等下次重连。 */
+    private var primedRegisteredState = false
 
     /** 对账补念确定性失败次数：同一条失败 3 次登记放弃，
      *  不每分钟重试；念前失败不登记，前两次仍可补。 */
@@ -494,6 +530,9 @@ class SpeakService : NotificationListenerService() {
         nextRetryAtMs: Long,
     ) {
         synchronized(suppressedAttempts) {
+            // 重抑制刷新位置：抑制不再按年龄过期，封顶
+            // 挤出时先挤最久没动过的僵尸，不挤活跃拦截。
+            suppressedAttempts.remove(processedId)
             suppressedAttempts[processedId] = SuppressedAttempt(
                 notificationKey, reason,
                 System.currentTimeMillis(), historyId,
@@ -632,8 +671,14 @@ class SpeakService : NotificationListenerService() {
             val pendingIds = synchronized(pendingRegistrations) {
                 pendingRegistrations.keys.toSet()
             }
+            // 带抑制记录的子没真念过、汇总正文未必带了它
+            // 的新内容：不登记不清抑制，拦截解除后对账
+            // 补念，不被快照吞掉。
+            val suppressedIds = synchronized(suppressedAttempts) {
+                suppressedAttempts.keys.toSet()
+            }
             val childIds = Logic.groupChildrenToMark(
-                snapshotChildIds, pendingIds,
+                snapshotChildIds, pendingIds, suppressedIds,
             )
             if (childIds.isNotEmpty()) {
                 Prefs.markProcessedNotifications(
@@ -665,8 +710,9 @@ class SpeakService : NotificationListenerService() {
      * 等子结果的汇总、延迟判定中的汇总、被同组汇总
      * hold 住的子、发布时间/补记基准在未来的，都不
      * 种子——标了已处理真结果就被吞，留给真念成提交、
-     * 触发重判或时钟走过后的对账。抑制豁免过期的不
-     * 再排除，种子登记放弃并清掉僵尸抑制。
+     * 触发重判或时钟走过后的对账。抑制豁免不按年龄
+     * 过期：带抑制记录的多久都不种子，拦截解除后
+     * 对账补念。
      */
     private fun seedEligible(
         sbn: StatusBarNotification,
@@ -711,26 +757,6 @@ class SpeakService : NotificationListenerService() {
             heldBySummary = heldBySummary,
             pendingSummary = key in pendingSummaries,
         )
-    }
-
-    /** 种子登记后清掉这些条目已过期的抑制登记。 */
-    private fun clearExpiredSuppressions(
-        processedIds: Collection<String>,
-        nowMs: Long,
-    ) {
-        if (processedIds.isEmpty()) return
-        synchronized(suppressedAttempts) {
-            processedIds.forEach { id ->
-                val attempt = suppressedAttempts[id]
-                if (attempt != null &&
-                    !Logic.suppressionExemptionActive(
-                        attempt.atMs, nowMs,
-                    )
-                ) {
-                    suppressedAttempts.remove(id)
-                }
-            }
-        }
     }
 
     /** 历史一条原地更新：同一条重试不新增历史刷屏。 */
@@ -931,6 +957,12 @@ class SpeakService : NotificationListenerService() {
         }
         // 通知栏开关开着就恢复前台通知（开机、更新、重连后都走这里）。
         runCatching { NotificationSwitch.refresh(this) }
+        // 子真念记录先恢复：进程被杀后汇总还挂着，
+        // 补记/对账判定汇总跳过时认得已念过的子。
+        runCatching { restoreSpokenChildren() }
+            .onFailure {
+                Log.w(TAG, "restore spoken children failed", it)
+            }
         // 断开期间错过的勾选通知补记/补念（不重复念旧的，
         // 见 shouldCatchUp 与历史去重）。隔离失败不拖监听。
         // 对账种子与定时/亮屏对账：绑着但收不到时，
@@ -1011,20 +1043,33 @@ class SpeakService : NotificationListenerService() {
                 // 的活跃条目重新判定，临时拦截重新抑制、
                 // 等子汇总重新等待、短信双包重新占位，
                 // 种子只标剩下真处理完/太旧的。
-                runCatching { primeRegisteredState(missed) }
-                    .onFailure {
-                        Log.w(TAG, "prime registered state failed", it)
-                    }
+                runCatching {
+                    primeRegisteredState(missed)
+                    primedRegisteredState = true
+                }.onFailure {
+                    Log.w(TAG, "prime registered state failed", it)
+                }
                 runCatching {
                     catchUpMissed(
                         missed, lastAliveBeforeConnect,
                         persistedKnownSelected,
                     )
                 }.onFailure { Log.e(TAG, "catch-up failed", it) }
-                runCatching { reconcileMissed() }
+                val reconciled = runCatching { reconcileMissed() }
                     .onFailure {
                         Log.e(TAG, "reconnect reconcile failed", it)
-                    }
+                    }.getOrDefault(false)
+                // 对账没跑完（名单读不到/迁移没成/单条失败）
+                // 本轮不种子：临时拦截等还没重新登记的条目
+                // 会被种子标已处理吞掉。下一轮对账跑完再
+                // 判，旧通知靠年龄上限也不会被误补念。
+                if (!reconciled) {
+                    Log.w(
+                        TAG,
+                        "reconcile incomplete, skip seed",
+                    )
+                    return@post
+                }
                 // 补记对账跑完再把仍活跃的勾选通知登记
                 // 已处理：连接前就挂着的旧通知不补念，之后
                 // 对账也不把它们当漏收。登记与历史分开，
@@ -1041,7 +1086,6 @@ class SpeakService : NotificationListenerService() {
                             seedEligible(sbn, nowMs)
                     }.map { processedIdFor(it) }
                     Prefs.markProcessedNotifications(this, seedIds)
-                    clearExpiredSuppressions(seedIds, nowMs)
                 }.onFailure { Log.w(TAG, "processed seed failed", it) }
             }
         }
@@ -1051,7 +1095,8 @@ class SpeakService : NotificationListenerService() {
      * Reconnect catch-up: active notifications from ticked apps
      * that arrived while the listener was away are recorded and,
      * when the rules allow, spoken. Already-recorded or stale
-     * ones are skipped, newest ten at most, oldest first.
+     * ones are skipped, oldest ten at most, oldest first;
+     * the rest are deferred to reconcile, never dropped.
      */
     /**
      * 定时/亮屏对账：活跃名单里勾选应用的通知，指纹没
@@ -1199,13 +1244,16 @@ class SpeakService : NotificationListenerService() {
         )
     }
 
-    private fun reconcileMissed() {
+    /** 返回本轮是否完整跑完：名单读不到、迁移没成、
+     *  新勾选种子失败、单条失败都算没跑完，连接路径
+     *  据此跳过种子，不吞还没重新登记的条目。 */
+    private fun reconcileMissed(): Boolean {
         // 尝试戳只管亮屏节流；成功戳只在整轮跑完且
         // 没有单条失败才打，确定性抛错/单条失败时
         // 探活能判聋走恢复，不静默全聋。
         lastReconcileAttemptAt = System.currentTimeMillis()
-        if (!isConnected || instance !== this) return
-        val active = activeNotifications ?: return
+        if (!isConnected || instance !== this) return false
+        val active = activeNotifications ?: return false
         // 连接时名单没拿到、迁移没跑成的话，对账第一
         // 轮先迁再判漏收，不批量误判刷屏。迁移没全部
         // 成功整轮跳过：新勾选种子也不跑、观察值也不
@@ -1215,7 +1263,18 @@ class SpeakService : NotificationListenerService() {
         }.onFailure {
             Log.w(TAG, "reconcile fingerprint migration failed", it)
         }.getOrDefault(false)
-        if (!migrated) return
+        if (!migrated) return false
+        // 连接时迁移首轮失败、补记没跑成的，迁移一成
+        // 立刻补记水位/双包登记，不等下次重连——不补
+        // 的话已登记旧聊天更新时把旧消息重念一遍。
+        if (!primedRegisteredState) {
+            runCatching {
+                primeRegisteredState(active.toList())
+                primedRegisteredState = true
+            }.onFailure {
+                Log.w(TAG, "reconcile prime failed", it)
+            }
+        }
         val now = System.currentTimeMillis()
         val selected = Prefs.selectedApps(this)
         // 新勾选应用：活跃旧通知只种子登记不补念。
@@ -1225,8 +1284,11 @@ class SpeakService : NotificationListenerService() {
         } else {
             selected - known
         }
-        lastKnownSelected = selected
-        runCatching { Prefs.setKnownSelectedApps(this, selected) }
+        // 先写种子登记成功、再落观察值：种子写抛错时
+        // 观察值留旧的，下一轮仍认得出新勾选重试种子，
+        // 不把旧通知当漏收补念刷屏。本轮候选判定照常
+        // 排除新勾选，不抢念。
+        var seedComplete = true
         if (newlySelected.isNotEmpty()) {
             runCatching {
                 // 新勾选只种子旧通知：未来的不登记（时钟
@@ -1239,8 +1301,14 @@ class SpeakService : NotificationListenerService() {
                     ) && seedEligible(sbn, now)
                 }.map { processedIdFor(it) }
                 Prefs.markProcessedNotifications(this, seedIds)
-                clearExpiredSuppressions(seedIds, now)
+            }.onFailure {
+                seedComplete = false
+                Log.w(TAG, "newly selected seed failed", it)
             }
+        }
+        if (seedComplete) {
+            lastKnownSelected = selected
+            runCatching { Prefs.setKnownSelectedApps(this, selected) }
         }
         // 等子结果的汇总对账重判：子已不在队还等着是
         // 触发丢了（或活跃名单当时读不到丢弃了触发），
@@ -1249,6 +1317,7 @@ class SpeakService : NotificationListenerService() {
         // 活跃名单直接摘掉不复活。新勾选应用的汇总不
         // 重判念，种子口径优先。
         val rejudgedKeys = mutableSetOf<String>()
+        var rejudgeFailures = 0
         runCatching {
             val stale = synchronized(waitingSummaries) {
                 val hits = waitingSummaries.entries.filter { entry ->
@@ -1285,10 +1354,12 @@ class SpeakService : NotificationListenerService() {
                         summaryDelayed = true,
                     )
                 }.onFailure {
+                    rejudgeFailures++
                     Log.w(TAG, "waiting summary rejudge failed", it)
                 }
             }
         }.onFailure {
+            rejudgeFailures++
             Log.w(TAG, "waiting summary stale check failed", it)
         }
         var processedIds = Prefs.processedNotificationIds(this)
@@ -1338,31 +1409,11 @@ class SpeakService : NotificationListenerService() {
             val registered = Logic.isProcessedRegistered(
                 processedIds, sbnKey(sbn), sbn.postTime, fingerprint,
             )
-            // 抑制豁免过期：清僵尸抑制。条目本身也超过
-            // 补记年龄上限就登记放弃，不每轮空转；还在
-            // 年龄内照常当候选重新判定。
+            // 带抑制记录的是真被临时拦截过的：豁免不按
+            // 年龄过期，拦截解除后超 2 小时仍当候选补念；
+            // 无记录的旧通知仍按年龄上限放弃。
             val suppression = synchronized(suppressedAttempts) {
                 suppressedAttempts[processedId]
-            }
-            if (suppression != null &&
-                !Logic.suppressionExemptionActive(
-                    suppression.atMs, now,
-                )
-            ) {
-                synchronized(suppressedAttempts) {
-                    if (suppressedAttempts[processedId] ===
-                        suppression
-                    ) {
-                        suppressedAttempts.remove(processedId)
-                    }
-                }
-                val contentTime = catchUpTime(sbn)
-                if (!registered && contentTime in 1..now &&
-                    now - contentTime > Logic.CATCH_UP_MAX_AGE_MS
-                ) {
-                    renewIds += processedId
-                    continue
-                }
             }
             if (registered) {
                 renewIds += processedId
@@ -1372,6 +1423,7 @@ class SpeakService : NotificationListenerService() {
                     catchUpTime(sbn), now,
                     keyAlreadySeen = false,
                     alreadyRecorded = false,
+                    hasSuppressionRecord = suppression != null,
                 )
             ) {
                 candidates += sbn
@@ -1383,16 +1435,17 @@ class SpeakService : NotificationListenerService() {
                 Prefs.markProcessedNotifications(this, renewIds)
             }
         }
-        // 封顶最新 10 条：挤掉的不登记已处理，改抑制
-        // 延后，退避到期下一轮对账再判，封顶空出来
-        // 就补上，不永久丢。
-        val capped = candidates
-            .sortedBy { catchUpTime(it) }
-            .takeLast(Logic.CATCH_UP_MAX_ITEMS)
-        val dropped = candidates - capped.toSet()
+        // 封顶最旧 10 条先念：取最新会让最旧的每轮被
+        // 新来的挤掉永远轮不到。挤掉的不登记已处理，
+        // 改抑制延后，退避到期下一轮对账再判。
+        val (capped, dropped) = Logic.catchUpCapSelection(
+            candidates.sortedBy { catchUpTime(it) },
+        )
+        var cappedDropFailures = 0
         for (sbn in dropped) {
             runCatching { suppressCappedDrop(sbn, now) }
                 .onFailure {
+                    cappedDropFailures++
                     Log.w(TAG, "capped drop suppress failed", it)
                 }
         }
@@ -1431,6 +1484,8 @@ class SpeakService : NotificationListenerService() {
                 "reconcile partial failure items=" + itemFailures,
             )
         }
+        return seedComplete && itemFailures == 0 &&
+            rejudgeFailures == 0 && cappedDropFailures == 0
     }
 
     private fun catchUpMissed(
@@ -1450,11 +1505,14 @@ class SpeakService : NotificationListenerService() {
         } else {
             selected - persistedKnownSelected
         }
-        // Dedupe BEFORE the newest-ten cap: already-recorded items
+        // Dedupe BEFORE the ten cap: already-recorded items
         // must not crowd unrecorded missed ones out of the cap.
         // Extraction here is a peek only (watermark commits after
         // the real decision in handleNotificationPosted, which
-        // re-checks history as well).
+        // re-checks history as well). Items with a suppression
+        // record were really held back by a temporary gate and
+        // still catch up past the age limit; unrecorded old
+        // notifications keep the original limit.
         val candidates = active
             .filter { sbn ->
                 val pkg = sbn.packageName
@@ -1464,7 +1522,12 @@ class SpeakService : NotificationListenerService() {
                     ) &&
                     Logic.shouldCatchUp(
                         catchUpTime(sbn), lastAliveBeforeConnect, now,
-                        alreadyRecorded = false
+                        alreadyRecorded = false,
+                        hasSuppressionRecord =
+                            synchronized(suppressedAttempts) {
+                                processedIdFor(sbn) in
+                                    suppressedAttempts
+                            },
                     )
             }
             .sortedWith(compareBy({ it.postTime }, { sbnKey(it) }))
@@ -1479,13 +1542,13 @@ class SpeakService : NotificationListenerService() {
                     sbnKey(sbn) !in waitingSummaries
                 } && sbnKey(sbn) !in pendingSummaries
             }
-        val droppedCount =
-            (candidates.size - Logic.CATCH_UP_MAX_ITEMS).coerceAtLeast(0)
-        val capped = candidates.takeLast(Logic.CATCH_UP_MAX_ITEMS)
+        // 封顶最旧 10 条先念，挤掉的延后：取最新会让
+        // 最旧的每轮被挤掉永远轮不到。
+        val (capped, dropped) = Logic.catchUpCapSelection(candidates)
+        val droppedCount = dropped.size
         if (droppedCount > 0) {
             // 封顶挤掉的不登记已处理：改抑制延后，退避
             // 到期对账再判；历史里明说，不静默消失。
-            val dropped = candidates.dropLast(Logic.CATCH_UP_MAX_ITEMS)
             for (sbn in dropped) {
                 runCatching { suppressCappedDrop(sbn, now) }
                     .onFailure {

@@ -60,6 +60,34 @@ fun shouldOfferReplayedCall(
 ): Boolean = seed.isCall && !seed.dndBlocked && !alreadyOnIsland
 
 /**
+ * 待附着监听去重门：同一窗口同一条只挂一次附着监听。
+ * render/看门狗在窗口待附着期间会反复判定真弹，每次都
+ * addOnAttachStateChangeListener 会在同一窗口叠一串监听，
+ * 附着那一刻全部触发重复判定。换窗口或换条时放行重新挂
+ * （调用方先摘旧监听），附着/摘除后 clear 放行下一次。
+ */
+class PendingAttachListenerGate {
+    private var root: Any? = null
+    private var key: String? = null
+
+    /** true=这次要挂（并记下）；同窗口同条已在等返回 false。 */
+    fun shouldRegister(root: Any, key: String): Boolean {
+        if (this.root === root && this.key == key) return false
+        this.root = root
+        this.key = key
+        return true
+    }
+
+    /** 监听已触发/被摘时清掉记录；不是当前记录的不动。 */
+    fun clear(root: Any, key: String) {
+        if (this.root === root && this.key == key) {
+            this.root = null
+            this.key = null
+        }
+    }
+}
+
+/**
  * Dust 岛悬浮窗控制器。独立包、独立存储；所有入口 try/catch，
  * 异常只收岛，绝不影响四功能与启动。不改 Application.onCreate，
  * 由 SpeakService 转发通知事件时懒启动。
@@ -96,6 +124,12 @@ object IslandController {
 
     private val pendingShownCallbacks =
         mutableMapOf<String, MutableList<PendingShown>>()
+    // 待附着真弹监听去重：同窗口同条只挂一次（见
+    // PendingAttachListenerGate），换窗/换条先摘旧监听再挂新。
+    private val pendingAttachGate = PendingAttachListenerGate()
+    private var pendingAttachListener:
+        View.OnAttachStateChangeListener? = null
+    private var pendingAttachRoot: View? = null
     // 常驻形象（默认关）：闲时趴在小胶囊下沿偏右探头，内容来让位。
     private var mascotView: ImageView? = null
     // 手动帧循环（约 30fps）：同一时间只一条，停帧即移除回调。
@@ -518,26 +552,46 @@ object IslandController {
                     attachedOrPending = true,
                     suppressed = isSuppressed(context),
                 ) && !rootView.isAttachedToWindow
-            if (onlyWaitingAttach) {
+            if (onlyWaitingAttach &&
+                pendingAttachGate.shouldRegister(rootView, key)
+            ) {
+                // 换窗/换条：旧监听先摘掉，不留在旧窗口上
+                // 迟到触发、也不与新监听叠挂。
+                pendingAttachListener?.let { old ->
+                    pendingAttachRoot
+                        ?.removeOnAttachStateChangeListener(old)
+                }
                 val ctx = context.applicationContext
-                rootView.addOnAttachStateChangeListener(
-                    object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(
-                            v: View,
-                        ) {
-                            v.removeOnAttachStateChangeListener(this)
-                            handler.post {
-                                fireShownCallbackIfVisible(ctx, key)
-                            }
+                lateinit var listener: View.OnAttachStateChangeListener
+                listener = object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(
+                        v: View,
+                    ) {
+                        v.removeOnAttachStateChangeListener(this)
+                        if (pendingAttachListener === listener) {
+                            pendingAttachListener = null
+                            pendingAttachRoot = null
                         }
+                        pendingAttachGate.clear(v, key)
+                        handler.post {
+                            fireShownCallbackIfVisible(ctx, key)
+                        }
+                    }
 
-                        override fun onViewDetachedFromWindow(
-                            v: View,
-                        ) {
-                            v.removeOnAttachStateChangeListener(this)
+                    override fun onViewDetachedFromWindow(
+                        v: View,
+                    ) {
+                        v.removeOnAttachStateChangeListener(this)
+                        if (pendingAttachListener === listener) {
+                            pendingAttachListener = null
+                            pendingAttachRoot = null
                         }
-                    },
-                )
+                        pendingAttachGate.clear(v, key)
+                    }
+                }
+                pendingAttachListener = listener
+                pendingAttachRoot = rootView
+                rootView.addOnAttachStateChangeListener(listener)
             }
             return
         }

@@ -932,10 +932,15 @@ object Logic {
         postTimeMs: Long,
         lastAliveAtMs: Long,
         nowMs: Long,
-        alreadyRecorded: Boolean
+        alreadyRecorded: Boolean,
+        hasSuppressionRecord: Boolean = false
     ): Boolean {
         if (alreadyRecorded) return false
         if (postTimeMs > nowMs + 60_000L) return false
+        // 有抑制记录的是真被临时拦截过的条目：拦截解除
+        // 后超 2 小时仍补念，年龄/断开窗不放弃它。无记录
+        // 的旧通知仍按原上限，防陈年通知洪水。
+        if (hasSuppressionRecord) return true
         if (nowMs - postTimeMs > CATCH_UP_MAX_AGE_MS) return false
         val since = if (lastAliveAtMs > 0) {
             lastAliveAtMs - 60_000L
@@ -1208,11 +1213,14 @@ object Logic {
                 when {
                     // Already handled while future-stamped: a
                     // repost, or the same message once its time
-                    // arrives, is not new again. A genuinely new
-                    // copy raises the occurrence past the count.
-                    occurrence <= (lastFutureCounts[id] ?: 0) &&
-                        (message.timeMs > nowMs ||
-                            capped(message) <= (lastTime ?: 0L)) -> false
+                    // arrives, is not new again — no matter where
+                    // the watermark sits by then. (Gating this on
+                    // capped <= lastTime let the same message
+                    // speak again once the clock passed its stamp
+                    // while the watermark was still behind it.)
+                    // A genuinely new copy raises the occurrence
+                    // past the count.
+                    occurrence <= (lastFutureCounts[id] ?: 0) -> false
                     message.timeMs > nowMs -> true
                     capped(message) > (lastTime ?: 0L) -> true
                     capped(message) < (lastTime ?: 0L) -> false
@@ -1549,9 +1557,25 @@ object Logic {
         nowMs: Long,
         keyAlreadySeen: Boolean,
         alreadyRecorded: Boolean,
+        hasSuppressionRecord: Boolean = false,
     ): Boolean = !keyAlreadySeen && !alreadyRecorded &&
         postTimeMs <= nowMs + 60_000L &&
-        nowMs - postTimeMs <= CATCH_UP_MAX_AGE_MS
+        // 有抑制记录的超 2 小时仍补（临时拦截解除后补念）；
+        // 无记录的旧通知仍按年龄上限放弃，防陈年洪水。
+        (hasSuppressionRecord ||
+            nowMs - postTimeMs <= CATCH_UP_MAX_AGE_MS)
+
+    /**
+     * 补记/对账封顶取最旧的先念，挤掉的延后下一轮：
+     * 取最新 10 条会让最旧的每轮都被新来的挤掉、永远
+     * 轮不到（饥饿），且它们带抑制记录后不再过期，
+     * 必须靠先来先念排空。入参须按时间升序。
+     */
+    fun <T> catchUpCapSelection(
+        sortedOldestFirst: List<T>,
+        cap: Int = CATCH_UP_MAX_ITEMS,
+    ): Pair<List<T>, List<T>> =
+        sortedOldestFirst.take(cap) to sortedOldestFirst.drop(cap)
 
     // ---- 1.7.48 朗读判定收尾 ----
 
@@ -1593,12 +1617,68 @@ object Logic {
 
     /** 汇总念完登记子通知：只标判定那一刻快照内的子，
      *  念的过程中新到的子不在快照里不登记，靠对账补念；
-     *  快照里正在排队念的子也不标，它的成败自己落账。 */
+     *  快照里正在排队念的子也不标，它的成败自己落账；
+     *  带抑制记录的子（被临时拦截、没真念过，汇总正文
+     *  未必带了它的新内容）也不标不清抑制，留给对账
+     *  在拦截解除后补念，不被快照登记吞掉。 */
     fun groupChildrenToMark(
         snapshotChildIds: Collection<String>,
         pendingChildIds: Collection<String>,
-    ): List<String> =
-        snapshotChildIds.distinct().filter { it !in pendingChildIds }
+        suppressedChildIds: Collection<String> = emptyList(),
+    ): List<String> = snapshotChildIds.distinct().filter {
+        it !in pendingChildIds && it !in suppressedChildIds
+    }
+
+    /** 子真念记录持久化上限与过期：进程被杀后汇总还
+     *  挂着，靠这份记录重启后仍跳过汇总不重念第二遍；
+     *  条数封顶、超 24 小时的清掉，不无限长。 */
+    const val SPOKEN_CHILD_RECORD_CAP = 200
+    const val SPOKEN_CHILD_RECORD_MAX_AGE_MS =
+        24L * 60 * 60 * 1000
+
+    /** 编码一份子真念记录（组 id + 记录），字段以
+     *  \u0001 分隔；组 id/登记 id 本身不含该字符。 */
+    fun encodeSpokenChildRecord(
+        groupId: String,
+        record: SpokenChildRecord,
+    ): String = listOf(
+        groupId, record.processedId,
+        record.childTimeMs.toString(),
+        record.spokenAtMs.toString(),
+    ).joinToString("\u0001")
+
+    /** 解码一行子真念记录，坏行返回 null 跳过。 */
+    fun decodeSpokenChildRecord(
+        line: String,
+    ): Pair<String, SpokenChildRecord>? {
+        val parts = line.split("\u0001")
+        if (parts.size != 4) return null
+        val childTimeMs = parts[2].toLongOrNull() ?: return null
+        val spokenAtMs = parts[3].toLongOrNull() ?: return null
+        if (parts[0].isEmpty() || parts[1].isEmpty()) return null
+        return parts[0] to SpokenChildRecord(
+            parts[1], childTimeMs, spokenAtMs,
+        )
+    }
+
+    /**
+     * 子真念记录修剪：同组同登记只留最新一条，过期
+     * （念完超 24 小时）的清掉，总数封顶留最新。入参
+     * 按写入顺序（旧到新）。
+     */
+    fun pruneSpokenChildRecords(
+        records: List<Pair<String, SpokenChildRecord>>,
+        nowMs: Long,
+        cap: Int = SPOKEN_CHILD_RECORD_CAP,
+    ): List<Pair<String, SpokenChildRecord>> {
+        val seen = mutableSetOf<Pair<String, String>>()
+        val kept = records.asReversed().filter { (groupId, record) ->
+            nowMs - record.spokenAtMs <=
+                SPOKEN_CHILD_RECORD_MAX_AGE_MS &&
+                seen.add(groupId to record.processedId)
+        }.asReversed()
+        return kept.takeLast(cap)
+    }
 
     /** 指纹迁移版本门：全部条目都迁成才打门，单条失败
      *  不烧版本，下一轮对账再迁。 */
@@ -1629,14 +1709,17 @@ object Logic {
     fun cappedDropRetryAtMs(nowMs: Long): Long =
         nowMs + failureRetryDelayMs(1)
 
-    /** 抑制豁免年龄封顶：临时拦截的条目 2 小时内不被
-     *  种子/对账登记放弃，拦截解除还能补念；超过 2 小时
-     *  豁免过期，登记放弃，不留永远补不上的僵尸抑制。 */
+    /** 抑制豁免不按年龄过期：只要抑制记录还在，临时
+     *  拦截（勿扰等）的条目就不被种子/对账登记放弃，
+     *  拦截解除后哪怕超 2 小时仍补念（与对外声称一致）。
+     *  防陈年洪水靠的是另一条：只有带抑制记录的才豁免
+     *  年龄上限，无记录的旧通知仍按 CATCH_UP_MAX_AGE_MS
+     *  放弃（见 shouldCatchUp/shouldReconcileMissed）；
+     *  抑制表本身有条数封顶，僵尸记录会被挤出。 */
     fun suppressionExemptionActive(
         suppressedAtMs: Long,
         nowMs: Long,
-    ): Boolean = suppressedAtMs > nowMs ||
-        nowMs - suppressedAtMs <= CATCH_UP_MAX_AGE_MS
+    ): Boolean = true
 
     /** 等子结果的汇总多久没等到就对账重判：子已不在队
      *  还等着是触发丢了，10 秒宽限后重判；子真在队最长

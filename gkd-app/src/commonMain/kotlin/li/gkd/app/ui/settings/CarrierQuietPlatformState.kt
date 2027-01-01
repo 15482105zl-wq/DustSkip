@@ -217,10 +217,11 @@ data class CarrierQuietUiSnapshot(
 
     /** Wanted user-added rows, on the same terms as preset
      *  rows: a component that became a system identity (or a
-     *  shared identity) is excluded from the wanted count and
-     *  from 已静默 judgement — it can never be silenced, so
-     *  counting it would make 已静默 unreachable — and is
-     *  named with its reason in [failedItems] instead. */
+     *  shared identity) is excluded from the wanted count —
+     *  it can never be silenced — and is named with its
+     *  reason in [failedItems] instead. Excluded from the
+     *  count is not excluded from the verdict, though: see
+     *  [excludedWantedCustom]. */
     val wantedCustom: List<CarrierQuietCustomUi>
         get() = custom.filter {
             it.enabled && !it.restoreIncomplete && it.installed &&
@@ -228,13 +229,31 @@ data class CarrierQuietUiSnapshot(
                 it.state != CarrierQuietTargetState.SystemSkipped
         }
 
-    /** Everything wanted is read back as silenced AND the
-     *  chain3 networking master switch read back on: with
-     *  chain3 off (or unreadable) a per-package deny flag does
-     *  not restrict anything, so it is never 已静默. Unknown
-     *  (not checked yet) blocks 已静默 too. */
+    /** Switched-on installed user-added components excluded
+     *  from [wantedCustom] because they became a system or
+     *  shared identity. The user asked for them silenced and
+     *  they are not, so while any exists the circle must not
+     *  read 已静默 — [allSilenced] itself carries this, so
+     *  no page has to remember to check [showPartial] first
+     *  (the two used to be true at once, and the page checks
+     *  已静默 before 部分成功）. */
+    val excludedWantedCustom: List<CarrierQuietCustomUi>
+        get() = custom.filter {
+            it.enabled && !it.restoreIncomplete && it.installed &&
+                (it.sharedIdentity ||
+                    it.state ==
+                    CarrierQuietTargetState.SystemSkipped)
+        }
+
+    /** Everything wanted is read back as silenced, nothing
+     *  wanted was excluded as a system/shared identity, AND
+     *  the chain3 networking master switch read back on:
+     *  with chain3 off (or unreadable) a per-package deny
+     *  flag does not restrict anything, so it is never
+     *  已静默. Unknown (not checked yet) blocks 已静默 too. */
     val allSilenced: Boolean
         get() = chainEnabled == true &&
+            excludedWantedCustom.isEmpty() &&
             (wantedTargets.isNotEmpty() ||
                 wantedCustom.isNotEmpty()) &&
             wantedTargets.all {
@@ -392,13 +411,7 @@ data class CarrierQuietUiSnapshot(
             // switched on, but a system/shared identity can
             // never be silenced. A restore-unfinished row is
             // already listed above with the actionable reason.
-            custom.filter {
-                it.enabled && !it.restoreIncomplete &&
-                    it.installed &&
-                    (it.sharedIdentity ||
-                        it.state ==
-                        CarrierQuietTargetState.SystemSkipped)
-            }.forEach {
+            excludedWantedCustom.forEach {
                 add(
                     CarrierQuietFailedItem(
                         name = it.label,
@@ -472,9 +485,9 @@ data class CarrierQuietUiSnapshot(
      * as a system/shared identity, or mid-restore (its switch
      * displays off then, so the enabled flag alone misses it).
      * Unknown (not checked yet) alone is not attention; it just
-     * blocks 已静默 via [allSilenced]. System/shared rows are
-     * excluded from [allSilenced] itself, so this and the
-     * failed list are where they stay visible.
+     * blocks 已静默 via [allSilenced]. System/shared rows block
+     * [allSilenced] too (see [excludedWantedCustom]), and this
+     * plus the failed list are where they stay visible.
      */
     val customAttention: Boolean
         get() = custom.any {
