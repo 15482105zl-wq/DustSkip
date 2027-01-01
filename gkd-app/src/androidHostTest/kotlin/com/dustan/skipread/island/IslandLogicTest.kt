@@ -2146,6 +2146,24 @@ class IslandLogicTest {
                 suppressed = false,
             ),
         )
+        // 窗口没真附着（刚 addView 待 traversal 也算没附着，
+        // 控制器只传 isAttachedToWindow）不报真弹，
+        // 等真附着那一刻再判定。
+        assertFalse(
+            IslandLogic.shouldFireShownCallback(
+                isCurrent = true, previewShowing = false,
+                rootVisible = true, attachedOrPending = false,
+                suppressed = false,
+            ),
+        )
+        // 排队中的同 key 来电更新也不是真露面。
+        assertFalse(
+            IslandLogic.shouldFireShownCallback(
+                isCurrent = false, previewShowing = false,
+                rootVisible = true, attachedOrPending = false,
+                suppressed = false,
+            ),
+        )
     }
 
 }

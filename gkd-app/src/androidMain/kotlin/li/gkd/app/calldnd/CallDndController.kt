@@ -36,6 +36,57 @@ import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.callDndRestoreSlotMapping
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 
+/** Outcome of re-verifying an On restriction after a restart. */
+enum class CallDndRestartVerifyOutcome {
+    /** Every recorded card read back not registered: stay On, verified. */
+    StayOnVerified,
+
+    /**
+     * Shizuku not ready, so nothing could be read back or
+     * re-disabled: stay On with the verified claim cleared
+     * (unknown, never the stale pre-restart true) and let the
+     * banner name the blocker until a later read-back runs.
+     */
+    StayOnUnverified,
+
+    /**
+     * A card is still registered, unreadable, missing, or its
+     * re-disable failed: the restriction is not confirmed in
+     * force, so it lands in PendingRestore instead of claiming
+     * On.
+     */
+    PendingRestore,
+}
+
+/**
+ * Judges the final per-slot IMS readings of a restart
+ * re-verification. [readings] is keyed by current slot:
+ * true = registered, false = not registered, null =
+ * unreadable. Only an all-false, non-empty reading set keeps
+ * the verified claim.
+ */
+fun callDndRestartVerifyOutcome(
+    shizukuReady: Boolean,
+    readings: Map<Int, Boolean?>,
+): CallDndRestartVerifyOutcome = when {
+    !shizukuReady -> CallDndRestartVerifyOutcome.StayOnUnverified
+    readings.isNotEmpty() && readings.values.all { it == false } ->
+        CallDndRestartVerifyOutcome.StayOnVerified
+    else -> CallDndRestartVerifyOutcome.PendingRestore
+}
+
+/**
+ * Current slots that must be re-disabled after a restart:
+ * every card not explicitly read back as not registered
+ * (registered again, or unreadable and therefore unconfirmed).
+ */
+fun callDndSlotsNeedingRedisable(
+    readings: Map<Int, Boolean?>,
+): List<Int> = readings.entries
+    .filter { it.value != false }
+    .map { it.key }
+    .sorted()
+
 /**
  * State machine for call do-not-disturb: Off / On / PendingRestore.
  *
@@ -155,6 +206,13 @@ object CallDndController {
      * snapshot instead of assuming the old alarm still exists.
      */
     fun initialize(forceScheduleAlarm: Boolean = false) {
+        // Restart (process start, force-stop recovery, app
+        // update): the persisted verified claim predates the
+        // restart and IMS may have re-registered meanwhile, so
+        // clear it first — even when Shizuku is not ready to
+        // read anything back. Keeping a stale true because
+        // Shizuku is down would claim a block nobody verified.
+        clearVerifiedAfterRestart("app start")
         refreshAvailableSlots()
         snapshot.value = toSnapshot(persisted)
         when (persisted.state) {
@@ -164,6 +222,7 @@ object CallDndController {
                 } else {
                     CallDndNotifications.showOngoing(persisted.autoOffAtMillis, simLabel())
                     scheduleAlarm(force = forceScheduleAlarm)
+                    launchRestartReverify("app start")
                 }
             }
             CallDndFeatureState.PendingRestore ->
@@ -201,6 +260,11 @@ object CallDndController {
      * forever. No deadline keeps the pending prompt.
      */
     fun onBoot() {
+        // Reboot is the restart most likely to have let IMS
+        // re-register: clear the verified claim up front,
+        // regardless of Shizuku readiness, then re-verify
+        // per card below when the restriction stays On.
+        clearVerifiedAfterRestart("device reboot")
         when (callDndBootAction(
             persisted.state, persisted.autoOffAtMillis,
             System.currentTimeMillis(),
@@ -223,10 +287,14 @@ object CallDndController {
                     persisted.autoOffAtMillis, simLabel(),
                 )
                 snapshot.value = toSnapshot(persisted)
+                launchRestartReverify("device reboot")
             }
             CallDndBootAction.PromptPending -> {
                 update {
-                    it.copy(state = CallDndFeatureState.PendingRestore)
+                    it.copy(
+                        state = CallDndFeatureState.PendingRestore,
+                        imsVerifiedOff = null,
+                    )
                 }
                 appendLog(
                     "device rebooted with restriction unrestored, " +
@@ -236,6 +304,247 @@ object CallDndController {
                 CallDndNotifications.showRestorePrompt(simLabel())
             }
         }
+    }
+
+    /**
+     * Clears the persisted IMS-verified claim after a restart.
+     * Runs synchronously and unconditionally (Shizuku ready or
+     * not): the claim was verified before the restart, and
+     * until a fresh per-card read-back it is unknown, not true.
+     */
+    private fun clearVerifiedAfterRestart(reason: String) {
+        if (persisted.state == CallDndFeatureState.Off ||
+            persisted.imsVerifiedOff == null
+        ) {
+            return
+        }
+        update { it.copy(imsVerifiedOff = null) }
+        appendLog(
+            "restart ($reason): ims verified claim cleared " +
+                "until per-card read-back",
+        )
+    }
+
+    @Volatile private var restartReverifyQueued: Boolean = false
+
+    private fun launchRestartReverify(reason: String) {
+        synchronized(this) {
+            if (restartReverifyQueued) return
+            restartReverifyQueued = true
+        }
+        scope.launch {
+            mutex.withLock {
+                synchronized(this@CallDndController) {
+                    restartReverifyQueued = false
+                }
+                reverifyOnLocked(reason)
+            }
+        }
+    }
+
+    /**
+     * Re-verifies an On restriction after a restart, per card:
+     * read IMS registration back for every recorded SIM (in
+     * the slot it occupies now), re-disable any card that
+     * registered again or cannot be read, then read back again
+     * with delayed re-reads. All cards explicitly not
+     * registered restores the verified claim; anything else
+     * (still registered, unreadable, recorded SIM gone,
+     * re-disable failed) lands in PendingRestore rather than
+     * claiming On. Shizuku not ready is the one stay-On exit:
+     * verified stays cleared and the banner names the blocker,
+     * and the next live read-back that finds a card registered
+     * re-runs this.
+     */
+    private suspend fun reverifyOnLocked(reason: String) {
+        if (persisted.state != CallDndFeatureState.On || isOverdue()) {
+            return
+        }
+        if (CallDndShizukuClient.status() !=
+            CallDndShizukuStatus.Ready
+        ) {
+            appendLog(
+                "restart re-verify ($reason) deferred: Shizuku " +
+                    "not ready, verified stays cleared",
+            )
+            snapshot.value = toSnapshot(persisted)
+            return
+        }
+        val activeSlots = refreshAvailableSlots()
+        val recorded = persisted.slots.ifEmpty {
+            recordedSlots().map { slot ->
+                CallDndSlotSnapshot(
+                    slot = slot,
+                    subscriptionId = activeSlots
+                        .firstOrNull { it.first == slot }?.second,
+                    originalMaskRaw = "",
+                    originalMaskBinary = null,
+                    imsPackage = null,
+                )
+            }
+        }.distinctBy { it.slot to it.subscriptionId }
+        if (recorded.isEmpty()) {
+            failRestartReverify(
+                reason, "no recorded slot snapshot", null,
+            )
+            return
+        }
+        val mapping = callDndRestoreSlotMapping(
+            recorded.map { it.slot to it.subscriptionId },
+            activeSlots,
+        )
+        val effective = recorded.zip(mapping)
+        if (effective.any { it.second == null }) {
+            appendLog(
+                "restart re-verify ($reason): recorded SIM " +
+                    "not active now, mapping=$mapping",
+            )
+            failRestartReverify(
+                reason, "recorded SIM not active", null,
+            )
+            return
+        }
+        val currentSlots = effective.map { it.second!! }
+        val allowUntagged = activeSlots.size <= 1
+        var finalReadings: Map<Int, Boolean?> = emptyMap()
+        var failure: String? = null
+        try {
+            CallDndShizukuClient.withCommandService(::appendLog) { session ->
+                val initial = currentSlots.associateWith { slot ->
+                    readImsRegistered(session, slot, allowUntagged)
+                }
+                appendLog(
+                    "restart re-verify ($reason) per-card " +
+                        "read-back: $initial",
+                )
+                val needing = callDndSlotsNeedingRedisable(initial)
+                for (slot in needing) {
+                    // Persist the attempt before judging it,
+                    // like turn-on: a disable that took effect
+                    // behind a non-zero exit still belongs to
+                    // the recorded restriction.
+                    update { state ->
+                        state.copy(
+                            slots = state.slots.map { saved ->
+                                val current = effective
+                                    .firstOrNull {
+                                        it.first.slot == saved.slot
+                                    }?.second
+                                if (current == slot) {
+                                    saved.copy(imsDisabled = true)
+                                } else {
+                                    saved
+                                }
+                            },
+                        )
+                    }
+                    if (!session.execute(
+                            "ims-disable", slot,
+                        ).success
+                    ) {
+                        failure =
+                            "ims re-disable failed on slot $slot"
+                        appendLog(
+                            "restart re-verify ($reason): $failure",
+                        )
+                    }
+                }
+                finalReadings = if (needing.isEmpty()) {
+                    initial
+                } else {
+                    var readings = currentSlots.associateWith { slot ->
+                        readImsRegistered(
+                            session, slot, allowUntagged,
+                        )
+                    }
+                    for (delayMs in IMS_REREAD_DELAYS_MS) {
+                        if (callDndRestartVerifyOutcome(
+                                true, readings,
+                            ) ==
+                            CallDndRestartVerifyOutcome
+                                .StayOnVerified
+                        ) {
+                            break
+                        }
+                        if (!sleepBeforeReread(delayMs)) break
+                        readings =
+                            currentSlots.associateWith { slot ->
+                                readImsRegistered(
+                                    session, slot, allowUntagged,
+                                )
+                            }
+                        appendLog(
+                            "restart re-verify ($reason) " +
+                                "re-read: $readings",
+                        )
+                    }
+                    readings
+                }
+            }
+        } catch (throwable: Throwable) {
+            failure = "restart re-verify failed: " +
+                (throwable.message
+                    ?: throwable.javaClass.simpleName)
+            appendLog("restart re-verify ($reason): $failure")
+        }
+        if (persisted.state != CallDndFeatureState.On) return
+        val outcome = if (failure != null) {
+            CallDndRestartVerifyOutcome.PendingRestore
+        } else {
+            callDndRestartVerifyOutcome(true, finalReadings)
+        }
+        when (outcome) {
+            CallDndRestartVerifyOutcome.StayOnVerified -> {
+                update {
+                    it.copy(imsVerifiedOff = true, failures = emptyList())
+                }
+                appendLog(
+                    "restart re-verify ($reason): every recorded " +
+                        "card not registered, verified again; CS " +
+                        "fallback may still ring",
+                )
+                CallDndNotifications.showOngoing(
+                    persisted.autoOffAtMillis, simLabel(),
+                )
+            }
+            CallDndRestartVerifyOutcome.StayOnUnverified ->
+                appendLog(
+                    "restart re-verify ($reason): unverified, " +
+                        "staying on",
+                )
+            CallDndRestartVerifyOutcome.PendingRestore ->
+                failRestartReverify(
+                    reason,
+                    failure
+                        ?: "ims read-back did not confirm off " +
+                        "after restart: $finalReadings",
+                    callDndAggregateImsVerifiedOff(
+                        finalReadings.values.toList(),
+                    ),
+                )
+        }
+    }
+
+    /** Restart re-verification failure: honest PendingRestore. */
+    private fun failRestartReverify(
+        reason: String,
+        failure: String,
+        verifiedOff: Boolean?,
+    ) {
+        if (persisted.state != CallDndFeatureState.On) return
+        update {
+            it.copy(
+                state = CallDndFeatureState.PendingRestore,
+                imsVerifiedOff = verifiedOff,
+                failures = listOf(failure),
+            )
+        }
+        appendLog(
+            "restart re-verify ($reason) failed: $failure, " +
+                "pending restore",
+        )
+        CallDndNotifications.cancelOngoing()
+        CallDndNotifications.showRestorePrompt(simLabel())
     }
 
     /**
@@ -666,6 +975,17 @@ object CallDndController {
                         "ims read-back refreshed: " +
                             "verifiedOff=$verifiedOff",
                     )
+                }
+                // A card registered again while On (reboot let
+                // IMS back and Shizuku only became ready later,
+                // or IMS was re-enabled outside): re-disable it
+                // through the restart re-verification instead of
+                // only flipping the verified flag to false and
+                // leaving calls ringing behind an On state.
+                if (persisted.state == CallDndFeatureState.On &&
+                    verifiedOff == false
+                ) {
+                    launchRestartReverify("ims registered again")
                 }
             }
         }

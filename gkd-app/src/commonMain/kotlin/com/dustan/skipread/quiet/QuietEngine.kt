@@ -75,6 +75,19 @@ class QuietEngine(
     /** Actual enabled read-back from the package manager,
      *  used only when dumpsys carries no enabled setting. */
     private val enabledReader: (String) -> Boolean? = { null },
+    /**
+     * Fresh identity read for one package, taken immediately
+     * before its silence commands are sent: key-role state,
+     * enabled state, UID/shared identity and requested
+     * permissions as they are right now, not as they were when
+     * the operation started (a package can become the default
+     * launcher/keyboard, be disabled, or be updated in between).
+     * Returns the refreshed app, or null when the fresh state
+     * cannot be read — the package is then skipped, never
+     * silenced on the stale reading.
+     */
+    private val preSilenceReread: (SelectedApp) -> SelectedApp? =
+        { it },
 ) {
 
     private fun safeExec(command: List<String>): CommandResult =
@@ -113,15 +126,47 @@ class QuietEngine(
 
     /** Returns false when the package was skipped entirely. */
     private fun silenceOne(
-        app: SelectedApp,
+        selected: SelectedApp,
         steps: MutableList<StepResult>,
     ): Boolean {
-        val pkg = app.packageName
+        val pkg = selected.packageName
+
+        // Tight re-read before any command for this package:
+        // the selection reading may be seconds old, and a
+        // package that has since become a key role (or been
+        // disabled, or updated into a shared/system identity)
+        // must be judged on what it is now. Unreadable fails
+        // closed the same way.
+        val app = try {
+            preSilenceReread(selected)
+        } catch (e: Exception) {
+            null
+        }?.takeIf { it.packageName == pkg } ?: run {
+            steps += StepResult(
+                pkg, selected.label, "发命令前复查", false,
+                "关键角色或启用状态读不到，为安全已跳过静默，不做任何处理",
+            )
+            return false
+        }
 
         if (app.systemIdentity) {
             steps += StepResult(
                 pkg, app.label, "系统身份检查", true,
                 "系统身份，已跳过，不做任何处理",
+            )
+            return false
+        }
+        // A user-added package under any sharedUserId identity
+        // (it may have become one after being added; adding one
+        // is refused) is never silenced: its permissions and
+        // networking identity belong to the shared UID, so
+        // restricting it would restrict every sibling package
+        // the user never picked. Restore still runs when a
+        // record proves we silenced it before.
+        if (app.custom && app.sharedUserId != null) {
+            steps += StepResult(
+                pkg, app.label, "共享身份检查", false,
+                "与其它应用共享身份，已跳过静默，不做任何处理",
             )
             return false
         }
@@ -306,9 +351,14 @@ class QuietEngine(
             val recorded: Set<String>?,
             val commandsOk: Boolean,
             val unstop: List<CommandResult>,
-            val expectedNetworking: NetworkingState,
+            /** Null when networking was left untouched (no
+             *  networking or permission record to restore). */
+            val expectedNetworking: NetworkingState?,
             val originalEnabled: Boolean?,
             val disableResult: CommandResult?,
+            /** Only a permission record proves our force-stop
+             *  ran, so only then must it read back cleared. */
+            val needsUnstop: Boolean,
         )
         val pending = mutableListOf<PendingRestore>()
 
@@ -334,6 +384,24 @@ class QuietEngine(
                     "已变成系统身份，只做恢复，不再静默",
                 )
             }
+            // Only a record proves we restricted this package.
+            // With no record at all it was never silenced here
+            // (key-role/system skip, or the silence never ran),
+            // so restore sends no command for it: reopening its
+            // networking or undoing its force-stop would undo
+            // restrictions the user set themselves.
+            val recorded = records.get(pkg)
+            val recordedNetworking = records.getNetworking(pkg)
+            val originalEnabled = records.getEnabled(pkg)
+            if (recorded == null && recordedNetworking == null &&
+                originalEnabled == null
+            ) {
+                steps += StepResult(
+                    pkg, app.label, "恢复检查", true,
+                    "没有原始记录，未做任何处理",
+                )
+                continue
+            }
             var allOk = true
 
             // Undo the force-stop first, with every spelling this
@@ -346,59 +414,79 @@ class QuietEngine(
             // silencing (or silenced by an older build with
             // no record) must not be enabled by restore. It
             // is put back to disabled after grants below.
-            val originalEnabled = records.getEnabled(pkg)
-            val unstopCommands = mutableListOf(
-                listOf(
+            // The un-stop itself only runs with a permission
+            // record: that record is written last before the
+            // silence commands, so without it our force-stop
+            // never ran and undoing a stopped state would undo
+            // the user's own.
+            val needsUnstop = recorded != null
+            val unstopCommands = mutableListOf<List<String>>()
+            if (needsUnstop) {
+                unstopCommands += listOf(
                     "cmd", "package", "set-stopped-state",
                     "--user", "0", pkg, "false",
-                ),
-                listOf(
+                )
+                unstopCommands += listOf(
                     "cmd", "package", "set-stopped-state", pkg, "false",
-                ),
-            )
-            if (originalEnabled == true) {
-                unstopCommands +=
-                    listOf("pm", "enable", "--user", "0", pkg)
+                )
+                if (originalEnabled == true) {
+                    unstopCommands +=
+                        listOf("pm", "enable", "--user", "0", pkg)
+                }
             }
             val unstop = unstopCommands.map { safeExec(it) }
 
             // Every component goes back to the networking
             // state recorded before its first silence (which
             // may already have been restricted, preset and
-            // user-added alike); unrecorded legacy ones reopen.
-            val expectedNetworking =
-                records.getNetworking(pkg) ?: NetworkingState.ALLOW
-            val network = safeExec(
-                listOf(
-                    "cmd", "connectivity",
-                    "set-package-networking-enabled",
-                    if (expectedNetworking ==
-                        NetworkingState.DENY
-                    ) {
-                        "false"
-                    } else {
-                        "true"
-                    },
-                    pkg,
+            // user-added alike). A permission record with no
+            // networking record is a legacy silence from before
+            // networking was recorded, and reopens. With
+            // neither record (only an enabled record, from a
+            // silence that never got to its commands) networking
+            // is left exactly as it is.
+            val expectedNetworking: NetworkingState? = when {
+                recordedNetworking != null -> recordedNetworking
+                recorded != null -> NetworkingState.ALLOW
+                else -> null
+            }
+            if (expectedNetworking == null) {
+                steps += StepResult(
+                    pkg, app.label, "恢复联网", true,
+                    "没有原始联网记录，未改动联网状态",
                 )
-            )
-            if (!network.succeeded) allOk = false
-            steps += StepResult(
-                pkg, app.label,
-                if (expectedNetworking == NetworkingState.DENY) {
-                    "恢复原来的联网限制"
-                } else {
-                    "放开联网"
-                },
-                network.succeeded,
-                network.describe(),
-            )
+            } else {
+                val network = safeExec(
+                    listOf(
+                        "cmd", "connectivity",
+                        "set-package-networking-enabled",
+                        if (expectedNetworking ==
+                            NetworkingState.DENY
+                        ) {
+                            "false"
+                        } else {
+                            "true"
+                        },
+                        pkg,
+                    )
+                )
+                if (!network.succeeded) allOk = false
+                steps += StepResult(
+                    pkg, app.label,
+                    if (expectedNetworking == NetworkingState.DENY) {
+                        "恢复原来的联网限制"
+                    } else {
+                        "放开联网"
+                    },
+                    network.succeeded,
+                    network.describe(),
+                )
+            }
 
-            val recorded = records.get(pkg)
             if (recorded == null) {
                 steps += StepResult(
                     pkg, app.label, "恢复权限", true,
-                    "没有原始记录，只放开联网，不授予任何权限",
+                    "没有原始权限记录，不授予任何权限",
                 )
             } else if (recorded.isEmpty()) {
                 steps += StepResult(
@@ -462,7 +550,7 @@ class QuietEngine(
             }
             pending += PendingRestore(
                 app, recorded, allOk, unstop, expectedNetworking,
-                originalEnabled, disableResult,
+                originalEnabled, disableResult, needsUnstop,
             )
         }
 
@@ -475,7 +563,8 @@ class QuietEngine(
             val state = states.firstOrNull {
                 it.packageName == pendingRestore.app.packageName
             }
-            !quietStoppedCleared(state)
+            pendingRestore.needsUnstop &&
+                !quietStoppedCleared(state)
         }
         if (stillStopped.isNotEmpty()) {
             for (pendingRestore in stillStopped) {
@@ -507,21 +596,18 @@ class QuietEngine(
             val originalEnabled = pendingRestore.originalEnabled
             val pkg = app.packageName
             val state = statesByPackage[pkg]
-            val networkingOk = state?.networking == expectedNet
-            val permissionsOk = recorded.orEmpty().all { permission ->
-                permission !in app.requestedPermissions ||
-                    state?.permissions
-                        ?.firstOrNull { it.permission == permission }
-                        ?.granted == true
-            }
             // Only an actual read-back clears the force-stop:
             // stopped=false, or a running process when the flag
             // itself is unreadable. A command claiming success
-            // is not proof.
-            val stoppedOk = quietStoppedCleared(state)
+            // is not proof. Without a permission record our
+            // force-stop never ran, so there is nothing to clear.
+            val stoppedOk = !pendingRestore.needsUnstop ||
+                quietStoppedCleared(state)
             steps += StepResult(
                 pkg, app.label, "解除强制停止", stoppedOk,
                 when {
+                    !pendingRestore.needsUnstop ->
+                        "没有原始权限记录，未改动强制停止状态"
                     stoppedOk && state?.stopped == false ->
                         "已回读确认不在强制停止状态"
                     stoppedOk ->
@@ -544,9 +630,18 @@ class QuietEngine(
                 true -> state?.enabledSetting in 0..1
                 false -> state?.enabledSetting in 2..4
             }
-            if (networkingOk && permissionsOk && stoppedOk &&
-                enabledOk
-            ) {
+            // Networking, permissions and stopped state through
+            // the shared confirmation: a DENY original also
+            // needs chain3 read back on, or the deny flag
+            // restricts nothing and the record must stay.
+            val confirmed = enabledOk && stoppedOk &&
+                quietRestoreConfirmed(
+                    state, recorded, app.requestedPermissions,
+                    expectedNet, chainEnabled,
+                    requireStoppedCleared =
+                        pendingRestore.needsUnstop,
+                )
+            if (confirmed) {
                 if (recorded != null) records.clear(pkg)
                 records.clearNetworking(pkg)
                 records.clearEnabled(pkg)
@@ -557,7 +652,16 @@ class QuietEngine(
             } else {
                 steps += StepResult(
                     pkg, app.label, "恢复确认", false,
-                    "未完全恢复，原始记录保留，可再次点关闭重试",
+                    if (expectedNet == NetworkingState.DENY &&
+                        chainEnabled != true &&
+                        state?.networking == NetworkingState.DENY
+                    ) {
+                        "原来的联网限制还没生效（联网限制总开关" +
+                            "未打开或读不到），原始记录保留，" +
+                            "可再次点关闭重试"
+                    } else {
+                        "未完全恢复，原始记录保留，可再次点关闭重试"
+                    },
                 )
             }
         }
@@ -674,16 +778,30 @@ class QuietEngine(
         val states = apps.map { app ->
             val pkg = app.packageName
 
-            if (app.restoreSkipped) {
+            // A user-added shared-identity package is skipped
+            // the same way, unless this is its restore (record
+            // proven, restore-only flag set by the caller), which
+            // must read back for real to be confirmed.
+            val sharedSkipped = app.custom &&
+                app.sharedUserId != null &&
+                !app.restoreOnlySystemIdentity
+            if (app.restoreSkipped || sharedSkipped) {
                 // No read-back commands either: a skipped package is
                 // reported as skipped, never as silenced. A restore-
                 // only system-identity package is read back for
                 // real, so its restore can be confirmed.
+                val reason = if (sharedSkipped &&
+                    !app.restoreSkipped
+                ) {
+                    "共享身份，已跳过"
+                } else {
+                    "系统身份，已跳过"
+                }
                 return@map PackageState(
                     packageName = pkg,
                     label = app.label,
                     networking = NetworkingState.UNKNOWN,
-                    networkingDetail = "系统身份，已跳过",
+                    networkingDetail = reason,
                     permissions = QuietPermissions.TARGET.map {
                         PermissionState(
                             permission = it,
@@ -692,7 +810,7 @@ class QuietEngine(
                         )
                     },
                     runningPids = null,
-                    processDetail = "系统身份，已跳过",
+                    processDetail = reason,
                     systemSkipped = true,
                 )
             }

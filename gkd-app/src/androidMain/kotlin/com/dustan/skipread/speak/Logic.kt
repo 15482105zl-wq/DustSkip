@@ -1092,7 +1092,9 @@ object Logic {
          *  watermark itself is capped at now, so these counts are
          *  what stops a repost of the same future message (and
          *  the same message again once its time arrives) from
-         *  speaking twice. */
+         *  speaking twice. Identity carries the message timestamp:
+         *  the same sender repeating the same text at a different
+         *  future time is a different message, not a repost. */
         val futureCounts: Map<String, Int> = emptyMap()
     )
 
@@ -1114,7 +1116,8 @@ object Logic {
     )
 
     private fun messagingIdentity(message: ChatMessage): String =
-        "${message.sender}\u0001${message.text}\u0001${message.isSelf}"
+        "${message.sender}\u0001${message.text}\u0001${message.isSelf}" +
+            "\u0001${message.timeMs}"
 
     /**
      * Compose title/body from MessagingStyle messages: every new
@@ -1549,6 +1552,107 @@ object Logic {
     ): Boolean = !keyAlreadySeen && !alreadyRecorded &&
         postTimeMs <= nowMs + 60_000L &&
         nowMs - postTimeMs <= CATCH_UP_MAX_AGE_MS
+
+    // ---- 1.7.48 朗读判定收尾 ----
+
+    /** 子通知真念完/被停下的记录：绑子通知登记身份
+     *  （key+发布时间+内容指纹）与子时间，不再只记组级
+     *  时刻——同组另一条没念过的子不能被这条的记录压掉
+     *  汇总，子更新带新内容指纹变也不算念过。 */
+    data class SpokenChildRecord(
+        val processedId: String,
+        val childTimeMs: Long,
+        val spokenAtMs: Long,
+    )
+
+    /**
+     * 汇总是否因子的真念记录跳过：算数的活跃子只要有
+     * 一条没真念过（被拦/失败/新内容），汇总不跳，照常
+     * 念把没念的子带上；算数的活跃子全真念过才跳。子已
+     * 被划掉、汇总迟到的，靠念完时刻在汇总前 2 分钟内、
+     * 且子时间不晚于汇总后 2 分钟的记录跳过，旧汇总不
+     * 被后来才念的子误压。
+     */
+    fun summarySkipForSpokenChildren(
+        spoken: Collection<SpokenChildRecord>,
+        countingActiveChildIds: Collection<String>,
+        summaryTimeMs: Long,
+    ): Boolean {
+        if (spoken.isEmpty()) return false
+        val spokenIds = spoken.map { it.processedId }.toSet()
+        if (countingActiveChildIds.any { it !in spokenIds }) {
+            return false
+        }
+        if (countingActiveChildIds.isNotEmpty()) return true
+        return spoken.any { record ->
+            record.spokenAtMs >= summaryTimeMs - 120_000L &&
+                (record.childTimeMs <= 0L ||
+                    record.childTimeMs <= summaryTimeMs + 120_000L)
+        }
+    }
+
+    /** 汇总念完登记子通知：只标判定那一刻快照内的子，
+     *  念的过程中新到的子不在快照里不登记，靠对账补念；
+     *  快照里正在排队念的子也不标，它的成败自己落账。 */
+    fun groupChildrenToMark(
+        snapshotChildIds: Collection<String>,
+        pendingChildIds: Collection<String>,
+    ): List<String> =
+        snapshotChildIds.distinct().filter { it !in pendingChildIds }
+
+    /** 指纹迁移版本门：全部条目都迁成才打门，单条失败
+     *  不烧版本，下一轮对账再迁。 */
+    fun fingerprintMigrationGateReady(failedItemCount: Int): Boolean =
+        failedItemCount <= 0
+
+    /**
+     * 连接/新勾选种子登记资格：发布时间与补记年龄基准
+     * 都不在未来，排队中、抑制豁免内、等子结果的汇总、
+     * 被汇总 hold 住的子、延迟判定中的汇总都不种子
+     * 登记——种子一标已处理，它们的真结果就被吞掉。
+     */
+    fun seedEligible(
+        postTimeMs: Long,
+        catchUpTimeMs: Long,
+        nowMs: Long,
+        pending: Boolean,
+        suppressedExempt: Boolean,
+        waitingSummary: Boolean,
+        heldBySummary: Boolean,
+        pendingSummary: Boolean,
+    ): Boolean = postTimeMs <= nowMs && catchUpTimeMs <= nowMs &&
+        !pending && !suppressedExempt && !waitingSummary &&
+        !heldBySummary && !pendingSummary
+
+    /** 补记/对账封顶挤掉的条目不登记已处理，改抑制
+     *  延后：退避到期后下一轮对账再判，封顶空出来就补。 */
+    fun cappedDropRetryAtMs(nowMs: Long): Long =
+        nowMs + failureRetryDelayMs(1)
+
+    /** 抑制豁免年龄封顶：临时拦截的条目 2 小时内不被
+     *  种子/对账登记放弃，拦截解除还能补念；超过 2 小时
+     *  豁免过期，登记放弃，不留永远补不上的僵尸抑制。 */
+    fun suppressionExemptionActive(
+        suppressedAtMs: Long,
+        nowMs: Long,
+    ): Boolean = suppressedAtMs > nowMs ||
+        nowMs - suppressedAtMs <= CATCH_UP_MAX_AGE_MS
+
+    /** 等子结果的汇总多久没等到就对账重判：子已不在队
+     *  还等着是触发丢了，10 秒宽限后重判；子真在队最长
+     *  等队列过期上限，之后也重判一次刷新判定。 */
+    const val WAITING_SUMMARY_REJUDGE_MS = 10_000L
+    const val WAITING_SUMMARY_MAX_WAIT_MS = 15L * 60 * 1000
+
+    fun waitingSummaryStale(
+        sinceMs: Long,
+        nowMs: Long,
+        childPending: Boolean,
+    ): Boolean = if (childPending) {
+        nowMs - sinceMs >= WAITING_SUMMARY_MAX_WAIT_MS
+    } else {
+        nowMs - sinceMs >= WAITING_SUMMARY_REJUDGE_MS
+    }
 
     /**
      * Notification removal reasons (mirrored ints): user swipe /

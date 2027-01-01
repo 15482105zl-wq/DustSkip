@@ -16,8 +16,10 @@ import kotlinx.serialization.json.Json
  * be Shizuku (the restore path runs through it), must not already
  * be a preset component or already added, and must not run under
  * a system identity (system-range UID or a shared android.uid.*
- * identity): those are the key system components that are never
- * let in. An ordinary system app with a normal UID may be added;
+ * identity) or any other sharedUserId identity: those are key
+ * system components, or packages whose silencing would also
+ * restrict every sibling sharing the UID. An ordinary system
+ * app with a normal UID of its own may be added;
  * the confirm dialog labels it 系统应用 so the user sees what it is.
  */
 object QuietCustom {
@@ -119,6 +121,17 @@ fun quietCustomBasicReject(
  * sharing DustSkip's own UID. An unreadable UID is refused too:
  * without it the system-identity check cannot be made, and
  * guessing here could silence a key component.
+ *
+ * Any sharedUserId at all is refused, system or not: packages
+ * sharing one UID share its permissions and its networking
+ * identity, so silencing the named package would also restrict
+ * every sibling under that UID — siblings the user never picked,
+ * which may themselves be key components. Enumerating the
+ * siblings and checking each would still leave that collateral
+ * restriction, and a sibling installed later would never have
+ * been checked, so the shared identity itself is the refusal.
+ * (Known preset components are a different, fixed list and keep
+ * their own shared-identity handling.)
  */
 fun quietCustomIdentityReject(
     uid: Int?,
@@ -127,6 +140,7 @@ fun quietCustomIdentityReject(
 ): QuietCustomReject? = when {
     uid == null -> QuietCustomReject.SystemIdentity
     ownUid != null && uid == ownUid -> QuietCustomReject.OwnPackage
+    sharedUserId != null -> QuietCustomReject.SystemIdentity
     isSystemIdentity(uid, sharedUserId) ->
         QuietCustomReject.SystemIdentity
     else -> null
@@ -363,18 +377,26 @@ fun quietCustomBackupRecordsToClear(
 
 /**
  * Whether deleting (or backup-removing) this entry must run the
- * real restore first: it is switched on, a restore is unfinished,
- * or an original record exists (a silence happened on this
- * phone). An uninstalled component needs no restore — its
- * restrictions and permissions went with the uninstall — so it
- * can always be deleted directly.
+ * real restore first. Only an original record proves a silence
+ * happened on this phone, so only a recorded component ever
+ * gets restore commands: a component that is merely switched
+ * on or mid-restore with no record was never restricted by us
+ * (key-role/system skip, or the silence never ran), and running
+ * restore commands for it would reopen networking and undo a
+ * force-stop the user set themselves. It can be switched off
+ * or deleted directly instead.
+ *
+ * Presence is tri-state: a proven-absent component needs no
+ * restore (its restrictions went with the uninstall), while an
+ * unreadable one with a record still owes the restore — the
+ * caller must fail and keep the entry and record rather than
+ * delete them on a guess.
  */
 fun quietCustomDeleteNeedsRestore(
-    entry: QuietCustomEntry,
-    installed: Boolean,
+    presence: QuietPackagePresence,
     hasRecord: Boolean,
-): Boolean = installed &&
-    (entry.enabled || entry.restoreIncomplete || hasRecord)
+): Boolean = hasRecord &&
+    presence != QuietPackagePresence.NotInstalled
 
 /**
  * Whether the force-stop state counts as cleared on restore.
@@ -398,22 +420,46 @@ fun quietStoppedCleared(
 /**
  * Whether a restore is confirmed complete from the read-back:
  * networking is back to what it was before the silence
- * ([expectedNetworking], ALLOW when no networking record exists),
- * every recorded permission that is still requested is granted
- * again, and the force-stop state is read back cleared.
- * Anything unreadable is not complete; the record is kept so
- * the restore can retry.
+ * ([expectedNetworking], ALLOW when no networking record exists;
+ * null when networking was never touched by the restore and
+ * needs no confirmation), every recorded permission that is
+ * still requested is granted again, and the force-stop state is
+ * read back cleared. Anything unreadable is not complete; the
+ * record is kept so the restore can retry.
+ *
+ * A DENY original needs one thing more: the chain3 master
+ * switch read back on ([chainEnabled] == true). The per-package
+ * deny flag alone restricts nothing while chain3 is off or
+ * unreadable, so confirming (and clearing the record) then
+ * would call the component restored to its restricted original
+ * while its networking is in fact open.
  */
 fun quietRestoreConfirmed(
     state: PackageState?,
     recorded: Set<String>?,
     requestedPermissions: Set<String>,
-    expectedNetworking: NetworkingState = NetworkingState.ALLOW,
+    expectedNetworking: NetworkingState? = NetworkingState.ALLOW,
+    chainEnabled: Boolean?,
     unstopCommandSucceeded: Boolean = false,
+    /** False when our force-stop never ran (no permission
+     *  record), so a stopped state the user set themselves
+     *  does not block confirmation. */
+    requireStoppedCleared: Boolean = true,
 ): Boolean {
     if (state == null || state.systemSkipped) return false
-    if (state.networking != expectedNetworking) return false
-    if (!quietStoppedCleared(state, unstopCommandSucceeded)) {
+    if (expectedNetworking != null &&
+        state.networking != expectedNetworking
+    ) {
+        return false
+    }
+    if (expectedNetworking == NetworkingState.DENY &&
+        chainEnabled != true
+    ) {
+        return false
+    }
+    if (requireStoppedCleared &&
+        !quietStoppedCleared(state, unstopCommandSucceeded)
+    ) {
         return false
     }
     return recorded.orEmpty().all { permission ->

@@ -1432,7 +1432,6 @@
     <string name="snapshot_node_collapse">Collapse</string>
     <string name="call_dnd_title">Call Do Not Disturb</string>
     <string name="call_dnd_home_subtitle_off">Only IMS (VoLTE) is turned off, CS fallback calls may still come through, while you keep using the internet and WeChat as usual</string>
-    <string name="call_dnd_home_subtitle_on">On</string>
     <string name="call_dnd_home_subtitle_on_at">On, turns off automatically at %1$s</string>
     <string name="call_dnd_home_subtitle_pending">The call restriction has not been restored yet, tap here to restore</string>
     <string name="call_dnd_status_off">Incoming calls are normal</string>

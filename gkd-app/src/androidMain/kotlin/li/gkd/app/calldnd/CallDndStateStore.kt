@@ -61,6 +61,60 @@ data class CallDndPersistedState(
     val imsVerifiedOff: Boolean? = null,
 )
 
+/** How the persisted state file presented at load time. */
+enum class CallDndStateFileStatus {
+    /** No file: genuinely nothing recorded, feature is Off. */
+    Missing,
+
+    /** File exists but could not be read (IO failure). */
+    Unreadable,
+
+    /** File was read but does not decode (corrupt/truncated). */
+    Corrupt,
+
+    /** File decoded normally. */
+    Loaded,
+}
+
+/**
+ * Fallback for a non-[CallDndStateFileStatus.Loaded] file:
+ * only a genuinely missing file means Off. An unreadable or
+ * corrupt file may hold a live restriction snapshot, so it
+ * lands in PendingRestore instead of pretending nothing
+ * happened — the old code collapsed IO failure into "missing"
+ * and returned Off, after which the next save overwrote the
+ * only record of a possible restriction.
+ */
+fun callDndStateLoadFallback(
+    status: CallDndStateFileStatus,
+): CallDndPersistedState = when (status) {
+    CallDndStateFileStatus.Missing -> CallDndPersistedState()
+    CallDndStateFileStatus.Unreadable,
+    CallDndStateFileStatus.Corrupt,
+    CallDndStateFileStatus.Loaded,
+    -> CallDndPersistedState(
+        state = CallDndFeatureState.PendingRestore,
+        failures = listOf("state file unreadable"),
+        log = "state file unreadable, kept as pending restore",
+    )
+}
+
+/**
+ * Whether [save] may write while an unreadable/corrupt file is
+ * being preserved. Automatic PendingRestore updates (log
+ * appends, failure marks) must never overwrite the preserved
+ * file — it is the only record of what may still be restricted
+ * on the phone. Only a resolved state (restore succeeded or
+ * the user force-cleared, both landing in Off) may replace it;
+ * a fresh turn-on cannot start from PendingRestore, so On
+ * never needs to overwrite a preserved file either.
+ */
+fun callDndSaveAllowed(
+    preserveUnreadableFile: Boolean,
+    state: CallDndFeatureState,
+): Boolean = !preserveUnreadableFile ||
+    state == CallDndFeatureState.Off
+
 object CallDndStateStore {
     private const val FILE_NAME = "call_dnd_state.json"
     private const val VERSION = 2
@@ -68,24 +122,63 @@ object CallDndStateStore {
     private val file: File
         get() = appStorage().store.resolve(FILE_NAME)
 
+    /**
+     * True after loading an existing-but-unreadable/corrupt
+     * file: [save] then refuses to overwrite it until the
+     * pending restore is resolved to Off (see
+     * [callDndSaveAllowed]).
+     */
+    @Volatile
+    private var preserveUnreadableFile: Boolean = false
+
     @Synchronized
     fun load(): CallDndPersistedState {
-        val text = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
-            ?: return CallDndPersistedState()
-        return runCatching { decode(JSONObject(text)) }
-            .getOrElse {
-                // Corrupt state must not silently drop a possible restriction.
-                CallDndPersistedState(
-                    state = CallDndFeatureState.PendingRestore,
-                    failures = listOf("state file unreadable"),
-                    log = "state file unreadable, kept as pending restore",
-                )
-            }
+        val exists = try {
+            file.exists()
+        } catch (e: Exception) {
+            // Even the existence check failing is an IO
+            // failure, not proof the file is missing.
+            preserveUnreadableFile = true
+            return callDndStateLoadFallback(
+                CallDndStateFileStatus.Unreadable,
+            )
+        }
+        if (!exists) {
+            preserveUnreadableFile = false
+            return callDndStateLoadFallback(
+                CallDndStateFileStatus.Missing,
+            )
+        }
+        val text = try {
+            file.readText()
+        } catch (e: Exception) {
+            preserveUnreadableFile = true
+            return callDndStateLoadFallback(
+                CallDndStateFileStatus.Unreadable,
+            )
+        }
+        return try {
+            val decoded = decode(JSONObject(text))
+            preserveUnreadableFile = false
+            decoded
+        } catch (e: Exception) {
+            // Corrupt state must not silently drop a possible
+            // restriction, and must not be overwritten by the
+            // sparse pending-restore record derived from it.
+            preserveUnreadableFile = true
+            callDndStateLoadFallback(CallDndStateFileStatus.Corrupt)
+        }
     }
 
     @Synchronized
     fun save(state: CallDndPersistedState) {
+        if (!callDndSaveAllowed(preserveUnreadableFile, state.state)) {
+            return
+        }
         file.writeTextAtomically(encode(state).toString())
+        // A resolved Off record has replaced the preserved
+        // file; normal saving resumes from here.
+        preserveUnreadableFile = false
     }
 
     private fun encode(state: CallDndPersistedState): JSONObject =

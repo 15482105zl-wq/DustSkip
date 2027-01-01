@@ -325,24 +325,30 @@ class QuietTest {
     }
 
     @Test
-    fun restoreWithoutRecordOnlyOpensNetworking() {
+    fun restoreWithoutRecordSendsNoCommands() {
+        // No record proves we never restricted it: restore
+        // must not reopen networking the user restricted
+        // themselves, undo their force-stop, grant anything,
+        // or guess-enable it. Only read-back commands may run.
         val device = FakeDevice()
         device.networking[app.packageName] = false
+        device.stopped += app.packageName
         val engine = QuietEngine(device.executor(), FakeRecords())
 
-        engine.restore(listOf(app))
-        assertEquals(true, device.networking[app.packageName])
-        // No permission grants without a record, and no
-        // pm enable either: the original enabled state is
-        // unknown, so restore must not guess-enable it.
+        val report = engine.restore(listOf(app))
+        assertEquals(false, device.networking[app.packageName])
+        assertTrue(app.packageName in device.stopped)
         assertFalse(
             device.commands.any {
-                it[0] == "pm" && it[1] == "grant"
+                it.contains("set-package-networking-enabled") ||
+                    it.contains("set-stopped-state") ||
+                    (it[0] == "pm" && it[1] in
+                        setOf("grant", "enable", "disable"))
             },
         )
-        assertFalse(
-            device.commands.any {
-                it[0] == "pm" && it[1] == "enable"
+        assertTrue(
+            report.steps.any {
+                it.action == "恢复检查" && it.success
             },
         )
     }
@@ -2412,7 +2418,11 @@ class QuietTest {
             quietCustomIdentityReject(10123, null, 10123),
         )
         assertNull(quietCustomIdentityReject(10234, null, 10123))
-        assertNull(
+        // Any sharedUserId is refused, system or not: the
+        // shared UID's permissions/networking belong to every
+        // sibling package, not just the one named.
+        assertEquals(
+            QuietCustomReject.SystemIdentity,
             quietCustomIdentityReject(
                 10234, "com.example.shared", 10123,
             ),
@@ -2464,18 +2474,39 @@ class QuietTest {
 
     @Test
     fun customDeleteAndRestoreJudgement() {
-        val on = QuietCustomEntry(
-            "com.example.data", "示例", enabled = true,
+        // Only a record owes restore commands: switched on
+        // or mid-restore with no record was never restricted
+        // by us and deletes/switches off directly.
+        assertFalse(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.Installed, hasRecord = false,
+            ),
         )
-        val off = on.copy(enabled = false)
-        val midRestore = on.copy(restoreIncomplete = true)
-        assertTrue(quietCustomDeleteNeedsRestore(on, true, false))
-        assertTrue(quietCustomDeleteNeedsRestore(midRestore, true, false))
-        assertTrue(quietCustomDeleteNeedsRestore(off, true, true))
-        assertFalse(quietCustomDeleteNeedsRestore(off, true, false))
-        // Uninstalled: restrictions went with the uninstall, so
-        // delete never needs a restore (or Shizuku).
-        assertFalse(quietCustomDeleteNeedsRestore(on, false, true))
+        assertTrue(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.Installed, hasRecord = true,
+            ),
+        )
+        // Unreadable with a record still owes the restore:
+        // the caller fails and keeps entry and record.
+        assertTrue(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.Unreadable, hasRecord = true,
+            ),
+        )
+        assertFalse(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.Unreadable, hasRecord = false,
+            ),
+        )
+        // Proven absent: restrictions went with the
+        // uninstall, so delete never needs a restore.
+        assertFalse(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.NotInstalled,
+                hasRecord = true,
+            ),
+        )
 
         fun state(
             networking: NetworkingState,
@@ -2503,29 +2534,55 @@ class QuietTest {
             quietRestoreConfirmed(
                 state(NetworkingState.DENY, false, true),
                 recorded, requested, NetworkingState.DENY,
+                chainEnabled = true,
             ),
         )
         assertFalse(
             quietRestoreConfirmed(
                 state(NetworkingState.ALLOW, false, true),
                 recorded, requested, NetworkingState.DENY,
+                chainEnabled = true,
             ),
         )
         assertFalse(
             quietRestoreConfirmed(
                 state(NetworkingState.DENY, true, true),
                 recorded, requested, NetworkingState.DENY,
+                chainEnabled = true,
             ),
         )
         assertFalse(
             quietRestoreConfirmed(
                 state(NetworkingState.DENY, false, null),
                 recorded, requested, NetworkingState.DENY,
+                chainEnabled = true,
             ),
         )
         assertFalse(
             quietRestoreConfirmed(
                 null, recorded, requested, NetworkingState.DENY,
+                chainEnabled = true,
+            ),
+        )
+        // DENY original with chain3 off or unreadable: the
+        // deny flag restricts nothing, so the restore is not
+        // confirmed and the record must stay.
+        for (chain in listOf(false, null)) {
+            assertFalse(
+                quietRestoreConfirmed(
+                    state(NetworkingState.DENY, false, true),
+                    recorded, requested, NetworkingState.DENY,
+                    chainEnabled = chain,
+                ),
+            )
+        }
+        // ALLOW original needs no chain3: reopening is real
+        // whether the master switch is on or off.
+        assertTrue(
+            quietRestoreConfirmed(
+                state(NetworkingState.ALLOW, false, true),
+                recorded, requested, NetworkingState.ALLOW,
+                chainEnabled = false,
             ),
         )
     }
@@ -2840,10 +2897,21 @@ class QuietTest {
             snapshot(CarrierQuietTargetState.NotSilenced)
                 .allSilenced,
         )
-        assertFalse(
+        // A custom component that became a system identity is
+        // excluded from the wanted count like a preset one:
+        // the executable components decide 已静默, and the
+        // exclusion is explained in the failed list instead.
+        val becameSystem =
             snapshot(CarrierQuietTargetState.SystemSkipped)
-                .allSilenced,
+        assertTrue(becameSystem.allSilenced)
+        assertEquals(1, becameSystem.wantedCount)
+        assertEquals(
+            listOf("示例" to "已变成系统身份，不能静默，不计入静默数量"),
+            becameSystem.failedItems.map {
+                it.name to it.stuckReason
+            },
         )
+        assertTrue(becameSystem.showPartial)
         // Custom silenced, switched off, or uninstalled intent:
         // the known components decide.
         assertTrue(
@@ -3594,8 +3662,16 @@ class QuietTest {
             )
             assertNull(records.get(app.packageName))
         }
-        // Restore still runs for a key-role component.
+        // Restore still runs for a key-role component that
+        // was silenced before it became one (record exists).
+        // Without a record restore sends nothing at all.
+        records.map[app.packageName] =
+            setOf("android.permission.SEND_SMS")
+        records.networking[app.packageName] =
+            NetworkingState.ALLOW
+        records.enabled[app.packageName] = true
         device.networking[app.packageName] = false
+        device.granted[app.packageName] = mutableSetOf()
         device.stopped += app.packageName
         val restored = engine.restore(
             listOf(app.copy(keyRole = true)),
@@ -3673,6 +3749,310 @@ class QuietTest {
         )
         assertEquals(
             0, on.copy(chainEnabled = false).customSilencedCount,
+        )
+    }
+
+    @Test
+    fun restoreOriginalDenyNeedsChainOnToClearRecord() {
+        // Silenced here, original networking already DENY.
+        // Chain3 has since been turned off: putting the deny
+        // flag back restricts nothing, so the restore must
+        // not confirm or clear the record until chain3 reads
+        // back on.
+        val device = FakeDevice()
+        device.chainEnabled = false
+        device.networking[app.packageName] = true
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        device.stopped += app.packageName
+        val records = FakeRecords()
+        records.map[app.packageName] =
+            setOf("android.permission.SEND_SMS")
+        records.networking[app.packageName] = NetworkingState.DENY
+        records.enabled[app.packageName] = true
+        val engine = QuietEngine(device.executor(), records)
+
+        val chainOff = engine.restore(listOf(app))
+        assertEquals(false, device.networking[app.packageName])
+        assertTrue(
+            chainOff.steps.any {
+                it.action == "恢复确认" && !it.success &&
+                    it.detail.contains("总开关")
+            },
+        )
+        assertTrue(records.get(app.packageName) != null)
+        assertEquals(
+            NetworkingState.DENY,
+            records.getNetworking(app.packageName),
+        )
+
+        device.chainEnabled = true
+        val chainOn = engine.restore(listOf(app))
+        assertTrue(
+            chainOn.steps.any {
+                it.action == "恢复确认" && it.success
+            },
+        )
+        assertNull(records.get(app.packageName))
+        assertNull(records.getNetworking(app.packageName))
+        assertNull(records.getEnabled(app.packageName))
+    }
+
+    @Test
+    fun silenceRereadImmediatelyBeforeCommands() {
+        // Became a key role after selection: the tight
+        // re-read blocks every silence command for it.
+        val device = FakeDevice()
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val records = FakeRecords()
+        val becameKeyRole = QuietEngine(
+            device.executor(), records,
+            preSilenceReread = { it.copy(keyRole = true) },
+        )
+        val blocked = becameKeyRole.silence(listOf(app))
+        assertTrue(blocked.steps.any { !it.success })
+        assertFalse(
+            device.commands.any {
+                it.contains("set-package-networking-enabled") ||
+                    (it[0] == "pm" && it[1] == "revoke") ||
+                    it[0] == "am"
+            },
+        )
+        assertNull(records.get(app.packageName))
+
+        // Unreadable at re-read: skipped, never silenced on
+        // the stale selection reading.
+        val unreadable = QuietEngine(
+            device.executor(), records,
+            preSilenceReread = { null },
+        )
+        val skipped = unreadable.silence(listOf(app))
+        assertTrue(
+            skipped.steps.any {
+                it.action == "发命令前复查" && !it.success
+            },
+        )
+        assertNull(records.get(app.packageName))
+
+        // Fresh enabled state and requested permissions are
+        // what gets recorded and revoked, not the stale ones.
+        val freshDevice = FakeDevice()
+        freshDevice.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val freshRecords = FakeRecords()
+        val fresh = QuietEngine(
+            freshDevice.executor(), freshRecords,
+            preSilenceReread = {
+                it.copy(
+                    applicationEnabled = false,
+                    requestedPermissions =
+                        setOf("android.permission.SEND_SMS"),
+                )
+            },
+        )
+        fresh.silence(listOf(app))
+        assertEquals(
+            false, freshRecords.getEnabled(app.packageName),
+        )
+        assertFalse(
+            freshDevice.commands.any {
+                it.contains(
+                    "android.permission.ACCESS_FINE_LOCATION",
+                ) && it[0] == "pm"
+            },
+        )
+    }
+
+    @Test
+    fun sharedCustomNeverSilencedButRestoresWithRecord() {
+        val shared = SelectedApp(
+            packageName = "com.example.data",
+            label = "示例",
+            requestedPermissions =
+                setOf("android.permission.SEND_SMS"),
+            uid = 10234,
+            sharedUserId = "com.example.shared",
+            custom = true,
+        )
+        val device = FakeDevice()
+        device.granted[shared.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val records = FakeRecords()
+        val engine = QuietEngine(device.executor(), records)
+
+        // Silence: skipped with the reason named, no command
+        // restricts the shared UID, state never silenced.
+        val silenced = engine.silence(listOf(shared))
+        assertTrue(
+            silenced.steps.any {
+                it.action == "共享身份检查" && !it.success
+            },
+        )
+        assertTrue(silenced.states[0].systemSkipped)
+        assertFalse(
+            device.commands.any {
+                it.contains("set-package-networking-enabled") ||
+                    (it[0] == "pm" && it[1] == "revoke") ||
+                    it[0] == "am"
+            },
+        )
+        assertNull(records.get(shared.packageName))
+
+        // Silenced before it became shared (record exists):
+        // restore still runs and confirms.
+        records.map[shared.packageName] =
+            setOf("android.permission.SEND_SMS")
+        records.networking[shared.packageName] =
+            NetworkingState.ALLOW
+        records.enabled[shared.packageName] = true
+        device.networking[shared.packageName] = false
+        device.granted[shared.packageName] = mutableSetOf()
+        device.stopped += shared.packageName
+        device.chainEnabled = true
+        val restored = engine.restore(
+            listOf(
+                shared.copy(restoreOnlySystemIdentity = true),
+            ),
+        )
+        assertTrue(
+            restored.steps.any {
+                it.action == "恢复确认" && it.success
+            },
+        )
+        assertEquals(true, device.networking[shared.packageName])
+        assertNull(records.get(shared.packageName))
+
+        // A known preset component with its own sharedUserId
+        // and a normal UID is not a user-added shared
+        // identity and still silences.
+        val presetDevice = FakeDevice()
+        presetDevice.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        val presetEngine = QuietEngine(
+            presetDevice.executor(), FakeRecords(),
+        )
+        presetEngine.silence(
+            listOf(
+                app.copy(
+                    uid = 10123,
+                    sharedUserId = "com.mobiletools.shared",
+                ),
+            ),
+        )
+        assertEquals(
+            false, presetDevice.networking[app.packageName],
+        )
+    }
+
+    @Test
+    fun enabledOnlyRecordRestoreLeavesRestAlone() {
+        // Only an enabled record: the silence never reached
+        // its commands, so restore must not reopen networking
+        // or undo a force-stop the user set themselves. It
+        // only puts the recorded disabled state back.
+        val device = FakeDevice()
+        device.chainEnabled = true
+        device.networking[app.packageName] = false
+        device.stopped += app.packageName
+        val records = FakeRecords()
+        records.enabled[app.packageName] = false
+        val engine = QuietEngine(device.executor(), records)
+
+        val report = engine.restore(listOf(app))
+        assertEquals(false, device.networking[app.packageName])
+        assertTrue(app.packageName in device.stopped)
+        assertFalse(
+            device.commands.any {
+                it.contains("set-package-networking-enabled") ||
+                    it.contains("set-stopped-state")
+            },
+        )
+        assertTrue(
+            device.commands.any {
+                it == listOf(
+                    "pm", "disable", "--user", "0",
+                    app.packageName,
+                )
+            },
+        )
+        assertTrue(
+            report.steps.any {
+                it.action == "恢复确认" && it.success
+            },
+        )
+        assertNull(records.getEnabled(app.packageName))
+    }
+
+    @Test
+    fun snapshotFailedItemsExplainExcludedAndIncomplete() {
+        val snapshot = CarrierQuietUiSnapshot(
+            enabled = true,
+            chainEnabled = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "com.vivo.devicereg",
+                    note = "移动/电信组件",
+                    installed = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+                CarrierQuietTargetUi(
+                    packageName = "com.mobiletools.systemhelper",
+                    note = "联通组件",
+                    installed = true,
+                    enabled = false,
+                    restoreIncomplete = true,
+                    state = CarrierQuietTargetState.Partial,
+                ),
+            ),
+            custom = listOf(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.mid",
+                    label = "恢复中",
+                    installed = true,
+                    enabled = false,
+                    restoreIncomplete = true,
+                    state = CarrierQuietTargetState.Partial,
+                ),
+                CarrierQuietCustomUi(
+                    packageName = "com.example.shared",
+                    label = "共享的",
+                    installed = true,
+                    enabled = true,
+                    sharedIdentity = true,
+                    state = CarrierQuietTargetState.Unknown,
+                ),
+                CarrierQuietCustomUi(
+                    packageName = "com.example.unreadable",
+                    label = "读不到的",
+                    installed = true,
+                    enabled = true,
+                    keyRole = null,
+                    unreadable = true,
+                    state = CarrierQuietTargetState.Unknown,
+                ),
+            ),
+        )
+        // Wanted count: the silenced preset plus the
+        // unreadable custom. Restore-unfinished and shared
+        // rows are excluded from it, never re-silenced by a
+        // re-run, and counted in the failed list instead.
+        assertEquals(2, snapshot.wantedCount)
+        assertEquals(1, snapshot.wantedSilencedCount)
+        assertFalse(snapshot.displaySilenced)
+        assertTrue(snapshot.showPartial)
+        assertTrue(snapshot.customAttention)
+        assertEquals(
+            listOf(
+                "读不到的" to "状态读不到，不能确认已静默",
+                "联通组件" to "未完全恢复，请再次关闭恢复",
+                "恢复中" to "未完全恢复，请再次关闭恢复",
+                "共享的" to
+                    "与其它应用共享身份，不能静默，不计入静默数量",
+            ),
+            snapshot.failedItems.map {
+                it.name to it.stuckReason
+            },
         )
     }
 }

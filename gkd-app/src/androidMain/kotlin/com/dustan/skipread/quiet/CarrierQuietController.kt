@@ -373,11 +373,15 @@ object CarrierQuietController {
                     customImportedPackages =
                         importedCustom.map { it.packageName }.toSet()
                     customToRestore = plan.toRestore.filter { entry ->
+                        // Only a recorded component owes restore
+                        // commands; an unreadable recorded one
+                        // still owes them (kept, marked
+                        // restore-unfinished, import partial)
+                        // instead of being dropped on a guess.
                         quietCustomDeleteNeedsRestore(
-                            entry,
-                            installed = rawPackageInfo(
+                            presence = packagePresence(
                                 entry.packageName,
-                            ) != null,
+                            ),
                             hasRecord = customRecords()
                                 .hasRecord(entry.packageName),
                         )
@@ -1161,9 +1165,16 @@ object CarrierQuietController {
             }
 
             // User-added operations that need no commands at all:
-            // uninstalled rows keep their switch and delete entry,
-            // and a component that became a system identity with
-            // no record was never restricted by us.
+            // only a recorded component ever gets restore
+            // commands (a switched-on or mid-restore component
+            // with no record was never restricted by us, and
+            // restoring it would reopen networking the user
+            // restricted themselves), and proven-absent rows
+            // keep their switch and delete entry. An unreadable
+            // recorded component is the opposite: it still owes
+            // a restore, so restore/delete fail and keep the
+            // entry and record instead of dropping them on a
+            // read failure that proves nothing.
             if (operation == Operation.CustomSilence ||
                 operation == Operation.CustomRestore ||
                 operation == Operation.CustomDelete
@@ -1175,21 +1186,46 @@ object CarrierQuietController {
                     )
                 }
                 val hasRecord = customRecords().hasRecord(customPackage)
+                val presence = if (customApp != null) {
+                    QuietPackagePresence.Installed
+                } else {
+                    packagePresence(customPackage)
+                }
                 val needsRestore = quietCustomDeleteNeedsRestore(
-                    customEntry,
-                    installed = customApp != null &&
-                        !customApp.systemIdentity,
+                    presence = presence,
                     hasRecord = hasRecord,
-                ) || (customApp != null && customApp.systemIdentity &&
-                    hasRecord)
+                )
                 when {
+                    (operation == Operation.CustomRestore ||
+                        operation == Operation.CustomDelete) &&
+                        needsRestore && customApp == null -> {
+                        // Recorded but not readable: keep the
+                        // entry (restore-unfinished) and the
+                        // record, report the failure, and let
+                        // the user retry when it reads again.
+                        updateCustomEntry(customPackage) {
+                            it.copy(restoreIncomplete = true)
+                        }
+                        refreshInstalledLocked(
+                            keepReport = false,
+                            clearReadback = true,
+                        )
+                        return@withLock CarrierQuietActionResult(
+                            false,
+                            CarrierQuietActionError.RestoreIncomplete,
+                        )
+                    }
                     operation == Operation.CustomSilence &&
                         customApp != null &&
-                        isKeyRole(customPackage) -> {
+                        (customApp.systemIdentity ||
+                            customApp.sharedUserId != null ||
+                            isKeyRole(customPackage)) -> {
                         // Became a key role after being added
                         // (default launcher / dialer / SMS /
-                        // keyboard, or persistent): refuse to
-                        // silence it, switch stays as it was.
+                        // keyboard, or persistent), a system
+                        // identity, or a shared identity:
+                        // refuse to silence it, switch stays
+                        // as it was.
                         refreshInstalledLocked(keepReport = true)
                         return@withLock CarrierQuietActionResult(
                             false,
@@ -1229,6 +1265,11 @@ object CarrierQuietController {
                     }
                     operation == Operation.CustomRestore &&
                         !needsRestore -> {
+                        // No record (never restricted by us) or
+                        // proven absent: switch off directly, no
+                        // restore commands. Clearing below only
+                        // ever touches a proven-absent package's
+                        // leftover record.
                         updateCustomEntry(customPackage) {
                             it.copy(
                                 enabled = false,
@@ -1281,6 +1322,34 @@ object CarrierQuietController {
                     )
                 }
                 if (presetApp == null) {
+                    // Tri-state: proven absent is the only
+                    // absence that may finish a restore (or
+                    // report no component). An unreadable
+                    // recorded component still owes its
+                    // restore: keep the record and the
+                    // restore-unfinished mark, report failure.
+                    val presence = packagePresence(customPackage)
+                    if (operation == Operation.PresetRestore &&
+                        presence !=
+                        QuietPackagePresence.NotInstalled &&
+                        presetRecords().hasRecord(customPackage)
+                    ) {
+                        setPresetOptOut(
+                            presetOptOut() + customPackage,
+                        )
+                        setPresetRestoreIncomplete(
+                            presetRestoreIncomplete() + customPackage,
+                        )
+                        setAttention(true)
+                        refreshInstalledLocked(
+                            keepReport = false,
+                            clearReadback = true,
+                        )
+                        return@withLock CarrierQuietActionResult(
+                            false,
+                            CarrierQuietActionError.RestoreIncomplete,
+                        )
+                    }
                     if (operation == Operation.PresetRestore) {
                         setPresetOptOut(
                             presetOptOut() + customPackage,
@@ -1293,7 +1362,14 @@ object CarrierQuietController {
                     }
                     refreshInstalledLocked(keepReport = true)
                     return@withLock CarrierQuietActionResult(
-                        false, CarrierQuietActionError.NoComponent,
+                        false,
+                        if (presence ==
+                            QuietPackagePresence.NotInstalled
+                        ) {
+                            CarrierQuietActionError.NoComponent
+                        } else {
+                            CarrierQuietActionError.CommandFailed
+                        },
                     )
                 }
                 if (operation == Operation.PresetRestore &&
@@ -1319,12 +1395,14 @@ object CarrierQuietController {
             }
 
             // A component silenced here that has since become a
-            // system identity still gets its restorative commands
-            // on restore/delete (record proves we restricted it);
+            // system identity (or, user-added, a shared identity)
+            // still gets its restorative commands on
+            // restore/delete (record proves we restricted it);
             // without a record it stays skipped as before. Silence
             // and check never carry the flag.
             fun restoreOnly(app: SelectedApp): SelectedApp =
-                if (app.systemIdentity &&
+                if ((app.systemIdentity ||
+                        (app.custom && app.sharedUserId != null)) &&
                     (if (app.custom) {
                         customRecords().hasRecord(app.packageName)
                     } else {
@@ -1348,7 +1426,7 @@ object CarrierQuietController {
             // names the skip in the log; a re-run excludes them
             // (the button is not offered for them alone).
             val silensableCustom = customInstalled.filter {
-                !it.systemIdentity &&
+                !it.systemIdentity && it.sharedUserId == null &&
                     it.packageName !in keyRoleCustomPackages
             }
             // Retry-failed (circle tap while 部分成功）: only
@@ -1370,33 +1448,33 @@ object CarrierQuietController {
                 }.map { it.packageName }.toSet()
             val installed: List<SelectedApp> = when (operation) {
                 // Master switch on silences everything: preset
-                // plus every user-added component.
+                // plus every user-added component. A shared-
+                // identity user-added component joins so the
+                // engine names the skip and the operation
+                // honestly fails instead of claiming success
+                // over a component it cannot silence.
                 Operation.Silence ->
                     presetInstalled + customInstalled.filter {
                         !it.systemIdentity
                     }
-                // 全部恢复 restores everything still wanted or
-                // still holding a record. An individually-off
-                // component already restored (no record) is left
-                // alone: restoring it again would reopen
-                // networking that was restricted before us.
+                // 全部恢复 sends restore commands only to
+                // components holding a record: only a record
+                // proves we restricted it. A wanted or
+                // mid-restore component with no record was
+                // never restricted by us (key-role/system
+                // skip, silence never ran, already restored),
+                // and restoring it would reopen networking
+                // and undo a force-stop the user set
+                // themselves; its switch simply turns off with
+                // the rest once the recorded ones confirm.
                 Operation.Restore ->
                     presetInstalled.filter { app ->
-                        (displayEnabled() &&
-                            app.packageName !in presetOptOut()) ||
-                            app.packageName in
-                            presetRestoreIncomplete() ||
-                            presetRecords()
-                                .hasRecord(app.packageName)
+                        presetRecords()
+                            .hasRecord(app.packageName)
                     }.map(::restoreOnly) +
                         customInstalled.filter { app ->
-                            val entry = entries.firstOrNull {
-                                it.packageName == app.packageName
-                            }
-                            entry?.enabled == true ||
-                                entry?.restoreIncomplete == true ||
-                                customRecords()
-                                    .hasRecord(app.packageName)
+                            customRecords()
+                                .hasRecord(app.packageName)
                         }.map(::restoreOnly)
                 Operation.Check, Operation.ChainOff ->
                     presetInstalled + customInstalled
@@ -1416,7 +1494,8 @@ object CarrierQuietController {
                 Operation.AutoSilence ->
                     (if (shouldAutoSilence()) {
                         presetInstalled.filter {
-                            it.packageName !in presetOptOut() &&
+                            !it.systemIdentity &&
+                                it.packageName !in presetOptOut() &&
                                 it.packageName !in
                                 presetRestoreIncomplete() &&
                                 it.keyRole == false
@@ -1428,8 +1507,12 @@ object CarrierQuietController {
                             entries.firstOrNull {
                                 it.packageName == app.packageName
                             }?.shouldAutoSilence == true &&
-                                // Became a key role since adding:
-                                // never re-silence it automatically.
+                                // Became a key role, a system
+                                // identity or a shared identity
+                                // since adding: never re-silence
+                                // it automatically.
+                                !app.systemIdentity &&
+                                app.sharedUserId == null &&
                                 app.keyRole == false
                         }
                 Operation.Rerun ->
@@ -1449,15 +1532,53 @@ object CarrierQuietController {
                             }?.shouldAutoSilence == true
                     }
             }
+            // Recorded components a 全部恢复 could not read:
+            // not in the selection above, and not proven absent
+            // either. They still owe their restore, so the
+            // operation cannot succeed over them, their records
+            // and restore-unfinished marks stay, and the user
+            // retries when they read again. Proven-absent
+            // recorded components owe nothing (their records
+            // were dropped with the uninstall reading).
+            val owingUnreadablePreset: Set<String> =
+                if (operation == Operation.Restore) {
+                    val selected = installed
+                        .map { it.packageName }.toSet()
+                    loadTargets().map { it.packageName }
+                        .filter { pkg ->
+                            pkg !in selected &&
+                                presetRecords().hasRecord(pkg) &&
+                                packagePresence(pkg) !=
+                                QuietPackagePresence.NotInstalled
+                        }.toSet()
+                } else {
+                    emptySet()
+                }
+            val owingUnreadableCustom: Set<String> =
+                if (operation == Operation.Restore) {
+                    val selected = installed
+                        .map { it.packageName }.toSet()
+                    entries.map { it.packageName }
+                        .filter { pkg ->
+                            pkg !in selected &&
+                                customRecords().hasRecord(pkg) &&
+                                packagePresence(pkg) !=
+                                QuietPackagePresence.NotInstalled
+                        }.toSet()
+                } else {
+                    emptySet()
+                }
+            val owingUnreadable =
+                owingUnreadablePreset + owingUnreadableCustom
             if (operation == Operation.Restore &&
-                installed.isEmpty()
+                installed.isEmpty() && owingUnreadable.isEmpty()
             ) {
-                // Every preset component was uninstalled (or only
-                // system-skipped ones remain, which were never
-                // restricted): nothing is left to restore, so the
-                // switch can always be turned off, with or
-                // without Shizuku. Records of absent components
-                // were already dropped by the refresh above.
+                // Nothing recorded is left to restore (every
+                // component was uninstalled, already restored,
+                // or never restricted by us): the switch can
+                // always be turned off, with or without
+                // Shizuku. Records of absent components were
+                // already dropped by the refresh above.
                 setEnabled(false)
                 setRestoreIncomplete(false)
                 setPresetOptOut(emptySet())
@@ -1507,6 +1628,35 @@ object CarrierQuietController {
                 refreshInstalledLocked(keepReport = true)
                 return@withLock CarrierQuietActionResult(true)
             }
+            // 全部恢复 intent marking, shared by the
+            // Shizuku-not-ready path, the pre-command intent
+            // write and the exception path: recorded readable
+            // components plus recorded unreadable ones all stay
+            // restore-unfinished until a read-back confirms
+            // them; a recorded user-added component is marked
+            // even if its switch was already off.
+            fun markRestoreIncompleteIntent() {
+                setRestoreIncomplete(true)
+                setPresetRestoreIncomplete(
+                    presetRestoreIncomplete() +
+                        installed.filter { !it.custom }
+                            .map { it.packageName } +
+                        owingUnreadablePreset,
+                )
+                saveCustomEntries(customEntries().map {
+                    if (it.enabled || it.restoreIncomplete ||
+                        it.packageName in owingUnreadableCustom ||
+                        installed.any { app ->
+                            app.custom &&
+                                app.packageName == it.packageName
+                        }
+                    ) {
+                        it.copy(restoreIncomplete = true)
+                    } else {
+                        it
+                    }
+                })
+            }
             if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
                 // Shizuku not ready: a closing intent is still
                 // persisted right now. The restore is marked
@@ -1519,19 +1669,7 @@ object CarrierQuietController {
                 // just-expressed wish.
                 when (operation) {
                     Operation.Restore -> {
-                        setRestoreIncomplete(true)
-                        setPresetRestoreIncomplete(
-                            presetRestoreIncomplete() +
-                                installed.filter { !it.custom }
-                                    .map { it.packageName },
-                        )
-                        saveCustomEntries(customEntries().map {
-                            if (it.enabled || it.restoreIncomplete) {
-                                it.copy(restoreIncomplete = true)
-                            } else {
-                                it
-                            }
-                        })
+                        markRestoreIncompleteIntent()
                         setAttention(true)
                     }
                     Operation.CustomRestore,
@@ -1561,16 +1699,13 @@ object CarrierQuietController {
                     }
                     else -> Unit
                 }
-                // No read-back happened: stale 已静默 must not
-                // survive a check (or a closing attempt) that
-                // could not read the real state.
+                // No read-back happened: stale 已静默 (and its
+                // summary/log) must not survive any operation
+                // that could not read the real state, check,
+                // closing attempt or silence alike.
                 refreshInstalledLocked(
-                    keepReport = true,
-                    clearReadback = operation == Operation.Check ||
-                        operation == Operation.Restore ||
-                        operation == Operation.CustomRestore ||
-                        operation == Operation.CustomDelete ||
-                        operation == Operation.PresetRestore,
+                    keepReport = false,
+                    clearReadback = true,
                 )
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.ShizukuNotReady,
@@ -1621,21 +1756,7 @@ object CarrierQuietController {
                         )
                     })
                 }
-                Operation.Restore -> {
-                    setRestoreIncomplete(true)
-                    setPresetRestoreIncomplete(
-                        presetRestoreIncomplete() +
-                            installed.filter { !it.custom }
-                                .map { it.packageName },
-                    )
-                    saveCustomEntries(customEntries().map {
-                        if (it.enabled || it.restoreIncomplete) {
-                            it.copy(restoreIncomplete = true)
-                        } else {
-                            it
-                        }
-                    })
-                }
+                Operation.Restore -> markRestoreIncompleteIntent()
                 Operation.CustomSilence -> customPackage?.let { pkg ->
                     updateCustomEntry(pkg) {
                         it.copy(
@@ -1728,6 +1849,14 @@ object CarrierQuietController {
                             rawPackageInfo(pkg)?.applicationInfo
                                 ?.enabled
                         },
+                        // Tight re-read immediately before each
+                        // package's silence commands: key role,
+                        // enabled state, identity and requested
+                        // permissions as they are now, not as
+                        // they were at selection time.
+                        preSilenceReread = { app ->
+                            rereadSelectedApp(app)
+                        },
                     )
                     when (operation) {
                         Operation.Silence, Operation.CustomSilence,
@@ -1754,7 +1883,7 @@ object CarrierQuietController {
                     setAttention(true)
                 }
                 if (operation == Operation.Restore) {
-                    setRestoreIncomplete(true)
+                    markRestoreIncompleteIntent()
                 }
                 if ((operation == Operation.CustomRestore ||
                         operation == Operation.CustomDelete) &&
@@ -1773,7 +1902,14 @@ object CarrierQuietController {
                     )
                     setAttention(true)
                 }
-                refreshInstalledLocked(keepReport = true)
+                // The operation threw: whatever the real state
+                // is now, it was not read back. Clear the old
+                // read-back to Unknown instead of leaving a
+                // stale 已静默 on screen.
+                refreshInstalledLocked(
+                    keepReport = false,
+                    clearReadback = true,
+                )
                 return@withLock CarrierQuietActionResult(
                     false,
                     if (operation == Operation.Restore ||
@@ -1833,9 +1969,13 @@ object CarrierQuietController {
                                 ) == QuietStatus.SILENCED
                             }
                     Operation.Restore ->
-                        executableStates.all {
-                            restoreConfirmedOk(it.packageName)
-                        }
+                        // A recorded component that could not
+                        // even be read still owes its restore:
+                        // never success over it.
+                        owingUnreadable.isEmpty() &&
+                            executableStates.all {
+                                restoreConfirmedOk(it.packageName)
+                            }
                     Operation.CustomRestore, Operation.CustomDelete,
                     Operation.PresetRestore ->
                         customRestoreOk
@@ -1869,10 +2009,11 @@ object CarrierQuietController {
                             installed.filter { !it.custom }
                                 .map { it.packageName }
                                 .filter { !restoreConfirmedOk(it) }
-                                .toSet(),
+                                .toSet() + owingUnreadablePreset,
                         )
                         // Per-component: confirmed restored ones
-                        // switch off; the rest stay unfinished.
+                        // switch off; the rest stay unfinished,
+                        // recorded unreadable ones included.
                         saveCustomEntries(customEntries().map {
                             when {
                                 restoreConfirmedOk(it.packageName) ->
@@ -1880,7 +2021,9 @@ object CarrierQuietController {
                                         enabled = false,
                                         restoreIncomplete = false,
                                     )
-                                it.enabled || it.restoreIncomplete ->
+                                it.enabled || it.restoreIncomplete ||
+                                    it.packageName in
+                                    owingUnreadableCustom ->
                                     it.copy(restoreIncomplete = true)
                                 else -> it
                             }
@@ -1952,6 +2095,14 @@ object CarrierQuietController {
                 },
             )
         }.getOrElse {
+            // Same rule as the inner exception path: no
+            // read-back happened, so no stale 已静默 survives.
+            runCatching {
+                refreshInstalledLocked(
+                    keepReport = false,
+                    clearReadback = true,
+                )
+            }
             CarrierQuietActionResult(
                 false, CarrierQuietActionError.CommandFailed,
             )
@@ -2070,8 +2221,21 @@ object CarrierQuietController {
         )
         val stalePackages = installChangedPackages.toSet() +
             installUnknownPackages.toSet()
-        // Rows not covered by this report keep their last real
-        // state instead of resetting to 未检查.
+        // Rows this report did not cover: a whole-scope
+        // operation （全部静默/全部恢复/检查/关总开关） was
+        // supposed to read every installed row, so an
+        // uncovered one (unreadable at selection, newly
+        // installed mid-operation) drops to Unknown instead
+        // of carrying a stale 已静默 the operation never
+        // verified. A narrow operation (one component, a
+        // re-run of the failed ones, an automatic re-silence)
+        // leaves the rows it never touched at their last real
+        // state. Unreadable and shared/system rows never
+        // carry an old state either way.
+        val wholeScope = operation == Operation.Silence ||
+            operation == Operation.Restore ||
+            operation == Operation.Check ||
+            operation == Operation.ChainOff
         val targets = freshTargets.map { ui ->
             val state = statesByPackage[ui.packageName]
             val old = previous.targets.firstOrNull {
@@ -2079,7 +2243,9 @@ object CarrierQuietController {
             }
             when {
                 state == null ->
-                    if (old != null && old.installed == ui.installed &&
+                    if (!wholeScope && old != null &&
+                        old.installed == ui.installed &&
+                        !ui.unreadable &&
                         ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
@@ -2094,7 +2260,8 @@ object CarrierQuietController {
                     }
                 state.systemSkipped -> ui.copy(
                     state = CarrierQuietTargetState.SystemSkipped,
-                    detail = "系统身份，已跳过，不做任何处理",
+                    detail = "${state.networkingDetail}，" +
+                        "不做任何处理",
                 )
                 else -> ui.copy(
                     state = targetStateOf(state, report.chainEnabled),
@@ -2113,8 +2280,21 @@ object CarrierQuietController {
                     state = CarrierQuietTargetState.NotInstalled,
                     detail = "",
                 )
+                ui.sharedIdentity -> ui.copy(
+                    // Excluded, explained, never silenced and
+                    // never carrying an old read-back.
+                    state = CarrierQuietTargetState.Unknown,
+                    detail = ui.detail.ifEmpty {
+                        "共享身份，已跳过，不做任何处理"
+                    },
+                    stuckReason = ui.stuckReason.ifEmpty {
+                        "与其它应用共享身份，不能静默，" +
+                            "不计入静默数量"
+                    },
+                )
                 state == null ->
-                    if (old != null && old.installed &&
+                    if (!wholeScope && old != null &&
+                        old.installed && !ui.unreadable &&
                         ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
@@ -2129,7 +2309,8 @@ object CarrierQuietController {
                     }
                 state.systemSkipped -> ui.copy(
                     state = CarrierQuietTargetState.SystemSkipped,
-                    detail = "系统身份，已跳过，不做任何处理",
+                    detail = "${state.networkingDetail}，" +
+                        "不做任何处理",
                 )
                 else -> ui.copy(
                     state = targetStateOf(state, report.chainEnabled),
@@ -2348,7 +2529,11 @@ object CarrierQuietController {
                     previous.targets.associateBy { it.packageName }
                 fresh.map { ui ->
                     val old = oldByPackage[ui.packageName]
+                    // A row that just became unreadable drops
+                    // to Unknown: the old read-back no longer
+                    // describes a package we cannot read.
                     if (old != null && ui.installed == old.installed &&
+                        !ui.unreadable &&
                         ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
@@ -2371,6 +2556,7 @@ object CarrierQuietController {
                 freshCustom.map { ui ->
                     val old = oldByPackage[ui.packageName]
                     if (old != null && ui.installed && old.installed &&
+                        !ui.unreadable && !ui.sharedIdentity &&
                         ui.packageName !in stalePackages &&
                         ui.state !=
                         CarrierQuietTargetState.SystemSkipped
@@ -2435,9 +2621,11 @@ object CarrierQuietController {
 
     /**
      * User-added rows: every entry renders, installed or not.
-     * Installed rows read the real label/system flag; uninstalled
-     * rows keep the stored label and 未安装 state. A changed
-     * label is written back so the uninstalled row stays current.
+     * Installed rows read the real label/system flag; proven-
+     * absent rows keep the stored label and 未安装 state; an
+     * unreadable row keeps the stored label and reads Unknown
+     * (never 未安装 on a guess). A changed label is written
+     * back so the uninstalled row stays current.
      */
     private fun customUis(): List<CarrierQuietCustomUi> {
         val entries = customEntries()
@@ -2446,20 +2634,39 @@ object CarrierQuietController {
         val readings by lazy { keyRoleReadings() }
         var labelsChanged = false
         val updated = entries.map { entry ->
-            val info = packageInfo(
+            val read = packageInfo(
                 entry.packageName,
                 withPermissions = false,
                 records = customRecords(),
             )
+            val info = read.info
             if (info == null) {
+                val unreadable = read.presence ==
+                    QuietPackagePresence.Unreadable
                 entry to CarrierQuietCustomUi(
                     packageName = entry.packageName,
                     label = entry.label,
-                    installed = false,
+                    installed = unreadable,
                     enabled = entry.displayEnabled,
                     restoreIncomplete = entry.restoreIncomplete,
                     firstConfirmSeen = entry.firstConfirmSeen,
-                    state = CarrierQuietTargetState.NotInstalled,
+                    keyRole = if (unreadable) null else false,
+                    unreadable = unreadable,
+                    state = if (unreadable) {
+                        CarrierQuietTargetState.Unknown
+                    } else {
+                        CarrierQuietTargetState.NotInstalled
+                    },
+                    detail = if (unreadable) {
+                        "状态读不到"
+                    } else {
+                        ""
+                    },
+                    stuckReason = if (unreadable) {
+                        "状态读不到，不能确认已静默"
+                    } else {
+                        ""
+                    },
                 )
             } else {
                 val appInfo = info.applicationInfo
@@ -2470,6 +2677,8 @@ object CarrierQuietController {
                 val systemIdentity = isSystemIdentity(
                     appInfo?.uid, info.sharedUserId,
                 )
+                val sharedIdentity = info.sharedUserId != null &&
+                    !systemIdentity
                 entry.copy(label = label) to CarrierQuietCustomUi(
                     packageName = entry.packageName,
                     label = label,
@@ -2484,9 +2693,11 @@ object CarrierQuietController {
                     // cannot be read, fail closed like the
                     // silence path): marked so the row explains
                     // the skip and no re-run is offered for it.
-                    // System-identity rows already read as
-                    // skipped and need no second mark.
-                    keyRole = if (systemIdentity) {
+                    // System/shared-identity rows already read
+                    // as skipped and need no second mark.
+                    keyRole = if (systemIdentity ||
+                        sharedIdentity
+                    ) {
                         false
                     } else {
                         readings?.let {
@@ -2495,10 +2706,22 @@ object CarrierQuietController {
                             )?.isKeyRole
                         }
                     },
+                    sharedIdentity = sharedIdentity,
                     state = if (systemIdentity) {
                         CarrierQuietTargetState.SystemSkipped
                     } else {
                         CarrierQuietTargetState.Unknown
+                    },
+                    detail = if (sharedIdentity) {
+                        "共享身份，已跳过，不做任何处理"
+                    } else {
+                        ""
+                    },
+                    stuckReason = if (sharedIdentity) {
+                        "与其它应用共享身份，不能静默，" +
+                            "不计入静默数量"
+                    } else {
+                        ""
                     },
                 )
             }
@@ -2518,7 +2741,7 @@ object CarrierQuietController {
             entry.packageName,
             withPermissions = true,
             records = customRecords(),
-        ) ?: return@mapNotNull null
+        ).info ?: return@mapNotNull null
         SelectedApp(
             packageName = entry.packageName,
             label = entry.label,
@@ -2549,9 +2772,9 @@ object CarrierQuietController {
      * Tri-state existence read with no side effects: proven
      * installed, proven absent (NameNotFound only), or unreadable
      * (any other failure, which proves nothing either way).
-     * [packageInfo] collapses the last two into null; callers
-     * that would act on absence — recording a switch-on intent —
-     * must tell them apart through here.
+     * Callers that would act on absence — recording a switch-on
+     * intent, finishing a restore, deleting an entry — must
+     * tell them apart through here or [packageInfo]'s presence.
      */
     private fun packagePresence(
         packageName: String,
@@ -2565,10 +2788,12 @@ object CarrierQuietController {
         QuietPackagePresence.Unreadable
     }
 
-    /** Only installed components are listed; uninstalled ones never
-     *  render as rows. System-identity rows are marked up front,
-     *  key-role rows too (preset components included), and each
-     *  row carries its own switch state. */
+    /** Only installed components are listed; proven-absent ones
+     *  never render as rows, while an unreadable one renders as
+     *  an Unknown row (absence was not proven). System-identity
+     *  rows are marked up front, key-role rows too (preset
+     *  components included), and each row carries its own
+     *  switch state. */
     private fun targetUis(): List<CarrierQuietTargetUi> {
         val readings = keyRoleReadings()
         val optOut = presetOptOut()
@@ -2577,9 +2802,34 @@ object CarrierQuietController {
             // Polling path: only whether the component is
             // installed (uid/sharedUserId ride along); requested
             // permissions are read only when an operation runs.
-            val info = packageInfo(
+            val read = packageInfo(
                 target.packageName, withPermissions = false,
-            ) ?: return@mapNotNull null
+            )
+            val info = read.info
+            if (info == null) {
+                if (read.presence !=
+                    QuietPackagePresence.Unreadable
+                ) {
+                    return@mapNotNull null
+                }
+                return@mapNotNull CarrierQuietTargetUi(
+                    packageName = target.packageName,
+                    note = target.note,
+                    installed = true,
+                    unverified = target.unverified,
+                    group = target.group,
+                    state = CarrierQuietTargetState.Unknown,
+                    enabled = displayEnabled() &&
+                        target.packageName !in optOut &&
+                        target.packageName !in incomplete,
+                    restoreIncomplete =
+                        target.packageName in incomplete,
+                    keyRole = null,
+                    unreadable = true,
+                    detail = "状态读不到",
+                    stuckReason = "状态读不到，不能确认已静默",
+                )
+            }
             val systemIdentity = isSystemIdentity(
                 info.applicationInfo?.uid, info.sharedUserId,
             )
@@ -2615,7 +2865,7 @@ object CarrierQuietController {
         return loadTargets().mapNotNull { target ->
             val info = packageInfo(
                 target.packageName, withPermissions = true,
-            ) ?: return@mapNotNull null
+            ).info ?: return@mapNotNull null
             SelectedApp(
                 packageName = target.packageName,
                 label = target.note,
@@ -2633,11 +2883,22 @@ object CarrierQuietController {
         }
     }
 
+    /** One package read: the info when readable, plus what
+     *  the read proved about presence. Proven absent and
+     *  unreadable are never collapsed: acting on absence
+     *  (dropping a record, deleting an entry, finishing a
+     *  restore) is only allowed on [QuietPackagePresence
+     *  .NotInstalled]. */
+    private data class PackageRead(
+        val info: PackageInfo?,
+        val presence: QuietPackagePresence,
+    )
+
     private fun packageInfo(
         packageName: String,
         withPermissions: Boolean,
         records: SharedPrefsRecords = presetRecords(),
-    ): PackageInfo? {
+    ): PackageRead {
         val info = try {
             @Suppress("DEPRECATION")
             app.packageManager.getPackageInfo(
@@ -2666,11 +2927,15 @@ object CarrierQuietController {
                     .remove(installMarkerKey(packageName))
                     .commit()
             }
-            return null
+            return PackageRead(
+                null, QuietPackagePresence.NotInstalled,
+            )
         } catch (error: Exception) {
-            // Transient read failure: keep the record, just treat
-            // the component as not readable this time.
-            return null
+            // Transient read failure: keep the record, and say
+            // unreadable — never absent.
+            return PackageRead(
+                null, QuietPackagePresence.Unreadable,
+            )
         }
         runCatching {
             val markerKey = installMarkerKey(packageName)
@@ -2704,7 +2969,37 @@ object CarrierQuietController {
                     .commit()
             }
         }
-        return info
+        return PackageRead(info, QuietPackagePresence.Installed)
+    }
+
+    /**
+     * Fresh identity for one package immediately before its
+     * silence commands (the engine's pre-silence re-read):
+     * key role, enabled state, UID/shared identity and
+     * requested permissions as they are now. Null when the
+     * package cannot be read now — the engine then skips it
+     * instead of silencing on the selection-time reading.
+     */
+    private fun rereadSelectedApp(app: SelectedApp): SelectedApp? {
+        val info = packageInfo(
+            app.packageName,
+            withPermissions = true,
+            records = if (app.custom) {
+                customRecords()
+            } else {
+                presetRecords()
+            },
+        ).info ?: return null
+        return app.copy(
+            requestedPermissions =
+                info.requestedPermissions?.toSet() ?: emptySet(),
+            uid = info.applicationInfo?.uid,
+            sharedUserId = info.sharedUserId,
+            applicationEnabled = info.applicationInfo?.enabled,
+            keyRole = keyRoleState(
+                app.packageName, info, keyRoleReadings(),
+            ),
+        )
     }
 
     /** Config targets; a failed read or parse is not cached and

@@ -1837,7 +1837,10 @@ class LogicTest {
             ),
             lastSeen = Logic.MessagingSeen(
                 now + 86_400_000L,
-                mapOf("张三\u0001未来消息\u0001false" to 1),
+                mapOf(
+                    "张三\u0001未来消息\u0001false" +
+                        "\u0001${now + 86_400_000L}" to 1,
+                ),
             ),
             nowMs = now + 180_000L,
         )
@@ -1907,6 +1910,232 @@ class LogicTest {
         assertFalse(
             Logic.smsDualPackageRepeat(
                 null, 0L, "com.android.mms", 100_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun futureSameTextDifferentTimestampIsNewMessage() {
+        val now = 1_800_000_000_000L
+        val first = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage(
+                    "张三", "好的", now + 3_600_000L, false,
+                ),
+            ),
+            lastSeen = null, nowMs = now,
+        )
+        assertEquals("张三：好的", first.body)
+        // Same sender, same text, different future timestamp:
+        // a genuinely new message, not a repost of the first.
+        val second = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage(
+                    "张三", "好的", now + 3_600_000L, false,
+                ),
+                Logic.ChatMessage(
+                    "张三", "好的", now + 7_200_000L, false,
+                ),
+            ),
+            lastSeen = first.seen, nowMs = now + 60_000L,
+        )
+        assertEquals("张三：好的", second.body)
+        // Repost of both stays silent.
+        val repost = Logic.composeMessaging(
+            "家人群", true,
+            listOf(
+                Logic.ChatMessage(
+                    "张三", "好的", now + 3_600_000L, false,
+                ),
+                Logic.ChatMessage(
+                    "张三", "好的", now + 7_200_000L, false,
+                ),
+            ),
+            lastSeen = second.seen, nowMs = now + 120_000L,
+        )
+        assertEquals("", repost.body)
+        assertFalse(repost.hasFresh)
+    }
+
+    @Test
+    fun summarySkipBindsSpokenChildFingerprintAndTime() {
+        val summaryTime = 1_800_000_000_000L
+        val spoken = listOf(
+            Logic.SpokenChildRecord(
+                "child|1|111", summaryTime - 30_000L,
+                summaryTime - 10_000L,
+            ),
+        )
+        // Counting active child is exactly the spoken one.
+        assertTrue(
+            Logic.summarySkipForSpokenChildren(
+                spoken, listOf("child|1|111"), summaryTime,
+            ),
+        )
+        // Another counting child never spoken: summary must
+        // not skip, it carries the unspoken child.
+        assertFalse(
+            Logic.summarySkipForSpokenChildren(
+                spoken,
+                listOf("child|1|111", "child|2|222"),
+                summaryTime,
+            ),
+        )
+        // Same child updated with new content (fingerprint
+        // changed): the old spoken record does not cover it.
+        assertFalse(
+            Logic.summarySkipForSpokenChildren(
+                spoken, listOf("child|1|999"), summaryTime,
+            ),
+        )
+        // Child spoken then swiped away, summary arrives
+        // late: bound record still skips the summary.
+        assertTrue(
+            Logic.summarySkipForSpokenChildren(
+                spoken, emptyList(), summaryTime,
+            ),
+        )
+        // A child spoken long after this summary's time does
+        // not retroactively suppress the old summary.
+        assertFalse(
+            Logic.summarySkipForSpokenChildren(
+                listOf(
+                    Logic.SpokenChildRecord(
+                        "child|3|333", summaryTime + 600_000L,
+                        summaryTime + 610_000L,
+                    ),
+                ),
+                emptyList(), summaryTime,
+            ),
+        )
+        assertFalse(
+            Logic.summarySkipForSpokenChildren(
+                emptyList(), listOf("child|1|111"), summaryTime,
+            ),
+        )
+    }
+
+    @Test
+    fun groupChildrenMarkedOnlyFromSnapshot() {
+        assertEquals(
+            listOf("a", "c"),
+            Logic.groupChildrenToMark(
+                listOf("a", "b", "c", "a"), listOf("b"),
+            ),
+        )
+        // Child arriving while the summary speaks is not in
+        // the snapshot and is never marked here.
+        assertEquals(
+            listOf("a"),
+            Logic.groupChildrenToMark(listOf("a"), emptyList()),
+        )
+        assertEquals(
+            emptyList<String>(),
+            Logic.groupChildrenToMark(emptyList(), listOf("a")),
+        )
+    }
+
+    @Test
+    fun migrationGateSeedAndSuppressionCaps() {
+        // Version gate only when every item migrated.
+        assertTrue(Logic.fingerprintMigrationGateReady(0))
+        assertFalse(Logic.fingerprintMigrationGateReady(1))
+        val now = 1_800_000_000_000L
+        // Plain old active notification may be seeded.
+        assertTrue(
+            Logic.seedEligible(
+                now - 60_000L, now - 60_000L, now,
+                pending = false, suppressedExempt = false,
+                waitingSummary = false, heldBySummary = false,
+                pendingSummary = false,
+            ),
+        )
+        // Future post time / future catch-up basis: no seed.
+        assertFalse(
+            Logic.seedEligible(
+                now + 60_000L, now - 60_000L, now,
+                pending = false, suppressedExempt = false,
+                waitingSummary = false, heldBySummary = false,
+                pendingSummary = false,
+            ),
+        )
+        assertFalse(
+            Logic.seedEligible(
+                now - 60_000L, now + 60_000L, now,
+                pending = false, suppressedExempt = false,
+                waitingSummary = false, heldBySummary = false,
+                pendingSummary = false,
+            ),
+        )
+        // Waiting summary, held child, delayed summary,
+        // pending and suppression-exempt items: no seed.
+        for (flags in listOf(
+            booleanArrayOf(true, false, false, false, false),
+            booleanArrayOf(false, true, false, false, false),
+            booleanArrayOf(false, false, true, false, false),
+            booleanArrayOf(false, false, false, true, false),
+            booleanArrayOf(false, false, false, false, true),
+        )) {
+            assertFalse(
+                Logic.seedEligible(
+                    now - 60_000L, now - 60_000L, now,
+                    pending = flags[0],
+                    suppressedExempt = flags[1],
+                    waitingSummary = flags[2],
+                    heldBySummary = flags[3],
+                    pendingSummary = flags[4],
+                ),
+            )
+        }
+        // Suppression exemption is capped at the catch-up
+        // age limit, boundary inclusive.
+        assertTrue(
+            Logic.suppressionExemptionActive(
+                now - Logic.CATCH_UP_MAX_AGE_MS, now,
+            ),
+        )
+        assertFalse(
+            Logic.suppressionExemptionActive(
+                now - Logic.CATCH_UP_MAX_AGE_MS - 1L, now,
+            ),
+        )
+        // Capped drops retry after the first failure backoff
+        // instead of being registered as processed.
+        assertEquals(
+            now + Logic.failureRetryDelayMs(1),
+            Logic.cappedDropRetryAtMs(now),
+        )
+    }
+
+    @Test
+    fun waitingSummaryStaleRejudgeWindows() {
+        val since = 1_800_000_000_000L
+        // Child no longer pending: short grace, then stale.
+        assertFalse(
+            Logic.waitingSummaryStale(
+                since, since + Logic.WAITING_SUMMARY_REJUDGE_MS - 1L,
+                childPending = false,
+            ),
+        )
+        assertTrue(
+            Logic.waitingSummaryStale(
+                since, since + Logic.WAITING_SUMMARY_REJUDGE_MS,
+                childPending = false,
+            ),
+        )
+        // Child really pending: only the queue-expiry cap.
+        assertFalse(
+            Logic.waitingSummaryStale(
+                since, since + Logic.WAITING_SUMMARY_REJUDGE_MS,
+                childPending = true,
+            ),
+        )
+        assertTrue(
+            Logic.waitingSummaryStale(
+                since, since + Logic.WAITING_SUMMARY_MAX_WAIT_MS,
+                childPending = true,
             ),
         )
     }

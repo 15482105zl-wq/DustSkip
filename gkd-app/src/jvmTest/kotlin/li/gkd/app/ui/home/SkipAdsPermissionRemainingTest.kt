@@ -2,6 +2,9 @@ package li.gkd.app.ui.home
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import li.gkd.app.priv.PrivilegeCapabilities
 
 class SkipAdsPermissionRemainingTest {
     @Test
@@ -67,6 +70,116 @@ class SkipAdsPermissionRemainingTest {
                 a11yEnabled = true,
                 privilegeReady = false,
                 batteryUnrestricted = null,
+            ),
+        )
+    }
+
+    private fun platform(
+        a11yRunning: Boolean = false,
+        a11yEnabled: Boolean = false,
+        privilegeAvailable: Boolean = true,
+        capabilities: PrivilegeCapabilities? = null,
+    ) = DashboardPlatformState(
+        a11yRunning = a11yRunning,
+        automationRunning = false,
+        a11yEnabled = a11yEnabled,
+        writeSecureSettings = true,
+        partiallyDisabled = false,
+        privilegeAvailable = privilegeAvailable,
+        privilegeStatus = DashboardPrivilegeStatus.Connected,
+        statusRunning = false,
+        activityRunning = false,
+        restricted = false,
+        topAppId = "example.app",
+        privilegeCapabilities = capabilities,
+    )
+
+    @Test
+    fun privilegeReadyNeedsCapabilitiesReadBackUnrestricted() {
+        val unrestricted = PrivilegeCapabilities(true, true, true, true)
+        // 能力还没查回来（null）不是未受限：不能算就绪，
+        // 否则首帧假就绪把首次引导永久消费。
+        assertFalse(platform(capabilities = null).privilegeReady)
+        // 查回且未受限才就绪。
+        assertTrue(platform(capabilities = unrestricted).privilegeReady)
+        // 查回但受限不就绪。
+        assertFalse(
+            platform(
+                capabilities = unrestricted.copy(injectEvents = false),
+            ).privilegeReady,
+        )
+        // 特权服务本身没连上，能力再全也不就绪。
+        assertFalse(
+            platform(
+                privilegeAvailable = false,
+                capabilities = unrestricted,
+            ).privilegeReady,
+        )
+    }
+
+    @Test
+    fun a11yReadyNeedsServiceActuallyBound() {
+        // 设置名单勾着但服务没绑定（被系统杀/还没连上）不算就绪。
+        assertFalse(
+            platform(a11yEnabled = true, a11yRunning = false).a11yReady,
+        )
+        // 服务真绑定运行才就绪。
+        assertTrue(
+            platform(a11yEnabled = true, a11yRunning = true).a11yReady,
+        )
+        assertFalse(platform().a11yReady)
+    }
+
+    @Test
+    fun setupGuideNotConsumedWhenConditionsAlreadyMet() {
+        // 条件已齐：不打开，也不消费标记（None 不是消费），
+        // 之后真缺项时引导还能自动出来。
+        assertEquals(
+            SetupGuideAutoOpenAction.None,
+            setupGuideAutoOpenAction(
+                alreadyShown = false,
+                batteryUnrestricted = true,
+                remaining = 0,
+                onHome = true,
+            ),
+        )
+        // 真差项且在首页：打开，打开后才消费。
+        assertEquals(
+            SetupGuideAutoOpenAction.Open,
+            setupGuideAutoOpenAction(
+                alreadyShown = false,
+                batteryUnrestricted = true,
+                remaining = 1,
+                onHome = true,
+            ),
+        )
+        // 电池状态未回/不在首页：等，不消费。
+        assertEquals(
+            SetupGuideAutoOpenAction.Wait,
+            setupGuideAutoOpenAction(
+                alreadyShown = false,
+                batteryUnrestricted = null,
+                remaining = 1,
+                onHome = true,
+            ),
+        )
+        assertEquals(
+            SetupGuideAutoOpenAction.Wait,
+            setupGuideAutoOpenAction(
+                alreadyShown = false,
+                batteryUnrestricted = true,
+                remaining = 1,
+                onHome = false,
+            ),
+        )
+        // 已显示过：不再自动打开。
+        assertEquals(
+            SetupGuideAutoOpenAction.None,
+            setupGuideAutoOpenAction(
+                alreadyShown = true,
+                batteryUnrestricted = true,
+                remaining = 2,
+                onHome = true,
             ),
         )
     }

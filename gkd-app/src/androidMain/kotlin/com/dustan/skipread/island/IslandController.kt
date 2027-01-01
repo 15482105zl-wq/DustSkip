@@ -486,7 +486,15 @@ object IslandController {
         }
     }
 
-    /** 真露面才触发登记回调；没露面继续存着等下次 render。 */
+    /**
+     * 真露面才触发登记回调；没露面继续存着等下次 render。
+     * 附着只认 isAttachedToWindow：刚 addView 还没 traversal
+     * 的「待附着」窗口可能下一刻就被系统摘掉/建窗失败，
+     * 那时报真弹会让调用方把没露过面的通知登记成已显示。
+     * 只差附着一步时挂一次性附着监听，真附着那一刻再判定
+     * （届时可能已换条/被抑制，判定会重新过一遍），不靠
+     * 下一次通知更新碰运气补报。
+     */
     private fun fireShownCallbackIfVisible(
         context: Context,
         key: String?,
@@ -497,11 +505,42 @@ object IslandController {
             isCurrent = state.current?.key == key,
             previewShowing = previewEvent != null,
             rootVisible = rootView.visibility == View.VISIBLE,
-            attachedOrPending = rootView.isAttachedToWindow ||
-                windowPendingAttach(rootView),
+            attachedOrPending = rootView.isAttachedToWindow,
             suppressed = isSuppressed(context),
         )
-        if (!fire) return
+        if (!fire) {
+            val onlyWaitingAttach =
+                IslandLogic.shouldFireShownCallback(
+                    isCurrent = state.current?.key == key,
+                    previewShowing = previewEvent != null,
+                    rootVisible =
+                        rootView.visibility == View.VISIBLE,
+                    attachedOrPending = true,
+                    suppressed = isSuppressed(context),
+                ) && !rootView.isAttachedToWindow
+            if (onlyWaitingAttach) {
+                val ctx = context.applicationContext
+                rootView.addOnAttachStateChangeListener(
+                    object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(
+                            v: View,
+                        ) {
+                            v.removeOnAttachStateChangeListener(this)
+                            handler.post {
+                                fireShownCallbackIfVisible(ctx, key)
+                            }
+                        }
+
+                        override fun onViewDetachedFromWindow(
+                            v: View,
+                        ) {
+                            v.removeOnAttachStateChangeListener(this)
+                        }
+                    },
+                )
+            }
+            return
+        }
         val callbacks = pendingShownCallbacks.remove(key) ?: return
         callbacks.forEach { runCatching { it.onShown.invoke() } }
     }
@@ -1618,9 +1657,36 @@ object IslandController {
                                 render(context, expanded = true)
                             }
                             ensureCurrentTimer(context)
-                            // 已在岛上（显示/排队）：去重登记
-                            // 按已显示提交，不放行双包重弹。
-                            reportShown()
+                            // 同 key 来电已在岛上不等于真露过面：
+                            // 可能还排着队、被抑制藏着、预览占屏
+                            // 或窗口没真附着。登记回调先存进
+                            // pending，真露面（当前条+窗口真附着
+                            // 可见+未抑制）才报 shown；没露面就
+                            // 被移除/过期则报 notShown 回滚占位，
+                            // 和普通通知同一套，不直接 reportShown
+                            // 把没露面的来电登记成已显示。
+                            if (onShown != null ||
+                                onNotShown != null
+                            ) {
+                                pendingShownCallbacks
+                                    .getOrPut(event.key) {
+                                        mutableListOf()
+                                    }
+                                    .add(
+                                        PendingShown(
+                                            onShown = {
+                                                reportShown()
+                                            },
+                                            onNotShown = {
+                                                reportNotShown()
+                                            },
+                                        ),
+                                    )
+                            }
+                            fireShownCallbackIfVisible(
+                                context, event.key,
+                            )
+                            pruneShownCallbacks()
                             return@post
                         }
                     }

@@ -358,6 +358,133 @@ class CallDndLogicTest {
     }
 
     @Test
+    fun restartReverifyJudgesPerCardReadings() {
+        // Every recorded card explicitly not registered:
+        // verified claim may come back.
+        assertEquals(
+            CallDndRestartVerifyOutcome.StayOnVerified,
+            callDndRestartVerifyOutcome(
+                true, mapOf(0 to false, 1 to false),
+            ),
+        )
+        // One card registered again after the restart: not
+        // verified, lands in pending restore if re-disable
+        // does not fix the final reading.
+        assertEquals(
+            CallDndRestartVerifyOutcome.PendingRestore,
+            callDndRestartVerifyOutcome(
+                true, mapOf(0 to false, 1 to true),
+            ),
+        )
+        // One card unreadable: unconfirmed, never covered by
+        // the other card reading not-registered.
+        assertEquals(
+            CallDndRestartVerifyOutcome.PendingRestore,
+            callDndRestartVerifyOutcome(
+                true, mapOf(0 to false, 1 to null),
+            ),
+        )
+        // No readings at all is not a verification.
+        assertEquals(
+            CallDndRestartVerifyOutcome.PendingRestore,
+            callDndRestartVerifyOutcome(true, emptyMap()),
+        )
+        // Shizuku not ready: stay On but unverified (the
+        // verified claim was cleared at restart), whatever
+        // stale readings say.
+        assertEquals(
+            CallDndRestartVerifyOutcome.StayOnUnverified,
+            callDndRestartVerifyOutcome(
+                false, mapOf(0 to false, 1 to false),
+            ),
+        )
+        assertEquals(
+            CallDndRestartVerifyOutcome.StayOnUnverified,
+            callDndRestartVerifyOutcome(false, emptyMap()),
+        )
+    }
+
+    @Test
+    fun restartRedisableTargetsRegisteredAndUnreadableCards() {
+        // Only the card read back not-registered is left alone;
+        // registered and unreadable cards are re-disabled.
+        assertEquals(
+            listOf(1, 2),
+            callDndSlotsNeedingRedisable(
+                mapOf(0 to false, 1 to true, 2 to null),
+            ),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            callDndSlotsNeedingRedisable(
+                mapOf(0 to false, 1 to false),
+            ),
+        )
+        assertEquals(
+            listOf(0),
+            callDndSlotsNeedingRedisable(mapOf(0 to true)),
+        )
+    }
+
+    @Test
+    fun stateFileMissingIsOffButUnreadableOrCorruptIsPending() {
+        // Genuinely no file: nothing recorded, Off.
+        assertEquals(
+            CallDndFeatureState.Off,
+            callDndStateLoadFallback(
+                CallDndStateFileStatus.Missing,
+            ).state,
+        )
+        // IO failure is not "missing": the file may hold a
+        // live restriction snapshot.
+        assertEquals(
+            CallDndFeatureState.PendingRestore,
+            callDndStateLoadFallback(
+                CallDndStateFileStatus.Unreadable,
+            ).state,
+        )
+        // Corrupt content likewise keeps a pending restore.
+        assertEquals(
+            CallDndFeatureState.PendingRestore,
+            callDndStateLoadFallback(
+                CallDndStateFileStatus.Corrupt,
+            ).state,
+        )
+    }
+
+    @Test
+    fun preservedStateFileIsNotOverwrittenUntilResolved() {
+        // While preserving an unreadable/corrupt file,
+        // automatic pending-restore saves (log appends,
+        // failure marks) must not overwrite it.
+        assertFalse(
+            callDndSaveAllowed(
+                true, CallDndFeatureState.PendingRestore,
+            ),
+        )
+        assertFalse(
+            callDndSaveAllowed(true, CallDndFeatureState.On),
+        )
+        // Resolved to Off (restore succeeded or user
+        // force-cleared): replacing the file is the point.
+        assertTrue(
+            callDndSaveAllowed(true, CallDndFeatureState.Off),
+        )
+        // Normal operation saves every state as before.
+        assertTrue(
+            callDndSaveAllowed(
+                false, CallDndFeatureState.PendingRestore,
+            ),
+        )
+        assertTrue(
+            callDndSaveAllowed(false, CallDndFeatureState.On),
+        )
+        assertTrue(
+            callDndSaveAllowed(false, CallDndFeatureState.Off),
+        )
+    }
+
+    @Test
     fun bootRestoresOverdueAndRearmsFutureDeadline() {
         val now = 1_800_000_000_000L
         // On, deadline passed while off: restore at boot.
