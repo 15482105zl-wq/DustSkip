@@ -144,6 +144,44 @@ class SkipAdsPermissionRemainingTest {
     }
 
     @Test
+    fun a11ySetupStateDistinguishesEnabledNotBound() {
+        // 开关没开、服务没连：未开，教打开开关。
+        assertEquals(
+            A11ySetupState.NotEnabled,
+            a11ySetupState(a11yEnabled = false, a11yReady = false),
+        )
+        // 开关已开但服务没绑定：故障态，换先关再开的文案，
+        // 不能再教打开开关让用户来回循环。
+        assertEquals(
+            A11ySetupState.EnabledNotBound,
+            a11ySetupState(a11yEnabled = true, a11yReady = false),
+        )
+        // 服务真绑定：已就绪。
+        assertEquals(
+            A11ySetupState.Ready,
+            a11ySetupState(a11yEnabled = true, a11yReady = true),
+        )
+        // 真绑定是事实源：名单没勾但服务已连上也算就绪，
+        // 不误报故障态。
+        assertEquals(
+            A11ySetupState.Ready,
+            a11ySetupState(a11yEnabled = false, a11yReady = true),
+        )
+        // 故障态仍差 1 项（电池已放行），不报全部就绪。
+        assertEquals(
+            1,
+            skipAdsPermissionRemaining(
+                useA11y = true,
+                a11yReady =
+                    a11ySetupState(a11yEnabled = true, a11yReady = false) ==
+                        A11ySetupState.Ready,
+                privilegeReady = false,
+                batteryUnrestricted = true,
+            ),
+        )
+    }
+
+    @Test
     fun setupGuideNotConsumedWhenConditionsAlreadyMet() {
         // 条件已齐：不打开，也不消费标记（None 不是消费），
         // 之后真缺项时引导还能自动出来。

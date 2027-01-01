@@ -2479,24 +2479,24 @@ class QuietTest {
         // by us and deletes/switches off directly.
         assertFalse(
             quietCustomDeleteNeedsRestore(
-                QuietPackagePresence.Installed, hasRecord = false,
+                QuietPackagePresence.Installed, hasPermissionRecord = false,
             ),
         )
         assertTrue(
             quietCustomDeleteNeedsRestore(
-                QuietPackagePresence.Installed, hasRecord = true,
+                QuietPackagePresence.Installed, hasPermissionRecord = true,
             ),
         )
         // Unreadable with a record still owes the restore:
         // the caller fails and keeps entry and record.
         assertTrue(
             quietCustomDeleteNeedsRestore(
-                QuietPackagePresence.Unreadable, hasRecord = true,
+                QuietPackagePresence.Unreadable, hasPermissionRecord = true,
             ),
         )
         assertFalse(
             quietCustomDeleteNeedsRestore(
-                QuietPackagePresence.Unreadable, hasRecord = false,
+                QuietPackagePresence.Unreadable, hasPermissionRecord = false,
             ),
         )
         // Proven absent: restrictions went with the
@@ -2504,7 +2504,7 @@ class QuietTest {
         assertFalse(
             quietCustomDeleteNeedsRestore(
                 QuietPackagePresence.NotInstalled,
-                hasRecord = true,
+                hasPermissionRecord = true,
             ),
         )
 
@@ -4147,6 +4147,201 @@ class QuietTest {
             snapshot.failedItems.map {
                 it.name to it.stuckReason
             },
+        )
+    }
+
+    @Test
+    fun excludedJudgedOnSamePresenceReadAsInstalledList() {
+        // The installed-list read dropped b, c and d. Exclusion
+        // is judged on that same read's presence, never a
+        // second read: a second read succeeding for b used to
+        // leave it neither in the engine nor in the excluded
+        // set, and the operation reported overall success
+        // over a component never silenced.
+        val presence = mapOf(
+            "com.example.a" to QuietPackagePresence.Installed,
+            "com.example.b" to QuietPackagePresence.Unreadable,
+            "com.example.c" to QuietPackagePresence.NotInstalled,
+            // Reading installed yet missing from the list
+            // should not happen from one consistent read; if
+            // it ever does, it is excluded, never success.
+            "com.example.d" to QuietPackagePresence.Installed,
+            // e has no presence recorded at all: not proven
+            // absent, so excluded too.
+        )
+        assertEquals(
+            setOf(
+                "com.example.b", "com.example.d", "com.example.e",
+            ),
+            quietExcludedNotInstalledPackages(
+                wantedPackages = listOf(
+                    "com.example.a", "com.example.b",
+                    "com.example.c", "com.example.d",
+                    "com.example.e",
+                ),
+                installedPackages = setOf("com.example.a"),
+                presenceByPackage = presence,
+            ),
+        )
+        // Proven absent is the only non-exclusion: its
+        // switch-on intent silences on reinstall.
+        assertEquals(
+            emptySet<String>(),
+            quietExcludedNotInstalledPackages(
+                wantedPackages = listOf("com.example.c"),
+                installedPackages = emptySet(),
+                presenceByPackage = presence,
+            ),
+        )
+    }
+
+    @Test
+    fun onlyPermissionRecordOwesRestoreLeftoverClearsDirectly() {
+        // b holds only networking/enabled records (in the
+        // any-record set, not the permission set): its
+        // silence never reached its commands, so it owes no
+        // restore even unreadable, never enters the engine,
+        // and its leftover records clear directly instead of
+        // blocking 全部恢复 or a delete until the package
+        // reads again and Shizuku is up.
+        val candidates = listOf(
+            "com.example.a", "com.example.b",
+            "com.example.c", "com.example.d",
+        )
+        val permissionRecords = setOf(
+            "com.example.a", "com.example.c", "com.example.d",
+        )
+        val anyRecords = permissionRecords + "com.example.b"
+        val presence = mapOf(
+            "com.example.a" to QuietPackagePresence.Unreadable,
+            "com.example.b" to QuietPackagePresence.Unreadable,
+            "com.example.c" to QuietPackagePresence.NotInstalled,
+            "com.example.d" to QuietPackagePresence.Installed,
+        )
+        // a: permission-recorded and unreadable, still owes.
+        // c: proven absent, owes nothing. d: selected, runs.
+        assertEquals(
+            setOf("com.example.a"),
+            quietOwingRestorePackages(
+                candidatePackages = candidates,
+                selectedPackages = setOf("com.example.d"),
+                permissionRecordPackages = permissionRecords,
+                presenceByPackage = presence,
+            ),
+        )
+        assertEquals(
+            setOf("com.example.b"),
+            quietLeftoverRecordsToClear(
+                candidatePackages = candidates,
+                permissionRecordPackages = permissionRecords,
+                anyRecordPackages = anyRecords,
+            ),
+        )
+        // Same judgement for a single delete/restore:
+        // unreadable with only leftover records deletes
+        // directly; with a permission record it still owes.
+        assertFalse(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.Unreadable,
+                hasPermissionRecord = false,
+            ),
+        )
+        assertTrue(
+            quietCustomDeleteNeedsRestore(
+                QuietPackagePresence.Unreadable,
+                hasPermissionRecord = true,
+            ),
+        )
+    }
+
+    @Test
+    fun summaryNotesNameExcludedPresetSystemAndChain() {
+        // Excluded wanted components: no full success, and
+        // the summary names them.
+        assertNull(quietExcludedSummaryNote(0))
+        assertTrue(
+            quietExcludedSummaryNote(2)!!
+                .contains("2 个已开启的组件未能静默"),
+        )
+        // Preset system identity: deliberately skipped, does
+        // not block overall success (the circle counts it the
+        // same way), and the summary names the skip instead
+        // of counting it as silenced.
+        assertNull(quietPresetSystemSkippedSummaryNote(0))
+        val presetNote = quietPresetSystemSkippedSummaryNote(1)!!
+        assertTrue(presetNote.contains("系统身份"))
+        assertTrue(presetNote.contains("已跳过"))
+        assertTrue(presetNote.contains("不计入静默数量"))
+        // Chain3 pre-opened for a DENY restore that still
+        // failed: not rolled back, effect stated; an
+        // unconfirmed read-back is worded as unconfirmed.
+        val opened = quietChainOpenedNotRolledBackNote(true)
+        assertTrue(opened.contains("已打开且未回滚"))
+        assertTrue(opened.contains("其他被限制应用"))
+        for (chain in listOf(false, null)) {
+            val note = quietChainOpenedNotRolledBackNote(chain)
+            assertTrue(note.contains("回读未确认打开"))
+            assertTrue(note.contains("未回滚"))
+        }
+    }
+
+    @Test
+    fun restoreChainOpenedButStillFailsIsNotRolledBack() {
+        // DENY original, chain3 off: the restore pre-opens
+        // chain3, then the networking restore command fails
+        // and the read-back cannot confirm. The switch stays
+        // open (no rollback command), the record stays, and
+        // the log states the standing global effect instead
+        // of leaving it silent.
+        val device = FakeDevice()
+        device.chainEnabled = false
+        device.networking[app.packageName] = true
+        device.granted[app.packageName] =
+            mutableSetOf("android.permission.SEND_SMS")
+        device.failOn += listOf(
+            "cmd", "connectivity",
+            "set-package-networking-enabled", "false",
+            app.packageName,
+        )
+        val records = FakeRecords()
+        records.map[app.packageName] =
+            setOf("android.permission.SEND_SMS")
+        records.networking[app.packageName] = NetworkingState.DENY
+        records.enabled[app.packageName] = true
+        val report = QuietEngine(
+            device.executor(), records,
+        ).restore(listOf(app))
+
+        assertTrue(device.chainEnabled)
+        assertFalse(
+            device.commands.any {
+                it == listOf(
+                    "cmd", "connectivity",
+                    "set-chain3-enabled", "false",
+                )
+            },
+        )
+        assertTrue(
+            report.steps.any {
+                it.action == "恢复确认" && !it.success
+            },
+        )
+        assertTrue(
+            report.steps.any {
+                it.action == "联网限制总开关未回滚" &&
+                    !it.success &&
+                    it.detail.contains("已打开且未回滚") &&
+                    it.detail.contains("其他被限制应用")
+            },
+        )
+        // Record kept for the retry.
+        assertEquals(
+            setOf("android.permission.SEND_SMS"),
+            records.get(app.packageName),
+        )
+        assertEquals(
+            NetworkingState.DENY,
+            records.getNetworking(app.packageName),
         )
     }
 }

@@ -139,19 +139,9 @@ private class SmsIslandPending(
     var retry: (() -> Unit)? = null,
 )
 
-/**
- * 临时拦截/失败后的抑制登记：对账每轮仍重新判定（拦截
- * 解除就念），但同一条只留一条历史原地更新，不刷屏；
- * 排队/引擎失败带退避时刻，退避内对账不重试。
- */
-private data class SuppressedAttempt(
-    val notificationKey: String,
-    var reason: String,
-    var atMs: Long,
-    var historyId: String,
-    var failureCount: Int = 0,
-    var nextRetryAtMs: Long = 0L,
-)
+// 临时拦截/失败抑制登记用 Logic.SuppressedAttemptRecord：
+// 对账每轮重新判定（拦截解除就念），同一条只留一条历史
+// 原地更新；限量持久化在 Prefs，进程被杀重启恢复。
 
 /** 等子通知念完结果的合并汇总：子真念完汇总跳过，
  *  子被拦/失败汇总照念；带等待起始时刻，对账发现
@@ -194,7 +184,9 @@ class SpeakService : NotificationListenerService() {
         mutableMapOf<String, String>()
 
     private fun boundGroupMaps() {
-        while (spokenChildrenByGroup.size > 100) {
+        while (spokenChildrenByGroup.size >
+            Logic.SPOKEN_CHILD_GROUP_CAP
+        ) {
             spokenChildrenByGroup.remove(
                 spokenChildrenByGroup.keys.first()
             )
@@ -231,15 +223,20 @@ class SpeakService : NotificationListenerService() {
         // 重记刷新位置，封顶先挤最久没动的。
         byId.remove(processedId)
         byId[processedId] = record
-        while (byId.size > 50) byId.remove(byId.keys.first())
+        while (byId.size > Logic.SPOKEN_CHILD_PER_GROUP_CAP) {
+            byId.remove(byId.keys.first())
+        }
         boundGroupMaps()
-        runCatching {
+        val persisted = runCatching {
             Prefs.recordSpokenChild(
                 applicationContext, groupId, record,
                 record.spokenAtMs,
             )
         }.onFailure {
             Log.w(TAG, "persist spoken child failed", it)
+        }.getOrDefault(false)
+        if (!persisted) {
+            Log.w(TAG, "persist spoken child commit failed")
         }
     }
 
@@ -256,9 +253,115 @@ class SpeakService : NotificationListenerService() {
             if (record.processedId !in byId) {
                 byId[record.processedId] = record
             }
-            while (byId.size > 50) byId.remove(byId.keys.first())
+            while (byId.size >
+                Logic.SPOKEN_CHILD_PER_GROUP_CAP
+            ) {
+                byId.remove(byId.keys.first())
+            }
         }
         boundGroupMaps()
+    }
+
+    /** 子真念记录是否已从持久化恢复：恢复失败不置位，
+     *  对账/补记前重试，汇总不因记录没恢复就重念子
+     *  内容。 */
+    private var spokenChildrenRestored = false
+
+    private fun ensureSpokenChildrenRestored(): Boolean {
+        if (spokenChildrenRestored) return true
+        return runCatching { restoreSpokenChildren() }
+            .onFailure {
+                Log.w(TAG, "restore spoken children failed", it)
+            }.isSuccess.also { ok ->
+                if (ok) spokenChildrenRestored = true
+            }
+    }
+
+    /** 抑制登记是否已从持久化恢复：失败下一轮对账
+     *  重试，恢复前不种子、不放弃超龄条目。 */
+    private var suppressedRestored = false
+
+    /**
+     * 恢复持久化抑制登记（catchUp/对账/种子之前）：
+     *  内存已有优先，已处理/已不在活跃名单的僵尸
+     *  丢弃，合并结果与落盘不一致时同步回写。返回
+     *  是否恢复成功，失败调用方跳过本轮种子/对账，
+     *  下一轮重试。
+     */
+    private fun restoreSuppressedAttempts(
+        activeKeys: Set<String>?,
+    ): Boolean = runCatching {
+        synchronized(suppressedPersistLock) {
+            val persisted = Prefs.suppressedAttempts(
+                applicationContext,
+            )
+            val current = synchronized(suppressedAttempts) {
+                suppressedAttempts.values.toList()
+            }
+            val merged = Logic.mergeSuppressedAttempts(
+                persisted, current,
+                Prefs.processedNotificationIds(applicationContext),
+                // An empty active list may be a transient
+                // system glitch; never let it wipe a night
+                // of suppression records in one round.
+                activeKeys?.takeIf { it.isNotEmpty() },
+            )
+            synchronized(suppressedAttempts) {
+                suppressedAttempts.clear()
+                merged.forEach {
+                    suppressedAttempts[it.processedId] = it
+                }
+            }
+            if (merged != persisted || merged != current) {
+                persistSuppressedAttemptsLocked()
+            }
+        }
+        suppressedRestored = true
+    }.onFailure {
+        Log.w(TAG, "restore suppressed attempts failed", it)
+    }.isSuccess
+
+    /** 整表同步落盘，调用方须持 suppressedPersistLock。 */
+    private fun persistSuppressedAttemptsLocked() {
+        val snapshot = synchronized(suppressedAttempts) {
+            suppressedAttempts.values.toList()
+        }
+        val ok = runCatching {
+            Prefs.saveSuppressedAttempts(
+                applicationContext, snapshot,
+            )
+        }.onFailure {
+            Log.w(TAG, "persist suppressed attempts failed", it)
+        }.getOrDefault(false)
+        if (!ok) {
+            Log.w(TAG, "persist suppressed attempts commit failed")
+        }
+    }
+
+    /** 删抑制登记并同步落盘（真念成/终局/划掉）：
+     *  删完立刻被杀也不会重启复活。返回是否删到。 */
+    private fun removeSuppressedAttempts(
+        predicate: (Logic.SuppressedAttemptRecord) -> Boolean,
+    ): Boolean = synchronized(suppressedPersistLock) {
+        val removed = synchronized(suppressedAttempts) {
+            val ids = suppressedAttempts.entries
+                .filter { predicate(it.value) }.map { it.key }
+            ids.forEach { suppressedAttempts.remove(it) }
+            ids.isNotEmpty()
+        }
+        if (removed) persistSuppressedAttemptsLocked()
+        removed
+    }
+
+    /** 按 key 认抑制：内容更新换指纹后旧登记仍算这条
+     *  被临时拦截过，补念/种子判定与种子豁免同口径，
+     *  不出现种子豁免着、补念却按超龄放弃的僵尸漏念。 */
+    private fun hasSuppressionRecord(
+        notificationKey: String,
+    ): Boolean = synchronized(suppressedAttempts) {
+        suppressedAttempts.values.any {
+            it.notificationKey == notificationKey
+        }
     }
 
     /** 汇总真处理完（念完/被停下/终局跳过）才记已处理
@@ -284,6 +387,11 @@ class SpeakService : NotificationListenerService() {
      *  种子登记不补念，不刷屏。连接时初始化。 */
     private var lastKnownSelected: Set<String>? = null
 
+    /** 观察值落盘失败待重试：写失败不更新内存观察值，
+     *  下一轮对账重新种子并重试写，不把新勾选误判
+     *  成已观察过。 */
+    private var knownSelectedWritePending = false
+
     /** 本实例是否已补记过进程内登记（聊天水位/短信
      *  双包）：连接时迁移失败没补成的，对账迁移成功
      *  后补一次，不等下次重连。 */
@@ -292,6 +400,30 @@ class SpeakService : NotificationListenerService() {
     /** 对账补念确定性失败次数：同一条失败 3 次登记放弃，
      *  不每分钟重试；念前失败不登记，前两次仍可补。 */
     private val reconcileFailures = mutableMapOf<String, Int>()
+
+    /** 对账单条确定性失败记账：候选判定与补念共用
+     *  同一口径，失败 3 次登记已处理放弃并清抑制，
+     *  不每分钟重试、不留僵尸豁免种子；前两次仍可补。 */
+    private fun noteReconcileFailure(processedId: String) {
+        val fails = (reconcileFailures[processedId] ?: 0) + 1
+        if (fails < 3) {
+            reconcileFailures[processedId] = fails
+            return
+        }
+        reconcileFailures.remove(processedId)
+        runCatching {
+            Prefs.markProcessedNotifications(
+                this, listOf(processedId),
+            )
+        }.onFailure {
+            Log.w(TAG, "reconcile give-up mark failed", it)
+        }
+        val key = Logic.processedIdNotificationKey(processedId)
+        removeSuppressedAttempts {
+            it.processedId == processedId ||
+                it.notificationKey == key
+        }
+    }
 
     /** 原始内容指纹：登记认指纹，更新带新内容指纹变，
      *  对账看得见漏掉的更新（不认已念过滤后的正文）。 */
@@ -514,13 +646,16 @@ class SpeakService : NotificationListenerService() {
                 boundMap(smsSpokenFrom, 50)
             }
         }
-        synchronized(suppressedAttempts) {
-            suppressedAttempts.remove(reg.processedId)
+        // 真念成/终局同步删抑制并落盘：同 key 旧指纹
+        // 僵尸一并删，删完被杀重启不复活。
+        removeSuppressedAttempts {
+            it.notificationKey == reg.notificationKey
         }
     }
 
     /** 临时拦截/失败抑制登记：不提交任何登记，对账
-     *  重试判定；历史只留一条原地更新。 */
+     *  重试判定；历史只留一条原地更新。登记限量落
+     *  Prefs，进程被杀重启恢复，超龄仍补念。 */
     private fun suppressAttempt(
         processedId: String,
         notificationKey: String,
@@ -529,16 +664,28 @@ class SpeakService : NotificationListenerService() {
         failureCount: Int,
         nextRetryAtMs: Long,
     ) {
-        synchronized(suppressedAttempts) {
-            // 重抑制刷新位置：抑制不再按年龄过期，封顶
-            // 挤出时先挤最久没动过的僵尸，不挤活跃拦截。
-            suppressedAttempts.remove(processedId)
-            suppressedAttempts[processedId] = SuppressedAttempt(
-                notificationKey, reason,
-                System.currentTimeMillis(), historyId,
-                failureCount, nextRetryAtMs,
-            )
-            boundMap(suppressedAttempts, 200)
+        synchronized(suppressedPersistLock) {
+            synchronized(suppressedAttempts) {
+                // 同 key 只留最新一条：内容更新换指纹，
+                // 旧登记顶掉不留僵尸；重抑制刷新位置，
+                // 封顶先挤最久没动过的，不挤活跃拦截。
+                val staleIds = suppressedAttempts.entries
+                    .filter {
+                        it.value.notificationKey == notificationKey
+                    }.map { it.key }
+                staleIds.forEach { suppressedAttempts.remove(it) }
+                suppressedAttempts[processedId] =
+                    Logic.SuppressedAttemptRecord(
+                        processedId, notificationKey, reason,
+                        System.currentTimeMillis(), historyId,
+                        failureCount, nextRetryAtMs,
+                    )
+                boundMap(
+                    suppressedAttempts,
+                    Logic.SUPPRESSED_ATTEMPT_CAP,
+                )
+            }
+            persistSuppressedAttemptsLocked()
         }
     }
 
@@ -673,19 +820,30 @@ class SpeakService : NotificationListenerService() {
             }
             // 带抑制记录的子没真念过、汇总正文未必带了它
             // 的新内容：不登记不清抑制，拦截解除后对账
-            // 补念，不被快照吞掉。
-            val suppressedIds = synchronized(suppressedAttempts) {
-                suppressedAttempts.keys.toSet()
+            // 补念，不被快照吞掉。抑制按 key 认：子更新
+            // 换指纹后旧登记同样挡登记，不留僵尸。
+            val suppressedKeys =
+                synchronized(suppressedAttempts) {
+                    suppressedAttempts.values
+                        .map { it.notificationKey }.toSet()
+                }
+            val suppressedSnapshotIds = snapshotChildIds.filter {
+                Logic.processedIdNotificationKey(it) in
+                    suppressedKeys
             }
             val childIds = Logic.groupChildrenToMark(
-                snapshotChildIds, pendingIds, suppressedIds,
+                snapshotChildIds, pendingIds,
+                suppressedSnapshotIds,
             )
             if (childIds.isNotEmpty()) {
                 Prefs.markProcessedNotifications(
                     applicationContext, childIds,
                 )
-                synchronized(suppressedAttempts) {
-                    childIds.forEach { suppressedAttempts.remove(it) }
+                val markedKeys = childIds.map {
+                    Logic.processedIdNotificationKey(it)
+                }.toSet()
+                removeSuppressedAttempts {
+                    it.notificationKey in markedKeys
                 }
             }
         }.onFailure {
@@ -759,12 +917,15 @@ class SpeakService : NotificationListenerService() {
         )
     }
 
-    /** 历史一条原地更新：同一条重试不新增历史刷屏。 */
+    /** 历史一条原地更新：同一条重试不新增历史刷屏。
+     *  旧条目已被 24 小时修剪（长抑制重启恢复）时补
+     *  一条新的，不让真念成的条目历史里消失。 */
     private fun writeHistory(
         entryAt: Long, appLabel: String, title: String,
         body: String, result: String, existingId: String?,
-    ): String = if (existingId != null) {
+    ): String = if (existingId != null &&
         Prefs.updateHistoryResult(this, existingId, result)
+    ) {
         existingId
     } else {
         Prefs.addHistory(
@@ -957,12 +1118,12 @@ class SpeakService : NotificationListenerService() {
         }
         // 通知栏开关开着就恢复前台通知（开机、更新、重连后都走这里）。
         runCatching { NotificationSwitch.refresh(this) }
-        // 子真念记录先恢复：进程被杀后汇总还挂着，
-        // 补记/对账判定汇总跳过时认得已念过的子。
-        runCatching { restoreSpokenChildren() }
-            .onFailure {
-                Log.w(TAG, "restore spoken children failed", it)
-            }
+        // 子真念记录与抑制登记先恢复：进程被杀后汇总
+        // 还挂着、勿扰拦截的条目还在，补记/对账判定
+        // 时认得已念过的子与被临时拦截过的条目。恢复
+        // 失败不置位，补记前与每轮对账重试。
+        ensureSpokenChildrenRestored()
+        restoreSuppressedAttempts(activeKeys)
         // 断开期间错过的勾选通知补记/补念（不重复念旧的，
         // 见 shouldCatchUp 与历史去重）。隔离失败不拖监听。
         // 对账种子与定时/亮屏对账：绑着但收不到时，
@@ -1036,6 +1197,24 @@ class SpeakService : NotificationListenerService() {
                     )
                     return@post
                 }
+                // catchUp 前恢复抑制登记与子真念记录：
+                // 恢复失败本轮连补记带种子一起跳，下一轮
+                // 对账重试——抑制没恢复就补记，超龄条目
+                // 会被年龄上限放弃再被种子吞；子记录没
+                // 恢复就判汇总，会把子内容重念第二遍。
+                val suppressedOk = restoreSuppressedAttempts(
+                    missed.map { sbnKey(it) }.toSet(),
+                )
+                if (!suppressedOk ||
+                    !ensureSpokenChildrenRestored()
+                ) {
+                    Log.w(
+                        TAG,
+                        "restore incomplete, skip catch-up " +
+                            "and seed",
+                    )
+                    return@post
+                }
                 // 进程被杀后抑制/等待/短信占位/聊天水位
                 // 这些进程内登记全没了：种子之前先补记——
                 // 已登记的活跃聊天/短信先把水位与双包去重
@@ -1044,8 +1223,22 @@ class SpeakService : NotificationListenerService() {
                 // 等子汇总重新等待、短信双包重新占位，
                 // 种子只标剩下真处理完/太旧的。
                 runCatching {
-                    primeRegisteredState(missed)
-                    primedRegisteredState = true
+                    // 单条补记失败不置已补记标志：下一轮
+                    // 对账重试，不把失败那条的聊天水位
+                    // 永久丢掉、更新时重念旧消息。
+                    val primeFailures =
+                        primeRegisteredState(missed)
+                    primedRegisteredState =
+                        Logic.primeRegisteredGateReady(
+                            primeFailures,
+                        )
+                    if (!primedRegisteredState) {
+                        Log.w(
+                            TAG,
+                            "prime incomplete items=" +
+                                primeFailures,
+                        )
+                    }
                 }.onFailure {
                     Log.w(TAG, "prime registered state failed", it)
                 }
@@ -1111,12 +1304,15 @@ class SpeakService : NotificationListenerService() {
      * 短信补双包已念记录，另一包同内容不重复念。未
      * 登记的不补——它还没真处理完，补记对账重新判定
      * 该念该抑制该等待。内存里已有登记的不覆盖。
+     * 返回单条失败数：失败不吞，调用方全成功才置
+     * 已补记标志，下一轮对账重试失败那条。
      */
     private fun primeRegisteredState(
         active: List<StatusBarNotification>,
-    ) {
+    ): Int {
         val selected = Prefs.selectedApps(this)
         val registeredIds = Prefs.processedNotificationIds(this)
+        var failedItems = 0
         for (sbn in active) {
             val pkg = sbn.packageName ?: continue
             if (pkg == packageName || !isSelected(pkg, selected)) {
@@ -1155,9 +1351,11 @@ class SpeakService : NotificationListenerService() {
                     }
                 }
             }.onFailure {
+                failedItems++
                 Log.w(TAG, "prime registered item failed", it)
             }
         }
+        return failedItems
     }
 
     /** 指纹扩字段升级迁移（只跑一次，版本门在 Prefs）：
@@ -1264,13 +1462,34 @@ class SpeakService : NotificationListenerService() {
             Log.w(TAG, "reconcile fingerprint migration failed", it)
         }.getOrDefault(false)
         if (!migrated) return false
+        // 抑制登记每轮对账先恢复/对齐：连接时恢复失败
+        // 的重试，落盘失败的整表重写，已处理/已划掉的
+        // 僵尸清掉。恢复失败整轮跳过不种子，下一轮再
+        // 试，不把被临时拦截的超龄条目放弃吞掉。子真
+        // 念记录同理，恢复失败不判汇总免得重念子内容。
+        if (!restoreSuppressedAttempts(
+                active.map { sbnKey(it) }.toSet(),
+            ) || !ensureSpokenChildrenRestored()
+        ) {
+            return false
+        }
         // 连接时迁移首轮失败、补记没跑成的，迁移一成
         // 立刻补记水位/双包登记，不等下次重连——不补
-        // 的话已登记旧聊天更新时把旧消息重念一遍。
+        // 的话已登记旧聊天更新时把旧消息重念一遍。单
+        // 条补记失败不置标志，下一轮继续重试。
         if (!primedRegisteredState) {
             runCatching {
-                primeRegisteredState(active.toList())
-                primedRegisteredState = true
+                val primeFailures =
+                    primeRegisteredState(active.toList())
+                primedRegisteredState =
+                    Logic.primeRegisteredGateReady(primeFailures)
+                if (!primedRegisteredState) {
+                    Log.w(
+                        TAG,
+                        "reconcile prime incomplete items=" +
+                            primeFailures,
+                    )
+                }
             }.onFailure {
                 Log.w(TAG, "reconcile prime failed", it)
             }
@@ -1307,8 +1526,30 @@ class SpeakService : NotificationListenerService() {
             }
         }
         if (seedComplete) {
-            lastKnownSelected = selected
-            runCatching { Prefs.setKnownSelectedApps(this, selected) }
+            // 观察值 commit 落盘成功才更新内存观察值：
+            // 写失败保留旧观察值并标记待重试，下一轮
+            // 仍认得出新勾选、重新种子并重试写；不吞
+            // 失败把新勾选当已观察，重启后旧通知被
+            // 种子吞掉不补念。无变化且无待重试不写盘。
+            if (selected != lastKnownSelected ||
+                knownSelectedWritePending
+            ) {
+                val written = runCatching {
+                    Prefs.setKnownSelectedApps(this, selected)
+                }.onFailure {
+                    Log.w(TAG, "known selected write failed", it)
+                }.getOrDefault(false)
+                if (written) {
+                    lastKnownSelected = selected
+                    knownSelectedWritePending = false
+                } else {
+                    knownSelectedWritePending = true
+                    seedComplete = false
+                    Log.w(TAG, "known selected commit failed")
+                }
+            } else {
+                lastKnownSelected = selected
+            }
         }
         // 等子结果的汇总对账重判：子已不在队还等着是
         // 触发丢了（或活跃名单当时读不到丢弃了触发），
@@ -1367,67 +1608,89 @@ class SpeakService : NotificationListenerService() {
         // 活跃已登记通知每轮续期：长活不被 300 封顶挤出
         // 后被对账当漏收重念；续期同时清同 key 旧指纹。
         val renewIds = mutableListOf<String>()
+        var candidateFailures = 0
         for (sbn in active) {
-            val pkg = sbn.packageName ?: continue
-            if (pkg == packageName) continue
-            val notification = sbn.notification ?: continue
-            if (Logic.isCallCategory(notification.category)) {
-                runCatching {
-                    com.dustan.skipread.island.IslandPrefs
-                        .recordCallDndDecision(
-                            this, sbnKey(sbn), sbn.postTime,
-                            dndBlockedFor(
-                                sbn, notification,
-                                currentInterruptionFilter(),
-                            ),
-                        )
+            // 逐条隔离：一条算指纹/判定抛错只记它自己，
+            // 3 次登记放弃，其余候选照常判定补念，不
+            // 整轮中断把后面全漏掉（与下面念候选段同
+            // 口径）。
+            var failureId: String? = null
+            runCatching {
+                val pkg = sbn.packageName ?: return@runCatching
+                if (pkg == packageName) return@runCatching
+                val notification = sbn.notification
+                    ?: return@runCatching
+                if (Logic.isCallCategory(notification.category)) {
+                    runCatching {
+                        com.dustan.skipread.island.IslandPrefs
+                            .recordCallDndDecision(
+                                this, sbnKey(sbn), sbn.postTime,
+                                dndBlockedFor(
+                                    sbn, notification,
+                                    currentInterruptionFilter(),
+                                ),
+                            )
+                    }
                 }
-            }
-            if (!isSelected(pkg, selected)) continue
-            if (Logic.isNewlySelectedWithSmsAlias(
-                    pkg, newlySelected, defaultSmsPackage(),
-                )
-            ) continue
-            // 本轮刚重判过的等待汇总不重复判定。
-            if (sbnKey(sbn) in rejudgedKeys) continue
-            // 延迟汇总等子通知中：不抢补念，进程被杀后
-            // 登记里没有它，下一轮对账自然补上。等子念完
-            // 结果的汇总同理，子结果触发重新判定。
-            if (sbnKey(sbn) in pendingSummaries) continue
-            if (synchronized(waitingSummaries) {
-                    sbnKey(sbn) in waitingSummaries
+                if (!isSelected(pkg, selected)) return@runCatching
+                if (Logic.isNewlySelectedWithSmsAlias(
+                        pkg, newlySelected, defaultSmsPackage(),
+                    )
+                ) return@runCatching
+                // 本轮刚重判过的等待汇总不重复判定。
+                if (sbnKey(sbn) in rejudgedKeys) return@runCatching
+                // 延迟汇总等子通知中：不抢补念，进程被杀后
+                // 登记里没有它，下一轮对账自然补上。等子念完
+                // 结果的汇总同理，子结果触发重新判定。
+                if (sbnKey(sbn) in pendingSummaries) {
+                    return@runCatching
                 }
-            ) continue
-            val processedId = processedIdFor(sbn)
-            // 排队未念完/失败退避中：不抢补念、不占封顶，
-            // 真念成提交登记，失败回滚后退避到期再补。
-            if (isPendingOrBackoff(processedId, sbnKey(sbn), now)) {
-                continue
-            }
-            val fingerprint = sbn.notification
-                ?.let { rawFingerprint(it) } ?: 0
-            val registered = Logic.isProcessedRegistered(
-                processedIds, sbnKey(sbn), sbn.postTime, fingerprint,
-            )
-            // 带抑制记录的是真被临时拦截过的：豁免不按
-            // 年龄过期，拦截解除后超 2 小时仍当候选补念；
-            // 无记录的旧通知仍按年龄上限放弃。
-            val suppression = synchronized(suppressedAttempts) {
-                suppressedAttempts[processedId]
-            }
-            if (registered) {
-                renewIds += processedId
-                continue
-            }
-            if (Logic.shouldReconcileMissed(
-                    catchUpTime(sbn), now,
-                    keyAlreadySeen = false,
-                    alreadyRecorded = false,
-                    hasSuppressionRecord = suppression != null,
+                if (synchronized(waitingSummaries) {
+                        sbnKey(sbn) in waitingSummaries
+                    }
+                ) return@runCatching
+                val processedId = processedIdFor(sbn)
+                failureId = processedId
+                // 排队未念完/失败退避中：不抢补念、不占封顶，
+                // 真念成提交登记，失败回滚后退避到期再补。
+                if (isPendingOrBackoff(
+                        processedId, sbnKey(sbn), now,
+                    )
+                ) return@runCatching
+                val fingerprint = rawFingerprint(notification)
+                val registered = Logic.isProcessedRegistered(
+                    processedIds, sbnKey(sbn), sbn.postTime,
+                    fingerprint,
                 )
-            ) {
-                candidates += sbn
-                processedIds = processedIds + processedId
+                if (registered) {
+                    renewIds += processedId
+                    return@runCatching
+                }
+                // 带抑制记录的是真被临时拦截过的（按 key
+                // 认，内容更新换指纹也算）：豁免不按年龄
+                // 过期，拦截解除后超 2 小时仍当候选补念；
+                // 无记录的旧通知仍按年龄上限放弃。
+                if (Logic.shouldReconcileMissed(
+                        catchUpTime(sbn), now,
+                        keyAlreadySeen = false,
+                        alreadyRecorded = false,
+                        hasSuppressionRecord =
+                            hasSuppressionRecord(sbnKey(sbn)),
+                    )
+                ) {
+                    candidates += sbn
+                    processedIds = processedIds + processedId
+                }
+            }.onFailure {
+                candidateFailures++
+                Log.e(TAG, "reconcile candidate failed", it)
+                noteReconcileFailure(
+                    failureId ?: runCatching {
+                        sbnKey(sbn) + "|" + sbn.postTime
+                    }.getOrElse {
+                        "pkg:" + sbn.packageName + ":" + sbn.id
+                    },
+                )
             }
         }
         if (renewIds.isNotEmpty()) {
@@ -1451,40 +1714,41 @@ class SpeakService : NotificationListenerService() {
         }
         var itemFailures = 0
         for (sbn in capped) {
-            val processedId = processedIdFor(sbn)
+            var failureId: String? = null
             Log.w(
                 TAG,
                 "reconcile missed notification pkg=" + sbn.packageName,
             )
-            runCatching { handleNotificationPosted(sbn, catchUp = true) }
-                .onFailure {
-                    itemFailures++
-                    Log.e(TAG, "reconcile item failed", it)
-                    val fails = (reconcileFailures[processedId] ?: 0) + 1
-                    reconcileFailures[processedId] = fails
-                    if (fails >= 3) {
-                        reconcileFailures.remove(processedId)
-                        runCatching {
-                            Prefs.markProcessedNotifications(
-                                this, listOf(processedId),
-                            )
-                        }
-                    }
-                }
+            runCatching {
+                failureId = processedIdFor(sbn)
+                handleNotificationPosted(sbn, catchUp = true)
+            }.onFailure {
+                itemFailures++
+                Log.e(TAG, "reconcile item failed", it)
+                noteReconcileFailure(
+                    failureId ?: runCatching {
+                        sbnKey(sbn) + "|" + sbn.postTime
+                    }.getOrElse {
+                        "pkg:" + sbn.packageName + ":" + sbn.id
+                    },
+                )
+            }
         }
         // 部分失败不打成功戳：探活不被假成功蒙住。
         // 单条确定性失败 3 次登记放弃，之后整轮恢复
         // 打戳；期间探活判聋走重连，连接种子登记该
         // 条，不刷屏。
-        if (itemFailures == 0) {
+        val partialFailures = itemFailures + candidateFailures
+        if (partialFailures == 0) {
             lastReconcileAt = System.currentTimeMillis()
         } else {
             Log.w(
                 TAG,
-                "reconcile partial failure items=" + itemFailures,
+                "reconcile partial failure items=" +
+                    partialFailures,
             )
         }
-        return seedComplete && itemFailures == 0 &&
+        return seedComplete && partialFailures == 0 &&
             rejudgeFailures == 0 && cappedDropFailures == 0
     }
 
@@ -1513,35 +1777,40 @@ class SpeakService : NotificationListenerService() {
         // record were really held back by a temporary gate and
         // still catch up past the age limit; unrecorded old
         // notifications keep the original limit.
-        val candidates = active
-            .filter { sbn ->
+        // 逐条隔离判定：一条抛错只跳过它（对账随后
+        // 还会再判），不整批补记中断。抑制按 key 认，
+        // 与对账/种子豁免同口径。
+        val registeredIds = Prefs.processedNotificationIds(this)
+        val candidates = active.filter { sbn ->
+            runCatching {
                 val pkg = sbn.packageName
-                pkg != null && pkg != packageName && isSelected(pkg, selected) &&
+                pkg != null && pkg != packageName &&
+                    isSelected(pkg, selected) &&
                     !Logic.isNewlySelectedWithSmsAlias(
                         pkg, newlySelected, defaultSmsPackage(),
                     ) &&
                     Logic.shouldCatchUp(
-                        catchUpTime(sbn), lastAliveBeforeConnect, now,
+                        catchUpTime(sbn), lastAliveBeforeConnect,
+                        now,
                         alreadyRecorded = false,
                         hasSuppressionRecord =
-                            synchronized(suppressedAttempts) {
-                                processedIdFor(sbn) in
-                                    suppressedAttempts
-                            },
-                    )
-            }
-            .sortedWith(compareBy({ it.postTime }, { sbnKey(it) }))
-            .filter { sbn ->
-                !Logic.isProcessedRegistered(
-                    Prefs.processedNotificationIds(this),
-                    sbnKey(sbn), sbn.postTime,
-                    sbn.notification?.let { rawFingerprint(it) } ?: 0,
-                ) && !isPendingOrBackoff(
-                    processedIdFor(sbn), sbnKey(sbn), now,
-                ) && synchronized(waitingSummaries) {
-                    sbnKey(sbn) !in waitingSummaries
-                } && sbnKey(sbn) !in pendingSummaries
-            }
+                            hasSuppressionRecord(sbnKey(sbn)),
+                    ) &&
+                    !Logic.isProcessedRegistered(
+                        registeredIds,
+                        sbnKey(sbn), sbn.postTime,
+                        sbn.notification?.let {
+                            rawFingerprint(it)
+                        } ?: 0,
+                    ) && !isPendingOrBackoff(
+                        processedIdFor(sbn), sbnKey(sbn), now,
+                    ) && synchronized(waitingSummaries) {
+                        sbnKey(sbn) !in waitingSummaries
+                    } && sbnKey(sbn) !in pendingSummaries
+            }.onFailure {
+                Log.w(TAG, "catch-up candidate failed", it)
+            }.getOrDefault(false)
+        }.sortedWith(compareBy({ it.postTime }, { sbnKey(it) }))
         // 封顶最旧 10 条先念，挤掉的延后：取最新会让
         // 最旧的每轮被挤掉永远轮不到。
         val (capped, dropped) = Logic.catchUpCapSelection(candidates)
@@ -2990,9 +3259,9 @@ class SpeakService : NotificationListenerService() {
                 boundMap(smsSpeakPending, 50)
             }
         }
-        synchronized(suppressedAttempts) {
-            suppressedAttempts.remove(processedId)
-        }
+        // 抑制登记入队时不删：排队中进程被杀，持久化
+        // 抑制还在，重启对账超龄仍补念；真念成/终局
+        // 提交时同步删，失败回滚时刷新登记。
         if (isCallNotification) {
             synchronized(announcedCallKeys) {
                 pendingCallKeys[key] = System.currentTimeMillis()
@@ -3678,14 +3947,9 @@ class SpeakService : NotificationListenerService() {
                 // 排队中的条目由 dropForNotification 回调
                 // 终局提交，这里只清抑制登记本身。
                 runCatching {
-                    val hadSuppression =
-                        synchronized(suppressedAttempts) {
-                            val ids = suppressedAttempts.entries
-                                .filter { it.value.notificationKey == key }
-                                .map { it.key }
-                            ids.forEach { suppressedAttempts.remove(it) }
-                            ids.isNotEmpty()
-                        }
+                    val hadSuppression = removeSuppressedAttempts {
+                        it.notificationKey == key
+                    }
                     if (hadSuppression) {
                         Prefs.markProcessedNotifications(
                             this, listOf(processedIdFor(sbn)),
@@ -3747,10 +4011,14 @@ class SpeakService : NotificationListenerService() {
                 java.util.LinkedHashMap()
             )
         private val suppressedAttempts:
-            MutableMap<String, SuppressedAttempt> =
+            MutableMap<String, Logic.SuppressedAttemptRecord> =
             java.util.Collections.synchronizedMap(
                 java.util.LinkedHashMap()
             )
+        /** 抑制登记增删与整表落盘互斥：恢复合并、真念
+         *  删除、新增抑制都持这把锁落盘，旧快照不覆盖
+         *  新登记，删除不被恢复复活。 */
+        private val suppressedPersistLock = Any()
         private val waitingSummaries:
             MutableMap<String, WaitingSummary> =
             java.util.Collections.synchronizedMap(

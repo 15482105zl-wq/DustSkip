@@ -2143,15 +2143,214 @@ class LogicTest {
                 listOf(older, fresh), now,
             ),
         )
-        // Cap keeps the newest records.
+        // Per-group cap keeps the newest records of one
+        // group, same cap the in-memory table uses.
         val many = (1..250).map { i ->
             "g" to Logic.SpokenChildRecord(
                 "k|$i|1", now - i * 1_000L, now - i * 1_000L,
             )
         }
         val pruned = Logic.pruneSpokenChildRecords(many, now)
-        assertEquals(Logic.SPOKEN_CHILD_RECORD_CAP, pruned.size)
+        assertEquals(Logic.SPOKEN_CHILD_PER_GROUP_CAP, pruned.size)
         assertEquals("k|250|1", pruned.last().second.processedId)
+        // Total cap across groups keeps the newest overall.
+        val acrossGroups = (1..300).map { i ->
+            "g${i % 10}" to Logic.SpokenChildRecord(
+                "k|$i|1", now - i * 1_000L, now - i * 1_000L,
+            )
+        }
+        val totalPruned =
+            Logic.pruneSpokenChildRecords(acrossGroups, now)
+        assertEquals(Logic.SPOKEN_CHILD_RECORD_CAP, totalPruned.size)
+        assertEquals(
+            "k|300|1", totalPruned.last().second.processedId,
+        )
+        // Group cap keeps the newest groups only.
+        val manyGroups = (1..150).map { i ->
+            "g$i" to Logic.SpokenChildRecord(
+                "k|$i|1", now - i * 1_000L, now - i * 1_000L,
+            )
+        }
+        val groupPruned =
+            Logic.pruneSpokenChildRecords(manyGroups, now)
+        assertEquals(Logic.SPOKEN_CHILD_GROUP_CAP, groupPruned.size)
+        assertEquals(
+            "g150", groupPruned.last().first,
+        )
+    }
+
+    @Test
+    fun futureTruncatedMessagesRegisterOnlyWhenSpoken() {
+        val now = 1_800_000_000_000L
+        // First sight with seven future messages speaks the
+        // newest five; the two truncated away must not be
+        // registered as handled.
+        val messages = (1..7).map { i ->
+            Logic.ChatMessage(
+                "张三", "消息$i", now + i * 3_600_000L, false,
+            )
+        }
+        val first = Logic.composeMessaging(
+            "家人群", true, messages,
+            lastSeen = null, nowMs = now,
+        )
+        assertTrue(first.body.contains("消息7"))
+        assertFalse(first.body.contains("消息1"))
+        assertEquals(5, first.seen.futureCounts.size)
+        // Repost speaks the two truncated ones, not silence.
+        val repost = Logic.composeMessaging(
+            "家人群", true, messages,
+            lastSeen = first.seen, nowMs = now + 60_000L,
+        )
+        assertTrue(repost.body.contains("消息1"))
+        assertTrue(repost.body.contains("消息2"))
+        assertFalse(repost.body.contains("消息7"))
+        // After that the same list is fully handled.
+        val third = Logic.composeMessaging(
+            "家人群", true, messages,
+            lastSeen = repost.seen, nowMs = now + 120_000L,
+        )
+        assertEquals("", third.body)
+        assertFalse(third.hasFresh)
+    }
+
+    @Test
+    fun futureSecondCopyRegistersOnlySpokenCopies() {
+        val now = 1_800_000_000_000L
+        val message = Logic.ChatMessage(
+            "张三", "好的", now + 3_600_000L, false,
+        )
+        val first = Logic.composeMessaging(
+            "家人群", true, listOf(message),
+            lastSeen = null, nowMs = now,
+        )
+        // A genuinely new second copy speaks once and raises
+        // the registered count to two.
+        val second = Logic.composeMessaging(
+            "家人群", true, listOf(message, message),
+            lastSeen = first.seen, nowMs = now + 60_000L,
+        )
+        assertEquals("张三：好的", second.body)
+        assertEquals(
+            listOf(2), second.seen.futureCounts.values.toList(),
+        )
+        val repost = Logic.composeMessaging(
+            "家人群", true, listOf(message, message),
+            lastSeen = second.seen, nowMs = now + 120_000L,
+        )
+        assertEquals("", repost.body)
+        // After the stamp passes, a third copy speaks once
+        // and is registered too, so its repost stays silent.
+        val stamp = now + 3_600_000L
+        val third = Logic.composeMessaging(
+            "家人群", true, listOf(message, message, message),
+            lastSeen = second.seen, nowMs = stamp + 10_000L,
+        )
+        assertEquals("张三：好的", third.body)
+        assertEquals(
+            listOf(3), third.seen.futureCounts.values.toList(),
+        )
+        val thirdRepost = Logic.composeMessaging(
+            "家人群", true, listOf(message, message, message),
+            lastSeen = third.seen, nowMs = stamp + 20_000L,
+        )
+        assertEquals("", thirdRepost.body)
+    }
+
+    @Test
+    fun suppressedAttemptsEncodePruneAndRestoreMerge() {
+        val now = 1_800_000_000_000L
+        fun record(
+            id: String, key: String, atMs: Long = now,
+        ) = Logic.SuppressedAttemptRecord(
+            processedId = id, notificationKey = key,
+            reason = "勿扰模式", atMs = atMs,
+            historyId = "h-$id", failureCount = 2,
+            nextRetryAtMs = atMs + 120_000L,
+        )
+        val one = record("key1|100|7", "key1")
+        assertEquals(
+            one,
+            Logic.decodeSuppressedAttempt(
+                Logic.encodeSuppressedAttempt(one),
+            ),
+        )
+        assertEquals(null, Logic.decodeSuppressedAttempt("junk"))
+        assertEquals(
+            null,
+            Logic.decodeSuppressedAttempt(
+                "a\u0001b\u0001c\u0001x\u0001h\u00010\u00010",
+            ),
+        )
+        // Same key keeps only the newest record: an updated
+        // fingerprint replaces the zombie, never both.
+        val updated = record("key1|100|9", "key1", now + 1_000L)
+        assertEquals(
+            listOf(updated),
+            Logic.pruneSuppressedAttempts(listOf(one, updated)),
+        )
+        // Cap keeps the newest records.
+        val many = (1..250).map { i ->
+            record("key$i|100|1", "key$i", now + i)
+        }
+        val pruned = Logic.pruneSuppressedAttempts(many)
+        assertEquals(Logic.SUPPRESSED_ATTEMPT_CAP, pruned.size)
+        assertEquals("key250", pruned.last().notificationKey)
+        // Restart restore: persisted records come back when
+        // memory is empty (process was killed overnight).
+        assertEquals(
+            listOf(one),
+            Logic.mergeSuppressedAttempts(
+                persisted = listOf(one), current = emptyList(),
+                processedIds = emptyList(),
+                activeKeys = setOf("key1"),
+            ),
+        )
+        // Memory wins over persisted for the same key.
+        assertEquals(
+            listOf(updated),
+            Logic.mergeSuppressedAttempts(
+                persisted = listOf(one), current = listOf(updated),
+                processedIds = emptyList(),
+                activeKeys = setOf("key1"),
+            ),
+        )
+        // Already processed (spoken, delete lost) and no
+        // longer active (swiped while dead) records drop.
+        assertEquals(
+            emptyList<Logic.SuppressedAttemptRecord>(),
+            Logic.mergeSuppressedAttempts(
+                persisted = listOf(one), current = emptyList(),
+                processedIds = listOf(one.processedId),
+                activeKeys = setOf("key1"),
+            ),
+        )
+        assertEquals(
+            emptyList<Logic.SuppressedAttemptRecord>(),
+            Logic.mergeSuppressedAttempts(
+                persisted = listOf(one), current = emptyList(),
+                processedIds = emptyList(),
+                activeKeys = setOf("other"),
+            ),
+        )
+        // Unknown active list keeps the record for next round.
+        assertEquals(
+            listOf(one),
+            Logic.mergeSuppressedAttempts(
+                persisted = listOf(one), current = emptyList(),
+                processedIds = emptyList(), activeKeys = null,
+            ),
+        )
+    }
+
+    @Test
+    fun primeGateOnlyWhenEveryItemSucceeded() {
+        // One failed prime item keeps the flag unset so the
+        // next reconcile retries it instead of losing the
+        // chat watermark and re-speaking old messages.
+        assertTrue(Logic.primeRegisteredGateReady(0))
+        assertFalse(Logic.primeRegisteredGateReady(1))
+        assertFalse(Logic.primeRegisteredGateReady(5))
     }
 
     @Test

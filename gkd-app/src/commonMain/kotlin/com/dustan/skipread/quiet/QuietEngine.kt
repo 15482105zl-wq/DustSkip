@@ -402,6 +402,13 @@ class QuietEngine(
                 records.getNetworking(app.packageName) ==
                 NetworkingState.DENY
         }
+        // Whether this restore actually opened the global
+        // switch: if the restore then still does not finish,
+        // the switch is not rolled back (closing it could
+        // break restrictions other apps rely on, and the
+        // retry needs it open), so the log must state that
+        // standing effect instead of leaving it silent.
+        var chainOpenedForRestore = false
         if (needsChainForDeny) {
             val chain = safeExec(
                 listOf(
@@ -409,6 +416,7 @@ class QuietEngine(
                     "set-chain3-enabled", "true",
                 ),
             )
+            chainOpenedForRestore = chain.succeeded
             steps += StepResult(
                 packageName = null, label = null,
                 action = "打开联网限制总开关",
@@ -684,6 +692,7 @@ class QuietEngine(
             states = reread.third
         }
         val statesByPackage = states.associateBy { it.packageName }
+        var anyRestoreUnconfirmed = false
         for (pendingRestore in pending) {
             val (app, recorded, _, unstop, expectedNet) = pendingRestore
             val originalEnabled = pendingRestore.originalEnabled
@@ -769,6 +778,7 @@ class QuietEngine(
                     },
                 )
             } else {
+                anyRestoreUnconfirmed = true
                 steps += StepResult(
                     pkg, app.label, "恢复确认", false,
                     if (expectedNet == NetworkingState.DENY &&
@@ -783,6 +793,19 @@ class QuietEngine(
                     },
                 )
             }
+        }
+        if (chainOpenedForRestore && anyRestoreUnconfirmed) {
+            // The pre-opened global switch stays open: no
+            // rollback, and the log states the standing
+            // effect on other restricted apps.
+            steps += StepResult(
+                packageName = null, label = null,
+                action = "联网限制总开关未回滚",
+                success = false,
+                detail = quietChainOpenedNotRolledBackNote(
+                    chainEnabled,
+                ) + "原始记录保留，可再次点关闭重试。",
+            )
         }
         return OperationReport(
             title = "恢复结果",

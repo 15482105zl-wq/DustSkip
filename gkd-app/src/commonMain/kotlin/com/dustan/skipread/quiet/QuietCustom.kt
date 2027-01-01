@@ -383,26 +383,144 @@ fun quietCustomBackupRecordsToClear(
 
 /**
  * Whether deleting (or backup-removing) this entry must run the
- * real restore first. Only an original record proves a silence
- * happened on this phone, so only a recorded component ever
- * gets restore commands: a component that is merely switched
- * on or mid-restore with no record was never restricted by us
- * (key-role/system skip, or the silence never ran), and running
- * restore commands for it would reopen networking and undo a
- * force-stop the user set themselves. It can be switched off
- * or deleted directly instead.
+ * real restore first. Only an original *permission* record
+ * proves a silence happened on this phone: it is written last,
+ * after the networking and enabled records and before any
+ * silence command, so a component holding only a networking
+ * and/or enabled record never reached its commands and was
+ * never restricted by us. Such a component gets no restore
+ * commands, needs no Shizuku and no readable package to
+ * finish: the caller clears the leftover records directly and
+ * switches it off or deletes it. Running restore commands for
+ * it would reopen networking and undo a force-stop the user
+ * set themselves.
  *
  * Presence is tri-state: a proven-absent component needs no
  * restore (its restrictions went with the uninstall), while an
- * unreadable one with a record still owes the restore — the
- * caller must fail and keep the entry and record rather than
- * delete them on a guess.
+ * unreadable one with a permission record still owes the
+ * restore — the caller must fail and keep the entry and record
+ * rather than delete them on a guess.
  */
 fun quietCustomDeleteNeedsRestore(
     presence: QuietPackagePresence,
-    hasRecord: Boolean,
-): Boolean = hasRecord &&
+    hasPermissionRecord: Boolean,
+): Boolean = hasPermissionRecord &&
     presence != QuietPackagePresence.NotInstalled
+
+/**
+ * Wanted packages that never reached the engine because the
+ * installed-list read dropped them, judged from that same
+ * read's [presenceByPackage] — never from a second presence
+ * read. A second read can succeed where the list read failed,
+ * and judging exclusion on it reported overall success over a
+ * package that was neither silenced nor counted excluded.
+ * Only a proven absence is not excluded: its switch-on intent
+ * silences on reinstall. Anything else missing from the list
+ * (unreadable, no presence recorded, or even reading installed
+ * yet absent from the list, which one consistent read should
+ * never produce) is excluded and blocks overall success.
+ */
+fun quietExcludedNotInstalledPackages(
+    wantedPackages: Collection<String>,
+    installedPackages: Set<String>,
+    presenceByPackage: Map<String, QuietPackagePresence>,
+): Set<String> = wantedPackages.filter { pkg ->
+    pkg !in installedPackages &&
+        presenceByPackage[pkg] !=
+        QuietPackagePresence.NotInstalled
+}.toSet()
+
+/**
+ * Packages still owing a restore that the restore selection
+ * could not include: holding a permission record (only that
+ * proves our commands ran), not selected, and not proven
+ * absent in the same presence read that built the selection.
+ * A package with only networking/enabled records owes
+ * nothing and never blocks a restore, readable or not; its
+ * leftover records are cleared directly instead.
+ */
+fun quietOwingRestorePackages(
+    candidatePackages: Collection<String>,
+    selectedPackages: Set<String>,
+    permissionRecordPackages: Set<String>,
+    presenceByPackage: Map<String, QuietPackagePresence>,
+): Set<String> = candidatePackages.filter { pkg ->
+    pkg !in selectedPackages &&
+        pkg in permissionRecordPackages &&
+        presenceByPackage[pkg] !=
+        QuietPackagePresence.NotInstalled
+}.toSet()
+
+/**
+ * Leftover records to clear directly when turning off or
+ * deleting: packages holding a networking and/or enabled
+ * record but no permission record. Their silence never
+ * reached its commands, so nothing of ours needs undoing and
+ * no engine run, Shizuku or package read may be demanded to
+ * clear them. A silence must never clear these: there they
+ * are the recorded originals the next attempt reuses.
+ */
+fun quietLeftoverRecordsToClear(
+    candidatePackages: Collection<String>,
+    permissionRecordPackages: Set<String>,
+    anyRecordPackages: Set<String>,
+): Set<String> = candidatePackages.filter { pkg ->
+    pkg in anyRecordPackages &&
+        pkg !in permissionRecordPackages
+}.toSet()
+
+/**
+ * Summary note for wanted components excluded from the
+ * engine (unreadable, or a user-added component that became a
+ * system/shared identity or a key role): while any exists the
+ * operation is not a full success, matching the circle, and
+ * the summary says so instead of only counting the rest.
+ * Null when nothing was excluded.
+ */
+fun quietExcludedSummaryNote(excludedCount: Int): String? =
+    if (excludedCount <= 0) {
+        null
+    } else {
+        "有 $excludedCount 个已开启的组件未能静默" +
+            "（读不到或身份不允许），请看下面列表。"
+    }
+
+/**
+ * Summary note for preset components skipped as a system
+ * identity. Unlike a user-added exclusion, a preset system
+ * identity is a known component this feature deliberately
+ * skips on such a device: it does not block overall success
+ * and is not counted as silenced, exactly as the circle
+ * counts it, and the summary names the skip so success never
+ * reads as every component silenced. Null when none.
+ */
+fun quietPresetSystemSkippedSummaryNote(
+    skippedCount: Int,
+): String? = if (skippedCount <= 0) {
+    null
+} else {
+    "预置组件中有 $skippedCount 个是系统身份，" +
+        "已跳过，未做任何处理，不计入静默数量。"
+}
+
+/**
+ * What a restore that opened the chain3 master switch (to put
+ * back a DENY original) but still did not finish must say in
+ * its log and summary: the switch is not rolled back, so its
+ * global effect stands and is stated instead of left silent.
+ * [chainEnabled] is the read-back: only true proves it is
+ * open; anything else is worded as unconfirmed.
+ */
+fun quietChainOpenedNotRolledBackNote(
+    chainEnabled: Boolean?,
+): String = if (chainEnabled == true) {
+    "恢复未完全成功，联网限制总开关已打开且未回滚，" +
+        "其他被限制应用的联网限制也会生效。"
+} else {
+    "恢复未完全成功，打开联网限制总开关的命令已执行" +
+        "但回读未确认打开且未回滚，若总开关实际已打开，" +
+        "其他被限制应用的联网限制也会生效。"
+}
 
 /**
  * Whether the force-stop state counts as cleared on restore.

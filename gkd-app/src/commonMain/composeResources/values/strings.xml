@@ -625,6 +625,9 @@
     <string name="shake_sensitivity">Shake sensitivity</string>
     <string name="setup_a11y_how">1. Tap “Go to enable” to open system accessibility settings\n2. Find DustSkip in the list (on some phones it is under “Downloaded apps” or “Installed services”)\n3. Turn it on and tap “Allow” in the prompt\n4. Press back to return to this app; this step checks itself off</string>
     <string name="setup_a11y_why">Reads on-screen content to find the skip button on ads. Recognition happens only on this device</string>
+    <string name="setup_a11y_fault_why">The switch is on, but the service is not connected yet. Turn it off and back on so the system reconnects the service</string>
+    <string name="setup_a11y_fault_how">1. Tap “Go to restart it” to open system accessibility settings\n2. Find DustSkip and turn its switch off first\n3. Turn the switch back on and tap “Allow” in the prompt\n4. Press back to return to this app; this step checks itself off</string>
+    <string name="setup_a11y_reenable">Go to restart it</string>
     <string name="setup_purpose_a11y">Needed for ad skipping</string>
     <string name="setup_privilege_why">Automation mode uses the privileged service to read the screen and tap Skip. Without it connected, ad skipping cannot start</string>
     <string name="setup_privilege_how">1. Tap “Go to enable” to open the privileged service page\n2. Start it with the wireless debugging pairing steps on that page\n3. Come back here after it connects; this step checks itself off</string>
@@ -1432,7 +1435,6 @@
     <string name="snapshot_node_collapse">Collapse</string>
     <string name="call_dnd_title">Call Do Not Disturb</string>
     <string name="call_dnd_home_subtitle_off">Only IMS (VoLTE) is turned off, CS fallback calls may still come through, while you keep using the internet and WeChat as usual</string>
-    <string name="call_dnd_home_subtitle_on_at">On, only IMS is off, CS fallback calls may still come through, not a full block, turns off automatically at %1$s</string>
     <string name="call_dnd_home_subtitle_pending">The call restriction has not been restored yet, tap here to restore</string>
     <string name="call_dnd_status_off">Incoming calls are normal</string>
     <string name="call_dnd_probe_hint">This probe version only reads phone state and does not change incoming calls</string>

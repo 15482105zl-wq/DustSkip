@@ -75,6 +75,25 @@ enum class PermissionOwner {
 }
 
 /**
+ * 无障碍引导三态：未开、开关已开但服务没绑定、已就绪。
+ * 已开未绑定时再教“打开开关”是死胡同——开关本来就开着，
+ * 必须换故障文案教先关再开，让系统重新绑定服务。
+ */
+enum class A11ySetupState {
+    NotEnabled,
+    EnabledNotBound,
+    Ready,
+}
+
+fun a11ySetupState(a11yEnabled: Boolean, a11yReady: Boolean): A11ySetupState =
+    when {
+        // 真绑定是事实源：服务已连上就算就绪，不看名单勾没勾。
+        a11yReady -> A11ySetupState.Ready
+        a11yEnabled -> A11ySetupState.EnabledNotBound
+        else -> A11ySetupState.NotEnabled
+    }
+
+/**
  * 引导页“开启 N 项权限”，按功能拆开：
  * - 跳广告（PermissionSetupRoute）：无障碍（仅工作模式选“无障碍”时）+ 电池；
  *   选“自动化”时点击滑动走特权服务，不需要主无障碍，改显示特权服务步，
@@ -200,16 +219,37 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
             )
             if (a11yRequired) {
+                // 按三态给文案：未开教打开开关；已开未绑定换故障文案
+                // 教先关再开（按钮也改“去重新开启”）；已就绪打勾，
+                // 说明与步骤不再显示。
+                val a11yState =
+                    a11ySetupState(
+                        a11yEnabled = platform.a11yEnabled,
+                        a11yReady = platform.a11yReady,
+                    )
+                val a11yFault = a11yState == A11ySetupState.EnabledNotBound
                 SetupStepCard(
                     step = 1,
                     imageVector = GkIcons.Memory,
                     title = stringResource(Res.string.a11y_service_label),
-                    description = stringResource(Res.string.setup_a11y_why),
+                    description =
+                        stringResource(
+                            if (a11yFault) Res.string.setup_a11y_fault_why
+                            else Res.string.setup_a11y_why,
+                        ),
                     purpose = stringResource(Res.string.setup_purpose_a11y),
-                    satisfied = platform.a11yReady,
+                    satisfied = a11yState == A11ySetupState.Ready,
                     onEnable = ::openA11ySettings,
-                    howTo = stringResource(Res.string.setup_a11y_how),
+                    howTo =
+                        stringResource(
+                            if (a11yFault) Res.string.setup_a11y_fault_how
+                            else Res.string.setup_a11y_how,
+                        ),
                     howLabel = stringResource(Res.string.setup_how_to),
+                    enableLabel =
+                        if (a11yFault)
+                            stringResource(Res.string.setup_a11y_reenable)
+                        else null,
                     onRestrictedClick = {
                         mainVm.navigator.navigate(RestrictedSettingsRoute)
                     },
@@ -288,6 +328,9 @@ private fun SetupStepCard(
     howTo: String,
     howLabel: String,
     tip: String? = null,
+    // 按钮文案覆盖（如无障碍已开未绑定时的“去重新开启”），
+    // 不传用默认“去开启”。
+    enableLabel: String? = null,
     onRestrictedClick: (() -> Unit)? = null,
 ) {
     var howExpanded by remember { mutableStateOf(false) }
@@ -369,7 +412,7 @@ private fun SetupStepCard(
                     onClick = onEnable,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(text = stringResource(Res.string.go_enable))
+                    Text(text = enableLabel ?: stringResource(Res.string.go_enable))
                 }
                 GkExpandableSection(
                     expanded = howExpanded,

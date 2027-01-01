@@ -447,14 +447,30 @@ object Prefs {
         return id
     }
 
-    fun updateHistoryResult(context: Context, id: String, result: String) {
-        if (id.isEmpty()) return
+    /** 原地更新一条历史结果；返回是否真找到那条。
+     *  长抑制条目的历史可能已被 24 小时修剪清掉，
+     *  找不到时调用方补一条新历史，不让真念成的
+     *  条目在历史里消失。 */
+    fun updateHistoryResult(
+        context: Context, id: String, result: String,
+    ): Boolean {
+        if (id.isEmpty()) return false
         synchronized(lock) {
+            var found = false
             val entries = history(context).map {
-                if (it.id == id) it.copy(result = result) else it
+                if (it.id == id) {
+                    found = true
+                    it.copy(result = result)
+                } else {
+                    it
+                }
             }
-            prefs(context).edit()
-                .putString(HISTORY_KEY, encodeHistory(entries)).apply()
+            if (found) {
+                prefs(context).edit()
+                    .putString(HISTORY_KEY, encodeHistory(entries))
+                    .apply()
+            }
+            return found
         }
     }
 
@@ -658,11 +674,21 @@ object Prefs {
             null
         }
 
-    fun setKnownSelectedApps(context: Context, packages: Set<String>) {
+    /**
+     * 落观察值用 commit 并回报成败：apply 异步写进程
+     * 被杀就丢，重启会把已勾选应用判成新勾选、旧通知
+     * 只种子不补念。写失败调用方保留旧观察值，下一轮
+     * 对账重试。不做“值相同就跳过”：commit 失败后
+     * 内存值已是新值，跳过会让重试永远不真写盘；
+     * 调用频率由调用方按变化/待重试控制。
+     */
+    fun setKnownSelectedApps(
+        context: Context, packages: Set<String>,
+    ): Boolean {
         synchronized(lock) {
-            if (knownSelectedApps(context) == packages) return
-            prefs(context).edit()
-                .putStringSet("known_selected_apps", packages).apply()
+            return prefs(context).edit()
+                .putStringSet("known_selected_apps", packages)
+                .commit()
         }
     }
 
@@ -678,46 +704,109 @@ object Prefs {
 
     /** 子通知真念记录（限量持久化）：进程被杀后汇总
      *  还挂着，重启靠它跳过汇总、不把子内容重念第二
-     *  遍。读时顺手修剪过期/超封顶并回写。 */
+     *  遍。读、修剪、回写全程持锁：锁外读到旧表再
+     *  回写修剪结果，会把并发刚记的子记录覆盖掉。 */
     fun spokenChildRecords(
         context: Context,
         nowMs: Long,
     ): List<Pair<String, Logic.SpokenChildRecord>> {
-        val raw = prefs(context)
-            .getString("spoken_child_records", "") ?: ""
-        val decoded = raw.split(RECORD).filter { it.isNotEmpty() }
-            .mapNotNull { Logic.decodeSpokenChildRecord(it) }
-        val pruned = Logic.pruneSpokenChildRecords(decoded, nowMs)
-        if (pruned.size != decoded.size) {
-            synchronized(lock) {
-                prefs(context).edit().putString(
-                    "spoken_child_records",
-                    pruned.joinToString(RECORD) { (groupId, record) ->
-                        Logic.encodeSpokenChildRecord(groupId, record)
-                    },
-                ).apply()
+        synchronized(lock) {
+            val decoded = decodeSpokenChildRecords(context)
+            val pruned = Logic.pruneSpokenChildRecords(decoded, nowMs)
+            if (pruned.size != decoded.size) {
+                // 修剪回写失败不挡读取：下次读还会再修剪，
+                // 返回的已修剪结果照常可用。
+                writeSpokenChildRecords(context, pruned)
             }
+            return pruned
         }
-        return pruned
     }
 
+    private fun decodeSpokenChildRecords(
+        context: Context,
+    ): List<Pair<String, Logic.SpokenChildRecord>> {
+        val raw = prefs(context)
+            .getString("spoken_child_records", "") ?: ""
+        return raw.split(RECORD).filter { it.isNotEmpty() }
+            .mapNotNull { Logic.decodeSpokenChildRecord(it) }
+    }
+
+    /** 同步落盘并回报成败，调用方须持 lock。 */
+    private fun writeSpokenChildRecords(
+        context: Context,
+        records: List<Pair<String, Logic.SpokenChildRecord>>,
+    ): Boolean = prefs(context).edit().putString(
+        "spoken_child_records",
+        records.joinToString(RECORD) { (groupId, record) ->
+            Logic.encodeSpokenChildRecord(groupId, record)
+        },
+    ).commit()
+
+    /**
+     * 记一条子真念：commit 同步落盘并回报成败。apply
+     * 异步写时刚念完进程被杀记录就丢，重启汇总把子
+     * 内容重念第二遍。读-合并-写全程持同一把锁，
+     * 并发记录不互相覆盖。
+     */
     fun recordSpokenChild(
         context: Context,
         groupId: String,
         record: Logic.SpokenChildRecord,
         nowMs: Long,
-    ) {
+    ): Boolean {
         synchronized(lock) {
-            val existing = spokenChildRecords(context, nowMs)
+            val existing = Logic.pruneSpokenChildRecords(
+                decodeSpokenChildRecords(context), nowMs,
+            )
             val merged = Logic.pruneSpokenChildRecords(
                 existing + (groupId to record), nowMs,
             )
-            prefs(context).edit().putString(
-                "spoken_child_records",
-                merged.joinToString(RECORD) { (g, r) ->
-                    Logic.encodeSpokenChildRecord(g, r)
-                },
-            ).apply()
+            return writeSpokenChildRecords(context, merged)
+        }
+    }
+
+    /** 临时拦截/失败抑制登记（限量持久化）：勿扰拦
+     *  一夜进程被杀，重启恢复后对账超 2 小时仍补念。
+     *  读时修剪一 key 一条/超封顶并回写，全程持锁。 */
+    fun suppressedAttempts(
+        context: Context,
+    ): List<Logic.SuppressedAttemptRecord> {
+        synchronized(lock) {
+            val raw = prefs(context)
+                .getString("suppressed_attempts", "") ?: ""
+            val decoded = raw.split(RECORD)
+                .filter { it.isNotEmpty() }
+                .mapNotNull { Logic.decodeSuppressedAttempt(it) }
+            val pruned = Logic.pruneSuppressedAttempts(decoded)
+            if (pruned.size != decoded.size) {
+                writeSuppressedAttempts(context, pruned)
+            }
+            return pruned
+        }
+    }
+
+    /** 同步落盘并回报成败，调用方须持 lock。 */
+    private fun writeSuppressedAttempts(
+        context: Context,
+        records: List<Logic.SuppressedAttemptRecord>,
+    ): Boolean = prefs(context).edit().putString(
+        "suppressed_attempts",
+        Logic.pruneSuppressedAttempts(records)
+            .joinToString(RECORD) { Logic.encodeSuppressedAttempt(it) },
+    ).commit()
+
+    /**
+     * 整表保存抑制登记：新增抑制、真念成删除都走
+     * commit 同步落盘并回报成败，刚拦截/刚念完进程
+     * 被杀都不丢、不复活。写失败时内存表仍是准的，
+     * 下一次增删整表重写自动重试。
+     */
+    fun saveSuppressedAttempts(
+        context: Context,
+        records: List<Logic.SuppressedAttemptRecord>,
+    ): Boolean {
+        synchronized(lock) {
+            return writeSuppressedAttempts(context, records)
         }
     }
 }

@@ -1155,15 +1155,57 @@ object Logic {
             lastSeen.timeMs > nowMs -> lastSeen.countsAtTime
             else -> lastSeen.futureCounts
         }
-        val futureCounts = (lastFutureCounts.keys +
-            messages.filter { it.timeMs > nowMs }
-                .map { messagingIdentity(it) }).associateWith { id ->
-            maxOf(
-                lastFutureCounts[id] ?: 0,
-                messages.count {
-                    it.timeMs > nowMs && messagingIdentity(it) == id
+        // Fresh first: future counts below register only what
+        // this round actually speaks. Registering every future
+        // message in the list also counted the ones first-sight
+        // truncation (newest five) never spoke, and those were
+        // then judged already-handled forever.
+        val fresh = if (lastSeen == null) {
+            usable.takeLast(5)
+        } else {
+            val seenSoFar = mutableMapOf<String, Int>()
+            usable.filter { message ->
+                val id = messagingIdentity(message)
+                val occurrence = (seenSoFar[id] ?: 0) + 1
+                seenSoFar[id] = occurrence
+                when {
+                    // Already handled while future-stamped: a
+                    // repost, or the same message once its time
+                    // arrives, is not new again — no matter where
+                    // the watermark sits by then. (Gating this on
+                    // capped <= lastTime let the same message
+                    // speak again once the clock passed its stamp
+                    // while the watermark was still behind it.)
+                    // A genuinely new copy raises the occurrence
+                    // past the count.
+                    occurrence <= (lastFutureCounts[id] ?: 0) -> false
+                    message.timeMs > nowMs -> true
+                    capped(message) > (lastTime ?: 0L) -> true
+                    capped(message) < (lastTime ?: 0L) -> false
+                    else -> occurrence >
+                        (lastSeen.countsAtTime[id] ?: 0)
                 }
-            )
+            }
+        }
+        // Only fresh future messages join the counts, on top of
+        // what earlier rounds already handled: a second copy
+        // spoken now raises the count past the first, while a
+        // truncated-away copy stays unregistered and speaks on
+        // a later repost instead of being swallowed.
+        // A fresh copy of an identity already registered as
+        // future-handled counts too, even after its stamp has
+        // passed: otherwise the count stays behind and the
+        // same copies speak again on the next repost.
+        val freshFutureCounts = fresh
+            .filter {
+                it.timeMs > nowMs ||
+                    messagingIdentity(it) in lastFutureCounts
+            }
+            .groupingBy { messagingIdentity(it) }.eachCount()
+        val futureCounts = (lastFutureCounts.keys +
+            freshFutureCounts.keys).associateWith { id ->
+            (lastFutureCounts[id] ?: 0) +
+                (freshFutureCounts[id] ?: 0)
         }
         val newestCapped = messages.maxOfOrNull { capped(it) }
         val seen = when {
@@ -1201,33 +1243,6 @@ object Logic {
                 timeMs = lastTime ?: lastSeen.timeMs,
                 futureCounts = futureCounts,
             )
-        }
-        val fresh = if (lastSeen == null) {
-            usable.takeLast(5)
-        } else {
-            val seenSoFar = mutableMapOf<String, Int>()
-            usable.filter { message ->
-                val id = messagingIdentity(message)
-                val occurrence = (seenSoFar[id] ?: 0) + 1
-                seenSoFar[id] = occurrence
-                when {
-                    // Already handled while future-stamped: a
-                    // repost, or the same message once its time
-                    // arrives, is not new again — no matter where
-                    // the watermark sits by then. (Gating this on
-                    // capped <= lastTime let the same message
-                    // speak again once the clock passed its stamp
-                    // while the watermark was still behind it.)
-                    // A genuinely new copy raises the occurrence
-                    // past the count.
-                    occurrence <= (lastFutureCounts[id] ?: 0) -> false
-                    message.timeMs > nowMs -> true
-                    capped(message) > (lastTime ?: 0L) -> true
-                    capped(message) < (lastTime ?: 0L) -> false
-                    else -> occurrence >
-                        (lastSeen.countsAtTime[id] ?: 0)
-                }
-            }
         }
         if (fresh.isEmpty()) {
             return MessagingResult(
@@ -1629,10 +1644,15 @@ object Logic {
         it !in pendingChildIds && it !in suppressedChildIds
     }
 
-    /** 子真念记录持久化上限与过期：进程被杀后汇总还
-     *  挂着，靠这份记录重启后仍跳过汇总不重念第二遍；
-     *  条数封顶、超 24 小时的清掉，不无限长。 */
+    /** 子真念记录上限与过期，内存与持久化共用同一套
+     *  封顶（总数/每组/组数）：进程被杀后汇总还挂着，
+     *  靠这份记录重启后仍跳过汇总不重念第二遍；超
+     *  24 小时的清掉，不无限长。三层封顶只在这里定，
+     *  Prefs 修剪与服务内存表都认这三个数，不再各
+     *  定各的、恢复时互相挤掉。 */
     const val SPOKEN_CHILD_RECORD_CAP = 200
+    const val SPOKEN_CHILD_PER_GROUP_CAP = 50
+    const val SPOKEN_CHILD_GROUP_CAP = 100
     const val SPOKEN_CHILD_RECORD_MAX_AGE_MS =
         24L * 60 * 60 * 1000
 
@@ -1663,19 +1683,41 @@ object Logic {
 
     /**
      * 子真念记录修剪：同组同登记只留最新一条，过期
-     * （念完超 24 小时）的清掉，总数封顶留最新。入参
-     * 按写入顺序（旧到新）。
+     * （念完超 24 小时）的清掉，再依次按每组、组数、
+     * 总数三层封顶留最新——与服务内存表同一口径，
+     * 持久化恢复进内存时不会再被内存封顶二次挤掉。
+     * 入参按写入顺序（旧到新）。
      */
     fun pruneSpokenChildRecords(
         records: List<Pair<String, SpokenChildRecord>>,
         nowMs: Long,
         cap: Int = SPOKEN_CHILD_RECORD_CAP,
+        perGroupCap: Int = SPOKEN_CHILD_PER_GROUP_CAP,
+        groupCap: Int = SPOKEN_CHILD_GROUP_CAP,
     ): List<Pair<String, SpokenChildRecord>> {
         val seen = mutableSetOf<Pair<String, String>>()
+        val perGroup = mutableMapOf<String, Int>()
+        val groups = mutableSetOf<String>()
+        // Newest first: dedupe, expiry and all three caps
+        // keep the newest writes; a group only counts once
+        // one of its records survives the per-group cap.
         val kept = records.asReversed().filter { (groupId, record) ->
-            nowMs - record.spokenAtMs <=
-                SPOKEN_CHILD_RECORD_MAX_AGE_MS &&
-                seen.add(groupId to record.processedId)
+            if (nowMs - record.spokenAtMs >
+                SPOKEN_CHILD_RECORD_MAX_AGE_MS
+            ) {
+                return@filter false
+            }
+            if (!seen.add(groupId to record.processedId)) {
+                return@filter false
+            }
+            val inGroup = perGroup[groupId] ?: 0
+            if (inGroup >= perGroupCap) return@filter false
+            if (groupId !in groups && groups.size >= groupCap) {
+                return@filter false
+            }
+            perGroup[groupId] = inGroup + 1
+            groups += groupId
+            true
         }.asReversed()
         return kept.takeLast(cap)
     }
@@ -1720,6 +1762,102 @@ object Logic {
         suppressedAtMs: Long,
         nowMs: Long,
     ): Boolean = true
+
+    /**
+     * 临时拦截/失败抑制登记（限量持久化）：勿扰拦一夜
+     * 进程被杀，记录还在，重启恢复后对账超 2 小时仍
+     * 补念、不被种子吞掉；真念成同步删。同一通知 key
+     * 只留最新一条：内容更新换了指纹，旧登记被新登记
+     * 顶掉，不留僵尸长期豁免种子、又对不上新指纹的
+     * 补念判定。补念/种子判定统一按 key 认抑制，与
+     * 这里一 key 一条对应。
+     */
+    data class SuppressedAttemptRecord(
+        val processedId: String,
+        val notificationKey: String,
+        val reason: String,
+        val atMs: Long,
+        val historyId: String,
+        val failureCount: Int = 0,
+        val nextRetryAtMs: Long = 0L,
+    )
+
+    const val SUPPRESSED_ATTEMPT_CAP = 200
+
+    /** 编码一条抑制登记，字段以 \u0001 分隔；字符串
+     *  字段里的该字符先洗掉，坏行解码返回 null。 */
+    fun encodeSuppressedAttempt(
+        record: SuppressedAttemptRecord,
+    ): String = listOf(
+        record.processedId, record.notificationKey,
+        record.reason, record.atMs.toString(),
+        record.historyId, record.failureCount.toString(),
+        record.nextRetryAtMs.toString(),
+    ).joinToString("\u0001") { it.replace("\u0001", " ") }
+
+    fun decodeSuppressedAttempt(
+        line: String,
+    ): SuppressedAttemptRecord? {
+        val parts = line.split("\u0001")
+        if (parts.size != 7) return null
+        if (parts[0].isEmpty() || parts[1].isEmpty()) return null
+        return SuppressedAttemptRecord(
+            processedId = parts[0],
+            notificationKey = parts[1],
+            reason = parts[2],
+            atMs = parts[3].toLongOrNull() ?: return null,
+            historyId = parts[4],
+            failureCount = parts[5].toIntOrNull() ?: return null,
+            nextRetryAtMs = parts[6].toLongOrNull() ?: return null,
+        )
+    }
+
+    /**
+     * 抑制登记修剪：同一 key 只留最新一条（旧指纹登记
+     * 不留僵尸），总数封顶挤最久没动过的。不按年龄
+     * 过期，豁免口径见 suppressionExemptionActive。
+     * 入参按写入顺序（旧到新）。
+     */
+    fun pruneSuppressedAttempts(
+        records: List<SuppressedAttemptRecord>,
+        cap: Int = SUPPRESSED_ATTEMPT_CAP,
+    ): List<SuppressedAttemptRecord> {
+        val seenKeys = mutableSetOf<String>()
+        val kept = records.asReversed().filter {
+            seenKeys.add(it.notificationKey)
+        }.asReversed()
+        return kept.takeLast(cap)
+    }
+
+    /**
+     * 重启恢复抑制登记：持久化记录并入内存，内存里
+     * 已有的（本进程新抑制）优先；已登记已处理的
+     * （真念成但删除没落盘）丢弃不复活；活跃名单已知
+     * 时，名单里已不在的 key（断开期间被划掉）丢弃，
+     * 不留僵尸豁免同 key 新帖。名单未知（null）不按
+     * 活跃修剪，宁可多留等下一轮。
+     */
+    fun mergeSuppressedAttempts(
+        persisted: List<SuppressedAttemptRecord>,
+        current: List<SuppressedAttemptRecord>,
+        processedIds: Collection<String>,
+        activeKeys: Collection<String>?,
+    ): List<SuppressedAttemptRecord> {
+        val currentKeys = current.map { it.notificationKey }.toSet()
+        val restored = persisted.filter { record ->
+            record.notificationKey !in currentKeys &&
+                record.processedId !in processedIds &&
+                (activeKeys == null ||
+                    record.notificationKey in activeKeys)
+        }
+        return pruneSuppressedAttempts(restored + current)
+    }
+
+    /** 补记进程内登记（聊天水位/短信双包）完成门：
+     *  单条失败不置已补记标志，下一轮对账重试，不把
+     *  失败那条的水位永久丢掉、更新时重念旧消息。 */
+    fun primeRegisteredGateReady(failedItemCount: Int): Boolean =
+        failedItemCount <= 0
 
     /** 等子结果的汇总多久没等到就对账重判：子已不在队
      *  还等着是触发丢了，10 秒宽限后重判；子真在队最长
