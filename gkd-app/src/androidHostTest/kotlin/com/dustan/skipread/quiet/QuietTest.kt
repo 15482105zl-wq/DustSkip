@@ -2858,6 +2858,79 @@ class QuietTest {
     }
 
     @Test
+    fun circleCountsCustomPartialAndKeyRoleReasonInline() {
+        // Master switch off, one custom on but not silenced,
+        // one custom silenced: circle shows partial and the
+        // count includes the user-added components.
+        val snapshot = CarrierQuietUiSnapshot(
+            enabled = false,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "com.vivo.devicereg",
+                    note = "移动/电信组件",
+                    installed = true,
+                    state = CarrierQuietTargetState.NotSilenced,
+                ),
+            ),
+            custom = listOf(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.a",
+                    label = "甲",
+                    installed = true,
+                    enabled = true,
+                    state = CarrierQuietTargetState.Silenced,
+                ),
+                CarrierQuietCustomUi(
+                    packageName = "com.example.b",
+                    label = "乙",
+                    installed = true,
+                    enabled = true,
+                    state = CarrierQuietTargetState.Partial,
+                ),
+                CarrierQuietCustomUi(
+                    packageName = "com.example.c",
+                    label = "丙",
+                    installed = true,
+                    enabled = false,
+                    state = CarrierQuietTargetState.NotSilenced,
+                ),
+            ),
+        )
+        assertTrue(snapshot.showPartial)
+        assertEquals(2, snapshot.wantedCount)
+        assertEquals(1, snapshot.wantedSilencedCount)
+        // Key role unreadable: inline reason, not a bare
+        // 未检查 that leaves the user guessing why it
+        // cannot turn on.
+        assertEquals(
+            CarrierQuietCustomHint.KeyRoleUnreadable,
+            carrierQuietCustomHint(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.d",
+                    label = "丁",
+                    installed = true,
+                    enabled = false,
+                    keyRole = null,
+                    state = CarrierQuietTargetState.Unknown,
+                ),
+            ),
+        )
+        assertEquals(
+            CarrierQuietCustomHint.KeyRoleSkipped,
+            carrierQuietCustomHint(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.e",
+                    label = "戊",
+                    installed = true,
+                    enabled = false,
+                    keyRole = true,
+                    state = CarrierQuietTargetState.NotSilenced,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun stoppedTrueNeverClearedByRunningPids() {
         fun state(stopped: Boolean?, pids: List<Int>?) =
             PackageState(

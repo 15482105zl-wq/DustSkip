@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,14 +109,15 @@ fun CarrierQuietPage() {
         vm.customFirstConfirm.collectAsStateWithLifecycle()
     val customDeleteConfirm by
         vm.customDeleteConfirm.collectAsStateWithLifecycle()
-    var logExpanded by remember { mutableStateOf(false) }
+    var logExpanded by rememberSaveable { mutableStateOf(false) }
     // One expandable bar per app: name row always shows, tapping
-    // it expands that app's detail only.
-    var expandedCustom by remember {
-        mutableStateOf<Set<String>>(emptySet())
+    // it expands that app's detail only. Saveable so expanded
+    // rows survive leaving and coming back to the page.
+    var expandedCustom by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
     }
-    var expandedTargets by remember {
-        mutableStateOf<Set<String>>(emptySet())
+    var expandedTargets by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
     }
     var showGuide by remember { mutableStateOf(false) }
     var showChainOffConfirm by remember { mutableStateOf(false) }
@@ -236,8 +238,7 @@ fun CarrierQuietPage() {
                             Res.string.circle_no_component
                         snapshot.displaySilenced ->
                             Res.string.carrier_quiet_status_silenced
-                        isOn && (snapshot.attention ||
-                            snapshot.customAttention) ->
+                        snapshot.showPartial ->
                             Res.string.circle_partial
                         isOn -> Res.string.circle_on
                         else -> Res.string.circle_off
@@ -270,8 +271,7 @@ fun CarrierQuietPage() {
                             Res.string.carrier_quiet_no_component_subtitle
                         snapshot.displaySilenced ->
                             Res.string.carrier_quiet_status_on_subtitle
-                        isOn && (snapshot.attention ||
-                            snapshot.customAttention) ->
+                        snapshot.showPartial ->
                             when (carrierQuietAttentionSubtitle(
                                 snapshot.showRerun,
                             )) {
@@ -289,6 +289,15 @@ fun CarrierQuietPage() {
             )
             if (busy) {
                 GkCircleHint(text = stringResource(Res.string.carrier_quiet_working))
+            }
+            if (snapshot.wantedCount > 0) {
+                GkCircleHint(
+                    text = stringResource(
+                        Res.string.carrier_quiet_circle_count,
+                        snapshot.wantedSilencedCount.toString(),
+                        snapshot.wantedCount.toString(),
+                    ),
+                )
             }
             // Shizuku 状态胶囊：与来电免打扰共用文案和按钮。
             Row(
@@ -580,6 +589,20 @@ fun CarrierQuietPage() {
                 }
             }
 
+            // 检查状态与使用说明上移：自选组件多时不用滚到
+            // 列表最底才找得到。
+            GkBottomPillButton(
+                text = stringResource(Res.string.carrier_quiet_check),
+                enabled = !busy && snapshot.supported &&
+                    (snapshot.anyInstalled ||
+                        snapshot.custom.any { it.installed }),
+                onClick = { vm.check(::showMessage) },
+            )
+            GkBottomPillButton(
+                text = stringResource(Res.string.carrier_quiet_guide),
+                onClick = { showGuide = true },
+            )
+
             // 自选组件：添加按钮放上面；一个应用一个展开栏，
             // 名字行常显，点开才看该应用详细。
             Row(
@@ -673,37 +696,34 @@ fun CarrierQuietPage() {
                                 modifier = Modifier.size(42.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment =
-                                        Alignment.CenterVertically,
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(8.dp),
-                                ) {
+                                Text(
+                                    text = item.label + if (
+                                        item.packageName in
+                                        expandedCustom
+                                    ) {
+                                        " ▾"
+                                    } else {
+                                        " ▸"
+                                    },
+                                    style = MaterialTheme.typography
+                                        .bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                // 系统应用标签横排放在名称下面，
+                                // 不挤名称、不竖排。
+                                if (item.systemApp) {
                                     Text(
-                                        text = item.label + if (
-                                            item.packageName in
-                                            expandedCustom
-                                        ) {
-                                            " ▾"
-                                        } else {
-                                            " ▸"
-                                        },
-                                        style = MaterialTheme.typography
-                                            .bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = stringResource(
+                                            Res.string
+                                                .carrier_quiet_custom_system_app,
+                                        ),
+                                        style = MaterialTheme
+                                            .typography.bodySmall,
+                                        color = MaterialTheme
+                                            .colorScheme.error,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
-                                    if (item.systemApp) {
-                                        Text(
-                                            text = stringResource(
-                                                Res.string
-                                                    .carrier_quiet_custom_system_app,
-                                            ),
-                                            style = MaterialTheme
-                                                .typography.bodySmall,
-                                            color = MaterialTheme
-                                                .colorScheme.error,
-                                        )
-                                    }
                                 }
                                 if (item.packageName in
                                     expandedCustom
@@ -751,6 +771,9 @@ fun CarrierQuietPage() {
                                             CarrierQuietCustomHint
                                                 .NotSilenced -> Res.string
                                                 .carrier_quiet_custom_not_silenced_hint
+                                            CarrierQuietCustomHint
+                                                .KeyRoleUnreadable -> Res.string
+                                                .carrier_quiet_custom_key_role_unreadable_hint
                                         },
                                     ),
                                     style =
@@ -764,6 +787,8 @@ fun CarrierQuietPage() {
                                         CarrierQuietCustomHint
                                             .RestoreIncomplete,
                                         CarrierQuietCustomHint.Partial,
+                                        CarrierQuietCustomHint
+                                            .KeyRoleUnreadable,
                                         CarrierQuietCustomHint
                                             .KeyRoleSkipped ->
                                             MaterialTheme.colorScheme.error
@@ -885,18 +910,6 @@ fun CarrierQuietPage() {
                 }
             }
 
-            GkBottomPillButton(
-                text = stringResource(Res.string.carrier_quiet_check),
-                enabled = !busy && snapshot.supported &&
-                    (snapshot.anyInstalled ||
-                        snapshot.custom.any { it.installed }),
-                onClick = { vm.check(::showMessage) },
-            )
-            GkBottomPillButton(
-                text = stringResource(Res.string.carrier_quiet_guide),
-                onClick = { showGuide = true },
-            )
-
             // 说明卡：不是卸载、只处理主空间、重启复查、品牌拦截。
             CarrierQuietSectionTitle(
                 stringResource(Res.string.carrier_quiet_notes_title),
@@ -1008,18 +1021,60 @@ fun CarrierQuietPage() {
                         Res.string.carrier_quiet_name_separator,
                     ),
                 )
-                Text(
-                    stringResource(
-                        Res.string.carrier_quiet_confirm_body,
-                    ) + if (unverifiedNames == null) {
-                        ""
-                    } else {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
                         stringResource(
-                            Res.string.carrier_quiet_confirm_unverified,
-                            unverifiedNames,
+                            Res.string.carrier_quiet_confirm_body,
+                        ) + if (unverifiedNames == null) {
+                            ""
+                        } else {
+                            stringResource(
+                                Res.string
+                                    .carrier_quiet_confirm_unverified,
+                                unverifiedNames,
+                            )
+                        },
+                    )
+                    // 开启前列清单：会处理哪些组件先看清。
+                    val listed = snapshot.targets.filter {
+                        it.installed
+                    }
+                    if (listed.isNotEmpty()) {
+                        Text(
+                            text = stringResource(
+                                Res.string
+                                    .carrier_quiet_confirm_list_title,
+                            ),
+                            fontWeight = FontWeight.SemiBold,
                         )
-                    },
-                )
+                        listed.forEach { target ->
+                            Text(
+                                text = "· " + target.note + "\n  " +
+                                    target.packageName,
+                                style = MaterialTheme.typography
+                                    .bodyMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val listedCustom = snapshot.custom.filter {
+                        it.enabled && it.installed
+                    }
+                    listedCustom.forEach { item ->
+                        Text(
+                            text = "· " + item.label + "\n  " +
+                                item.packageName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
@@ -1335,12 +1390,30 @@ fun CarrierQuietPage() {
                 )
             },
             text = {
-                Text(
-                    stringResource(
-                        Res.string.carrier_quiet_custom_first_body,
-                        item.label,
-                    ),
-                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.carrier_quiet_custom_first_body,
+                            item.label,
+                        ),
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string
+                                .carrier_quiet_confirm_list_title,
+                        ),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "· " + item.label + "\n  " +
+                            item.packageName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                    )
+                }
             },
             confirmButton = {
                 TextButton(

@@ -1601,6 +1601,9 @@
     <string name="carrier_quiet_custom_partial_hint">部分成功 · 点开关关闭恢复，或检查状态看原因</string>
     <string name="carrier_quiet_custom_not_silenced_hint">未静默</string>
     <string name="carrier_quiet_custom_unknown_hint">未检查 · 点检查状态看真实状态</string>
+    <string name="carrier_quiet_custom_key_role_unreadable_hint">关键角色读不到，为安全暂不能开启静默；点检查状态再看，仍读不到就先别开这个</string>
+    <string name="carrier_quiet_circle_count">已静默 %1$s / %2$s 个（含自选组件）</string>
+    <string name="carrier_quiet_confirm_list_title">开启后会处理这些组件：</string>
     <string name="carrier_quiet_custom_uninstalled">未安装</string>
     <string name="carrier_quiet_custom_restore_incomplete_hint">未完全恢复 · 再点一次开关重试</string>
     <string name="carrier_quiet_custom_system_skipped_hint">系统身份，已跳过，不做任何处理</string>

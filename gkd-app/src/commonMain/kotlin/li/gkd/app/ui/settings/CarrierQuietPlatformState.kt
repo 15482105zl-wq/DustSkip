@@ -214,6 +214,42 @@ data class CarrierQuietUiSnapshot(
      *  自选组件 section count line. */
     val customAddedCount: Int get() = custom.size
 
+    /** Circle count: everything the user wants silenced
+     *  (executable preset while the master switch is on, plus
+     *  switched-on installed user-added), and how many of
+     *  those read back silenced. User-added components count
+     *  in the circle even with the master switch off. */
+    val wantedCount: Int
+        get() = (if (enabled) {
+            targets.count {
+                it.installed &&
+                    it.state != CarrierQuietTargetState.SystemSkipped
+            }
+        } else {
+            0
+        }) + custom.count {
+            it.enabled && !it.restoreIncomplete && it.installed
+        }
+
+    val wantedSilencedCount: Int
+        get() = (if (enabled) {
+            targets.count {
+                it.installed &&
+                    it.state == CarrierQuietTargetState.Silenced
+            }
+        } else {
+            0
+        }) + custom.count {
+            it.enabled && !it.restoreIncomplete && it.installed &&
+                it.state == CarrierQuietTargetState.Silenced
+        }
+
+    /** Circle 部分静默 wording: preset attention while the
+     *  master switch is on, or a switched-on user-added
+     *  component not fully silenced either way. */
+    val showPartial: Boolean
+        get() = (enabled && attention) || customAttention
+
     val customSilencedCount: Int
         get() = custom.count {
             it.installed &&
@@ -398,7 +434,7 @@ expect fun CarrierQuietAppIcon(
 enum class CarrierQuietCustomHint {
     Uninstalled, RestoreIncomplete, SystemSkipped,
     SilencedKeyRole, Silenced, KeyRoleSkipped,
-    Partial, Unknown, NotSilenced,
+    Partial, Unknown, NotSilenced, KeyRoleUnreadable,
 }
 
 fun carrierQuietCustomHint(
@@ -416,6 +452,8 @@ fun carrierQuietCustomHint(
         CarrierQuietCustomHint.Silenced
     item.keyRole == true ->
         CarrierQuietCustomHint.KeyRoleSkipped
+    item.keyRole == null ->
+        CarrierQuietCustomHint.KeyRoleUnreadable
     item.state == CarrierQuietTargetState.Partial ->
         CarrierQuietCustomHint.Partial
     item.state == CarrierQuietTargetState.Unknown ->

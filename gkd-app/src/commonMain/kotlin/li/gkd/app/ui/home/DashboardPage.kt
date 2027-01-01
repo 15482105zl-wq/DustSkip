@@ -927,8 +927,7 @@ private fun HomeFeatureList(
                             Res.string
                                 .carrier_quiet_restore_incomplete_subtitle,
                         ) to MaterialTheme.colorScheme.error
-                    carrierQuietSnapshot.attention ||
-                        carrierQuietSnapshot.customAttention ->
+                    carrierQuietSnapshot.showPartial ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_attention,
                         ) to MaterialTheme.colorScheme.error

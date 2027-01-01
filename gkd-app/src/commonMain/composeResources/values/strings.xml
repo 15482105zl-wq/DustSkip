@@ -1607,6 +1607,9 @@
     <string name="carrier_quiet_custom_partial_hint">Partial · Turn the switch off to restore, or check status for why</string>
     <string name="carrier_quiet_custom_not_silenced_hint">Not silenced</string>
     <string name="carrier_quiet_custom_unknown_hint">Not checked yet · tap Check status for the real state</string>
+    <string name="carrier_quiet_custom_key_role_unreadable_hint">Key role could not be read, so silencing stays off for safety; tap Check status and look again</string>
+    <string name="carrier_quiet_circle_count">Silenced %1$s / %2$s (user-added included)</string>
+    <string name="carrier_quiet_confirm_list_title">Turning on will handle these components:</string>
     <string name="carrier_quiet_custom_uninstalled">Not installed</string>
     <string name="carrier_quiet_custom_restore_incomplete_hint">Not fully restored · Tap the switch again to retry</string>
     <string name="carrier_quiet_custom_system_skipped_hint">System identity, skipped, left completely alone</string>
