@@ -199,8 +199,8 @@ fun settingsPage(
                         )
                         GkUnifiedDivider()
                         GkSettingItem(
-                            title = stringResource(Res.string.feedback_title),
-                            subtitle = stringResource(Res.string.feedback_subtitle),
+                            title = stringResource(Res.string.settings_feedback_title),
+                            subtitle = stringResource(Res.string.settings_feedback_subtitle),
                             onClick = {
                                 SystemActionFeedback.openExternal(AppLinks.Feedback)
                             },

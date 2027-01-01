@@ -436,7 +436,7 @@
     <string name="feedback_scope">Subscription rules come from the subscription author. This channel only accepts feedback about the app itself.</string>
     <string name="feedback_subscription_notice">First check whether the issue comes from a third-party rule subscription. If so, report it to the rule provider instead.</string>
     <string name="feedback_thanks_prefix">Thank you for taking the time to report an issue. </string>
-    <string name="feedback_title">Feedback</string>
+    <string name="settings_feedback_title">Feedback</string>
     <string name="file_delete_failed">Cannot delete %1$s</string>
     <string name="file_missing">File does not exist</string>
     <string name="file_not_selected">No file selected</string>
@@ -1156,8 +1156,8 @@
     <string name="settings_language_subtitle">Interface language</string>
     <string name="official_website_subtitle">Open in browser</string>
     <string name="about_subtitle">Version and open-source licenses</string>
-    <string name="feedback_title">Feedback</string>
-    <string name="feedback_subtitle">Post in the mutual-aid forum</string>
+    <string name="settings_feedback_title">Feedback</string>
+    <string name="settings_feedback_subtitle">Post in the mutual-aid forum</string>
     <string name="settings_based_on">Based on GKD (GPL-3.0), Voice Notify / DustSpeak (Apache-2.0) and GhostMode (Apache-2.0)</string>
     <string name="official_website_pill">Official website  dustan.lovable.app</string>
     <string name="official_website_hint">Tap to open in browser</string>
