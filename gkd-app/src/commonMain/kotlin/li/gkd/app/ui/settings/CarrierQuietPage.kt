@@ -299,6 +299,41 @@ fun CarrierQuietPage() {
                     ),
                 )
             }
+            // 部分成功：正下方直接列出哪几个没静默、卡在哪
+            // 一项（联网/权限/进程），点圆圈只重试这几个。
+            if (snapshot.showPartial) {
+                snapshot.failedItems.forEach { failed ->
+                    Text(
+                        text = failed.name + "：" +
+                            failed.stuckReason.ifEmpty {
+                                stringResource(
+                                    Res.string
+                                        .carrier_quiet_failed_unknown,
+                                )
+                            },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            // 全部恢复放上面：部分成功/未恢复时随时关得掉，
+            // 不用滑到最底下找按钮。
+            if (snapshot.showRestoreAll) {
+                Button(
+                    onClick = { vm.restoreAll(::showMessage) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.carrier_quiet_restore_all,
+                        ),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
             // Shizuku 状态胶囊：与来电免打扰共用文案和按钮。
             Row(
                 modifier =
@@ -796,6 +831,19 @@ fun CarrierQuietPage() {
                                             .onSurfaceVariant
                                     },
                                 )
+                                if (item.stuckReason.isNotEmpty() &&
+                                    item.enabled &&
+                                    item.state !=
+                                    CarrierQuietTargetState.Silenced
+                                ) {
+                                    Text(
+                                        text = item.stuckReason,
+                                        style = MaterialTheme
+                                            .typography.bodyMedium,
+                                        color = MaterialTheme
+                                            .colorScheme.error,
+                                    )
+                                }
                             }
                             GkSwitch(
                                 checked = item.enabled,
@@ -847,47 +895,6 @@ fun CarrierQuietPage() {
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 4.dp),
             )
-
-            // 关闭没完全恢复：开关已显示关，给一个再次关闭恢复入口，
-            // 用保留的原始记录把恢复做完。
-            if (snapshot.showRestoreRetry) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = { vm.retryRestore(::showMessage) },
-                    enabled = !busy,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .height(52.dp),
-                ) {
-                    Text(
-                        text = stringResource(
-                            Res.string.carrier_quiet_restore_retry,
-                        ),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-
-            // 开关开着但没全部静默：直接重新执行，不用先关再开。
-            if (snapshot.showRerun) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = { vm.rerun(::showMessage) },
-                    enabled = !busy,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .height(52.dp),
-                ) {
-                    Text(
-                        text = stringResource(
-                            Res.string.carrier_quiet_rerun,
-                        ),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
 
             // 关闭静默后总开关仍开着：给一个明确的关闭路径，
             // 确认框里保留不影响其他程序的原口径说明。
@@ -1063,7 +1070,7 @@ fun CarrierQuietPage() {
                         }
                     }
                     val listedCustom = snapshot.custom.filter {
-                        it.enabled && it.installed
+                        it.installed
                     }
                     listedCustom.forEach { item ->
                         Text(

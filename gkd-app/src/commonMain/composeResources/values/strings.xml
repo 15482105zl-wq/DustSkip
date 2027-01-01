@@ -1544,8 +1544,8 @@
     <string name="carrier_quiet_status_unsupported">Not supported here</string>
     <string name="carrier_quiet_status_on_subtitle">Carrier and vendor data components are restricted; check status to re-verify</string>
     <string name="carrier_quiet_status_off_subtitle">Turn on to block carrier and vendor data components from the network and revoke location and SMS permissions</string>
-    <string name="carrier_quiet_attention_subtitle">The switch is on, but the real state is not fully silenced yet; tap Run again to re-silence</string>
-    <string name="carrier_quiet_attention_no_rerun_subtitle">The switch is on, but the real state is not fully silenced yet; see the rows below for the affected components</string>
+    <string name="carrier_quiet_attention_subtitle">Partial success; tap the circle to retry only the failed ones</string>
+    <string name="carrier_quiet_attention_no_rerun_subtitle">Partial success; tap the circle to retry only the failed ones</string>
     <string name="carrier_quiet_unsupported_subtitle">This feature needs Android 13 or newer; other features are unaffected</string>
     <string name="carrier_quiet_no_component">No known component found on this device</string>
     <string name="carrier_quiet_no_component_subtitle">The known carrier and vendor data components are not installed or were uninstalled. Finding none does not mean the phone has no problem</string>
@@ -1604,10 +1604,12 @@
     <string name="carrier_quiet_custom_add_button">+ Add a component to silence</string>
     <string name="carrier_quiet_custom_note">Custom components have their own switches, separate from the known components above. Deleting restores permissions first and only deletes once the restore succeeds. A custom component that is not installed keeps its row, marked Not installed</string>
     <string name="carrier_quiet_custom_silenced_hint">Silenced · Turn the switch off to restore the original permissions</string>
-    <string name="carrier_quiet_custom_partial_hint">Partial · Turn the switch off to restore, or check status for why</string>
+    <string name="carrier_quiet_custom_partial_hint">Partial · Reason below; tap the circle to retry</string>
     <string name="carrier_quiet_custom_not_silenced_hint">Not silenced</string>
     <string name="carrier_quiet_custom_unknown_hint">Not checked yet · tap Check status for the real state</string>
     <string name="carrier_quiet_custom_key_role_unreadable_hint">Key role could not be read, so silencing stays off for safety; tap Check status and look again</string>
+    <string name="carrier_quiet_restore_all">Restore all</string>
+    <string name="carrier_quiet_failed_unknown">State not checked yet</string>
     <string name="carrier_quiet_circle_count">Silenced %1$s / %2$s (user-added included)</string>
     <string name="carrier_quiet_confirm_list_title">Turning on will handle these components:</string>
     <string name="carrier_quiet_custom_uninstalled">Not installed</string>

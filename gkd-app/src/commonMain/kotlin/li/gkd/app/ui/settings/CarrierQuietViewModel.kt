@@ -174,7 +174,7 @@ class CarrierQuietViewModel : BaseViewModel() {
                 // could not finish and on could not be reached
                 // (boss device, 1.7.36).
                 current.restoreIncomplete ->
-                    if (!current.anyPresetInstalled) {
+                    if (!current.anyInstalled) {
                         message(CarrierQuietMessage.NoComponent)
                     } else if (shizukuStatus.value ==
                         CallDndShizukuStatus.Ready
@@ -187,9 +187,14 @@ class CarrierQuietViewModel : BaseViewModel() {
                     } else {
                         notReadyDialog.value = shizukuStatus.value
                     }
+                // 部分成功： circle tap retries only the
+                // failed ones; 全部恢复 is its own button up
+                // top. All silenced: circle tap turns off.
+                current.enabled && !current.displaySilenced ->
+                    return@decideAfterRefresh rerunAction(message)
                 current.enabled ->
                     return@decideAfterRefresh turnOff(message)
-                !current.anyPresetInstalled ->
+                !current.anyInstalled ->
                     message(CarrierQuietMessage.NoComponent)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready ->
@@ -235,7 +240,7 @@ class CarrierQuietViewModel : BaseViewModel() {
     ): Boolean {
         // Nothing executable left to restore (all uninstalled or
         // system-skipped): turning off needs no Shizuku.
-        if (snapshot.value.anyPresetExecutableInstalled &&
+        if (snapshot.value.anyExecutableInstalled &&
             shizukuStatus.value != CallDndShizukuStatus.Ready
         ) {
             notReadyDialog.value = shizukuStatus.value
@@ -259,36 +264,56 @@ class CarrierQuietViewModel : BaseViewModel() {
     fun rerun(onMessage: (CarrierQuietMessage) -> Unit) {
         decideAfterRefresh(onMessage) { message ->
             val current = snapshot.value
-            // Key-role rows are excluded like in showRerun: the
-            // re-run skips them, so they alone must not start
-            // one (or demand Shizuku for it).
-            val customOnInstalled = current.custom.any {
-                it.enabled && !it.restoreIncomplete && it.installed &&
-                    it.keyRole == false &&
-                    it.state !=
-                    CarrierQuietTargetState.SystemSkipped &&
-                    it.state !=
-                    CarrierQuietTargetState.NotInstalled
-            }
             when {
                 !current.supported ->
                     message(CarrierQuietMessage.Unsupported)
-                !current.anyPresetInstalled && !customOnInstalled ->
-                    message(CarrierQuietMessage.NoComponent)
-                !current.enabled && !customOnInstalled -> Unit
+                current.failedItems.isEmpty() -> Unit
                 shizukuStatus.value ==
-                    CallDndShizukuStatus.Ready -> {
-                    runAction(
-                        action = { carrierQuietRerun() },
-                        success = CarrierQuietMessage.TurnedOn,
-                        onMessage = message,
-                    )
-                    return@decideAfterRefresh true
-                }
+                    CallDndShizukuStatus.Ready ->
+                    return@decideAfterRefresh rerunAction(message)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Unsupported ->
                     message(CarrierQuietMessage.Unsupported)
                 else -> notReadyDialog.value = shizukuStatus.value
+            }
+            false
+        }
+    }
+
+    private fun rerunAction(
+        onMessage: (CarrierQuietMessage) -> Unit,
+    ): Boolean {
+        if (shizukuStatus.value != CallDndShizukuStatus.Ready) {
+            if (shizukuStatus.value ==
+                CallDndShizukuStatus.Unsupported
+            ) {
+                onMessage(CarrierQuietMessage.Unsupported)
+            } else {
+                notReadyDialog.value = shizukuStatus.value
+            }
+            return false
+        }
+        runAction(
+            action = { carrierQuietRerun() },
+            success = CarrierQuietMessage.TurnedOn,
+            onMessage = onMessage,
+        )
+        return true
+    }
+
+    /** 全部恢复 (button up top while 部分成功）: restore preset
+     *  and every user-added component, master switch off. */
+    fun restoreAll(onMessage: (CarrierQuietMessage) -> Unit) {
+        decideAfterRefresh(onMessage) { message ->
+            val current = snapshot.value
+            when {
+                !current.supported ->
+                    message(CarrierQuietMessage.Unsupported)
+                !current.enabled && !current.restoreIncomplete &&
+                    current.custom.none {
+                        it.enabled || it.restoreIncomplete
+                    } -> Unit
+                else -> return@decideAfterRefresh turnOff(message)
             }
             false
         }
@@ -308,7 +333,7 @@ class CarrierQuietViewModel : BaseViewModel() {
                 !current.restoreIncomplete -> Unit
                 // Retry stays available with no component left:
                 // that is how the switch gets written off.
-                !current.anyPresetExecutableInstalled ->
+                !current.anyExecutableInstalled ->
                     return@decideAfterRefresh turnOff(message)
                 shizukuStatus.value ==
                     CallDndShizukuStatus.Ready ->
@@ -447,7 +472,24 @@ class CarrierQuietViewModel : BaseViewModel() {
                 val reject = carrierQuietAddCustom(candidate.packageName)
                 if (reject == null) {
                     customCandidate.value = null
-                    onMessage(CarrierQuietMessage.CustomAdded)
+                    // Master switch on: the new component joins
+                    // silenced right away (retry-failed pass;
+                    // it is the unknown one).
+                    if (snapshot.value.enabled &&
+                        callDndShizukuStatus() ==
+                        CallDndShizukuStatus.Ready
+                    ) {
+                        val result = carrierQuietRerun()
+                        onMessage(
+                            if (result.success) {
+                                CarrierQuietMessage.CustomTurnedOn
+                            } else {
+                                CarrierQuietMessage.Partial
+                            },
+                        )
+                    } else {
+                        onMessage(CarrierQuietMessage.CustomAdded)
+                    }
                 } else {
                     customCandidate.value = null
                     customAddError.value = reject
@@ -487,6 +529,11 @@ class CarrierQuietViewModel : BaseViewModel() {
                 setCustomEnabled(item, true, onMessage)
             item.enabled ->
                 setCustomEnabled(item, false, onMessage)
+            // Master switch governs everything: turning one
+            // on while it is off turns the master switch on
+            // (confirm dialog lists every component).
+            !current.enabled ->
+                onToggleClick(onMessage)
             !item.firstConfirmSeen ->
                 customFirstConfirm.value = item
             else -> setCustomEnabled(item, true, onMessage)

@@ -52,6 +52,9 @@ data class CarrierQuietTargetUi(
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
     /** Real-state detail lines from the last check, empty before it. */
     val detail: String = "",
+    /** Which item keeps it from silenced （联网/权限/进程）,
+     *  from the last read-back; empty when silenced/unchecked. */
+    val stuckReason: String = "",
 )
 
 /**
@@ -78,6 +81,7 @@ data class CarrierQuietCustomUi(
     val keyRole: Boolean? = false,
     val state: CarrierQuietTargetState = CarrierQuietTargetState.Unknown,
     val detail: String = "",
+    val stuckReason: String = "",
 )
 
 /** A package that passed the add checks, for the confirm dialog. */
@@ -99,6 +103,12 @@ sealed interface CarrierQuietCustomLookup {
         val reason: QuietCustomReject,
     ) : CarrierQuietCustomLookup
 }
+
+data class CarrierQuietFailedItem(
+    val name: String,
+    val stuckReason: String,
+    val state: CarrierQuietTargetState,
+)
 
 data class CarrierQuietUiSnapshot(
     /** Android 13+ only; below that this feature alone is disabled. */
@@ -155,26 +165,30 @@ data class CarrierQuietUiSnapshot(
      *  one. A phone with only user-added components counts. */
     val anyExecutableInstalled: Boolean
         get() = anyPresetExecutableInstalled || custom.any {
-            it.enabled && !it.restoreIncomplete && it.installed &&
+            (it.enabled || it.restoreIncomplete) && it.installed &&
                 it.state != CarrierQuietTargetState.SystemSkipped
         }
 
-    /** Everything the user wants silenced is read back as
-     *  silenced: with the master switch on, every executable
-     *  installed preset component; and every switched-on
-     *  installed user-added component either way. A phone with
-     *  only user-added components can reach this. System-
-     *  identity preset components are skipped and never
-     *  counted, so silenced + skipped still reads as all
-     *  silenced, while skipped-only never does. A component
-     *  that is on and installed but not read back as silenced
-     *  — partial, not silenced, system-skipped, or not checked
-     *  yet (Unknown) — makes this false: 已静默 is only claimed
-     *  on a real read-back. Switched-off, mid-restore and
-     *  uninstalled user-added entries do not count. */
+    /** The master switch governs every component: preset and
+     *  user-added alike. A user-added component switched on
+     *  while the master switch reads off is the pre-1.7.43
+     *  legacy state; it still counts the preset components as
+     *  wanted, so the circle can never claim 已静默 while a
+     *  known component (vivo on the boss device) is not
+     *  silenced. Individually switched-off user-added
+     *  components are not wanted and never count as failure. */
+    val presetWanted: Boolean
+        get() = enabled || custom.any {
+            it.enabled && !it.restoreIncomplete && it.installed
+        }
+
+    /** Everything wanted is read back as silenced. Unknown
+     *  (not checked yet) blocks 已静默: only a real read-back
+     *  claims it. System-identity preset components are
+     *  skipped and never counted. */
     val allSilenced: Boolean
         get() = anyExecutableInstalled &&
-            (!enabled || targets.filter {
+            (!presetWanted || targets.filter {
                 it.installed &&
                     it.state != CarrierQuietTargetState.SystemSkipped
             }.all { it.state == CarrierQuietTargetState.Silenced }) &&
@@ -184,14 +198,9 @@ data class CarrierQuietUiSnapshot(
 
     /** The one 已静默 judgement both the home row and the
      *  quiet-page circle display, so the two can never
-     *  disagree: everything wanted is silenced, something is
-     *  actually switched on (master switch or a user-added
-     *  component), and no restore is unfinished. */
+     *  disagree. */
     val displaySilenced: Boolean
-        get() = allSilenced && !restoreIncomplete &&
-            (enabled || custom.any {
-                it.enabled && !it.restoreIncomplete && it.installed
-            })
+        get() = allSilenced && !restoreIncomplete && presetWanted
 
     /** Restore unfinished: offer 再次关闭恢复 directly, since the
      *  switch already displays off and cannot be toggled off. */
@@ -206,21 +215,15 @@ data class CarrierQuietUiSnapshot(
             },
         )
 
-    /** Restore is complete and the networking master switch is
-     *  still on: offer the explicit 关闭联网限制总开关 path.
-     *  Never offered while silenced or while a restore is
-     *  unfinished, so it cannot unrestrict components early. */
     /** User-added components added / really silenced, for the
      *  自选组件 section count line. */
     val customAddedCount: Int get() = custom.size
 
-    /** Circle count: everything the user wants silenced
-     *  (executable preset while the master switch is on, plus
-     *  switched-on installed user-added), and how many of
-     *  those read back silenced. User-added components count
-     *  in the circle even with the master switch off. */
+    /** Circle count: every wanted component (preset while
+     *  wanted, plus switched-on installed user-added), and
+     *  how many read back silenced. */
     val wantedCount: Int
-        get() = (if (enabled) {
+        get() = (if (presetWanted) {
             targets.count {
                 it.installed &&
                     it.state != CarrierQuietTargetState.SystemSkipped
@@ -232,7 +235,7 @@ data class CarrierQuietUiSnapshot(
         }
 
     val wantedSilencedCount: Int
-        get() = (if (enabled) {
+        get() = (if (presetWanted) {
             targets.count {
                 it.installed &&
                     it.state == CarrierQuietTargetState.Silenced
@@ -244,11 +247,65 @@ data class CarrierQuietUiSnapshot(
                 it.state == CarrierQuietTargetState.Silenced
         }
 
-    /** Circle 部分静默 wording: preset attention while the
-     *  master switch is on, or a switched-on user-added
-     *  component not fully silenced either way. */
+    /** Wanted components not read back as silenced, with the
+     *  item each is stuck on, for the list under the circle.
+     *  Key-role user-added rows name that reason first. */
+    val failedItems: List<CarrierQuietFailedItem>
+        get() = buildList {
+            if (presetWanted) {
+                targets.filter {
+                    it.installed &&
+                        it.state !=
+                        CarrierQuietTargetState.SystemSkipped &&
+                        it.state != CarrierQuietTargetState.Silenced
+                }.forEach {
+                    add(
+                        CarrierQuietFailedItem(
+                            name = it.note,
+                            stuckReason = it.stuckReason,
+                            state = it.state,
+                        ),
+                    )
+                }
+            }
+            custom.filter {
+                it.enabled && !it.restoreIncomplete && it.installed &&
+                    it.state != CarrierQuietTargetState.Silenced
+            }.forEach {
+                add(
+                    CarrierQuietFailedItem(
+                        name = it.label,
+                        stuckReason = when {
+                            it.keyRole == true ->
+                                "关键角色，不能静默"
+                            it.keyRole == null ->
+                                "关键角色读不到，不能静默"
+                            else -> it.stuckReason
+                        },
+                        state = it.state,
+                    ),
+                )
+            }
+        }
+
+    /** Circle 部分成功 wording: something wanted is read back
+     *  partial or not silenced. Unknown alone is not partial;
+     *  it just blocks 已静默 until a check reads it back. */
     val showPartial: Boolean
-        get() = (enabled && attention) || customAttention
+        get() = failedItems.any {
+            it.state == CarrierQuietTargetState.Partial ||
+                it.state == CarrierQuietTargetState.NotSilenced
+        }
+
+    /** 全部恢复 button up top: partial success or an unfinished
+     *  restore must always be closable without scrolling to
+     *  the bottom to hunt for 重新执行. */
+    val showRestoreAll: Boolean
+        get() = supported &&
+            (showPartial || restoreIncomplete ||
+                custom.any { it.restoreIncomplete }) &&
+            (presetWanted || restoreIncomplete ||
+                custom.any { it.restoreIncomplete })
 
     val customSilencedCount: Int
         get() = custom.count {
@@ -441,19 +498,24 @@ fun carrierQuietCustomHint(
     item: CarrierQuietCustomUi,
 ): CarrierQuietCustomHint = when {
     !item.installed -> CarrierQuietCustomHint.Uninstalled
-    item.restoreIncomplete ->
-        CarrierQuietCustomHint.RestoreIncomplete
     item.state == CarrierQuietTargetState.SystemSkipped ->
         CarrierQuietCustomHint.SystemSkipped
     item.state == CarrierQuietTargetState.Silenced &&
         item.keyRole == true ->
         CarrierQuietCustomHint.SilencedKeyRole
+    // An unfinished restore with another reason it cannot
+    // open (key role confirmed or unreadable) shows that
+    // reason first, not a bare 未完全恢复.
+    item.keyRole == true &&
+        item.state != CarrierQuietTargetState.Silenced ->
+        CarrierQuietCustomHint.KeyRoleSkipped
+    item.keyRole == null &&
+        item.state != CarrierQuietTargetState.Silenced ->
+        CarrierQuietCustomHint.KeyRoleUnreadable
+    item.restoreIncomplete ->
+        CarrierQuietCustomHint.RestoreIncomplete
     item.state == CarrierQuietTargetState.Silenced ->
         CarrierQuietCustomHint.Silenced
-    item.keyRole == true ->
-        CarrierQuietCustomHint.KeyRoleSkipped
-    item.keyRole == null ->
-        CarrierQuietCustomHint.KeyRoleUnreadable
     item.state == CarrierQuietTargetState.Partial ->
         CarrierQuietCustomHint.Partial
     item.state == CarrierQuietTargetState.Unknown ->

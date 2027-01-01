@@ -2899,8 +2899,17 @@ class QuietTest {
             ),
         )
         assertTrue(snapshot.showPartial)
-        assertEquals(2, snapshot.wantedCount)
+        // 1.7.43: preset counts as wanted whenever a custom
+        // component is on, so vivo not silenced is in the
+        // count and the failed list.
+        assertEquals(3, snapshot.wantedCount)
         assertEquals(1, snapshot.wantedSilencedCount)
+        assertFalse(snapshot.displaySilenced)
+        assertEquals(
+            listOf("移动/电信组件", "乙"),
+            snapshot.failedItems.map { it.name },
+        )
+        assertTrue(snapshot.showRestoreAll)
         // Key role unreadable: inline reason, not a bare
         // 未检查 that leaves the user guessing why it
         // cannot turn on.
@@ -2926,6 +2935,110 @@ class QuietTest {
                     installed = true,
                     enabled = false,
                     keyRole = true,
+                    state = CarrierQuietTargetState.NotSilenced,
+                ),
+            ),
+        )
+    }
+
+
+    @Test
+    fun bossDeviceVivoNotSilencedCustomTwelveOnePartial() {
+        // Boss device 2027-01-01: vivo not silenced, 12
+        // user-added, health component partial, rest silenced.
+        // Circle must read 部分成功 (never 已静默）, count
+        // 11 / 13, and list vivo + health with stuck items.
+        val custom = (1..12).map { i ->
+            CarrierQuietCustomUi(
+                packageName = "com.example.c$i",
+                label = if (i == 1) "健康组件" else "自选$i",
+                installed = true,
+                enabled = true,
+                state = if (i == 1) {
+                    CarrierQuietTargetState.Partial
+                } else {
+                    CarrierQuietTargetState.Silenced
+                },
+                stuckReason = if (i == 1) "进程运行中" else "",
+            )
+        }
+        val snapshot = CarrierQuietUiSnapshot(
+            enabled = true,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "com.vivo.devicereg",
+                    note = "vivo 移动/电信组件",
+                    installed = true,
+                    state = CarrierQuietTargetState.NotSilenced,
+                    stuckReason = "联网未限制",
+                ),
+            ),
+            custom = custom,
+        )
+        assertFalse(snapshot.displaySilenced)
+        assertTrue(snapshot.showPartial)
+        assertEquals(13, snapshot.wantedCount)
+        assertEquals(11, snapshot.wantedSilencedCount)
+        assertEquals(
+            listOf(
+                "vivo 移动/电信组件" to "联网未限制",
+                "健康组件" to "进程运行中",
+            ),
+            snapshot.failedItems.map { it.name to it.stuckReason },
+        )
+        assertTrue(snapshot.showRestoreAll)
+        // Legacy state (master off, custom on) same verdict:
+        // never 已静默 while vivo is not silenced.
+        val legacy = snapshot.copy(enabled = false)
+        assertFalse(legacy.displaySilenced)
+        assertTrue(legacy.showPartial)
+        assertEquals(13, legacy.wantedCount)
+        // Individually switched-off custom is not a failure.
+        val oneOff = snapshot.copy(
+            targets = listOf(
+                snapshot.targets[0].copy(
+                    state = CarrierQuietTargetState.Silenced,
+                    stuckReason = "",
+                ),
+            ),
+            custom = custom.map {
+                if (it.label == "健康组件") {
+                    it.copy(
+                        enabled = false,
+                        state = CarrierQuietTargetState.NotSilenced,
+                    )
+                } else {
+                    it
+                }
+            },
+        )
+        assertTrue(oneOff.displaySilenced)
+        assertFalse(oneOff.showPartial)
+        // Unfinished restore + key role: reason first.
+        assertEquals(
+            CarrierQuietCustomHint.KeyRoleSkipped,
+            carrierQuietCustomHint(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.k",
+                    label = "关键",
+                    installed = true,
+                    enabled = true,
+                    restoreIncomplete = true,
+                    keyRole = true,
+                    state = CarrierQuietTargetState.NotSilenced,
+                ),
+            ),
+        )
+        assertEquals(
+            CarrierQuietCustomHint.KeyRoleUnreadable,
+            carrierQuietCustomHint(
+                CarrierQuietCustomUi(
+                    packageName = "com.example.k2",
+                    label = "读不到",
+                    installed = true,
+                    enabled = true,
+                    restoreIncomplete = true,
+                    keyRole = null,
                     state = CarrierQuietTargetState.NotSilenced,
                 ),
             ),

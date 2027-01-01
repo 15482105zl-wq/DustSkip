@@ -1538,8 +1538,8 @@
     <string name="carrier_quiet_status_unsupported">本机不支持</string>
     <string name="carrier_quiet_status_on_subtitle">运营商与厂商数据组件已被限制，检查状态可复查真实情况</string>
     <string name="carrier_quiet_status_off_subtitle">开启后限制运营商与厂商数据组件联网，收回定位和发送短信权限</string>
-    <string name="carrier_quiet_attention_subtitle">开关开着，但真实状态还没完全静默，点重新执行直接重新静默</string>
-    <string name="carrier_quiet_attention_no_rerun_subtitle">开关开着，但真实状态还没完全静默，受影响的组件详情见下方各行</string>
+    <string name="carrier_quiet_attention_subtitle">部分成功，点圆圈只重试失败的几个</string>
+    <string name="carrier_quiet_attention_no_rerun_subtitle">部分成功，点圆圈只重试失败的几个</string>
     <string name="carrier_quiet_unsupported_subtitle">这个功能需要 Android 13 或更高版本，其他功能不受影响</string>
     <string name="carrier_quiet_no_component">本机未发现已知组件</string>
     <string name="carrier_quiet_no_component_subtitle">已知的运营商组件和厂商数据组件都没装或已卸载。没发现不代表手机没有问题</string>
@@ -1598,10 +1598,12 @@
     <string name="carrier_quiet_custom_add_button">+ 添加要静默的组件</string>
     <string name="carrier_quiet_custom_note">自选组件单独开关，不跟上面的已知组件混在一起。删除前会先恢复权限，恢复成功才删。未安装的自选组件会保留一行，标「未安装」</string>
     <string name="carrier_quiet_custom_silenced_hint">已静默 · 点开关关闭并恢复原权限</string>
-    <string name="carrier_quiet_custom_partial_hint">部分成功 · 点开关关闭恢复，或检查状态看原因</string>
+    <string name="carrier_quiet_custom_partial_hint">部分成功 · 原因见下一行，点圆圈重试</string>
     <string name="carrier_quiet_custom_not_silenced_hint">未静默</string>
     <string name="carrier_quiet_custom_unknown_hint">未检查 · 点检查状态看真实状态</string>
     <string name="carrier_quiet_custom_key_role_unreadable_hint">关键角色读不到，为安全暂不能开启静默；点检查状态再看，仍读不到就先别开这个</string>
+    <string name="carrier_quiet_restore_all">全部恢复</string>
+    <string name="carrier_quiet_failed_unknown">状态未检查</string>
     <string name="carrier_quiet_circle_count">已静默 %1$s / %2$s 个（含自选组件）</string>
     <string name="carrier_quiet_confirm_list_title">开启后会处理这些组件：</string>
     <string name="carrier_quiet_custom_uninstalled">未安装</string>
