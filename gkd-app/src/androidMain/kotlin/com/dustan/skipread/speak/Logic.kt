@@ -805,8 +805,15 @@ object Logic {
         connectedAt: Long,
         lastDeliveryAt: Long,
         newestActivePostTime: Long,
+        lastReconcileAt: Long = 0L,
+        nowMs: Long = 0L,
     ): Boolean {
         if (connectedAt <= 0L || newestActivePostTime <= 0L) return false
+        // 对账刚成功跑过（近 2 分钟）说明监听名单可读、
+        // 漏收已补，不判聋掐死对账链。
+        if (lastReconcileAt > 0L && nowMs > 0L &&
+            nowMs - lastReconcileAt <= 120_000L
+        ) return false
         val baseline = maxOf(connectedAt, lastDeliveryAt)
         return newestActivePostTime > baseline + 120_000L
     }
@@ -1149,8 +1156,35 @@ object Logic {
 
     /** 同一条短信可能默认应用与系统组件各发一条：去重身份
      *  只认标题+正文，不认包名和通知 key，同一条只念一次。 */
-    fun smsDedupeHash(title: String, body: String): Int =
-        listOf("sms-alias", title, body).joinToString("|").hashCode()
+    fun smsDedupeHash(title: String, body: String, salt: Long = 0L): Int =
+        listOf("sms-alias", title, body, salt.toString())
+            .joinToString("|").hashCode()
+
+    /** 多行去重盐：发布时间加已念总次数。同一条通知新来
+     *  相同内容时次数变大、移除后同内容重发时发布时间变，
+     *  都不被 30 秒重复窗口误拦；原样重发盐不变照常去重。 */
+    fun inboxDedupeSalt(postTimeMs: Long, seenCounts: Map<Int, Int>): Long =
+        postTimeMs + seenCounts.values.sum()
+
+    /** 通知内容指纹（原始字段哈希）：登记认指纹，通知更新
+     *  带新内容时指纹变，对账能看见漏掉的更新。 */
+    fun contentFingerprint(parts: List<String>): Int =
+        parts.joinToString("\u0001").hashCode()
+
+    /** 通知年龄基准：发布时间、when、消息时间取最大，
+     *  更新型通知不因发布时间旧被当过期。 */
+    fun effectiveNotificationTime(
+        postTimeMs: Long, whenMs: Long, messageTimeMs: Long,
+    ): Long = maxOf(postTimeMs, whenMs, messageTimeMs)
+
+    /** 已处理登记合并（LRU）：重复登记先移除再追加刷新
+     *  位置，长活通知不被封顶挤出后重念。 */
+    fun mergeProcessedIds(
+        existing: List<String>, ids: Collection<String>, cap: Int = 300,
+    ): List<String> {
+        val kept = existing.filter { it !in ids }
+        return (kept + ids.distinct()).takeLast(cap)
+    }
 
     // ---- InboxStyle 多行通知 ----
     /**
@@ -1193,8 +1227,9 @@ object Logic {
     /** 已处理登记身份：通知 key 加发布时间。正常送达处理过
      *  就登记，对账只认这份登记不认历史记录，清空历史
      *  不会把旧通知当漏收重念。 */
-    fun processedNotificationId(key: String, postTimeMs: Long): String =
-        key + "|" + postTimeMs
+    fun processedNotificationId(
+        key: String, postTimeMs: Long, fingerprint: Int = 0,
+    ): String = key + "|" + postTimeMs + "|" + fingerprint
 
     /** 对账间隔约 1 分钟：每轮只读活跃名单做集合比对，
      *  不唤醒网络不持唤醒锁；熄屏时系统可能推迟投递，

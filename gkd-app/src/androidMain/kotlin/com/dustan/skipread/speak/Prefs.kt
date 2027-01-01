@@ -500,13 +500,27 @@ object Prefs {
     fun inboxSeenLineCounts(
         context: Context,
         notificationKey: String,
+        postTimeMs: Long = 0L,
     ): Map<Int, Int> {
         val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
         for (line in raw.split(RECORD)) {
             val parts = line.split(FIELD)
-            if (parts.size == 2 && parts[0] == notificationKey) {
-                // 旧格式只有哈希按念过一次算，新格式哈希:次数。
-                return parts[1].split(',').mapNotNull { item ->
+            // 新格式 key/发布时间/哈希:次数；旧格式 key/哈希。
+            val countsPart = when {
+                parts.size == 3 && parts[0] == notificationKey -> {
+                    val storedPost = parts[1].toLongOrNull() ?: 0L
+                    // 断开期间移除又同 key 新帖（发布时间更新）：
+                    // 已念行作废，相同内容照常念。
+                    if (postTimeMs > storedPost && storedPost > 0L) {
+                        return emptyMap()
+                    }
+                    parts[2]
+                }
+                parts.size == 2 && parts[0] == notificationKey -> parts[1]
+                else -> null
+            }
+            if (countsPart != null) {
+                return countsPart.split(',').mapNotNull { item ->
                     val kv = item.split(':')
                     val hash = kv.getOrNull(0)?.toIntOrNull()
                         ?: return@mapNotNull null
@@ -521,23 +535,40 @@ object Prefs {
         context: Context,
         notificationKey: String,
         counts: Map<Int, Int>,
+        postTimeMs: Long = 0L,
     ) {
         synchronized(lock) {
             val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
-            val entries = raw.split(RECORD).mapNotNull { line ->
+            val entries = raw.split(RECORD).filter { line ->
                 val parts = line.split(FIELD)
-                if (parts.size == 2 && parts[0].isNotEmpty() &&
+                parts.size in 2..3 && parts[0].isNotEmpty() &&
                     parts[0] != notificationKey
-                ) parts[0] to parts[1] else null
             }.takeLast(49)
-            val mine = notificationKey + FIELD +
+            val mine = notificationKey + FIELD + postTimeMs + FIELD +
                 counts.entries.toList().takeLast(50)
                     .joinToString(",") { it.key.toString() + ":" + it.value }
             prefs(context).edit().putString(
                 "inbox_seen_lines",
-                (entries.map { it.first + FIELD + it.second } + mine)
-                    .joinToString(RECORD),
+                (entries + mine).joinToString(RECORD),
             ).apply()
+        }
+    }
+
+    /** 重连修剪：活跃名单里已不在的 key 的已念行清掉
+     *  （断开期间划掉无回调），同 key 新帖相同内容照常念。 */
+    fun pruneInboxSeenLines(context: Context, activeKeys: Set<String>) {
+        synchronized(lock) {
+            val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
+            if (raw.isEmpty()) return
+            val kept = raw.split(RECORD).filter { line ->
+                val parts = line.split(FIELD)
+                parts.size in 2..3 && parts[0] in activeKeys
+            }
+            if (kept.size != raw.split(RECORD).size) {
+                prefs(context).edit().putString(
+                    "inbox_seen_lines", kept.joinToString(RECORD),
+                ).apply()
+            }
         }
     }
 
@@ -548,7 +579,7 @@ object Prefs {
             if (raw.isEmpty()) return
             val kept = raw.split(RECORD).filter { line ->
                 val parts = line.split(FIELD)
-                !(parts.size == 2 && parts[0] == notificationKey)
+                !(parts.size in 2..3 && parts[0] == notificationKey)
             }
             prefs(context).edit().putString(
                 "inbox_seen_lines", kept.joinToString(RECORD),
@@ -566,8 +597,11 @@ object Prefs {
     fun markProcessedNotifications(context: Context, ids: Collection<String>) {
         if (ids.isEmpty()) return
         synchronized(lock) {
-            val merged = (processedNotificationIds(context).toList() + ids)
-                .distinct().takeLast(300)
+            val existing = processedNotificationIds(context).toList()
+            // 已登记且没到封顶：不重复写盘（每条通知都写
+            // 一遍全表是高频开销）；到封顶才 LRU 刷新位置。
+            if (existing.size < 300 && ids.all { it in existing }) return
+            val merged = Logic.mergeProcessedIds(existing, ids)
             prefs(context).edit().putString(
                 "processed_notifications", merged.joinToString(RECORD),
             ).apply()

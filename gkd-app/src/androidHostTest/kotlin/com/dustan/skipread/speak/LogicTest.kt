@@ -1368,10 +1368,53 @@ class LogicTest {
     @Test
     fun processedIdStableAndReconcileIntervalOneMinute() {
         assertEquals(
-            "0|pkg|1|null|10123|123456",
+            "0|pkg|1|null|10123|123456|0",
             Logic.processedNotificationId("0|pkg|1|null|10123", 123456L),
         )
         assertEquals(60_000L, Logic.RECONCILE_INTERVAL_MS)
+    }
+
+    @Test
+    fun inboxSaltFingerprintLruAndDeafReconcile() {
+        // 新相同内容次数变、移除重发发布时间变，盐都变。
+        val seen1 = mapOf("好的".hashCode() to 1)
+        val seen2 = mapOf("好的".hashCode() to 2)
+        assertTrue(
+            Logic.inboxDedupeSalt(1000L, seen1) !=
+                Logic.inboxDedupeSalt(1000L, seen2),
+        )
+        assertTrue(
+            Logic.inboxDedupeSalt(1000L, seen1) !=
+                Logic.inboxDedupeSalt(2000L, seen1),
+        )
+        // 内容指纹：更新带新内容指纹变。
+        assertTrue(
+            Logic.contentFingerprint(listOf("t", "a")) !=
+                Logic.contentFingerprint(listOf("t", "b")),
+        )
+        // 年龄取最大。
+        assertEquals(
+            300L, Logic.effectiveNotificationTime(100L, 300L, 200L),
+        )
+        // LRU：重复登记刷新位置，长活不被挤出。
+        val ids = (1..300).map { "id$it" }
+        val merged = Logic.mergeProcessedIds(ids, listOf("id1", "new"))
+        assertEquals(300, merged.size)
+        assertTrue("id1" in merged && "new" in merged)
+        assertFalse("id2" in merged)
+        // 对账刚跑过不判聋；没跑过照常判。
+        val now = 1_800_000_000_000L
+        assertFalse(
+            Logic.isListenerDeaf(
+                now - 600_000L, now - 600_000L, now - 60_000L,
+                lastReconcileAt = now - 30_000L, nowMs = now,
+            ),
+        )
+        assertTrue(
+            Logic.isListenerDeaf(
+                now - 600_000L, now - 600_000L, now - 60_000L,
+            ),
+        )
     }
 
     @Test
