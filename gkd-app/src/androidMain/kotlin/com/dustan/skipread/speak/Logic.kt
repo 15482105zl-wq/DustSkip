@@ -1162,18 +1162,44 @@ object Logic {
     fun inboxLinesToSpeak(
         lines: List<String>,
         extraText: String,
-        seenLineHashes: Set<Int>,
-    ): Pair<List<String>, Set<Int>> {
+        seenLineCounts: Map<Int, Int>,
+    ): Pair<List<String>, Map<Int, Int>> {
         val clean = lines.map { it.trim() }.filter { it.isNotEmpty() }
-        val fresh = clean.filter { it.hashCode() !in seenLineHashes }
+        // 按出现次数记已念：同一条通知里新来一条相同内容，
+        // 次数比已念多一次，照常念；旧行次数没变不重复。
+        val occurrence = mutableMapOf<Int, Int>()
+        val fresh = clean.filter { line ->
+            val hash = line.hashCode()
+            val nth = (occurrence[hash] ?: 0) + 1
+            occurrence[hash] = nth
+            nth > (seenLineCounts[hash] ?: 0)
+        }
         val newest = extraText.trim()
         val ordered = if (newest.isNotEmpty() && newest in fresh) {
-            listOf(newest) + fresh.filter { it != newest }
+            // 只把最新一条提到最前，同文的另一条不误删。
+            val rest = fresh.toMutableList()
+            rest.remove(newest)
+            listOf(newest) + rest
         } else {
             fresh
         }
-        return ordered to (seenLineHashes + clean.map { it.hashCode() })
+        val merged = seenLineCounts.toMutableMap()
+        for ((hash, count) in occurrence) {
+            merged[hash] = maxOf(merged[hash] ?: 0, count)
+        }
+        return ordered to merged
     }
+
+    /** 已处理登记身份：通知 key 加发布时间。正常送达处理过
+     *  就登记，对账只认这份登记不认历史记录，清空历史
+     *  不会把旧通知当漏收重念。 */
+    fun processedNotificationId(key: String, postTimeMs: Long): String =
+        key + "|" + postTimeMs
+
+    /** 对账间隔约 1 分钟：每轮只读活跃名单做集合比对，
+     *  不唤醒网络不持唤醒锁；熄屏时系统可能推迟投递，
+     *  亮屏广播会立刻补一轮，不保证熄屏准时。 */
+    const val RECONCILE_INTERVAL_MS = 60_000L
 
     // ---- 绑着但收不到的对账 ----
     /** 活跃名单里出现没投递过、没记过历史的勾选通知，

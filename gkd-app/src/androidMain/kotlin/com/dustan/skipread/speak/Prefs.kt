@@ -401,25 +401,6 @@ object Prefs {
         }
     }
 
-    /** True when an identical entry was already recorded at or
-     *  after [sinceMillis] (catch-up must not record twice).
-     *  Compared in the stored form -- cleaned and truncated to
-     *  the same 80/120 caps encodeHistory applies -- otherwise a
-     *  long title/body never matches its own history entry and
-     *  catch-up re-records and re-speaks it. */
-    fun hasRecentHistory(
-        context: Context,
-        appLabel: String,
-        title: String,
-        body: String,
-        sinceMillis: Long
-    ): Boolean = history(context).any {
-        it.atMillis >= sinceMillis &&
-            it.appLabel == clean(appLabel) &&
-            it.title == clean(title).take(80) &&
-            it.body == clean(body).take(120)
-    }
-
     /**
      * Delete exactly one history record, matched by id (older
      * records by time/label/title). Two entries in the same
@@ -516,21 +497,30 @@ object Prefs {
 
     // InboxStyle 已念行哈希（按通知 key，只存哈希不存原文）：
     // 多行通知更新时旧行不重复念。key 与每 key 行数都封顶。
-    fun inboxSeenLineHashes(context: Context, notificationKey: String): Set<Int> {
+    fun inboxSeenLineCounts(
+        context: Context,
+        notificationKey: String,
+    ): Map<Int, Int> {
         val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
         for (line in raw.split(RECORD)) {
             val parts = line.split(FIELD)
             if (parts.size == 2 && parts[0] == notificationKey) {
-                return parts[1].split(',').mapNotNull { it.toIntOrNull() }.toSet()
+                // 旧格式只有哈希按念过一次算，新格式哈希:次数。
+                return parts[1].split(',').mapNotNull { item ->
+                    val kv = item.split(':')
+                    val hash = kv.getOrNull(0)?.toIntOrNull()
+                        ?: return@mapNotNull null
+                    hash to (kv.getOrNull(1)?.toIntOrNull() ?: 1)
+                }.toMap()
             }
         }
-        return emptySet()
+        return emptyMap()
     }
 
     fun commitInboxSeenLines(
         context: Context,
         notificationKey: String,
-        hashes: Set<Int>,
+        counts: Map<Int, Int>,
     ) {
         synchronized(lock) {
             val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
@@ -541,11 +531,45 @@ object Prefs {
                 ) parts[0] to parts[1] else null
             }.takeLast(49)
             val mine = notificationKey + FIELD +
-                hashes.toList().takeLast(50).joinToString(",")
+                counts.entries.toList().takeLast(50)
+                    .joinToString(",") { it.key.toString() + ":" + it.value }
             prefs(context).edit().putString(
                 "inbox_seen_lines",
                 (entries.map { it.first + FIELD + it.second } + mine)
                     .joinToString(RECORD),
+            ).apply()
+        }
+    }
+
+    /** 通知移除时清已念行：下一条同 key 新通知相同内容照常念。 */
+    fun clearInboxSeenLines(context: Context, notificationKey: String) {
+        synchronized(lock) {
+            val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
+            if (raw.isEmpty()) return
+            val kept = raw.split(RECORD).filter { line ->
+                val parts = line.split(FIELD)
+                !(parts.size == 2 && parts[0] == notificationKey)
+            }
+            prefs(context).edit().putString(
+                "inbox_seen_lines", kept.joinToString(RECORD),
+            ).apply()
+        }
+    }
+
+    // 已处理登记（与历史记录分开存）：正常送达处理过的通知
+    // 登记身份，对账补漏只认登记。清空/删除历史不影响登记，
+    // 旧通知不会被当漏收重念，也不产生多余没有新消息。
+    fun processedNotificationIds(context: Context): Set<String> =
+        (prefs(context).getString("processed_notifications", "") ?: "")
+            .split(RECORD).filter { it.isNotEmpty() }.toSet()
+
+    fun markProcessedNotifications(context: Context, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        synchronized(lock) {
+            val merged = (processedNotificationIds(context).toList() + ids)
+                .distinct().takeLast(300)
+            prefs(context).edit().putString(
+                "processed_notifications", merged.joinToString(RECORD),
             ).apply()
         }
     }

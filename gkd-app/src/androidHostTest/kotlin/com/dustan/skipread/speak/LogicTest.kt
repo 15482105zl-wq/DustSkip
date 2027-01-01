@@ -1338,7 +1338,7 @@ class LogicTest {
     @Test
     fun inboxLinesNewestFirstAndOldNotRepeated() {
         val lines = listOf("旧消息一", "旧消息二", "新消息")
-        val (fresh, seen) = Logic.inboxLinesToSpeak(lines, "新消息", emptySet())
+        val (fresh, seen) = Logic.inboxLinesToSpeak(lines, "新消息", emptyMap())
         assertEquals(listOf("新消息", "旧消息一", "旧消息二"), fresh)
         // 更新多一条：只念新行，旧行不重复。
         val (fresh2, _) = Logic.inboxLinesToSpeak(
@@ -1348,6 +1348,30 @@ class LogicTest {
         // 没新行：不念。
         val (fresh3, _) = Logic.inboxLinesToSpeak(lines, "新消息", seen)
         assertEquals(emptyList<String>(), fresh3)
+        // 同一条通知新来相同内容：次数多一次，照常念一条。
+        val (fresh4, seen4) = Logic.inboxLinesToSpeak(
+            lines + "新消息", "新消息", seen,
+        )
+        assertEquals(listOf("新消息"), fresh4)
+        // 再更新没多：不重复。
+        val (fresh5, _) = Logic.inboxLinesToSpeak(
+            lines + "新消息", "新消息", seen4,
+        )
+        assertEquals(emptyList<String>(), fresh5)
+        // 移除后清掉已念行（空记录）：相同内容照常念。
+        val (fresh6, _) = Logic.inboxLinesToSpeak(
+            lines, "新消息", emptyMap(),
+        )
+        assertEquals(listOf("新消息", "旧消息一", "旧消息二"), fresh6)
+    }
+
+    @Test
+    fun processedIdStableAndReconcileIntervalOneMinute() {
+        assertEquals(
+            "0|pkg|1|null|10123|123456",
+            Logic.processedNotificationId("0|pkg|1|null|10123", 123456L),
+        )
+        assertEquals(60_000L, Logic.RECONCILE_INTERVAL_MS)
     }
 
     @Test
