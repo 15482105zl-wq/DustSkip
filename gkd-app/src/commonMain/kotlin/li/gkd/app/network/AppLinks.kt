@@ -107,7 +107,7 @@ object AppLinks {
 
     /** expanded_assets 页面里的 APK 直链（相对路径补全）。 */
     fun parseExpandedAssetApkUrls(html: String): List<String> =
-        Regex("href=\"([^\"]+\.apk)\"")
+        Regex("""href="([^"]+\.apk)"""")
             .findAll(html)
             .map { match ->
                 val href = match.groupValues[1]
