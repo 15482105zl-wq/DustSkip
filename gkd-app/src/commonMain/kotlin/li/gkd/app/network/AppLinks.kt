@@ -13,6 +13,8 @@ import io.ktor.http.isSuccess
 object AppLinks {
     const val Home = "https://gkd.li"
     const val OfficialSite = "https://dustan.lovable.app"
+    // 问题反馈：设置页直跳互助专区。
+    const val Feedback = "https://dustan.lovable.app/vip?forum=1"
     const val Repository = "https://github.com/15482105zl-wq/DustSkip"
     // 我们的开源应用（设置页弹窗）：下载走各仓库 Releases。
     const val DustOraRepository = "https://github.com/15482105zl-wq/DustOra"

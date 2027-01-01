@@ -1156,6 +1156,8 @@
     <string name="settings_language_subtitle">Interface language</string>
     <string name="official_website_subtitle">Open in browser</string>
     <string name="about_subtitle">Version and open-source licenses</string>
+    <string name="feedback_title">Feedback</string>
+    <string name="feedback_subtitle">Post in the mutual-aid forum</string>
     <string name="settings_based_on">Based on GKD (GPL-3.0), Voice Notify / DustSpeak (Apache-2.0) and GhostMode (Apache-2.0)</string>
     <string name="official_website_pill">Official website  dustan.lovable.app</string>
     <string name="official_website_hint">Tap to open in browser</string>
