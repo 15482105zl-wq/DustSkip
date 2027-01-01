@@ -1180,7 +1180,7 @@ object CarrierQuietController {
                             customRecords().clear(customPackage)
                             customRecords()
                                 .clearNetworking(customPackage)
-                                .clearEnabled(customPackage)
+                            customRecords().clearEnabled(customPackage)
                         }
                         refreshInstalledLocked(keepReport = true)
                         return@withLock CarrierQuietActionResult(true)
