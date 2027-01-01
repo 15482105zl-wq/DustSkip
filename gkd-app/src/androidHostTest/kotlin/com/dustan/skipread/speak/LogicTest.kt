@@ -1566,12 +1566,18 @@ class LogicTest {
                 ids, listOf(Triple(key, 2000L, 222)),
             ),
         )
-        // 旧格式无指纹登记也迁移。
+        // 旧格式无指纹登记本就被认已处理，不靠迁移，
+        // 对账续期时换新指纹并清掉旧格式。
         assertEquals(
-            listOf(key + "|1000|222"),
+            emptyList<String>(),
             Logic.fingerprintMigrationIds(
                 setOf(key + "|1000"),
                 listOf(Triple(key, 1000L, 222)),
+            ),
+        )
+        assertTrue(
+            Logic.isProcessedRegistered(
+                setOf(key + "|1000"), key, 1000L, 222,
             ),
         )
         // 未来 when 不封顶：昨天发布、when 明天，年龄
