@@ -326,7 +326,9 @@ object Prefs {
         val title: String,
         val body: String,
         val result: String,
-        val id: String = ""
+        val id: String = "",
+        /** 发通知的包名（诊断条目用它一键勾选）；旧记录为空。 */
+        val packageName: String = ""
     )
 
     private const val HISTORY_KEY = "history"
@@ -344,7 +346,8 @@ object Prefs {
                 clean(entry.title).take(80),
                 clean(entry.body).take(120),
                 clean(entry.result),
-                entry.id
+                entry.id,
+                clean(entry.packageName)
             ).joinToString(FIELD)
         }
 
@@ -485,8 +488,65 @@ object Prefs {
                 title = parts[2],
                 body = parts[3],
                 result = parts[4],
-                id = parts.getOrElse(5) { "" }
+                id = parts.getOrElse(5) { "" },
+                packageName = parts.getOrElse(6) { "" }
             )
+        }
+    }
+
+    // 发过通知的包（只记包名和时刻，不存未勾选应用的内容）：
+    // 系统组件无桌面入口也要能在“念哪些应用”里勾到。
+    fun recordSeenNotificationPackage(context: Context, packageName: String) {
+        if (packageName.isBlank()) return
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val kept = seenNotificationPackages(context)
+                .filter { it != packageName }
+                .takeLast(99)
+            prefs(context).edit().putString(
+                "seen_notification_packages",
+                (kept + packageName).joinToString(","),
+            ).putLong("seen_notification_packages_at", now).apply()
+        }
+    }
+
+    fun seenNotificationPackages(context: Context): List<String> =
+        (prefs(context).getString("seen_notification_packages", "") ?: "")
+            .split(',').filter { it.isNotBlank() }
+
+    // InboxStyle 已念行哈希（按通知 key，只存哈希不存原文）：
+    // 多行通知更新时旧行不重复念。key 与每 key 行数都封顶。
+    fun inboxSeenLineHashes(context: Context, notificationKey: String): Set<Int> {
+        val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
+        for (line in raw.split(RECORD)) {
+            val parts = line.split(FIELD)
+            if (parts.size == 2 && parts[0] == notificationKey) {
+                return parts[1].split(',').mapNotNull { it.toIntOrNull() }.toSet()
+            }
+        }
+        return emptySet()
+    }
+
+    fun commitInboxSeenLines(
+        context: Context,
+        notificationKey: String,
+        hashes: Set<Int>,
+    ) {
+        synchronized(lock) {
+            val raw = prefs(context).getString("inbox_seen_lines", "") ?: ""
+            val entries = raw.split(RECORD).mapNotNull { line ->
+                val parts = line.split(FIELD)
+                if (parts.size == 2 && parts[0].isNotEmpty() &&
+                    parts[0] != notificationKey
+                ) parts[0] to parts[1] else null
+            }.takeLast(49)
+            val mine = notificationKey + FIELD +
+                hashes.toList().takeLast(50).joinToString(",")
+            prefs(context).edit().putString(
+                "inbox_seen_lines",
+                (entries.map { it.first + FIELD + it.second } + mine)
+                    .joinToString(RECORD),
+            ).apply()
         }
     }
 }

@@ -3,7 +3,10 @@ package com.dustan.skipread.speak
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -109,7 +112,11 @@ class SpeakService : NotificationListenerService() {
     /** 同组已处理子/汇总的时刻与汇总正文（进程内）：
      *  区分极慢应用的迟到聚合汇总与带新内容的汇总，
      *  见 groupChildCounts。进程重启后为空，退回 10 秒窗。 */
-    private val lastChildHandledAtByGroup =
+    /** 子通知真念完 / 真弹过才记（朗读与岛分开）：
+     *  被勿扰静音拦下没念没弹的子，不压迟到汇总。 */
+    private val lastChildSpokenAtByGroup =
+        mutableMapOf<String, Long>()
+    private val lastChildPoppedAtByGroup =
         mutableMapOf<String, Long>()
     private val lastSummaryHandledAtByGroup =
         mutableMapOf<String, Long>()
@@ -117,9 +124,14 @@ class SpeakService : NotificationListenerService() {
         mutableMapOf<String, String>()
 
     private fun boundGroupMaps() {
-        while (lastChildHandledAtByGroup.size > 100) {
-            lastChildHandledAtByGroup.remove(
-                lastChildHandledAtByGroup.keys.first()
+        while (lastChildSpokenAtByGroup.size > 100) {
+            lastChildSpokenAtByGroup.remove(
+                lastChildSpokenAtByGroup.keys.first()
+            )
+        }
+        while (lastChildPoppedAtByGroup.size > 100) {
+            lastChildPoppedAtByGroup.remove(
+                lastChildPoppedAtByGroup.keys.first()
             )
         }
         while (lastSummaryHandledAtByGroup.size > 100) {
@@ -127,6 +139,53 @@ class SpeakService : NotificationListenerService() {
             lastSummaryHandledAtByGroup.remove(oldest)
             lastSummaryBodyByGroup.remove(oldest)
         }
+    }
+
+    /** 同一条短信岛转发去重（默认应用与组件各发一条）。 */
+    private val smsIslandForwardedAt = mutableMapOf<Int, Long>()
+    private val seenPackageRecordedAt = mutableMapOf<String, Long>()
+    private var defaultSmsCacheAt = 0L
+    private var defaultSmsCache: String? = null
+
+    /** 对账种子：连接时已活跃的勾选通知指纹不补念；
+     *  之后活跃名单里出现没投递、没历史的新指纹，
+     *  判定监听绑着但收不到，补记补念。 */
+    private val reconcileSeenFingerprints = mutableSetOf<String>()
+    private var screenReceiver: BroadcastReceiver? = null
+    private val reconcileRunnable = object : Runnable {
+        override fun run() {
+            if (!isConnected || instance !== this@SpeakService) return
+            runCatching { reconcileMissed() }
+                .onFailure { Log.w(TAG, "reconcile failed", it) }
+            handler.postDelayed(this, RECONCILE_INTERVAL_MS)
+        }
+    }
+
+    private fun defaultSmsPackage(): String? {
+        val now = System.currentTimeMillis()
+        if (now - defaultSmsCacheAt >= 60_000L) {
+            defaultSmsCacheAt = now
+            defaultSmsCache = runCatching {
+                Telephony.Sms.getDefaultSmsPackage(this)
+            }.getOrNull()
+        }
+        return defaultSmsCache
+    }
+
+    private fun isSelected(pkg: String, selected: Set<String>): Boolean =
+        Logic.isSelectedWithSmsAlias(pkg, selected, defaultSmsPackage())
+
+    /** 同一条短信只往岛转发一次（30 秒内同标题正文）。 */
+    private fun smsIslandFirstForward(title: String, body: String): Boolean {
+        val hash = Logic.smsDedupeHash(title, body)
+        val now = System.currentTimeMillis()
+        val last = smsIslandForwardedAt[hash] ?: 0L
+        if (now - last < Logic.REPEAT_WINDOW_MS) return false
+        smsIslandForwardedAt[hash] = now
+        while (smsIslandForwardedAt.size > 50) {
+            smsIslandForwardedAt.remove(smsIslandForwardedAt.keys.first())
+        }
+        return true
     }
 
     /** 本实例连上时领到的代次；断开/重连都换新代次，
@@ -304,6 +363,43 @@ class SpeakService : NotificationListenerService() {
         runCatching { NotificationSwitch.refresh(this) }
         // 断开期间错过的勾选通知补记/补念（不重复念旧的，
         // 见 shouldCatchUp 与历史去重）。隔离失败不拖监听。
+        // 对账种子与定时/亮屏对账：绑着但收不到时，
+        // 别的通知送达会掩盖漏掉的那条，靠对账补。
+        runCatching {
+            reconcileSeenFingerprints.clear()
+            val selectedNow = Prefs.selectedApps(this)
+            activeSbns?.forEach { sbn ->
+                val pkg = sbn.packageName ?: return@forEach
+                if (isSelected(pkg, selectedNow)) {
+                    val ex = extractText(
+                        sbn.notification ?: return@forEach, sbnKey(sbn),
+                    )
+                    reconcileSeenFingerprints +=
+                        pkg + "|" + ex.title + "|" + ex.body
+                }
+            }
+            handler.removeCallbacks(reconcileRunnable)
+            handler.postDelayed(reconcileRunnable, RECONCILE_INTERVAL_MS)
+            if (screenReceiver == null) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(c: android.content.Context?, i: Intent?) {
+                        if (isConnected && instance === this@SpeakService) {
+                            handler.post {
+                                runCatching { reconcileMissed() }
+                                    .onFailure {
+                                        Log.w(TAG, "screen reconcile failed", it)
+                                    }
+                            }
+                        }
+                    }
+                }
+                registerReceiver(receiver, IntentFilter().apply {
+                    addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                })
+                screenReceiver = receiver
+            }
+        }.onFailure { Log.w(TAG, "reconcile setup failed", it) }
         val missed = activeSbns
         if (missed != null) {
             handler.post {
@@ -319,6 +415,61 @@ class SpeakService : NotificationListenerService() {
      * when the rules allow, spoken. Already-recorded or stale
      * ones are skipped, newest ten at most, oldest first.
      */
+    /**
+     * 定时/亮屏对账：活跃名单里勾选应用的通知，指纹没
+     * 种子过、历史里也没有、且不太旧，判定监听漏收，
+     * 走补记路径补念（历史去重防重复）。顺带给活跃
+     * 来电续期勿扰记录，长通话不因一小时过期翻案。
+     */
+    private fun reconcileMissed() {
+        if (!isConnected || instance !== this) return
+        val active = activeNotifications ?: return
+        val now = System.currentTimeMillis()
+        val selected = Prefs.selectedApps(this)
+        for (sbn in active) {
+            val pkg = sbn.packageName ?: continue
+            if (pkg == packageName) continue
+            val notification = sbn.notification ?: continue
+            if (Logic.isCallCategory(notification.category)) {
+                runCatching {
+                    com.dustan.skipread.island.IslandPrefs
+                        .recordCallDndDecision(
+                            this, sbnKey(sbn), sbn.postTime,
+                            dndBlockedFor(
+                                sbn, notification,
+                                currentInterruptionFilter(),
+                            ),
+                        )
+                }
+            }
+            if (!isSelected(pkg, selected)) continue
+            val extracted = runCatching {
+                extractText(notification, sbnKey(sbn))
+            }.getOrNull() ?: continue
+            val fingerprint = pkg + "|" + extracted.title + "|" + extracted.body
+            val recorded = Prefs.hasRecentHistory(
+                this, appLabel(pkg), extracted.title,
+                extracted.body, sbn.postTime - 60_000L,
+            )
+            if (Logic.shouldReconcileMissed(
+                    sbn.postTime, now,
+                    keyAlreadySeen = fingerprint in reconcileSeenFingerprints,
+                    alreadyRecorded = recorded,
+                )
+            ) {
+                Log.w(TAG, "reconcile missed notification pkg=" + pkg)
+                runCatching { handleNotificationPosted(sbn, catchUp = true) }
+                    .onFailure { Log.e(TAG, "reconcile item failed", it) }
+            }
+            reconcileSeenFingerprints += fingerprint
+        }
+        while (reconcileSeenFingerprints.size > 200) {
+            reconcileSeenFingerprints.remove(
+                reconcileSeenFingerprints.first(),
+            )
+        }
+    }
+
     private fun catchUpMissed(
         active: List<StatusBarNotification>,
         lastAliveBeforeConnect: Long
@@ -334,7 +485,7 @@ class SpeakService : NotificationListenerService() {
         val candidates = active
             .filter { sbn ->
                 val pkg = sbn.packageName
-                pkg != null && pkg != packageName && pkg in selected &&
+                pkg != null && pkg != packageName && isSelected(pkg, selected) &&
                     Logic.shouldCatchUp(
                         sbn.postTime, lastAliveBeforeConnect, now,
                         alreadyRecorded = false
@@ -387,6 +538,9 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(reconcileRunnable)
+        screenReceiver?.let { runCatching { unregisterReceiver(it) } }
+        screenReceiver = null
         // Only this instance's own delayed work (summary checks)
         // dies with it. The companion recovery ladder deliberately
         // survives destruction: a destroyed listener is exactly
@@ -464,6 +618,9 @@ class SpeakService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        handler.removeCallbacks(reconcileRunnable)
+        screenReceiver?.let { runCatching { unregisterReceiver(it) } }
+        screenReceiver = null
         unregisterActiveSessionsListener()
         // 旧实例的断开迟到（新实例已连上）：全局状态是新实例的，
         // 不清岛、不换代次、不排重绑，只退自己的监听。
@@ -525,6 +682,7 @@ class SpeakService : NotificationListenerService() {
         /** Messaging watermark from extraction; committed only
          *  after this decision exists, never during extraction. */
         val pendingMessagingSeen: Logic.MessagingSeen?,
+        val pendingInboxSeen: Set<Int>?,
         /** False for a MessagingStyle post with no new message:
          *  title stays for island/history, nothing is spoken. */
         val hasFresh: Boolean,
@@ -532,6 +690,7 @@ class SpeakService : NotificationListenerService() {
          *  group summary with children pops via the children,
          *  DND-blocked does not pop (bypass/match already in). */
         val groupHasChildren: Boolean,
+        val groupHasChildrenIsland: Boolean,
         val dndBlocked: Boolean,
     )
 
@@ -663,9 +822,19 @@ class SpeakService : NotificationListenerService() {
         // Dedupe identity includes the notification key (and the
         // newest chat message time), so the same text in a
         // different notification is not killed as a repeat.
-        val hash = Logic.dedupeHash(
-            packageName, sbnKey(sbn), title, body, extracted.messageTimeMs
-        )
+        // 同一条短信默认应用与系统组件各发一条时，
+        // 去重身份只认标题正文，同一条只念一次。
+        val hash = if (Logic.isSmsAliasPackage(
+                packageName, defaultSmsPackage(),
+            )
+        ) {
+            Logic.smsDedupeHash(title, body)
+        } else {
+            Logic.dedupeHash(
+                packageName, sbnKey(sbn), title, body,
+                extracted.messageTimeMs,
+            )
+        }
         val audioMode = SpeakEngine.audioMode(this)
         val notificationAgeMs = now - sbn.postTime
         val voipIncoming = Logic.isVoipIncomingCall(
@@ -763,8 +932,12 @@ class SpeakService : NotificationListenerService() {
             voipIncoming = voipIncoming,
             ringing = ringing,
             pendingMessagingSeen = extracted.pendingMessagingSeen,
+            pendingInboxSeen = extracted.pendingInboxSeen,
             hasFresh = extracted.hasFresh,
             groupHasChildren = groupHasChildren,
+            groupHasChildrenIsland = groupHasChildren(
+                sbn, notification, purpose = GroupPurpose.ISLAND,
+            ),
             dndBlocked = doNotDisturb,
         )
     }
@@ -820,7 +993,7 @@ class SpeakService : NotificationListenerService() {
         val interruptionFilter = currentInterruptionFilter()
         val input = Logic.Input(
             masterEnabled = Prefs.masterEnabled(this),
-            appSelected = packageName in Prefs.selectedApps(this),
+            appSelected = isSelected(packageName, Prefs.selectedApps(this)),
             isGroupSummary = false,
             skipGroupSummary = false,
             quietEnabled = Prefs.quietEnabled(this),
@@ -909,7 +1082,7 @@ class SpeakService : NotificationListenerService() {
             runCatching {
                 val pkg = posted.packageName ?: return@runCatching
                 if (pkg != packageName &&
-                    pkg in Prefs.selectedApps(this)
+                    isSelected(pkg, Prefs.selectedApps(this))
                 ) {
                     val extracted = runCatching {
                         extractText(
@@ -949,7 +1122,8 @@ class SpeakService : NotificationListenerService() {
         body: String,
         appLabel: String,
         willSpeak: Boolean,
-        groupHasChildren: Boolean
+        groupHasChildren: Boolean,
+        onShown: (() -> Unit)? = null,
     ) {
         val (channelImportance, canBypassDnd, matchesFilter) =
             channelFacts(sbn)
@@ -966,7 +1140,19 @@ class SpeakService : NotificationListenerService() {
                 channelImportance, notification.category,
                 matchesInterruptionFilter = matchesFilter
             ),
+            onShown = onShown,
         )
+    }
+
+    /** 子通知真弹过才记（汇总宽窗岛侧判定用）。 */
+    private fun recordChildPopped(sbn: StatusBarNotification) {
+        if (sbn.groupKey == null) return
+        val n = sbn.notification ?: return
+        if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        lastChildPoppedAtByGroup[
+            sbn.packageName + "|" + sbn.groupKey
+        ] = System.currentTimeMillis()
+        boundGroupMaps()
     }
 
     private fun forwardUntickedToIsland(
@@ -975,12 +1161,16 @@ class SpeakService : NotificationListenerService() {
         packageName: String,
         childFlags: Pair<Boolean, Boolean>? = null
     ) {
-        val groupHasChildren =
-            groupHasChildren(sbn, notification, childFlags)
+        val groupHasChildren = groupHasChildren(
+            sbn, notification, childFlags, GroupPurpose.ISLAND,
+        )
         val isGroupSummary =
             (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary && groupHasChildren) return
         val extracted = extractText(notification, sbnKey(sbn))
+        if (Logic.isSmsAliasPackage(packageName, defaultSmsPackage()) &&
+            !smsIslandFirstForward(extracted.title, extracted.body)
+        ) return
         forwardIslandWithFreshFacts(
             sbn, notification,
             title = extracted.title,
@@ -988,6 +1178,7 @@ class SpeakService : NotificationListenerService() {
             appLabel = appLabel(packageName),
             willSpeak = false,
             groupHasChildren = groupHasChildren,
+            onShown = { recordChildPopped(sbn) },
         )
     }
 
@@ -1024,7 +1215,8 @@ class SpeakService : NotificationListenerService() {
                 when (summaryForwardAction(
                     summaryStillActive(sbn),
                     groupHasChildren(
-                        sbn, notification, childFlags
+                        sbn, notification, childFlags,
+                        GroupPurpose.ISLAND,
                     ),
                     attempt, SUMMARY_MAX_ATTEMPTS,
                 )) {
@@ -1073,11 +1265,18 @@ class SpeakService : NotificationListenerService() {
         val packageName = sbn.packageName ?: return
         if (packageName == this.packageName) return
         touchAlive()
+        runCatching {
+            val nowSeen = System.currentTimeMillis()
+            if (nowSeen - (seenPackageRecordedAt[packageName] ?: 0L) >=
+                3_600_000L
+            ) {
+                seenPackageRecordedAt[packageName] = nowSeen
+                Prefs.recordSeenNotificationPackage(this, packageName)
+            }
+        }
+        // 首见记判定，通话更新续期不翻案（merge 保证）。
         if (!catchUp &&
-            Logic.isCallCategory(notification.category) &&
-            com.dustan.skipread.island.IslandPrefs
-                .callDndDecision(this, sbnKey(sbn)) ==
-                null
+            Logic.isCallCategory(notification.category)
         ) {
             runCatching {
                 com.dustan.skipread.island.IslandPrefs
@@ -1094,7 +1293,7 @@ class SpeakService : NotificationListenerService() {
         }
 
         val selected = Prefs.selectedApps(this)
-        val appSelected = packageName in selected
+        val appSelected = isSelected(packageName, selected)
         val islandOn = runCatching { IslandController.canShow(this) }
             .getOrDefault(false)
         if (!islandOn) {
@@ -1106,14 +1305,6 @@ class SpeakService : NotificationListenerService() {
             }
         }
         val groupId = packageName + "|" + (sbn.groupKey ?: "")
-        if (!catchUp && sbn.groupKey != null) {
-            val flags = notification.flags
-            if ((flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
-                lastChildHandledAtByGroup[groupId] =
-                    System.currentTimeMillis()
-                boundGroupMaps()
-            }
-        }
         if (!appSelected) {
             // Unticked: never stored, never spoken. Two cheap
             // things only: a throttled package-mismatch diagnostic
@@ -1136,13 +1327,16 @@ class SpeakService : NotificationListenerService() {
                     val isGroupSummary = (notification.flags and
                         Notification.FLAG_GROUP_SUMMARY) != 0
                     val childFlags = if (isGroupSummary) {
-                        summaryChildFlags(sbn, notification)
+                        summaryChildFlags(
+                            sbn, notification, GroupPurpose.ISLAND,
+                        )
                     } else {
                         null
                     }
                     if (isGroupSummary && !catchUp &&
                         !groupHasChildren(
-                            sbn, notification, childFlags
+                            sbn, notification, childFlags,
+                            GroupPurpose.ISLAND,
                         )
                     ) {
                         val key = sbnKey(sbn)
@@ -1158,7 +1352,7 @@ class SpeakService : NotificationListenerService() {
                                     summaryStillActive(sbn),
                                     groupHasChildren(
                                         sbn, notification,
-                                        childFlags
+                                        childFlags, GroupPurpose.ISLAND,
                                     ),
                                     attempt, SUMMARY_MAX_ATTEMPTS,
                                 )) {
@@ -1319,6 +1513,9 @@ class SpeakService : NotificationListenerService() {
         decision.pendingMessagingSeen?.let {
             commitMessagingSeen(sbnKey(sbn), it)
         }
+        decision.pendingInboxSeen?.let {
+            Prefs.commitInboxSeenLines(this, sbnKey(sbn), it)
+        }
         val title = decision.title
         val body = decision.body
         val appLabel = decision.appLabel
@@ -1348,7 +1545,7 @@ class SpeakService : NotificationListenerService() {
                             isGroupSummary = isGroupSummary,
                             summaryDelayed = summaryDelayed,
                             groupHasChildren =
-                                decision.groupHasChildren,
+                                decision.groupHasChildrenIsland,
                             hasContent = title.isNotBlank() ||
                                 body.isNotBlank(),
                             body = body,
@@ -1357,7 +1554,7 @@ class SpeakService : NotificationListenerService() {
                         scheduleDelayedTickedSummaryIsland(
                             sbn, notification, decision,
                             childFlags = summaryChildFlags(
-                                sbn, notification
+                                sbn, notification, GroupPurpose.ISLAND,
                             ),
                         )
                     } else {
@@ -1366,20 +1563,26 @@ class SpeakService : NotificationListenerService() {
                         pendingSummaries.remove(sbnKey(sbn))?.let {
                             handler.removeCallbacks(it)
                         }
-                        IslandController.onNotification(
-                            this, sbn,
-                            title = title,
-                            body = body,
-                            appLabel = appLabel,
-                            willSpeak = decision.reason == null &&
-                                !decision.alreadyAnnounced,
-                            groupHasChildren =
-                                decision.groupHasChildren,
-                            silentChannel = Logic.isSilentChannel(
-                                decision.channelImportance
-                            ),
-                            dndBlocked = decision.dndBlocked,
-                        )
+                        if (!Logic.isSmsAliasPackage(
+                                packageName, defaultSmsPackage(),
+                            ) || smsIslandFirstForward(title, body)
+                        ) {
+                            IslandController.onNotification(
+                                this, sbn,
+                                title = title,
+                                body = body,
+                                appLabel = appLabel,
+                                willSpeak = decision.reason == null &&
+                                    !decision.alreadyAnnounced,
+                                groupHasChildren =
+                                    decision.groupHasChildrenIsland,
+                                silentChannel = Logic.isSilentChannel(
+                                    decision.channelImportance
+                                ),
+                                dndBlocked = decision.dndBlocked,
+                                onShown = { recordChildPopped(sbn) },
+                            )
+                        }
                     }
                     forwardMediaSessions()
                 }
@@ -1520,6 +1723,11 @@ class SpeakService : NotificationListenerService() {
         ) { outcome ->
             when (outcome) {
                 SpeakEngine.Outcome.DONE -> {
+                    if (!isGroupSummary && sbn.groupKey != null) {
+                        lastChildSpokenAtByGroup[groupId] =
+                            System.currentTimeMillis()
+                        boundGroupMaps()
+                    }
                     if (isCallNotification) {
                         // Only a finished announcement is remembered;
                         // a failed/stopped one may retry on repost.
@@ -1613,8 +1821,10 @@ class SpeakService : NotificationListenerService() {
             this,
             Prefs.HistoryEntry(
                 now, label, "",
-                "包名 $packageName 未勾选，这个应用的通知不会朗读",
-                "没念：勾选的不是这个应用"
+                "包名 $packageName 未勾选，这个应用的通知不会朗读" +
+                    "（同一包一小时只记一次）",
+                "没念：勾选的不是这个应用",
+                packageName = packageName,
             )
         )
     }
@@ -1627,16 +1837,23 @@ class SpeakService : NotificationListenerService() {
     /** 旧子是否算数的两面旗：已处理子之后的第一条
      *  汇总、汇总正文与上一条相同。必须在记录本条
      *  汇总之前算，延迟复查用算好的旗，不重算。 */
+    enum class GroupPurpose { SPEAK, ISLAND }
+
     private fun summaryChildFlags(
         sbn: StatusBarNotification,
-        notification: Notification
+        notification: Notification,
+        purpose: GroupPurpose = GroupPurpose.SPEAK,
     ): Pair<Boolean, Boolean> {
         val groupId = sbn.packageName + "|" +
             (sbn.groupKey ?: "")
         val summaryBody =
             extractText(notification, sbnKey(sbn)).body
-        val lastChildAt =
-            lastChildHandledAtByGroup[groupId] ?: 0L
+        // 宽窗只认真念完（朗读）/真弹过（岛）的子，
+        // 被拦下没念没弹的子不压迟到汇总。
+        val lastChildAt = when (purpose) {
+            GroupPurpose.SPEAK -> lastChildSpokenAtByGroup[groupId]
+            GroupPurpose.ISLAND -> lastChildPoppedAtByGroup[groupId]
+        } ?: 0L
         val lastSummaryAt =
             lastSummaryHandledAtByGroup[groupId] ?: 0L
         return (lastChildAt > 0L &&
@@ -1648,14 +1865,15 @@ class SpeakService : NotificationListenerService() {
     private fun groupHasChildren(
         sbn: StatusBarNotification,
         notification: Notification,
-        childFlags: Pair<Boolean, Boolean>? = null
+        childFlags: Pair<Boolean, Boolean>? = null,
+        purpose: GroupPurpose = GroupPurpose.SPEAK,
     ): Boolean {
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0) {
             return false
         }
         return try {
             val (firstAfterChild, unchanged) = childFlags
-                ?: summaryChildFlags(sbn, notification)
+                ?: summaryChildFlags(sbn, notification, purpose)
             activeNotifications?.any { other ->
                 if (sbnKey(other) == sbnKey(sbn) ||
                     other.packageName != sbn.packageName ||
@@ -1714,6 +1932,8 @@ class SpeakService : NotificationListenerService() {
         /** Watermark this extraction computed; the caller commits
          *  it only after the speak decision, never here. */
         val pendingMessagingSeen: Logic.MessagingSeen? = null,
+        /** InboxStyle 已念行哈希，判定后才提交。 */
+        val pendingInboxSeen: Set<Int>? = null,
         /** MessagingStyle only: false when no message is new.
          *  Everything else always has fresh content to judge. */
         val hasFresh: Boolean = true
@@ -1774,6 +1994,7 @@ class SpeakService : NotificationListenerService() {
         var body = ""
         var messageTimeMs = 0L
         var pendingMessagingSeen: Logic.MessagingSeen? = null
+        var pendingInboxSeen: Set<Int>? = null
         var hasFresh = true
         // MessagingStyle present: its (possibly empty) result is
         // final. Falling back to EXTRA_TEXT / big text / lines
@@ -1841,25 +2062,36 @@ class SpeakService : NotificationListenerService() {
             }
         }
 
+        var inboxLinesPresent = false
         if (body.isEmpty() && !messagingStylePresent) {
-            // InboxStyle: the lines are the content; EXTRA_TEXT is
-            // usually just a count summary.
+            // InboxStyle 多行：只念没念过的新行，最新行
+            // （与 EXTRA_TEXT 相同者）排最前不被截断，
+            // 旧行不重复念。行全念过则无新内容，不回退
+            // BIG_TEXT/EXTRA_TEXT 复活旧行。
             val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             if (!lines.isNullOrEmpty()) {
-                body = lines.map { it.toString().trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString("；")
+                inboxLinesPresent = true
+                val extraText = extras
+                    .getCharSequence(Notification.EXTRA_TEXT)
+                    ?.toString().orEmpty()
+                val (freshLines, allHashes) = Logic.inboxLinesToSpeak(
+                    lines.map { it.toString() }, extraText,
+                    Prefs.inboxSeenLineHashes(this, notificationKey),
+                )
+                body = freshLines.joinToString("；")
+                pendingInboxSeen = allHashes
+                hasFresh = freshLines.isNotEmpty()
             }
         }
-        if (body.isEmpty() && !messagingStylePresent) {
+        if (body.isEmpty() && !messagingStylePresent && !inboxLinesPresent) {
             body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
-        if (body.isEmpty() && !messagingStylePresent) {
+        if (body.isEmpty() && !messagingStylePresent && !inboxLinesPresent) {
             body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
-        if (body.isEmpty() && !messagingStylePresent) {
+        if (body.isEmpty() && !messagingStylePresent && !inboxLinesPresent) {
             body = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
                 ?.trim().orEmpty()
         }
@@ -1868,7 +2100,8 @@ class SpeakService : NotificationListenerService() {
                 ?.trim().orEmpty()
         }
         return Extracted(
-            title, body, messageTimeMs, pendingMessagingSeen, hasFresh
+            title, body, messageTimeMs, pendingMessagingSeen,
+            pendingInboxSeen, hasFresh,
         )
     }
 
@@ -1988,6 +2221,7 @@ class SpeakService : NotificationListenerService() {
     companion object {
         private const val TAG = "DustSkipSpeak"
         private const val SUMMARY_DELAY_MS = 2_500L
+        private const val RECONCILE_INTERVAL_MS = 5L * 60 * 1000
         private const val SUMMARY_MAX_ATTEMPTS = 3
 
         /** Keys of call notifications whose announcement finished

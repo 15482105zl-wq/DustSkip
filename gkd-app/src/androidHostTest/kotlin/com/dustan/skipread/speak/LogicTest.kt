@@ -1302,4 +1302,70 @@ class LogicTest {
         )
     }
 
+
+    @Test
+    fun smsServiceAliasSelectedWithDefaultSmsApp() {
+        val selected = setOf("com.vivo.message")
+        assertTrue(
+            Logic.isSelectedWithSmsAlias(
+                "com.android.mms.service", selected, "com.vivo.message",
+            ),
+        )
+        assertFalse(
+            Logic.isSelectedWithSmsAlias(
+                "com.android.mms.service", emptySet(), "com.vivo.message",
+            ),
+        )
+        // 手动勾选组件本身也算；别的系统包不自动勾选。
+        assertTrue(
+            Logic.isSelectedWithSmsAlias(
+                "com.android.mms.service",
+                setOf("com.android.mms.service"), "com.vivo.message",
+            ),
+        )
+        assertFalse(
+            Logic.isSelectedWithSmsAlias(
+                "com.android.other", selected, "com.vivo.message",
+            ),
+        )
+        // 同一条短信两包各发一条：去重身份相同。
+        assertEquals(
+            Logic.smsDedupeHash("10000", "验证码123456"),
+            Logic.smsDedupeHash("10000", "验证码123456"),
+        )
+    }
+
+    @Test
+    fun inboxLinesNewestFirstAndOldNotRepeated() {
+        val lines = listOf("旧消息一", "旧消息二", "新消息")
+        val (fresh, seen) = Logic.inboxLinesToSpeak(lines, "新消息", emptySet())
+        assertEquals(listOf("新消息", "旧消息一", "旧消息二"), fresh)
+        // 更新多一条：只念新行，旧行不重复。
+        val (fresh2, _) = Logic.inboxLinesToSpeak(
+            lines + "更新的消息", "更新的消息", seen,
+        )
+        assertEquals(listOf("更新的消息"), fresh2)
+        // 没新行：不念。
+        val (fresh3, _) = Logic.inboxLinesToSpeak(lines, "新消息", seen)
+        assertEquals(emptyList<String>(), fresh3)
+    }
+
+    @Test
+    fun reconcileMissedOnlyUnseenUnrecordedRecent() {
+        val now = 1_800_000_000_000L
+        assertTrue(
+            Logic.shouldReconcileMissed(now - 60_000L, now, false, false),
+        )
+        assertFalse(
+            Logic.shouldReconcileMissed(now - 60_000L, now, true, false),
+        )
+        assertFalse(
+            Logic.shouldReconcileMissed(now - 60_000L, now, false, true),
+        )
+        assertFalse(
+            Logic.shouldReconcileMissed(
+                now - Logic.CATCH_UP_MAX_AGE_MS - 1, now, false, false,
+            ),
+        )
+    }
 }

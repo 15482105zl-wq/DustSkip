@@ -1128,6 +1128,67 @@ object Logic {
         listOf(packageName, notificationKey, title, body, messageTimeMs.toString())
             .joinToString("|").hashCode()
 
+    // ---- 默认短信应用与系统短信组件视为同一应用 ----
+    /** vivo 等机型短信通知由这个无桌面入口的系统组件发出，
+     *  勾选默认短信应用时它视为同一应用（1.7.35）。 */
+    const val SMS_SERVICE_PACKAGE = "com.android.mms.service"
+
+    fun isSmsAliasPackage(packageName: String, defaultSmsPackage: String?): Boolean =
+        packageName == SMS_SERVICE_PACKAGE ||
+            (defaultSmsPackage != null && packageName == defaultSmsPackage)
+
+    /** 勾选判定：默认短信应用已勾选时，系统短信组件算已勾选；
+     *  组件本身被手动勾选也算。除此之外不自动勾选任何包。 */
+    fun isSelectedWithSmsAlias(
+        packageName: String,
+        selected: Set<String>,
+        defaultSmsPackage: String?,
+    ): Boolean = packageName in selected ||
+        (packageName == SMS_SERVICE_PACKAGE &&
+            defaultSmsPackage != null && defaultSmsPackage in selected)
+
+    /** 同一条短信可能默认应用与系统组件各发一条：去重身份
+     *  只认标题+正文，不认包名和通知 key，同一条只念一次。 */
+    fun smsDedupeHash(title: String, body: String): Int =
+        listOf("sms-alias", title, body).joinToString("|").hashCode()
+
+    // ---- InboxStyle 多行通知 ----
+    /**
+     * 多行通知只念没念过的新行。行顺序各应用不一：与
+     * EXTRA_TEXT（通常是最新一条）相同的行排最前，保证
+     * 新消息先念、不被字数上限截掉；其余新行保持原顺序。
+     * 返回要念的行与念后应记下的全部行哈希（旧行不重复念）。
+     */
+    fun inboxLinesToSpeak(
+        lines: List<String>,
+        extraText: String,
+        seenLineHashes: Set<Int>,
+    ): Pair<List<String>, Set<Int>> {
+        val clean = lines.map { it.trim() }.filter { it.isNotEmpty() }
+        val fresh = clean.filter { it.hashCode() !in seenLineHashes }
+        val newest = extraText.trim()
+        val ordered = if (newest.isNotEmpty() && newest in fresh) {
+            listOf(newest) + fresh.filter { it != newest }
+        } else {
+            fresh
+        }
+        return ordered to (seenLineHashes + clean.map { it.hashCode() })
+    }
+
+    // ---- 绑着但收不到的对账 ----
+    /** 活跃名单里出现没投递过、没记过历史的勾选通知，
+     *  且不太旧：判定为监听漏收，补记补念。已见 key
+     *  （连接时种子/已投递/已对账）与有历史的都不补，
+     *  不重复念。 */
+    fun shouldReconcileMissed(
+        postTimeMs: Long,
+        nowMs: Long,
+        keyAlreadySeen: Boolean,
+        alreadyRecorded: Boolean,
+    ): Boolean = !keyAlreadySeen && !alreadyRecorded &&
+        postTimeMs <= nowMs + 60_000L &&
+        nowMs - postTimeMs <= CATCH_UP_MAX_AGE_MS
+
     /**
      * Notification removal reasons (mirrored ints): user swipe /
      * click / clear-all and app self-cancel mean the queued item

@@ -1689,6 +1689,8 @@
     <string name="speak_history_summary">Notifications from the last 24 hours and whether they were read; tap to view or delete</string>
     <string name="speak_history_empty">No reading history yet</string>
     <string name="speak_history_clear">Clear all</string>
+    <string name="speak_history_tick_it">Tick it</string>
+    <string name="speak_history_tick_note">Recorded at most once an hour per package</string>
     <string name="speak_history_delete">Delete</string>
     <string name="speak_history_count">%1$s entries</string>
     <string name="speak_choose_apps_none">No apps ticked yet; tap to choose</string>
@@ -1889,7 +1891,7 @@
     <string name="island_mascot_animation_title">Mascot animation</string>
     <string name="island_mascot_animation_subtitle">Gently breathes and floats when on, still when off; pauses in power saver and resumes when it turns off</string>
     <string name="island_notes_title">Notes</string>
-    <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in full-screen video or games it stays out of the way. Tap the island to open the app; reading keeps going (stop it with volume keys or a shake). Swipe up to dismiss. Charging and music residents can also be swiped away: charging returns after replugging, music on the next track or after pause and play. The resident mascot is off by default; once picked it rests on the island when idle, tap it to return here, swipe up to tuck it away until the next notification or a settings change</string>
+    <string name="island_notes">The island and notification reading are independent: the island pops up for any new notification, reading only speaks ticked apps. When both apply it pops and speaks; unticked apps only pop. Ongoing notifications (music, downloads) do not pop, only new alerts do; music stays resident at the top. On the lock screen it only speaks, and in full-screen video or games it stays out of the way. Tap the island to open the app; reading keeps going (stop it with volume keys or a shake). Swipe up to dismiss. Charging and music residents can also be swiped away: charging returns after replugging, music on the next track or after pause and play. The resident mascot is off by default; once picked it rests on the island when idle, tap it to return here, swipe up to tuck it away until the next notification or a settings change. Note: the island shows notification content from all apps, including verification codes, visible while screen recording or casting; turn it off if that matters</string>
     <string name="update_test_build">Test build</string>
     <string name="circle_on">On</string>
     <string name="circle_off">Off</string>

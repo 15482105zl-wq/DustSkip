@@ -1382,6 +1382,7 @@ object IslandController {
         groupHasChildren: Boolean = false,
         silentChannel: Boolean = false,
         dndBlocked: Boolean = false,
+        onShown: (() -> Unit)? = null,
     ) {
         try {
             val n = sbn.notification ?: return
@@ -1490,6 +1491,7 @@ object IslandController {
                     val beforeQueued = state.queuedCount
                     when (state.offer(event, now())) {
                         IslandLogic.OfferResult.IMMEDIATE -> {
+                            runCatching { onShown?.invoke() }
                             mascotDismissedThisRound = false
                             try {
                                 cancelPreview()
@@ -1501,6 +1503,7 @@ object IslandController {
                         }
                         // 排队只刷新小泡并缩岛宽，绝不设计时；顶上来时才计时。
                         IslandLogic.OfferResult.QUEUED -> {
+                            runCatching { onShown?.invoke() }
                             mascotDismissedThisRound = false
                             renderBubble(resize = true)
                         }
@@ -3051,8 +3054,8 @@ object IslandController {
         anim.start()
     }
 
-    /** 挖孔中心 x（像素）；无挖孔返回屏幕中心。 */
-    private fun cutoutCenterX(context: Context, screenWidth: Int): Int {
+    /** 顶部挖孔矩形（居中/左侧都算）；无挖孔返回 null。 */
+    private fun topCutoutRect(context: Context): Rect? {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -3063,15 +3066,19 @@ object IslandController {
                     wm.defaultDisplay?.cutout
                 }
                 val rects: List<Rect> = cutout?.boundingRects.orEmpty()
-                val top = rects.filter { it.top <= dp(context, 8) }
+                return rects.filter { it.top <= dp(context, 8) }
                     .maxByOrNull { it.width() }
-                if (top != null && top.width() > 0) return top.centerX()
+                    ?.takeIf { it.width() > 0 }
             }
         } catch (e: Exception) {
             logSwallowed("cutoutCenterX#1", e)
         }
-        return screenWidth / 2
+        return null
     }
+
+    /** 挖孔中心 x（像素）；无挖孔返回屏幕中心。 */
+    private fun cutoutCenterX(context: Context, screenWidth: Int): Int =
+        topCutoutRect(context)?.centerX() ?: (screenWidth / 2)
 
     /** 按实际建成的窗口层级更新真状态（退普通层如实标注）。 */
     private fun updateWindowStatusForType(context: Context, type: Int) {
@@ -4027,6 +4034,21 @@ object IslandController {
             dp(context, 6 + IslandPrefs.BASE_OFFSET_Y_DP + IslandPrefs.offsetYDp(context)),
             topReservePx,
         )
+        // 挖孔避让：岛与摄像头横向重叠时，胶囊顶不高于
+        // 摄像头底部+2dp，文字图标不被摄像头挡住
+        // （居中/左侧挖孔同口径，用户上调偏移也不压）。
+        val cutout = topCutoutRect(context)
+        if (cutout != null) {
+            val islandLeft = lp.x + padLeft
+            val islandRight = islandLeft + islandWidth
+            if (islandLeft < cutout.right && islandRight > cutout.left) {
+                val minCapsuleTop = cutout.bottom + dp(context, 2)
+                val capsuleTop = lp.y + topReservePx
+                if (capsuleTop < minCapsuleTop) {
+                    lp.y += minCapsuleTop - capsuleTop
+                }
+            }
+        }
         try {
             windowManager?.updateViewLayout(root, lp)
         } catch (e: Exception) {

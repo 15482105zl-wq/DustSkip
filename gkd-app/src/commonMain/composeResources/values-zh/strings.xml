@@ -1683,6 +1683,8 @@
     <string name="speak_history_summary">最近 24 小时的通知和念没念，点开查看或删除</string>
     <string name="speak_history_empty">还没有朗读历史</string>
     <string name="speak_history_clear">清空</string>
+    <string name="speak_history_tick_it">勾选它</string>
+    <string name="speak_history_tick_note">同一包一小时只记一次</string>
     <string name="speak_history_delete">删除</string>
     <string name="speak_history_count">%1$s 条</string>
     <string name="speak_choose_apps_none">还没勾应用，点这里选微信这些</string>
@@ -1883,7 +1885,7 @@
     <string name="island_mascot_animation_title">形象动画</string>
     <string name="island_mascot_animation_subtitle">打开后形象轻轻呼吸浮动，关掉保持静止；省电模式开启时暂停，关闭省电后自动恢复</string>
     <string name="island_notes_title">说明</string>
-    <string name="island_notes">岛与通知朗读各走各的：岛看通知栏，有新消息就弹，不挑应用；朗读看勾选，勾了才念。两者交叉时一边读一边弹岛，没勾选的只弹不读。常驻通知（音乐播放、下载进度等）不弹岛，只弹新来的提醒；听歌时会常住顶部。锁屏时只念不弹，全屏看视频玩游戏时自动避让，不挡画面。点岛回到对应应用，不停朗读（朗读靠音量键或晃动停止），上滑收起。充电、听歌常住也能上滑手动关掉：充电的等拔电再插才再显示，听歌的等下一首或暂停再播放才再显示。常驻形象默认关，选好后闲时趴在岛上，点它回本页，上滑暂时收起，下一条通知或改设置后恢复</string>
+    <string name="island_notes">岛与通知朗读各走各的：岛看通知栏，有新消息就弹，不挑应用；朗读看勾选，勾了才念。两者交叉时一边读一边弹岛，没勾选的只弹不读。常驻通知（音乐播放、下载进度等）不弹岛，只弹新来的提醒；听歌时会常住顶部。锁屏时只念不弹，全屏看视频玩游戏时自动避让，不挡画面。点岛回到对应应用，不停朗读（朗读靠音量键或晃动停止），上滑收起。充电、听歌常住也能上滑手动关掉：充电的等拔电再插才再显示，听歌的等下一首或暂停再播放才再显示。常驻形象默认关，选好后闲时趴在岛上，点它回本页，上滑暂时收起，下一条通知或改设置后恢复。注意：岛会显示所有应用的通知内容，包括验证码，录屏、投屏时也可见，介意请关闭</string>
     <string name="update_test_build">测试版</string>
     <string name="circle_on">已开启</string>
     <string name="circle_off">已关闭</string>

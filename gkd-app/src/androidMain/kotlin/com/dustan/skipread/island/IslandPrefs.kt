@@ -21,13 +21,15 @@ object IslandPrefs {
             prefs(context).edit().remove(key).apply(); ""
         }
 
-    /** 来电到达时的勿扰判定记录（blocked|postTime|key，
+    /** 来电到达时的勿扰判定记录（blocked|lastSeen|key，
      *  多条换行）：回放按到达时判定，不按回放时刻——
      *  勿扰期间来的电关勿扰后打开不补弹，反之亦然。
      *  sbn.key 本身带竖线（0|包名|1|null|10123），所以
-     *  key 放行尾、只解析前两段；按 key 认首见，
-     *  postTime 跨更新不保证稳定，不参与匹配。
-     *  只留一小时内、最多 20 条，挂断移除时清理。 */
+     *  key 放行尾、只解析前两段；按 key 认首见，判定
+     *  不随通话更新翻案，时刻随每次更新续期（长通话
+     *  超一小时不失效），挂断移除时清理。记录时刻是
+     *  首见/续期的真实时刻，不是 sbn.postTime（迟到
+     *  首见一写就过期）。最多 20 条。 */
     fun recordCallDndDecision(
         context: Context, key: String,
         postTime: Long, blocked: Boolean,
@@ -212,8 +214,12 @@ fun findCallDndDecision(
     }?.blocked
 
 /**
- * 记首见：同 key 已有未过期记录时不覆盖（通话更新不翻案）；
- * 过期与坏行清掉；超限留最新 19 条加新条。
+ * 记首见/续期：同 key 已有未过期记录时判定不覆盖
+ * （通话更新不翻案），只把时刻续到 now（长通话不
+ * 因一小时过期翻案）；新记录时刻用 now 不用
+ * sbn.postTime（迟到首见不一写就过期）。过期与坏行
+ * 清掉；超限留最新 19 条加新条。postTime 参数保留
+ * 兼容调用方，不再作过期基准。
  */
 fun mergeCallDndDecisions(
     stored: String, key: String,
@@ -221,10 +227,14 @@ fun mergeCallDndDecisions(
 ): String {
     val kept = callDndRecords(stored)
         .filter { it.postTime > now - 3_600_000L }
-    if (kept.any { it.key == key }) {
-        return kept.takeLast(20).joinToString("\n", transform = ::encodeCallDndRecord)
+    val existing = kept.firstOrNull { it.key == key }
+    if (existing != null) {
+        val renewed = kept.filter { it.key != key } +
+            existing.copy(postTime = now)
+        return renewed.takeLast(20)
+            .joinToString("\n", transform = ::encodeCallDndRecord)
     }
-    return (kept.takeLast(19) + CallDndRecord(key, postTime, blocked))
+    return (kept.takeLast(19) + CallDndRecord(key, now, blocked))
         .joinToString("\n", transform = ::encodeCallDndRecord)
 }
 

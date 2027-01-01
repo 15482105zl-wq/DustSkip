@@ -1809,6 +1809,21 @@ class IslandLogicTest {
                 stored, key, now + 7_200_000L,
             ),
         )
+        // 通话更新续期：判定不变，时刻续到更新时，
+        // 长通话超一小时不翻案。
+        val renewed = mergeCallDndDecisions(
+            stored, key, now, blocked = false,
+            now = now + 3_500_000L,
+        )
+        assertEquals(
+            true,
+            findCallDndDecision(renewed, key, now + 7_000_000L),
+        )
+        // 迟到首见：postTime 很旧也按首见时刻算，不一写就过期。
+        val late = mergeCallDndDecisions(
+            "", key, now - 7_200_000L, blocked = true, now = now,
+        )
+        assertEquals(true, findCallDndDecision(late, key, now + 60_000L))
     }
 
     @Test

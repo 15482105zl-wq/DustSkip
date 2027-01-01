@@ -69,13 +69,11 @@ object AppLinks {
     /** 最新 Release 的安装包直链与大小（大小供下载进度/校验）。 */
     data class ApkAsset(val url: String, val size: Long, val sha256: String? = null)
 
-    suspend fun latestApkAsset(repository: String, abis: List<String>): ApkAsset? =
-        runCatching {
-            val repo = repository.removePrefix("https://github.com/")
+    suspend fun latestApkAsset(repository: String, abis: List<String>): ApkAsset? {
+        val repo = repository.removePrefix("https://github.com/")
+        val viaApi = runCatching {
             val response = NetworkClients.client
                 .get("https://api.github.com/repos/$repo/releases/latest")
-            // 限流/无 Release 时明确失败，交调用方提示并回退
-            // 发布页，不把错误响应静默吞掉。
             if (!response.status.isSuccess()) return@runCatching null
             val assets = parseReleaseApkAssets(response.bodyAsText())
             val picked = pickApkAsset(
@@ -83,6 +81,41 @@ object AppLinks {
             ) ?: return@runCatching null
             assets.first { it.url == picked }
         }.getOrNull()
+        if (viaApi != null) return viaApi
+        // API 限流（未登录 60 次/小时/IP）时走网页兜底：
+        // /releases/latest 跳到最新标签页，再读 expanded_assets
+        // 里的直链，不退发布页让用户自己选。大小/哈希未知，
+        // 下载后签名校验兜底。
+        return runCatching {
+            val latest = NetworkClients.client
+                .get("https://github.com/$repo/releases/latest")
+            val finalUrl = latest.call.request.url.toString()
+            val tag = finalUrl.substringAfterLast("/tag/", "")
+                .substringBefore('?').substringBefore('#')
+            if (tag.isEmpty()) return@runCatching null
+            val assetsPage = NetworkClients.client.get(
+                "https://github.com/$repo/releases/expanded_assets/$tag",
+            )
+            if (!assetsPage.status.isSuccess()) return@runCatching null
+            val urls = parseExpandedAssetApkUrls(assetsPage.bodyAsText())
+            val picked = pickApkAsset(
+                urls, repo.substringAfterLast('/'), abis,
+            ) ?: return@runCatching null
+            ApkAsset(picked, 0L, null)
+        }.getOrNull()
+    }
+
+    /** expanded_assets 页面里的 APK 直链（相对路径补全）。 */
+    fun parseExpandedAssetApkUrls(html: String): List<String> =
+        Regex("href=\"([^\"]+\.apk)\"")
+            .findAll(html)
+            .map { match ->
+                val href = match.groupValues[1]
+                if (href.startsWith("http")) href
+                else "https://github.com$href"
+            }
+            .distinct()
+            .toList()
 
     /**
      * 按 JSON 解析最新 Release 的 APK 资产：字段顺序、

@@ -263,13 +263,17 @@ private fun loadSpeakApps(context: Context): List<SpeakAppEntry> {
     val defaultSms = runCatching {
         Telephony.Sms.getDefaultSmsPackage(context)
     }.getOrNull()
+    // 发过通知的系统组件也列出（只记过包名，没存内容），
+    // 无桌面入口的组件也能手动勾选；不自动勾选。
+    val seenPackages = Prefs.seenNotificationPackages(context).toSet()
     val result = pm.getInstalledApplications(0)
         .filter { info ->
             info.packageName != context.packageName &&
                 ((info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 ||
                     pm.getLaunchIntentForPackage(info.packageName) != null ||
                     info.packageName in ticked ||
-                    info.packageName == defaultSms)
+                    info.packageName == defaultSms ||
+                    info.packageName in seenPackages)
         }
         .map { info ->
             SpeakAppEntry(
@@ -694,6 +698,35 @@ private fun SpeakHistoryDialog(onDismiss: () -> Unit) {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (entry.packageName.isNotBlank() &&
+                                    entry.result.contains("勾选的不是这个应用") &&
+                                    entry.packageName !in
+                                    Prefs.selectedApps(context)
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            Prefs.setAppSelected(
+                                                context, entry.packageName, true,
+                                            )
+                                            SpeakState.onSelectedAppsChanged(context)
+                                            entries = Prefs.history(context)
+                                        },
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                Res.string.speak_history_tick_it,
+                                            ),
+                                        )
+                                    }
+                                    Text(
+                                        stringResource(
+                                            Res.string.speak_history_tick_note,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                    )
+                                }
                             }
                             TextButton(
                                 onClick = {
