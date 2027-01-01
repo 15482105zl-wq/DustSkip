@@ -1162,6 +1162,7 @@
     <string name="open_source_apps_downloading">正在下载 %1$s</string>
     <string name="open_source_apps_downloaded">下载完成，点「安装」继续</string>
     <string name="open_source_apps_install">安装</string>
+    <string name="open_source_apps_fallback_note">未能确认最新版，以下为内置的正式版 %1$s，可下载安装</string>
     <string name="open_source_apps_download_failed">没找到直达下载（网络或限流），已打开发布页，请在里面选安装包</string>
     <string name="open_source_apps_install_unknown_sources">先允许 DustSkip 安装未知应用，再点一次安装</string>
     <string name="open_source_apps_install_downgrade">已装的版本更新，这个包降级装不上</string>

@@ -285,6 +285,23 @@ private data class OpenSourceApp(
     val repository: String,
     val packageName: String,
     val downloadLabel: StringResource = Res.string.open_source_apps_download,
+    // 内置退回正式版：查不到最新版时用，并明说未能确认最新版，
+    // 不拿旧版冒充最新版（照输入法弹窗的做法）。
+    val fallbackVersion: String,
+    val fallbackUrl: String,
+    val fallbackSize: Long,
+    val fallbackSha256: String,
+) {
+    val fallbackAsset
+        get() = AppLinks.ApkAsset(
+            fallbackUrl, fallbackSize, fallbackSha256, fallbackVersion,
+        )
+}
+
+/** 弹窗里实际要下的那一版：查到的最新正式版，或内置退回版。 */
+private data class ResolvedOpenSourceApp(
+    val asset: AppLinks.ApkAsset,
+    val fromLatest: Boolean,
 )
 
 @Composable
@@ -320,26 +337,67 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
             )
         }
     }
+    // 打开弹窗先查各应用最新正式版定版本号；查不到退回内置
+    // 正式版并明说。没查完点下载的，下载流程里再查一次兜底。
+    val resolvedApps = remember {
+        androidx.compose.runtime.mutableStateMapOf<
+            String, ResolvedOpenSourceApp>()
+    }
     val apps = listOf(
         OpenSourceApp(
             name = "DustOra",
             description = Res.string.open_source_app_dustora_desc,
             repository = AppLinks.DustOraRepository,
             packageName = "com.dustan.dustora",
+            fallbackVersion = "2.0.67",
+            fallbackUrl = "https://github.com/15482105zl-wq/DustOra" +
+                "/releases/download/2.0.67/DustOra-2.0.67-arm64-v8a.apk",
+            fallbackSize = 87_542_284,
+            fallbackSha256 =
+                "e0ea7b61fb630ffaf9390b2de5a603208021194ab1618441bee591c354d3bbcf",
         ),
         OpenSourceApp(
             name = "DustGo",
             description = Res.string.open_source_app_dustgo_desc,
             repository = AppLinks.DustGoRepository,
             packageName = "com.dustan.go",
+            fallbackVersion = "1.0.32",
+            fallbackUrl = "https://github.com/15482105zl-wq/DustGo" +
+                "/releases/download/v1.0.32/DustGo-v1.0.32.apk",
+            fallbackSize = 1_734_920,
+            fallbackSha256 =
+                "4a590dae56ba07096ca13c95e9d267ba7c374dcbf3c9c3cf8c47abb54f372c1b",
         ),
         OpenSourceApp(
             name = "DustSpeak",
             description = Res.string.open_source_app_dustspeak_desc,
             repository = AppLinks.DustSpeakRepository,
             packageName = "com.dustan.speak",
+            fallbackVersion = "1.0.22",
+            fallbackUrl = "https://github.com/15482105zl-wq/DustSpeak" +
+                "/releases/download/v1.0.22/DustSpeak-1.0.22.apk",
+            fallbackSize = 6_710_531,
+            fallbackSha256 =
+                "aa1cda3042b53aa1c0866f491d0f9370af50bc4f2cfb388bd0f476d72d905cfa",
         ),
     )
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        apps.forEach { app ->
+            launch {
+                val latest = AppLinks.latestApkAsset(
+                    app.repository,
+                    li.gkd.app.platform.supportedAbis(),
+                )
+                resolvedApps[app.name] = if (latest != null) {
+                    ResolvedOpenSourceApp(latest, fromLatest = true)
+                } else {
+                    ResolvedOpenSourceApp(
+                        app.fallbackAsset, fromLatest = false,
+                    )
+                }
+            }
+        }
+    }
     fun install(app: OpenSourceApp, file: java.io.File) {
         // 安装结果不静默：未知来源未授权、降级、签名冲突、
         // 缓存被清都在拉安装器前查出来明说，不点完没反应。
@@ -386,10 +444,29 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
             ) {
                 apps.forEach { app ->
                     Column {
+                        val resolved = resolvedApps[app.name]
                         Text(
-                            text = app.name,
+                            text = if (resolved == null ||
+                                resolved.asset.version.isEmpty()
+                            ) {
+                                app.name
+                            } else {
+                                app.name + " " + resolved.asset.version
+                            },
                             style = MaterialTheme.typography.titleMedium,
                         )
+                        if (resolved != null && !resolved.fromLatest) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(
+                                    Res.string
+                                        .open_source_apps_fallback_note,
+                                    resolved.asset.version,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = stringResource(app.description),
@@ -422,26 +499,45 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                             ".apk", dir,
                                         )
                                         try {
-                                            val asset = AppLinks
-                                                .latestApkAsset(
-                                                    app.repository,
-                                                    li.gkd.app.platform
-                                                        .supportedAbis(),
-                                                )
+                                            // 先用打开弹窗时查定的版本；
+                                            // 还没查完就现查，查不到退
+                                            // 内置正式版，不跳发布页。
+                                            val resolved =
+                                                resolvedApps[app.name]
+                                                    ?: AppLinks
+                                                        .latestApkAsset(
+                                                            app.repository,
+                                                            li.gkd.app
+                                                                .platform
+                                                                .supportedAbis(),
+                                                        )?.let {
+                                                            ResolvedOpenSourceApp(
+                                                                it,
+                                                                fromLatest =
+                                                                    true,
+                                                            )
+                                                        } ?: ResolvedOpenSourceApp(
+                                                        app.fallbackAsset,
+                                                        fromLatest = false,
+                                                    )
+                                            resolvedApps[app.name] = resolved
+                                            val asset = resolved.asset
                                             ensureActive()
-                                            if (asset == null) {
-                                                failedApp = app.name
-                                                SystemActionFeedback.openExternal(
-                                                    app.repository +
-                                                        "/releases/latest",
-                                                )
-                                            } else {
+                                            run {
                                                 kotlinx.coroutines.withContext(
                                                     kotlinx.coroutines.Dispatchers.IO,
                                                 ) {
                                                     li.gkd.app.network.UpdateClient
                                                         .downloadAny(
-                                                            listOf(asset.url),
+                                                            // 国内镜像优先，
+                                                            // GitHub 直链兜底；
+                                                            // 镜像落后大小/哈希
+                                                            // 对不上自动换。
+                                                            AppLinks
+                                                                .openSourceDownloadUrls(
+                                                                    app.repository,
+                                                                    asset,
+                                                                ),
                                                             file,
                                                             asset.size,
                                                             asset.sha256,
@@ -540,6 +636,16 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                     progress = { downloadProgress },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                            Text(
+                                text = stringResource(
+                                    Res.string.open_source_apps_downloading,
+                                    (downloadProgress * 100).toInt()
+                                        .toString(),
+                                ) + "%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
                         }
                         if (downloadedApp == app.name &&
                             loadingApp == null

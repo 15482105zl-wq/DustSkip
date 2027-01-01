@@ -249,11 +249,37 @@ class UpdateClientFetchLatestTest {
         assertEquals("https://x/app-arm64.apk", assets[0].url)
         assertEquals(12345L, assets[0].size)
         assertEquals("abcdef0123", assets[0].sha256)
+        // 版本号取 tag_name 去 v 前缀，弹窗标题要显示。
+        assertEquals("1", assets[0].version)
         assertEquals(777L, assets[1].size)
         assertEquals(null, assets[1].sha256)
         // 坏 JSON/无 assets 返回空，不抛。
         assertEquals(emptyList(), AppLinks.parseReleaseApkAssets("nope"))
         assertEquals(emptyList(), AppLinks.parseReleaseApkAssets("{}"))
+    }
+
+    @Test
+    fun openSourceDownloadUrlsMirrorFirst() {
+        // DustGo/DustSpeak 国内镜像（jsDelivr 三域名）排前面，
+        // GitHub 直链最后兜底；DustOra 无单文件镜像只走直链。
+        val asset = AppLinks.ApkAsset("https://github.com/x/app.apk", 1)
+        val go = AppLinks.openSourceDownloadUrls(
+            "https://github.com/15482105zl-wq/DustGo", asset,
+        )
+        assertEquals(4, go.size)
+        assertTrue(go.first().contains("jsdelivr.net"))
+        assertTrue(go.first().endsWith("@mirror/dustgo.apk"))
+        assertEquals("https://github.com/x/app.apk", go.last())
+        val speak = AppLinks.openSourceDownloadUrls(
+            "https://github.com/15482105zl-wq/DustSpeak", asset,
+        )
+        assertTrue(speak.first().endsWith("@mirror/dustspeak.apk"))
+        assertEquals(
+            listOf("https://github.com/x/app.apk"),
+            AppLinks.openSourceDownloadUrls(
+                "https://github.com/15482105zl-wq/DustOra", asset,
+            ),
+        )
     }
 
     @Test

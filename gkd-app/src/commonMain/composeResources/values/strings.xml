@@ -1168,6 +1168,7 @@
     <string name="open_source_apps_downloading">Downloading %1$s</string>
     <string name="open_source_apps_downloaded">Downloaded, tap Install to continue</string>
     <string name="open_source_apps_install">Install</string>
+    <string name="open_source_apps_fallback_note">Could not confirm the latest version. Built-in release %1$s below, ready to download</string>
     <string name="open_source_apps_download_failed">Could not find the download link (network or rate limit). Opened the releases page instead, pick the APK there</string>
     <string name="open_source_apps_install_unknown_sources">Allow installing unknown apps for DustSkip first, then tap Install again</string>
     <string name="open_source_apps_install_downgrade">A newer version is already installed, this package cannot downgrade it</string>

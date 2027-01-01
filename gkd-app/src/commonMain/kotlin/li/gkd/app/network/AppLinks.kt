@@ -68,8 +68,36 @@ object AppLinks {
      * 开源弹窗下载直连：查仓库最新 Release 的 APK 直链，
      * 不跳发布页。查不到返回 null。
      */
-    /** 最新 Release 的安装包直链与大小（大小供下载进度/校验）。 */
-    data class ApkAsset(val url: String, val size: Long, val sha256: String? = null)
+    /** 最新 Release 的安装包直链、大小与版本号（大小供下载进度/校验）。 */
+    data class ApkAsset(
+        val url: String,
+        val size: Long,
+        val sha256: String? = null,
+        val version: String = "",
+    )
+
+    /**
+     * 开源弹窗国内镜像地址：DustGo、DustSpeak 的 mirror 分支
+     * 挂着最新正式包单文件，走 jsDelivr 国内边缘优先下；
+     * 镜像落后时大小/哈希对不上，下载器自动换下一个地址。
+     * DustOra 包 87MB 超 jsDelivr 单文件上限、镜像是分块的，
+     * 没有单文件镜像，只走 GitHub 直链。
+     */
+    fun openSourceMirrorUrls(repository: String): List<String> {
+        val repo = repository.removePrefix("https://github.com/")
+        val file = when (repo) {
+            "15482105zl-wq/DustGo" -> "dustgo.apk"
+            "15482105zl-wq/DustSpeak" -> "dustspeak.apk"
+            else -> return emptyList()
+        }
+        return jsDelivrVariants(
+            "https://cdn.jsdelivr.net/gh/$repo@mirror/$file",
+        )
+    }
+
+    /** 开源弹窗下载地址顺序：国内镜像优先，GitHub 直链兜底。 */
+    fun openSourceDownloadUrls(repository: String, asset: ApkAsset): List<String> =
+        (openSourceMirrorUrls(repository) + asset.url).distinct()
 
     suspend fun latestApkAsset(repository: String, abis: List<String>): ApkAsset? {
         val repo = repository.removePrefix("https://github.com/")
@@ -103,7 +131,7 @@ object AppLinks {
             val picked = pickApkAsset(
                 urls, repo.substringAfterLast('/'), abis,
             ) ?: return@runCatching null
-            ApkAsset(picked, 0L, null)
+            ApkAsset(picked, 0L, null, tag.removePrefix("v"))
         }.getOrNull()
     }
 
@@ -128,6 +156,8 @@ object AppLinks {
         runCatching {
             val root = Json.parseToJsonElement(text) as? JsonObject
                 ?: return@runCatching emptyList()
+            val version = (root["tag_name"] as? JsonPrimitive)
+                ?.contentOrNull?.trim()?.removePrefix("v") ?: ""
             val assets = root["assets"] as? JsonArray
                 ?: return@runCatching emptyList()
             assets.mapNotNull { element ->
@@ -146,7 +176,7 @@ object AppLinks {
                     ?.takeIf { it.isNotEmpty() && it.all { c ->
                         c in '0'..'9' || c in 'a'..'f'
                     } }
-                ApkAsset(url, size, sha)
+                ApkAsset(url, size, sha, version)
             }
         }.getOrDefault(emptyList())
 
