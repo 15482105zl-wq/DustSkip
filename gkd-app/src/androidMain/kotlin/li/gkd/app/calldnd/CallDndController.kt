@@ -25,13 +25,20 @@ import li.gkd.app.ui.settings.CallDndBootAction
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndShizukuStatus
 import li.gkd.app.ui.settings.CallDndSimSelection
+import li.gkd.app.ui.settings.CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS
 import li.gkd.app.ui.settings.CallDndAlarmAction
+import li.gkd.app.ui.settings.CallDndAutoRestoreDecision
+import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndUiSnapshot
+import li.gkd.app.ui.settings.callDndAggregateImsRestoreOutcome
 import li.gkd.app.ui.settings.callDndAggregateImsVerifiedOff
 import li.gkd.app.ui.settings.callDndAlarmAction
+import li.gkd.app.ui.settings.callDndAutoRestoreBackoffMillis
+import li.gkd.app.ui.settings.callDndAutoRestoreDecision
 import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndForceClearAllowed
 import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
+import li.gkd.app.ui.settings.callDndImsRestoreOutcome
 import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.callDndRestoreSlotMapping
 import li.gkd.app.ui.settings.callDndTurnOnSlots
@@ -136,6 +143,9 @@ object CallDndController {
             notificationsGranted = runCatching {
                 PermissionStates.notification.updateAndGet()
             }.getOrDefault(false),
+            restoreOutcome = state.restoreOutcome,
+            autoRestoreAttempts = state.autoRestoreAttempts,
+            nextAutoRestoreAtMillis = state.nextAutoRestoreAtMillis,
         )
 
     @Synchronized
@@ -217,7 +227,7 @@ object CallDndController {
         snapshot.value = toSnapshot(persisted)
         when (persisted.state) {
             CallDndFeatureState.On -> {
-                if (isOverdue()) {
+                if (autoRestoreDue()) {
                     scope.launch { restoreFromAlarm() }
                 } else {
                     CallDndNotifications.showOngoing(persisted.autoOffAtMillis, simLabel())
@@ -226,7 +236,7 @@ object CallDndController {
                 }
             }
             CallDndFeatureState.PendingRestore ->
-                if (isOverdue()) {
+                if (autoRestoreDue()) {
                     scope.launch { restoreFromAlarm() }
                 } else {
                     CallDndNotifications.showRestorePrompt(simLabel())
@@ -302,6 +312,14 @@ object CallDndController {
                 )
                 CallDndNotifications.cancelOngoing()
                 CallDndNotifications.showRestorePrompt(simLabel())
+                // A scheduled automatic retry that came due
+                // while the device was off still runs (the
+                // gate in restoreFromAlarm applies the retry
+                // budget); otherwise the prompt above is the
+                // exit and no retry is invented at boot.
+                if (autoRestoreDue()) {
+                    scope.launch { restoreFromAlarm() }
+                }
             }
         }
     }
@@ -581,7 +599,7 @@ object CallDndController {
         ) {
             return
         }
-        if (isOverdue()) {
+        if (autoRestoreDue()) {
             scope.launch { restoreFromAlarm() }
         } else if (persisted.state == CallDndFeatureState.On) {
             // Idempotent: scheduleAlarm only actually re-schedules
@@ -597,6 +615,22 @@ object CallDndController {
         val at = persisted.autoOffAtMillis ?: return false
         return System.currentTimeMillis() >= at
     }
+
+    /**
+     * An automatic restore is due: the auto-off deadline has
+     * passed, or a scheduled retry of a pending restore has
+     * come due. Whether it may actually run (backoff, retry
+     * budget) is judged in [restoreFromAlarm]; this only
+     * decides whether to ask. Asking on every 15-second
+     * refresh is safe because the gate coalesces and backs
+     * off instead of re-running the restore.
+     */
+    private fun autoRestoreDue(): Boolean =
+        isOverdue() ||
+            (persisted.state == CallDndFeatureState.PendingRestore &&
+                persisted.nextAutoRestoreAtMillis?.let {
+                    System.currentTimeMillis() >= it
+                } == true)
 
     fun setSimSelection(selection: CallDndSimSelection) {
         // Locked while on or pending restore: restore must follow the
@@ -728,8 +762,10 @@ object CallDndController {
                     originalMaskRaw = "",
                     originalMaskBinary = null,
                     imsPackage = null,
-                    originalImsRegistered =
-                        readImsRegistered(session, slot, allowUntagged),
+                    originalImsRegistered = readImsRegistered(
+                        session, slot, allowUntagged,
+                        logReason = true,
+                    ),
                 )
             }
         appendLog(
@@ -749,6 +785,10 @@ object CallDndController {
                 slots = slots,
                 failures = emptyList(),
                 imsVerifiedOff = null,
+                restoreOutcome =
+                    CallDndImsRestoreOutcome.NotAttempted,
+                autoRestoreAttempts = 0,
+                nextAutoRestoreAtMillis = null,
             )
         }
 
@@ -804,9 +844,9 @@ object CallDndController {
 
         if (failure != null) {
             appendLog("turn on failed: $failure, rolling back")
-            val rolledBack =
+            val rollback =
                 restoreSlots(session, attempted, allActiveSlots)
-                    .second.isEmpty()
+            val rolledBack = rollback.second.isEmpty()
             return if (rolledBack) {
                 update {
                     it.copy(
@@ -817,6 +857,9 @@ object CallDndController {
                         autoOffAtMillis = null,
                         enabledAtMillis = null,
                         imsVerifiedOff = null,
+                        restoreOutcome = rollback.third,
+                        autoRestoreAttempts = 0,
+                        nextAutoRestoreAtMillis = null,
                     )
                 }
                 appendLog("rollback complete, state off")
@@ -826,6 +869,7 @@ object CallDndController {
                     it.copy(
                         state = CallDndFeatureState.PendingRestore,
                         failures = listOf(failure),
+                        restoreOutcome = rollback.third,
                     )
                 }
                 CallDndNotifications.showRestorePrompt(simLabel())
@@ -842,6 +886,10 @@ object CallDndController {
                 autoOffAtMillis = deadline,
                 failures = emptyList(),
                 imsVerifiedOff = true,
+                restoreOutcome =
+                    CallDndImsRestoreOutcome.NotAttempted,
+                autoRestoreAttempts = 0,
+                nextAutoRestoreAtMillis = null,
             )
         }
         scheduleAlarm()
@@ -855,21 +903,50 @@ object CallDndController {
      * false = not registered, null = unreadable. The slot tag
      * in the command output is re-checked here, so another
      * card's token can never decide this card's state.
+     *
+     * A null has three different sources and [logReason]
+     * (restore/turn-on paths, not the periodic refresh) names
+     * which one it was, so the log distinguishes a failed
+     * command from a dump with no token for this slot from a
+     * token spelling the parser does not recognise — they
+     * used to collapse into one silent null.
      */
     private fun readImsRegistered(
         session: CallDndShizukuClient.CommandSession,
         slot: Int,
         allowUntagged: Boolean,
+        logReason: Boolean = false,
     ): Boolean? {
         val result = session.execute(
             "ims-registration",
             slot,
             if (allowUntagged) "global-ok" else null,
         )
-        if (result.stdout.isBlank()) return null
-        return callDndParseImsRegistered(
-            result.stdout, slot, allowUntagged,
-        )
+        val parsed = if (result.stdout.isBlank()) {
+            null
+        } else {
+            callDndParseImsRegistered(
+                result.stdout, slot, allowUntagged,
+            )
+        }
+        if (parsed == null && logReason) {
+            appendLog(
+                "ims read-back slot $slot unreadable: " +
+                    when {
+                        !result.success ->
+                            "command failed " +
+                                "(exit=${result.exitCode})"
+                        result.stdout.isBlank() ->
+                            "no registration token for this " +
+                                "slot in dumpsys phone"
+                        else ->
+                            "token present but unrecognised: " +
+                                result.stdout.trim()
+                                    .take(200)
+                    },
+            )
+        }
+        return parsed
     }
 
     /**
@@ -991,8 +1068,49 @@ object CallDndController {
         }
     }
 
-    /** Normal turn-off, emergency restore and alarm expiry share this. */
-    suspend fun restore(): CallDndActionResult = mutex.withLock { restoreLocked() }
+    /**
+     * Manual restore: normal turn-off and emergency restore.
+     * Always allowed from pending-restore, however many
+     * automatic attempts already failed — the retry budget
+     * bounds only the automatic path, never the user's tap.
+     * A failed manual attempt re-arms a finite automatic
+     * retry cycle spaced by backoff, so IMS gets time to
+     * re-register without the user having to keep tapping,
+     * and the cycle still stops on its own.
+     */
+    suspend fun restore(): CallDndActionResult = mutex.withLock {
+        // The manual attempt supersedes any armed retry alarm
+        // (same PendingIntent as the auto-off alarm); failure
+        // below arms a fresh one, success leaves none.
+        cancelAlarm()
+        val result = restoreLocked()
+        if (!result.success &&
+            persisted.state == CallDndFeatureState.PendingRestore
+        ) {
+            val next = System.currentTimeMillis() +
+                callDndAutoRestoreBackoffMillis(0)
+            update {
+                it.copy(
+                    autoRestoreAttempts = 0,
+                    nextAutoRestoreAtMillis = next,
+                )
+            }
+            scheduleAutoRestoreRetryAlarm(next)
+            appendLog(
+                "manual restore did not finish " +
+                    "(outcome=${persisted.restoreOutcome}); " +
+                    "automatic retry at $next, or tap restore " +
+                    "again / force-clear the record",
+            )
+        }
+        result
+    }
+
+    @Volatile private var autoRestoreQueued: Boolean = false
+
+    /** Last gate decision logged, so 15-second refreshes that
+     *  keep asking do not spam the log while backing off. */
+    private var lastAutoRestoreGateLog: String? = null
 
     /**
      * Auto-off alarm firing. [intentDeadline] is the deadline the
@@ -1002,6 +1120,27 @@ object CallDndController {
      * auto-off: it re-arms for the real deadline.
      */
     suspend fun restoreFromAlarm(intentDeadline: Long? = null) {
+        // Coalesce: the page and home refresh ask every 15
+        // seconds while overdue, and each ask used to queue a
+        // full restore behind the mutex — with an unreadable
+        // IMS read-back that queue never drained. One queued
+        // or running automatic attempt is enough; later asks
+        // return at once and the backoff gate below decides
+        // when the next attempt may run.
+        synchronized(this) {
+            if (autoRestoreQueued) return
+            autoRestoreQueued = true
+        }
+        try {
+            restoreFromAlarmCoalesced(intentDeadline)
+        } finally {
+            synchronized(this) { autoRestoreQueued = false }
+        }
+    }
+
+    private suspend fun restoreFromAlarmCoalesced(
+        intentDeadline: Long?,
+    ) {
         val label = simLabel()
         var attempted = false
         val result = mutex.withLock {
@@ -1037,15 +1176,135 @@ object CallDndController {
                     CallDndActionResult(true)
                 }
                 CallDndAlarmAction.RestoreNow -> {
-                    attempted = true
-                    appendLog("auto turn-off due, restoring")
-                    restoreLocked()
+                    val now = System.currentTimeMillis()
+                    when (callDndAutoRestoreDecision(
+                        persisted.state,
+                        persisted.autoRestoreAttempts,
+                        persisted.nextAutoRestoreAtMillis,
+                        now,
+                    )) {
+                        CallDndAutoRestoreDecision.Wait -> {
+                            scheduleAutoRestoreRetryAlarm(
+                                persisted.nextAutoRestoreAtMillis,
+                            )
+                            logAutoRestoreGateOnce(
+                                "wait:${persisted.autoRestoreAttempts}:" +
+                                    persisted.nextAutoRestoreAtMillis,
+                                "automatic restore backing off " +
+                                    "until " +
+                                    "${persisted.nextAutoRestoreAtMillis} " +
+                                    "(outcome=" +
+                                    "${persisted.restoreOutcome}); " +
+                                    "not re-issuing ims-enable yet",
+                            )
+                            CallDndActionResult(
+                                false,
+                                CallDndActionError.RestoreFailed,
+                            )
+                        }
+                        CallDndAutoRestoreDecision.Stop -> {
+                            // Prompt once when the budget runs
+                            // out, not on every 15-second
+                            // refresh that keeps asking.
+                            if (logAutoRestoreGateOnce(
+                                    "stop:" +
+                                        persisted.autoRestoreAttempts,
+                                    "automatic restore retries " +
+                                        "stopped after " +
+                                        "${persisted.autoRestoreAttempts} " +
+                                        "failed attempts (outcome=" +
+                                        "${persisted.restoreOutcome}); " +
+                                        "tap restore to retry or " +
+                                        "force-clear the record",
+                                )
+                            ) {
+                                CallDndNotifications
+                                    .showRestorePrompt(simLabel())
+                            }
+                            CallDndActionResult(
+                                false,
+                                CallDndActionError.RestoreFailed,
+                            )
+                        }
+                        CallDndAutoRestoreDecision.Allow -> {
+                            attempted = true
+                            appendLog(
+                                "auto turn-off due, restoring " +
+                                    "(automatic attempt " +
+                                    "${persisted.autoRestoreAttempts + 1}" +
+                                    "/$CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS)",
+                            )
+                            val attemptResult = restoreLocked()
+                            if (!attemptResult.success) {
+                                registerAutoRestoreFailure()
+                            }
+                            attemptResult
+                        }
+                    }
                 }
             }
         }
-        if (attempted) {
+        // Notify on success, and once when the automatic
+        // budget runs out — not on every failed retry.
+        if (attempted &&
+            (result.success ||
+                persisted.autoRestoreAttempts >=
+                CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS)
+        ) {
             CallDndNotifications.showRestoreResult(result.success, label)
         }
+    }
+
+    /** True when this gate decision was logged (first time). */
+    private fun logAutoRestoreGateOnce(
+        key: String,
+        line: String,
+    ): Boolean {
+        if (lastAutoRestoreGateLog == key) return false
+        lastAutoRestoreGateLog = key
+        appendLog(line)
+        return true
+    }
+
+    /**
+     * Records a failed automatic attempt: counts it against
+     * the finite budget and spaces the next retry out, so an
+     * unreadable or still-unregistered IMS is retried a few
+     * times over minutes — giving asynchronous registration
+     * time — and then left for the user's tap or force-clear
+     * instead of looping.
+     */
+    private fun registerAutoRestoreFailure() {
+        if (persisted.state != CallDndFeatureState.PendingRestore) {
+            return
+        }
+        val attempts = persisted.autoRestoreAttempts + 1
+        val next = if (
+            attempts >= CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS
+        ) {
+            null
+        } else {
+            System.currentTimeMillis() +
+                callDndAutoRestoreBackoffMillis(attempts)
+        }
+        update {
+            it.copy(
+                autoRestoreAttempts = attempts,
+                nextAutoRestoreAtMillis = next,
+            )
+        }
+        appendLog(
+            "automatic restore attempt $attempts/" +
+                "$CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS did not " +
+                "finish (outcome=${persisted.restoreOutcome}); " +
+                if (next != null) {
+                    "next automatic retry at $next"
+                } else {
+                    "automatic retries stopped, tap restore " +
+                        "to retry or force-clear the record"
+                },
+        )
+        if (next != null) scheduleAutoRestoreRetryAlarm(next)
     }
 
     private suspend fun restoreLocked(): CallDndActionResult {
@@ -1114,7 +1373,14 @@ object CallDndController {
                 appendLog("emergency restore blocked: no active SIM slot")
                 return CallDndActionResult(false, CallDndActionError.NoSim)
             }
-            update { it.copy(state = CallDndFeatureState.PendingRestore) }
+            update {
+                it.copy(
+                    state = CallDndFeatureState.PendingRestore,
+                    failures = listOf("no recorded slot snapshot"),
+                    restoreOutcome =
+                        CallDndImsRestoreOutcome.CommandFailed,
+                )
+            }
             appendLog("restore blocked: no recorded slot snapshot, pending restore")
             CallDndNotifications.showRestorePrompt(simLabel())
             return CallDndActionResult(false, CallDndActionError.RestoreFailed)
@@ -1132,6 +1398,10 @@ object CallDndController {
                     activeSlots = slots.map { slot -> slot.slot },
                     slots = slots,
                     failures = emptyList(),
+                    restoreOutcome =
+                        CallDndImsRestoreOutcome.NotAttempted,
+                    autoRestoreAttempts = 0,
+                    nextAutoRestoreAtMillis = null,
                 )
             }
             appendLog(
@@ -1140,7 +1410,7 @@ object CallDndController {
             )
         }
         appendLog("restore requested, slots=${slots.map { it.slot }}")
-        val (restoredSlots, failedSlots) =
+        val (restoredSlots, failedSlots, outcome) =
             try {
                 CallDndShizukuClient.withCommandService(::appendLog) { session ->
                     restoreSlots(session, slots, activeSlots)
@@ -1149,7 +1419,11 @@ object CallDndController {
                 appendLog(
                     "restore failed: ${throwable.message ?: throwable.javaClass.simpleName}",
                 )
-                emptyList<Int>() to slots.map { it.slot }
+                Triple(
+                    emptyList<Int>(),
+                    slots.map { it.slot },
+                    CallDndImsRestoreOutcome.CommandFailed,
+                )
             }
         return if (failedSlots.isEmpty()) {
             cancelAlarm()
@@ -1163,6 +1437,9 @@ object CallDndController {
                     enabledAtMillis = null,
                     failures = emptyList(),
                     imsVerifiedOff = null,
+                    restoreOutcome = outcome,
+                    autoRestoreAttempts = 0,
+                    nextAutoRestoreAtMillis = null,
                 )
             }
             CallDndNotifications.cancelOngoing()
@@ -1172,12 +1449,26 @@ object CallDndController {
             update {
                 it.copy(
                     state = CallDndFeatureState.PendingRestore,
-                    failures = listOf("restore incomplete"),
+                    failures = listOf(
+                        when (outcome) {
+                            CallDndImsRestoreOutcome.NotRegistered ->
+                                "ims still not registered after " +
+                                    "ims-enable"
+                            CallDndImsRestoreOutcome.Unreadable ->
+                                "ims registration unreadable " +
+                                    "after ims-enable"
+                            else -> "restore command failed"
+                        },
+                    ),
+                    restoreOutcome = outcome,
                 )
             }
             CallDndNotifications.showRestorePrompt(simLabel())
             appendLog(
-                "restore incomplete, restored=$restoredSlots failed=$failedSlots",
+                "restore incomplete (outcome=$outcome), " +
+                    "restored=$restoredSlots failed=$failedSlots; " +
+                    "pending restore, tap restore to retry or " +
+                    "force-clear the record",
             )
             CallDndActionResult(
                 false,
@@ -1210,13 +1501,18 @@ object CallDndController {
                 enabledAtMillis = null,
                 failures = emptyList(),
                 imsVerifiedOff = null,
+                restoreOutcome =
+                    CallDndImsRestoreOutcome.NotAttempted,
+                autoRestoreAttempts = 0,
+                nextAutoRestoreAtMillis = null,
             )
         }
         runCatching { CallDndNotifications.cancelOngoing() }
         runCatching { CallDndNotifications.cancelRestorePrompt() }
         appendLog(
             "pending restore record force-cleared by user; " +
-                "no phone setting was changed",
+                "no phone setting was changed and IMS may " +
+                "still be off",
         )
         true
     }
@@ -1227,7 +1523,9 @@ object CallDndController {
      * (mapped by subscription id from [activeSlots]); a recorded
      * SIM that is no longer active fails honestly and the card
      * now sitting in its old slot is never touched. Returns the
-     * restored recorded slots to the failed recorded slots; a
+     * restored recorded slots, the failed recorded slots, and
+     * the aggregated restore outcome (confirmed / still not
+     * registered / read-back unreadable / command failed); a
      * slot counts as restored only when every required command
      * for it succeeded, any required mask read-back matches the
      * snapshot original, and the IMS read-back confirms restore
@@ -1237,7 +1535,7 @@ object CallDndController {
         session: CallDndShizukuClient.CommandSession,
         slots: List<CallDndSlotSnapshot>,
         activeSlots: List<Pair<Int, Int?>>,
-    ): Pair<List<Int>, List<Int>> {
+    ): Triple<List<Int>, List<Int>, CallDndImsRestoreOutcome> {
         val distinctSlots =
             slots.distinctBy { it.slot to it.subscriptionId }
         val mapping = callDndRestoreSlotMapping(
@@ -1333,12 +1631,17 @@ object CallDndController {
                 failed += slot.slot
             }
         }
-        // IMS 回读：命令成功不算恢复完。注册是异步的，明确未注册
-        // 和读不到都延迟复读，不是一读未注册就判失败；原本就没
+        // IMS 回读：命令成功不算恢复完。重新注册是异步的，
+        // 明确未注册和读不到都按 IMS_RESTORE_REREAD_DELAYS_MS
+        // 延迟复读（合计约 14 秒），不是一读未注册/null 就判
+        // 失败、更不立刻重发 ims-enable 打断注册；原本就没
         // 注册的卡（快照 originalImsRegistered=false）启用命令
         // 成功即回到原状，不要求它注册出一个原本没有的状态。
         // 原本注册着或原始状态不明的卡，没有一次读到已注册就
-        // 落 PendingRestore，绝不把读不到假报成已恢复。
+        // 落 PendingRestore，并按 outcome 分开记：读到明确未
+        // 注册是 NotRegistered，全是 null 是 Unreadable（读不
+        // 到，未知），绝不把读不到假报成已恢复、也不当成确认
+        // 未恢复。
         val allowUntagged = activeSlots.size <= 1
         val toConfirm = effective.filter { (slot, currentSlot) ->
             currentSlot != null && slot.slot in commandOk &&
@@ -1356,6 +1659,7 @@ object CallDndController {
                 readings.getOrPut(slot.slot) { mutableListOf() } +=
                     readImsRegistered(
                         session, currentSlot!!, allowUntagged,
+                        logReason = true,
                     )
             }
             val unconfirmed = toConfirm.filter { (slot, _) ->
@@ -1365,20 +1669,27 @@ object CallDndController {
                 )
             }
             if (unconfirmed.isEmpty() ||
-                attempt >= IMS_REREAD_DELAYS_MS.size
+                attempt >= IMS_RESTORE_REREAD_DELAYS_MS.size
             ) {
                 break
             }
-            if (!sleepBeforeReread(IMS_REREAD_DELAYS_MS[attempt])) {
+            if (!sleepBeforeReread(
+                    IMS_RESTORE_REREAD_DELAYS_MS[attempt],
+                )
+            ) {
                 break
             }
             attempt++
         }
+        val outcomes = mutableListOf<CallDndImsRestoreOutcome>()
         for ((slot, currentSlot) in toConfirm) {
             val slotReadings = readings[slot.slot].orEmpty()
-            if (callDndImsRestoreConfirmed(
-                    slot.originalImsRegistered, slotReadings,
-                )
+            val slotOutcome = callDndImsRestoreOutcome(
+                slot.originalImsRegistered, slotReadings,
+            )
+            outcomes += slotOutcome
+            if (slotOutcome ==
+                CallDndImsRestoreOutcome.Confirmed
             ) {
                 appendLog(
                     "ims read-back slot ${slot.slot} " +
@@ -1391,7 +1702,8 @@ object CallDndController {
                 appendLog(
                     "ims read-back slot ${slot.slot} " +
                         "(now slot $currentSlot): restore " +
-                        "unconfirmed, original=" +
+                        "unconfirmed (outcome=$slotOutcome), " +
+                        "original=" +
                         "${slot.originalImsRegistered} " +
                         "readings=$slotReadings, pending restore " +
                         "(retry or force-clear)",
@@ -1401,8 +1713,20 @@ object CallDndController {
         }
         val allSlots =
             distinctSlots.map { it.slot }.distinct().sorted()
-        return allSlots.filter { it !in failed } to
-            allSlots.filter { it in failed }
+        // Slots that never reached the IMS read-back (command
+        // failed, recorded SIM gone, mask mismatch) are a
+        // command failure, not an unreadable registration.
+        val readBackSlots = toConfirm.map { it.first.slot }.toSet()
+        for (slot in allSlots) {
+            if (slot in failed && slot !in readBackSlots) {
+                outcomes += CallDndImsRestoreOutcome.CommandFailed
+            }
+        }
+        return Triple(
+            allSlots.filter { it !in failed },
+            allSlots.filter { it in failed },
+            callDndAggregateImsRestoreOutcome(outcomes),
+        )
     }
 
     // ---- Exact alarm auto turn-off ----
@@ -1487,6 +1811,7 @@ object CallDndController {
                 }
                 lastAlarmExact = null
                 scheduledAlarmKey = null
+                scheduledRetryAt = null
                 return
             }
             val key = deadline to exactAlarmGranted()
@@ -1502,6 +1827,7 @@ object CallDndController {
             if (exactScheduled) {
                 lastAlarmExact = true
                 scheduledAlarmKey = key
+                scheduledRetryAt = null
                 appendLog("exact alarm scheduled at $deadline")
             } else {
                 val inexactScheduled = runCatching {
@@ -1516,6 +1842,7 @@ object CallDndController {
                 // armed; a total failure retries on next refresh.
                 scheduledAlarmKey =
                     if (inexactScheduled) key else null
+                if (inexactScheduled) scheduledRetryAt = null
                 appendLog(
                     if (inexactScheduled) {
                         "exact alarm not granted, inexact fallback " +
@@ -1537,6 +1864,57 @@ object CallDndController {
         }
         lastAlarmExact = null
         scheduledAlarmKey = null
+        scheduledRetryAt = null
+    }
+
+    /** Retry time the current alarm was armed for, if it is a
+     *  restore-retry alarm rather than the auto-off alarm. */
+    private var scheduledRetryAt: Long? = null
+
+    /**
+     * Arms the alarm for the next automatic restore retry, so
+     * the finite retry cycle runs even with the app closed
+     * instead of depending on the 15-second page/home refresh
+     * (which is what used to re-run restore in a loop). Same
+     * PendingIntent as the auto-off alarm: firing lands in
+     * [restoreFromAlarm], where the backoff/budget gate
+     * decides. Idempotent for the same retry time.
+     */
+    private fun scheduleAutoRestoreRetryAlarm(atMillis: Long?) {
+        if (atMillis == null || scheduledRetryAt == atMillis) return
+        runCatching {
+            val manager = app.getSystemService(AlarmManager::class.java)
+                ?: return
+            val exactScheduled = exactAlarmGranted() &&
+                runCatching {
+                    manager.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        atMillis,
+                        alarmPendingIntent(atMillis),
+                    )
+                }.isSuccess
+            val scheduled = exactScheduled ||
+                runCatching {
+                    manager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        atMillis,
+                        alarmPendingIntent(atMillis),
+                    )
+                }.isSuccess
+            scheduledRetryAt = if (scheduled) atMillis else null
+            if (scheduled) {
+                scheduledAlarmKey = null
+                appendLog(
+                    "automatic restore retry alarm scheduled " +
+                        "at $atMillis",
+                )
+            } else {
+                appendLog(
+                    "automatic restore retry alarm scheduling " +
+                        "failed; opening the app will retry",
+                )
+            }
+        }
     }
 
     private const val ALARM_REQUEST_CODE = 1201
@@ -1544,10 +1922,24 @@ object CallDndController {
     private const val IMS_READBACK_THROTTLE_MS = 60_000L
 
     /**
-     * Waits before delayed IMS re-reads on turn-on and restore:
-     * registration and deregistration both lag their commands,
-     * so judgement waits through these re-reads instead of
-     * trusting the first reading.
+     * Waits before delayed IMS re-reads on turn-on:
+     * deregistration lags the disable command, so judgement
+     * waits through these re-reads instead of trusting the
+     * first reading.
      */
     private val IMS_REREAD_DELAYS_MS = listOf(1_500L, 3_000L)
+
+    /**
+     * Waits before delayed IMS re-reads on restore. IMS
+     * re-registration after ims-enable is slower than
+     * deregistration (network re-attach plus SIP register),
+     * so restore waits longer — about 14 seconds across four
+     * readings — before judging a slot still-not-registered
+     * or unreadable, instead of failing at 4.5 seconds and
+     * re-issuing ims-enable into the registration it just
+     * started. Anything still unconfirmed after this is
+     * retried by the spaced automatic cycle, not immediately.
+     */
+    private val IMS_RESTORE_REREAD_DELAYS_MS =
+        listOf(2_000L, 4_000L, 8_000L)
 }

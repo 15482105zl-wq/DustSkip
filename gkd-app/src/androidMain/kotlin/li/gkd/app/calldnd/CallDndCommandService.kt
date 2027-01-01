@@ -313,13 +313,19 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
 
         /**
          * Per-slot IMS registration read-back. Only explicit
-         * section headers (phoneId/slotId keys, or an anchored
-         * "Phone N:" / "Slot N" line) switch the current slot;
-         * tokens are emitted tagged with the slot whose section
-         * they were found in, and the caller re-checks the tag.
-         * Tokens before any header are emitted untagged only
-         * under [globalOk] (single active SIM); otherwise they
-         * are dropped, never attributed to the requested slot.
+         * section headers (phoneId/slotId/mSlotIndex/sim-slot
+         * keys, a bracketed "slot[1]", or an anchored
+         * "Phone N:" / "Slot N" line) switch the current
+         * slot; tokens are emitted tagged with the slot whose
+         * section they were found in, and the caller re-checks
+         * the tag. Token spellings mirror the caller's parser
+         * (contiguous, spaced/hyphenated, reg-state and
+         * volte keys, quoted or two-word values): a spelling
+         * filtered out here reads back null there, which used
+         * to trap restore in pending-restore. Tokens before
+         * any header are emitted untagged only under
+         * [globalOk] (single active SIM); otherwise they are
+         * dropped, never attributed to the requested slot.
          */
         private fun imsRegistrationCommand(
             slot: Int,
@@ -329,13 +335,27 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 "-v global=${if (globalOk) 1 else 0} '" +
                 "BEGIN{cur=-1} " +
                 "{line=tolower(\$0);hdr=\"\";" +
-                "if(match(line,/(^|[^a-z])(mphoneid|mslotid|phoneid|slotid|phone_id|slot_id|simslotindex|slotindex)[^0-9]*[0-9]+/))" +
+                "if(match(line,/(^|[^a-z])(mphoneid|mslotid|" +
+                "phoneid|slotid|phone_id|slot_id|simslotindex|" +
+                "slotindex|mslotindex|mphoneindex|phoneindex|" +
+                "simindex|msimindex|phone[ \\t_-]?id|" +
+                "slot[ \\t_-]?id|sim[ \\t_-]?slot" +
+                "([ \\t_-]?index)?|card[ \\t_-]?slot)" +
+                "[ \\t]*[=:]?[ \\t]*[0-9]+/))" +
                 "hdr=substr(line,RSTART,RLENGTH);" +
-                "else if(match(line,/^[][ \t*-]*(phone|slot)[ \t]+[0-9]+([ \t]*[]: \t-]|\$)/))" +
+                "else if(match(line,/(phone|slot|sim)[ \\t]*\\[[0-9]+\\]/))" +
+                "hdr=substr(line,RSTART,RLENGTH);" +
+                "else if(match(line,/^[][ \\t*-]*(phone|slot)[ \\t]+[0-9]+([ \\t]*[]: \\t-]|\$)/))" +
                 "hdr=substr(line,RSTART,RLENGTH);" +
                 "if(hdr!=\"\"){s=hdr;gsub(/[^0-9]/,\"\",s);cur=s+0}" +
                 "rest=line;" +
-                "while(match(rest,/ims[a-z_]*regist[a-z_]*[ \t]*[=:][ \t]*[a-z0-9_-]+/)){" +
+                "while(match(rest,/((ims|volte)[a-z0-9_]*" +
+                "regist[a-z_]*|(ims|volte)[a-z0-9_]*reg_?state|" +
+                "(ims|volte)state|(ims|volte)[ _-]+(registration|" +
+                "registered|registering)([ _-]+(state|status))?|" +
+                "(ims|volte)[ _-]+(reg[ _-]+state|state))" +
+                "([ \\t]*[=:][ \\t]*|[ \\t]+is[ \\t]+)" +
+                "\"?(not[ _-]+)?[a-z0-9_-]+/)){" +
                 "tok=substr(rest,RSTART,RLENGTH);" +
                 "if(cur==slot)print \"slot=\"cur\" \"tok;" +
                 "else if(cur==-1&&global)print tok;" +

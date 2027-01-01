@@ -1473,7 +1473,7 @@
     <string name="call_dnd_status_pending">The call restriction has not been restored yet</string>
     <string name="call_dnd_status_on_subtitle">Mobile data and internet apps keep working as usual; only IMS is off, calls and texts may still go through via CS fallback</string>
     <string name="call_dnd_status_off_subtitle">Turning this on only turns off IMS (VoLTE): IMS calls are blocked, CS fallback calls may still come through, and mobile data and internet apps keep working as usual</string>
-    <string name="call_dnd_status_pending_subtitle">After a phone restart the restriction may no longer be in effect, tap Emergency restore to confirm</string>
+    <string name="call_dnd_status_pending_subtitle">Restore is not confirmed yet, tap Emergency restore to retry; if the IMS state stays unreadable, force-clear the record below</string>
     <string name="call_dnd_turn_on_desc">Turn on Call Do Not Disturb</string>
     <string name="call_dnd_turn_off_desc">Turn off Call Do Not Disturb</string>
     <string name="call_dnd_working">Working, please wait</string>
@@ -1498,7 +1498,7 @@
     <string name="call_dnd_emergency_restore_link">Big button not responding? Emergency restore</string>
     <string name="call_dnd_restoring">Restoring, please wait</string>
     <string name="call_dnd_restore_success">Restored, incoming calls are back to normal</string>
-    <string name="call_dnd_restore_failed">Restore did not finish, make sure Shizuku is running and try again</string>
+    <string name="call_dnd_restore_failed">Restore did not finish or the IMS state could not be read, make sure Shizuku is running and try again; if it keeps failing, force-clear the record below</string>
     <string name="call_dnd_confirm_title">Turn on Call Do Not Disturb</string>
     <string name="call_dnd_confirm_body">Only IMS (VoLTE) is turned off here, not 2G/3G fallback: incoming calls, text messages, and outgoing calls may still go through via CS fallback, or may be blocked, and verification codes may be delayed or expire. Emergency calls may also be affected: without CS fallback coverage they may fail or be delayed, and emergency callbacks may not get through; in an emergency, turn this off first or use another phone</string>
     <string name="call_dnd_confirm_on">Turn on</string>
@@ -1540,7 +1540,7 @@
     <string name="calldnd_ims_unverified">IMS state could not be read back to confirm, so calls may well still come through; please test with a call yourself</string>
     <string name="calldnd_force_clear">Force-clear the pending restore record</string>
     <string name="calldnd_force_clear_title">Force-clear the pending restore record</string>
-    <string name="calldnd_force_clear_body">Use this when the state record is damaged, the SIM was removed, or restore keeps failing. It only clears this app's pending restore record, changes no phone settings, and needs no app-data clear; if the restriction is still in place calls may still be blocked, and you can tap Emergency restore again afterwards</string>
+    <string name="calldnd_force_clear_body">Use this when the state record is damaged, the SIM was removed, or restore keeps failing. It only clears this app's pending restore record, changes no phone settings, and needs no app-data clear; IMS may still be off afterwards and calls may still be blocked, and you can tap Emergency restore again afterwards</string>
     <string name="calldnd_force_clear_confirm">Clear it</string>
     <string name="calldnd_force_cleared">Pending restore record cleared</string>
     <string name="calldnd_selected_sim_unavailable">The SIM you selected is not in the phone right now; nothing was turned on and no other SIM was touched. Pick another SIM and try again</string>
@@ -1551,6 +1551,11 @@
     <string name="calldnd_notification_permission_button">Open notification settings</string>
     <string name="calldnd_active_slots">Currently restricting: %1$s</string>
     <string name="calldnd_pending_slots">Pending restore: %1$s</string>
+    <string name="calldnd_restore_in_progress">Restoring, waiting for IMS to register again</string>
+    <string name="calldnd_restore_confirmed">Restored, IMS is registered again</string>
+    <string name="calldnd_restore_not_registered">Restore did not finish: IMS is still not registered, tap Emergency restore to retry</string>
+    <string name="calldnd_restore_unreadable">IMS state could not be read, whether restore finished is unknown; tap Emergency restore to retry, or force-clear the record if it stays unreadable</string>
+    <string name="calldnd_restore_command_failed">The restore command did not succeed, tap Emergency restore to retry</string>
     <string name="carrier_quiet_title">Carrier Quiet</string>
     <string name="carrier_quiet_status_silenced">Silenced</string>
     <string name="carrier_quiet_status_on">On</string>

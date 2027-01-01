@@ -5,6 +5,7 @@ import li.gkd.app.storage.appStorage
 import li.gkd.app.storage.writeTextAtomically
 import li.gkd.app.ui.settings.CallDndAutoOff
 import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndSimSelection
 import org.json.JSONArray
 import org.json.JSONObject
@@ -59,6 +60,23 @@ data class CallDndPersistedState(
     val selectedSlots: List<Int>? = null,
     /** IMS read-back: true off, false still registered, null unknown. */
     val imsVerifiedOff: Boolean? = null,
+    /**
+     * Outcome of the last restore attempt (confirmed / still
+     * not registered / read-back unreadable / command failed),
+     * so a pending restore can say which one it is instead of
+     * one generic failure. Files written before this field
+     * decode as NotAttempted.
+     */
+    val restoreOutcome: CallDndImsRestoreOutcome =
+        CallDndImsRestoreOutcome.NotAttempted,
+    /**
+     * Consecutive failed automatic restore attempts. Persisted
+     * so process death cannot reset the retry budget and
+     * restart the automatic-restore loop.
+     */
+    val autoRestoreAttempts: Int = 0,
+    /** Earliest time the next automatic restore retry may run. */
+    val nextAutoRestoreAtMillis: Long? = null,
 )
 
 /** How the persisted state file presented at load time. */
@@ -228,6 +246,12 @@ object CallDndStateStore {
                     ?: JSONObject.NULL,
             )
             .put("imsVerifiedOff", state.imsVerifiedOff ?: JSONObject.NULL)
+            .put("restoreOutcome", state.restoreOutcome.name)
+            .put("autoRestoreAttempts", state.autoRestoreAttempts)
+            .put(
+                "nextAutoRestoreAtMillis",
+                state.nextAutoRestoreAtMillis ?: JSONObject.NULL,
+            )
 
     private fun decode(json: JSONObject): CallDndPersistedState {
         fun <T : Enum<T>> enumOr(name: String, values: Array<T>, fallback: T): T =
@@ -326,6 +350,16 @@ object CallDndStateStore {
                 } else {
                     json.optBoolean("imsVerifiedOff")
                 },
+            restoreOutcome =
+                enumOr(
+                    "restoreOutcome",
+                    CallDndImsRestoreOutcome.entries.toTypedArray(),
+                    CallDndImsRestoreOutcome.NotAttempted,
+                ),
+            autoRestoreAttempts =
+                json.optInt("autoRestoreAttempts").coerceAtLeast(0),
+            nextAutoRestoreAtMillis =
+                longOrNull("nextAutoRestoreAtMillis"),
         )
     }
 }

@@ -275,6 +275,24 @@ fun CallDndPage() {
                     ),
                 )
             }
+            if (isPending) {
+                GkCircleHint(
+                    text = stringResource(
+                        when (snapshot.restoreOutcome) {
+                            CallDndImsRestoreOutcome.NotRegistered ->
+                                Res.string.calldnd_restore_not_registered
+                            CallDndImsRestoreOutcome.Unreadable ->
+                                Res.string.calldnd_restore_unreadable
+                            CallDndImsRestoreOutcome.CommandFailed ->
+                                Res.string.calldnd_restore_command_failed
+                            CallDndImsRestoreOutcome.Confirmed ->
+                                Res.string.calldnd_restore_confirmed
+                            CallDndImsRestoreOutcome.NotAttempted ->
+                                Res.string.calldnd_restore_in_progress
+                        },
+                    ),
+                )
+            }
             if (busy) {
                 GkCircleHint(text = stringResource(Res.string.call_dnd_working))
             }

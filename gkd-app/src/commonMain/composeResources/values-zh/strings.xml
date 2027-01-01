@@ -1467,7 +1467,7 @@
     <string name="call_dnd_status_pending">来电限制还没还原</string>
     <string name="call_dnd_status_on_subtitle">移动数据和上网应用照常使用；只关 IMS，电话和短信可能经 CS 回落仍通</string>
     <string name="call_dnd_status_off_subtitle">开启后只关 IMS（VoLTE）：IMS 来电会被拦下，CS 回落来电可能仍打进来，移动数据和上网应用照常使用</string>
-    <string name="call_dnd_status_pending_subtitle">手机重启后限制可能已失效，请点紧急还原确认</string>
+    <string name="call_dnd_status_pending_subtitle">还原还没确认完成，点紧急还原重试；一直读不到 IMS 状态时，可在下方强制清除记录</string>
     <string name="call_dnd_turn_on_desc">开启来电免打扰</string>
     <string name="call_dnd_turn_off_desc">关闭来电免打扰</string>
     <string name="call_dnd_working">正在处理，请稍候</string>
@@ -1492,7 +1492,7 @@
     <string name="call_dnd_emergency_restore_link">大按钮没反应？紧急还原</string>
     <string name="call_dnd_restoring">正在还原，请稍候</string>
     <string name="call_dnd_restore_success">已还原，来电恢复正常</string>
-    <string name="call_dnd_restore_failed">还原没完成，请确认 Shizuku 正在运行后重试</string>
+    <string name="call_dnd_restore_failed">还原没完成或 IMS 状态读不到，请确认 Shizuku 正在运行后重试；一直不行可在下方强制清除记录</string>
     <string name="call_dnd_confirm_title">开启来电免打扰</string>
     <string name="call_dnd_confirm_body">这里只关 IMS（VoLTE），没关 2G/3G 回落：来电、短信和拨出电话都可能经 CS 回落照常通，也可能被拦下，验证码可能延迟或过期。紧急电话也可能受影响：没有 CS 回落覆盖时可能打不出或延迟，紧急回拨也可能打不进来；遇到紧急情况先关闭本功能，或换一部手机拨打</string>
     <string name="call_dnd_confirm_on">开启</string>
@@ -1534,7 +1534,7 @@
     <string name="calldnd_ims_unverified">IMS 状态未能回读确认，未全拦的可能更大，请自己拨打测试一次</string>
     <string name="calldnd_force_clear">强制清除待恢复记录</string>
     <string name="calldnd_force_clear_title">强制清除待恢复记录</string>
-    <string name="calldnd_force_clear_body">状态记录损坏、卡已拔出或还原一直失败时用。只清本应用的待恢复记录，不改手机设置，不用清应用数据；如果限制还在，来电仍可能被拦，清完后可点紧急还原再试</string>
+    <string name="calldnd_force_clear_body">状态记录损坏、卡已拔出或还原一直失败时用。只清本应用的待恢复记录，不改手机设置，不用清应用数据；清掉后 IMS 可能仍关着、来电仍可能被拦，清完后可点紧急还原再试</string>
     <string name="calldnd_force_clear_confirm">确认清除</string>
     <string name="calldnd_force_cleared">已清除待恢复记录</string>
     <string name="calldnd_selected_sim_unavailable">选的那张卡现在不在手机里，没有开启，也没有动其他卡；换一张卡再开</string>
@@ -1545,6 +1545,11 @@
     <string name="calldnd_notification_permission_button">打开通知权限</string>
     <string name="calldnd_active_slots">正在限制：%1$s</string>
     <string name="calldnd_pending_slots">待还原：%1$s</string>
+    <string name="calldnd_restore_in_progress">还原中，正在等待 IMS 重新注册</string>
+    <string name="calldnd_restore_confirmed">已还原，IMS 已重新注册</string>
+    <string name="calldnd_restore_not_registered">还原没完成：IMS 仍未注册，点紧急还原重试</string>
+    <string name="calldnd_restore_unreadable">读不到 IMS 状态，还原是否完成未知；点紧急还原重试，一直读不到可强制清除记录</string>
+    <string name="calldnd_restore_command_failed">还原命令没执行成功，点紧急还原重试</string>
     <string name="carrier_quiet_title">运营商静默</string>
     <string name="carrier_quiet_status_silenced">已静默</string>
     <string name="carrier_quiet_status_on">已开启</string>

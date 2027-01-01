@@ -91,6 +91,18 @@ data class CallDndUiSnapshot(
      *  notification the user may never see. */
     val shizukuReady: Boolean = true,
     val notificationsGranted: Boolean = true,
+    /**
+     * Outcome of the last restore attempt, so the page can say
+     * 还原中 / 已还原 / IMS 仍未注册 / 读不到 IMS 状态 apart
+     * instead of one generic 待还原 for every failure. Reset
+     * when a new restriction is turned on.
+     */
+    val restoreOutcome: CallDndImsRestoreOutcome =
+        CallDndImsRestoreOutcome.NotAttempted,
+    /** Consecutive failed automatic restore attempts (capped). */
+    val autoRestoreAttempts: Int = 0,
+    /** When the next automatic restore retry may run, if any. */
+    val nextAutoRestoreAtMillis: Long? = null,
 )
 
 /**
@@ -125,16 +137,35 @@ fun callDndCommandSucceeded(
 ): Boolean = CommandResult(exitCode, stdout, stderr).succeeded
 
 /**
- * Parses IMS registration tokens (`ims...regist...=value`) out of
- * a filtered `dumpsys phone` read-back. True = registered,
- * false = not registered, null = nothing recognisable. Any
+ * Parses IMS registration tokens out of a `dumpsys phone`
+ * read-back. True = registered, false = not registered,
+ * null = nothing recognisable (未知， never 未恢复）. Any
  * registered token wins, so a still-registered slot is never
- * reported as off. Slot-tagged lines (`slot=<n> ims...=...`, as
- * the command service emits) only count for [slot]: another
- * card's token must never decide this card's read-back. Untagged
- * tokens count only when [allowUntagged] is set, which callers
- * do solely when the device has a single active SIM and a global
- * token cannot belong to another card.
+ * reported as off.
+ *
+ * Vendor dumps spell the token many ways, and every spelling
+ * this parser misses reads back null — which used to trap
+ * restore in pending-restore forever when the snapshot's
+ * original registration was also unreadable. Recognised keys:
+ * contiguous (`imsRegistered`, `mImsRegistrationState`,
+ * `imsRegState`, `volteRegistered`), spaced/hyphenated
+ * (`IMS registration state:`, `ims-registered =`), and
+ * `ims state`. Values may be quoted and may be the two-word
+ * `not registered`; `yes`/`no` count. A numeric value on a
+ * *state* key follows the AOSP ImsRegistrationImplBase enum
+ * (0 unknown, 1 not registered, 2 registered, 3 registering,
+ * 4 deregistering): registering/deregistering/unknown stay
+ * null, never a false claim in either direction.
+ *
+ * Slot attribution: slot-tagged lines (`slot=<n> ims...=...`,
+ * as the command service emits) only count for [slot], and
+ * section headers in a raw dump (`mPhoneId=0`, `Phone 1:`,
+ * `slot[1]`, `sim slot index=1`) attribute the tokens below
+ * them to that slot: another card's token must never decide
+ * this card's read-back. Untagged tokens count only when
+ * [allowUntagged] is set, which callers do solely when the
+ * device has a single active SIM and a global token cannot
+ * belong to another card.
  */
 fun callDndParseImsRegistered(
     stdout: String,
@@ -143,29 +174,62 @@ fun callDndParseImsRegistered(
 ): Boolean? {
     var sawNotRegistered = false
     val token = Regex(
-        """ims[a-z_]*regist[a-z_]*\s*[=:]\s*([A-Za-z0-9_-]+)""",
+        """((?:ims|volte)[a-z0-9_]*?(?:regist[a-z_]*|reg_?state|state)""" +
+            """|(?:ims|volte)[ _-]+(?:registration|registered|registering)""" +
+            """(?:[ _-]+(?:state|status))?""" +
+            """|(?:ims|volte)[ _-]+(?:reg[ _-]+state|state))""" +
+            """\s*(?:[=:]|\bis\b)\s*"?((?:not[ _-]+)?[A-Za-z0-9_-]+)""",
         RegexOption.IGNORE_CASE,
     )
-    val slotTag = Regex("""^slot\s*=\s*(\d+)\b""", RegexOption.IGNORE_CASE)
+    val slotTag = Regex(
+        """^[\s\[\(]*slot\s*[=:]\s*(\d+)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    val sectionHeader = Regex(
+        """(?:m?(?:phone|slot|sim)[ _-]?(?:id|index)""" +
+            """|sim[ _-]?slot(?:[ _-]?index)?|card[ _-]?slot)""" +
+            """\s*[=:]\s*(\d+)""" +
+            """|(?:phone|slot|sim)\s*\[(\d+)\]""" +
+            """|^\s*[\[\(#*-]*\s*(?:phone|slot)\s+(\d+)""" +
+            """\s*(?:[\]\)\s:.-]|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+    var sectionSlot: Int? = null
     for (rawLine in stdout.lineSequence()) {
         val line = rawLine.trim()
+        val header = sectionHeader.find(line)
+        if (header != null) {
+            sectionSlot = header.groupValues.drop(1)
+                .firstOrNull { it.isNotEmpty() }?.toIntOrNull()
+        }
         val tag = slotTag.find(line)?.groupValues?.get(1)?.toIntOrNull()
-        if (tag != null) {
-            if (slot == null || tag != slot) continue
+        val attributed = tag ?: sectionSlot
+        if (attributed != null) {
+            if (slot == null || attributed != slot) continue
         } else if (!allowUntagged) {
             continue
         }
         for (match in token.findAll(line)) {
-            val value = match.groupValues[1].lowercase().replace("-", "_")
+            val key = match.groupValues[1].lowercase()
+                .replace(Regex("[ _-]"), "")
+            val value = match.groupValues[2].lowercase()
+                .replace("-", "_").replace(" ", "_")
+            val stateKey = key.contains("state") ||
+                key.contains("status")
             when {
-                value in setOf("true", "1", "registered") ||
+                // Numeric registration-state enum (see above):
+                // only 1/2 decide, the rest stay unknown.
+                stateKey && value == "2" -> return true
+                stateKey && value == "1" -> sawNotRegistered = true
+                stateKey && value in setOf("0", "3", "4") -> Unit
+                value in setOf("true", "1", "yes", "registered") ||
                     (value.endsWith("_registered") &&
                         !value.contains("not_registered") &&
                         !value.contains("unregistered")) ->
                     return true
                 value in setOf(
-                    "false", "0", "not_registered", "unregistered",
-                    "deregistered", "notregistered",
+                    "false", "0", "no", "not_registered",
+                    "unregistered", "deregistered", "notregistered",
                 ) || value.endsWith("_not_registered") ||
                     value.endsWith("_unregistered") ||
                     value.endsWith("_deregistered") ->
@@ -208,6 +272,127 @@ fun callDndImsRestoreConfirmed(
     readings: List<Boolean?>,
 ): Boolean =
     readings.any { it == true } || originalRegistered == false
+
+/**
+ * How one restore attempt ended, kept apart so the page and
+ * log never collapse them into one generic failure:
+ * [NotRegistered] is a confirmed 未恢复 (a reading explicitly
+ * said not registered), [Unreadable] is 读不到 (every reading
+ * was null: parse miss, command failure, slot mismatch), and
+ * [CommandFailed] means a restore command itself failed or
+ * the recorded SIM is gone. None of the three is 已还原.
+ */
+enum class CallDndImsRestoreOutcome {
+    NotAttempted,
+    Confirmed,
+    NotRegistered,
+    Unreadable,
+    CommandFailed,
+}
+
+/**
+ * Judges one slot's restore readings into an outcome. Same
+ * confirmation rule as [callDndImsRestoreConfirmed]; the
+ * split that matters is below it: an explicit not-registered
+ * reading is [CallDndImsRestoreOutcome.NotRegistered], while
+ * all-null readings are [CallDndImsRestoreOutcome.Unreadable]
+ * (unknown), never reported as confirmed un-restored.
+ */
+fun callDndImsRestoreOutcome(
+    originalRegistered: Boolean?,
+    readings: List<Boolean?>,
+): CallDndImsRestoreOutcome = when {
+    callDndImsRestoreConfirmed(originalRegistered, readings) ->
+        CallDndImsRestoreOutcome.Confirmed
+    readings.any { it == false } ->
+        CallDndImsRestoreOutcome.NotRegistered
+    else -> CallDndImsRestoreOutcome.Unreadable
+}
+
+/**
+ * Aggregates per-slot restore outcomes: confirmed only when
+ * every slot confirmed; otherwise the most definite failure
+ * names the attempt (a confirmed not-registered slot outranks
+ * a command failure, which outranks an unreadable slot).
+ */
+fun callDndAggregateImsRestoreOutcome(
+    outcomes: List<CallDndImsRestoreOutcome>,
+): CallDndImsRestoreOutcome = when {
+    outcomes.isEmpty() -> CallDndImsRestoreOutcome.NotAttempted
+    outcomes.all { it == CallDndImsRestoreOutcome.Confirmed } ->
+        CallDndImsRestoreOutcome.Confirmed
+    CallDndImsRestoreOutcome.NotRegistered in outcomes ->
+        CallDndImsRestoreOutcome.NotRegistered
+    CallDndImsRestoreOutcome.CommandFailed in outcomes ->
+        CallDndImsRestoreOutcome.CommandFailed
+    CallDndImsRestoreOutcome.Unreadable in outcomes ->
+        CallDndImsRestoreOutcome.Unreadable
+    else -> CallDndImsRestoreOutcome.NotAttempted
+}
+
+/**
+ * Automatic restore retries are finite: after this many
+ * consecutive failed automatic attempts (alarm expiry, the
+ * periodic overdue check, boot) the feature stops retrying
+ * on its own and waits for the user to tap restore again or
+ * force-clear. Without the cap, an unreadable IMS read-back
+ * re-ran the whole restore on every 15-second page/home
+ * refresh, queueing behind the feature mutex forever.
+ */
+const val CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS: Int = 3
+
+/** Whether an automatic restore may run now. */
+enum class CallDndAutoRestoreDecision {
+    /** Run the automatic restore attempt. */
+    Allow,
+
+    /** Backoff has not elapsed; retry at the recorded time. */
+    Wait,
+
+    /**
+     * No automatic attempt: nothing is pending, or the retry
+     * budget is spent and only a manual tap (or force-clear)
+     * moves it from here.
+     */
+    Stop,
+}
+
+fun callDndAutoRestoreDecision(
+    state: CallDndFeatureState,
+    autoRestoreAttempts: Int,
+    nextAutoRestoreAtMillis: Long?,
+    nowMillis: Long,
+): CallDndAutoRestoreDecision = when (state) {
+    // Deadline expiry of a live restriction always gets its
+    // first attempt; the budget only bounds retries after a
+    // failure has landed in pending-restore.
+    CallDndFeatureState.On -> CallDndAutoRestoreDecision.Allow
+    CallDndFeatureState.PendingRestore -> when {
+        autoRestoreAttempts >= CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS ->
+            CallDndAutoRestoreDecision.Stop
+        nextAutoRestoreAtMillis != null &&
+            nowMillis < nextAutoRestoreAtMillis ->
+            CallDndAutoRestoreDecision.Wait
+        else -> CallDndAutoRestoreDecision.Allow
+    }
+    else -> CallDndAutoRestoreDecision.Stop
+}
+
+/**
+ * Delay before the next automatic restore retry after
+ * [failedAttempts] consecutive failures (0 = a manual attempt
+ * just failed, so the first automatic retry also waits
+ * instead of re-issuing ims-enable seconds later and
+ * restarting IMS registration). Registration is asynchronous
+ * and can take tens of seconds; retries space out instead of
+ * hammering it.
+ */
+fun callDndAutoRestoreBackoffMillis(failedAttempts: Int): Long =
+    when {
+        failedAttempts <= 1 -> 30_000L
+        failedAttempts == 2 -> 120_000L
+        else -> 300_000L
+    }
 
 /**
  * Maps each recorded slot to the slot its SIM occupies now, by
