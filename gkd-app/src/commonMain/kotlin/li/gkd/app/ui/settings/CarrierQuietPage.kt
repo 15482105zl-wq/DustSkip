@@ -108,6 +108,7 @@ fun CarrierQuietPage() {
     val customDeleteConfirm by
         vm.customDeleteConfirm.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
+    var customExpanded by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showChainOffConfirm by remember { mutableStateOf(false) }
 
@@ -532,11 +533,12 @@ fun CarrierQuietPage() {
                 }
             }
 
-            // 自选组件：单独开关、删除、计数、添加大按钮；
-            // 未安装保留一行。不跟已知组件混在一起。
+            // 自选组件展开栏：默认收起不占整份大卡，点标题
+            // 行展开/收起；添加按钮放上面，列表在下面展开。
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 4.dp),
+                    .clickable { customExpanded = !customExpanded }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -556,7 +558,26 @@ fun CarrierQuietPage() {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = if (customExpanded) " ▾" else " ▸",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
+            Button(
+                onClick = vm::openCustomAdd,
+                enabled = !busy && snapshot.supported,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        Res.string.carrier_quiet_custom_add_button,
+                    ),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (customExpanded) {
             if (snapshot.keyRoleUnreadable) {
                 Text(
                     text = stringResource(
@@ -726,19 +747,6 @@ fun CarrierQuietPage() {
                     }
                 }
             }
-            Button(
-                onClick = vm::openCustomAdd,
-                enabled = !busy && snapshot.supported,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-            ) {
-                Text(
-                    text = stringResource(
-                        Res.string.carrier_quiet_custom_add_button,
-                    ),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
             Text(
                 text = stringResource(
                     Res.string.carrier_quiet_custom_note,
@@ -748,6 +756,7 @@ fun CarrierQuietPage() {
                 modifier = Modifier.fillMaxWidth()
                     .padding(horizontal = 4.dp),
             )
+            }
 
             // 关闭没完全恢复：开关已显示关，给一个再次关闭恢复入口，
             // 用保留的原始记录把恢复做完。
