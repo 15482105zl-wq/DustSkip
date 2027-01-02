@@ -2746,4 +2746,117 @@ class LogicTest {
         assertFalse(entry.resolveShown())
     }
 
+    @Test
+    fun smsIslandRetryDepthSharedAndDeferredFree() {
+        // One counter for the whole chain: layers consuming
+        // from it hit the cap together, never reset.
+        val depth = SmsIslandRetryDepth(maxDepth = 3)
+        assertTrue(depth.tryConsume())
+        assertTrue(depth.tryConsume())
+        assertEquals(2, depth.depth)
+        // A delayed re-entry does not call tryConsume: the
+        // budget is untouched by waiting.
+        assertEquals(2, depth.depth)
+        assertTrue(depth.tryConsume())
+        assertFalse(depth.tryConsume())
+        assertFalse(depth.tryConsume())
+        assertEquals(3, depth.depth)
+    }
+
+    @Test
+    fun silentChannelNoSpeakSwitch() {
+        // Default off: a silent channel still reads.
+        assertNull(
+            Logic.ignoreReason(
+                baseInput().copy(channelImportance = 2),
+            ),
+        )
+        // On + silent channel (NONE/MIN/LOW): not read,
+        // terminal so reconcile does not retry-loop it.
+        for (importance in listOf(0, 1, 2)) {
+            val reason = Logic.ignoreReason(
+                baseInput().copy(
+                    silentChannelNoSpeak = true,
+                    channelImportance = importance,
+                ),
+            )
+            assertEquals("静音通知不念", reason)
+            assertEquals(
+                Logic.BlockKind.TERMINAL, Logic.blockKind(reason),
+            )
+        }
+        // SMS is exempt.
+        assertNull(
+            Logic.ignoreReason(
+                baseInput().copy(
+                    silentChannelNoSpeak = true,
+                    channelImportance = 0,
+                    isSms = true,
+                ),
+            ),
+        )
+        // Default/high importance and unreadable importance
+        // never block.
+        for (importance in listOf(
+            Logic.IMPORTANCE_DEFAULT, Logic.IMPORTANCE_HIGH,
+            Logic.IMPORTANCE_UNSPECIFIED,
+        )) {
+            assertNull(
+                Logic.ignoreReason(
+                    baseInput().copy(
+                        silentChannelNoSpeak = true,
+                        channelImportance = importance,
+                    ),
+                ),
+            )
+        }
+        assertTrue(Logic.isSilentChannel(2))
+        assertFalse(Logic.isSilentChannel(3))
+        assertFalse(
+            Logic.isSilentChannel(Logic.IMPORTANCE_UNSPECIFIED),
+        )
+    }
+
+    @Test
+    fun smsIdentityCommitAndGateDoNotDoublePop() {
+        // Item 9 reproduction attempt at the pure-logic
+        // level: copy A holds the placeholder, copy B is
+        // held behind it. A shows and commits the island
+        // identity; B's retry must be suppressed by the
+        // gate, and a later copy must be stopped by the
+        // committed identity. No sequence here pops twice.
+        val now = 1_000_000_000L
+        val identity = Logic.smsIdentityHash(
+            "10086", "验证码 123456", now - 60_000L,
+        )!!
+        val entry = Logic.SmsIslandPendingEntry()
+        var bPopped = 0
+        assertTrue(entry.addRetry { bPopped++ })
+        // A truly shows: identity commits, held retries die.
+        assertTrue(entry.resolveShown())
+        val records = Logic.mergeSmsIdentity(
+            emptyList(), identity, Logic.SMS_IDENTITY_ISLAND, now,
+        )
+        assertTrue(entry.resolveNotShown().isEmpty())
+        assertEquals(0, bPopped)
+        // A third copy arriving after the commit is stopped
+        // by the identity registry before any gate.
+        assertTrue(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_ISLAND, now,
+            ),
+        )
+        // Other order: A resolves not-shown, B retries once
+        // and shows; A late-shown still registers once and
+        // cannot release B a second time.
+        val entry2 = Logic.SmsIslandPendingEntry()
+        var bRetries = 0
+        assertTrue(entry2.addRetry { bRetries++ })
+        entry2.resolveNotShown().forEach { it() }
+        assertEquals(1, bRetries)
+        assertTrue(entry2.resolveShown())
+        assertTrue(entry2.resolveNotShown().isEmpty())
+        assertEquals(1, bRetries)
+    }
+
 }

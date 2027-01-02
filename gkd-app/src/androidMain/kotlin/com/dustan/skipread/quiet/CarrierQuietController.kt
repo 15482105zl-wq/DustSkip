@@ -127,7 +127,9 @@ object CarrierQuietController {
     private val refreshGate = QuietRefreshGate(mutex, scope)
 
     val snapshot: StateFlow<CarrierQuietUiSnapshot>
-        field = MutableStateFlow(CarrierQuietUiSnapshot())
+        field = MutableStateFlow(
+            CarrierQuietUiSnapshot(hasCheckResult = false),
+        )
 
     private val prefs
         get() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -1187,6 +1189,12 @@ object CarrierQuietController {
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.CommandFailed,
                 )
+            }
+            if (operation == Operation.Check) {
+                // Grey 正在检查 / 检查中 from here until the
+                // completed snapshot replaces this one; the
+                // red failed list hides meanwhile.
+                snapshot.value = snapshot.value.copy(checking = true)
             }
             // Installed refresh and the Shizuku status check run
             // under the same mutex as the operation itself, so a
@@ -2459,6 +2467,13 @@ object CarrierQuietController {
                     keepReport = false,
                     clearReadback = true,
                 )
+                // The operation failed: that is a completed
+                // result, so the red list may show instead of
+                // a stuck 检查中.
+                snapshot.value = snapshot.value.copy(
+                    checking = false,
+                    hasCheckResult = true,
+                )
             }
             CarrierQuietActionResult(
                 false, CarrierQuietActionError.CommandFailed,
@@ -2815,6 +2830,8 @@ object CarrierQuietController {
             attention = attention,
             firstConfirmSeen =
                 prefs.getBoolean(KEY_FIRST_CONFIRM, false),
+            checking = false,
+            hasCheckResult = true,
         )
     }
 
@@ -2951,6 +2968,10 @@ object CarrierQuietController {
                 attention = prefs.getBoolean(KEY_ATTENTION, false),
                 firstConfirmSeen =
                     prefs.getBoolean(KEY_FIRST_CONFIRM, false),
+                checking = previous.checking && keepReport &&
+                    !clearReadback,
+                hasCheckResult = previous.hasCheckResult &&
+                    !clearReadback,
             )
             // A switched-on user-added component that was
             // uninstalled and is installed again silences itself

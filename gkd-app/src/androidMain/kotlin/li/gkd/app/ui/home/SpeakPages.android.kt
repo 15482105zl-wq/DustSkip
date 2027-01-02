@@ -304,6 +304,9 @@ actual fun SpeakSettingsPage() {
     var screenOnSpeak by remember { mutableStateOf(Prefs.screenOnSpeak(context)) }
     var silentNoSpeak by remember { mutableStateOf(Prefs.silentNoSpeak(context)) }
     var dndNoSpeak by remember { mutableStateOf(Prefs.dndNoSpeak(context)) }
+    var silentChannelNoSpeak by remember {
+        mutableStateOf(Prefs.silentChannelNoSpeak(context))
+    }
     var quietEnabled by remember { mutableStateOf(Prefs.quietEnabled(context)) }
     var quietStart by remember { mutableStateOf(Prefs.quietStart(context)) }
     var quietEnd by remember { mutableStateOf(Prefs.quietEnd(context)) }
@@ -326,6 +329,7 @@ actual fun SpeakSettingsPage() {
                 screenOnSpeak = Prefs.screenOnSpeak(context)
                 silentNoSpeak = Prefs.silentNoSpeak(context)
                 dndNoSpeak = Prefs.dndNoSpeak(context)
+                silentChannelNoSpeak = Prefs.silentChannelNoSpeak(context)
                 quietEnabled = Prefs.quietEnabled(context)
                 quietStart = Prefs.quietStart(context)
                 quietEnd = Prefs.quietEnd(context)
@@ -404,6 +408,19 @@ actual fun SpeakSettingsPage() {
                     onCheckedChange = {
                         dndNoSpeak = it
                         Prefs.setDndNoSpeak(context, it)
+                    },
+                )
+                SpeakSwitchRow(
+                    title = stringResource(
+                        Res.string.speak_silent_channel_no,
+                    ),
+                    subtitle = stringResource(
+                        Res.string.speak_silent_channel_no_summary,
+                    ),
+                    checked = silentChannelNoSpeak,
+                    onCheckedChange = {
+                        silentChannelNoSpeak = it
+                        Prefs.setSilentChannelNoSpeak(context, it)
                     },
                 )
                 SpeakSwitchRow(

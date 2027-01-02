@@ -300,11 +300,29 @@ fun CarrierQuietPage() {
                     ),
                 )
             }
+            // 检查没完成时不列红字：沿用上次结果，灰字
+            // 正在检查；没有上次结果显示检查中。
+            if (snapshot.supported &&
+                (snapshot.checking || !snapshot.hasCheckResult)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (snapshot.hasCheckResult) {
+                            Res.string.carrier_quiet_checking
+                        } else {
+                            Res.string.carrier_quiet_checking_first
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             // 部分成功：正下方直接列出哪几个没静默、卡在哪
             // 一项（联网/权限/进程），点圆圈只重试这几个。
-            if (snapshot.showPartial ||
-                snapshot.chainEnabled != true
-            ) {
+            // failedItems 在检查中/无结果时为空，检查完确实
+            // 没静默或命令失败才列红字。
+            if (snapshot.failedItems.isNotEmpty()) {
                 snapshot.failedItems.forEach { failed ->
                     Text(
                         text = failed.name + "：" +

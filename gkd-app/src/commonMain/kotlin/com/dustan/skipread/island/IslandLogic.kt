@@ -199,25 +199,31 @@ object IslandLogic {
         private val cap: Int = 500,
     ) {
         private class Entry(
-            val acquireTimesMs: MutableList<Long>,
+            // (token, acquire time) per outstanding acquire.
+            val acquires: MutableList<Pair<Long, Long>>,
         ) {
-            val count: Int get() = acquireTimesMs.size
-            val firstAtMs: Long get() = acquireTimesMs.first()
+            val count: Int get() = acquires.size
+            val firstAtMs: Long get() = acquires.first().second
         }
 
         private val lock = Any()
         private val entries = mutableMapOf<String, Entry>()
+        private var nextToken = 0L
 
-        fun acquire(key: String, nowMs: Long) {
+        /** Registers one outstanding outcome and returns
+         *  its token: [release] only ever deducts the
+         *  acquire the token came from. */
+        fun acquire(key: String, nowMs: Long): Long =
             synchronized(lock) {
+                val token = ++nextToken
                 val existing = entries[key]
                 if (existing != null) {
-                    // Queue every acquire time: orphan pruning
+                    // Queue every acquire: orphan pruning
                     // must only drop the aged acquires, never
                     // a live count acquired again recently
                     // under an old first-acquire timestamp.
-                    existing.acquireTimesMs += nowMs
-                    return@synchronized
+                    existing.acquires += token to nowMs
+                    return@synchronized token
                 }
                 while (entries.size >= cap && entries.isNotEmpty()) {
                     val oldest = entries.entries
@@ -225,18 +231,23 @@ object IslandLogic {
                         ?.key ?: break
                     entries.remove(oldest)
                 }
-                entries[key] = Entry(mutableListOf(nowMs))
+                entries[key] = Entry(
+                    mutableListOf(token to nowMs),
+                )
+                token
             }
-        }
 
-        fun release(key: String) {
+        /** Deducts exactly the acquire [token] came from.
+         *  A late callback whose acquire was already
+         *  pruned, evicted or released deducts nothing —
+         *  it can never eat a newer acquire's count. */
+        fun release(key: String, token: Long) {
             synchronized(lock) {
-                val existing = entries[key] ?: return@synchronized
-                if (existing.count <= 1) {
+                val existing = entries[key]
+                    ?: return@synchronized
+                existing.acquires.removeAll { it.first == token }
+                if (existing.acquires.isEmpty()) {
                     entries.remove(key)
-                } else {
-                    // Release the oldest acquire first.
-                    existing.acquireTimesMs.removeAt(0)
                 }
             }
         }
@@ -265,10 +276,10 @@ object IslandLogic {
                 // Drop only the aged acquires in the queue;
                 // a recent re-acquire under the same key is
                 // live and must survive orphan cleanup.
-                entry.acquireTimesMs.removeAll {
-                    nowMs - it > graceMs
+                entry.acquires.removeAll {
+                    nowMs - it.second > graceMs
                 }
-                if (entry.acquireTimesMs.isEmpty()) {
+                if (entry.acquires.isEmpty()) {
                     iterator.remove()
                     orphans += key
                 }

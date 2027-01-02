@@ -575,6 +575,7 @@ class SpeakService : NotificationListenerService() {
         smsIdentityHash: Int?,
         eventKey: String,
         retry: () -> Unit,
+        retryDeferred: () -> Unit,
     ): SmsIslandGate? {
         val saltHash = Logic.smsDedupeHash(title, body, salt)
         val contentHash = Logic.smsDedupeHash(title, body)
@@ -835,8 +836,10 @@ class SpeakService : NotificationListenerService() {
             }
         }
         if (deferRetry) {
+            // Delayed re-entry only: this copy was never
+            // held, so it must not consume retry depth.
             handler.postDelayed({
-                runCatching { retry() }.onFailure {
+                runCatching { retryDeferred() }.onFailure {
                     Log.w(TAG, "sms island deferred retry failed", it)
                 }
             }, SMS_ISLAND_RETRY_DEFER_MS)
@@ -2555,7 +2558,12 @@ class SpeakService : NotificationListenerService() {
             dndNoSpeak = Prefs.dndNoSpeak(this),
             isCallNotification = isCallNotification,
             ringing = ringing,
-            groupSummaryHasContent = Logic.summaryHasRealContent(body)
+            groupSummaryHasContent = Logic.summaryHasRealContent(body),
+            silentChannelNoSpeak = Prefs.silentChannelNoSpeak(this),
+            channelImportance = channelImportance,
+            isSms = Logic.isSmsAliasPackage(
+                packageName, defaultSmsPackage(),
+            )
         )
 
         return SpeakDecision(
@@ -2686,7 +2694,12 @@ class SpeakService : NotificationListenerService() {
             ),
             dndNoSpeak = Prefs.dndNoSpeak(this),
             isCallNotification = isCallNotification,
-            ringing = false
+            ringing = false,
+            silentChannelNoSpeak = Prefs.silentChannelNoSpeak(this),
+            channelImportance = freshImportance,
+            isSms = Logic.isSmsAliasPackage(
+                packageName, defaultSmsPackage(),
+            )
         )
         return Logic.ignoreReason(input)
     }
@@ -2821,7 +2834,7 @@ class SpeakService : NotificationListenerService() {
         packageName: String,
         smsSalt: String,
         smsIdentityHash: Int? = null,
-        retry: () -> Unit,
+        retry: SmsIslandRetry,
     ) {
         if (!Logic.isSmsAliasPackage(packageName, defaultSmsPackage())) {
             forwardIslandWithFreshFacts(
@@ -2836,7 +2849,8 @@ class SpeakService : NotificationListenerService() {
             smsIdentityHash,
             eventKey = sbn.key
                 ?: "${sbn.packageName}:${sbn.id}",
-            retry = retry,
+            retry = retry.retry,
+            retryDeferred = retry.deferred,
         ) ?: return
         try {
             forwardIslandWithFreshFacts(
@@ -2898,21 +2912,44 @@ class SpeakService : NotificationListenerService() {
      * capped so a pathological placeholder cycle cannot
      * loop forever.
      */
+    /** One held-copy retry chain: [retry] runs when the
+     *  placeholder ahead resolved not-shown and consumes
+     *  depth; [deferred] is the delayed re-entry when the
+     *  held list was full and consumes none. Both hand the
+     *  same pair to the next layer, so depth is shared
+     *  across every layer instead of resetting. */
+    private class SmsIslandRetry(
+        val retry: () -> Unit,
+        val deferred: () -> Unit,
+    )
+
     private fun smsIslandRetry(
         sbn: StatusBarNotification,
-        forward: (StatusBarNotification, () -> Unit) -> Unit,
-    ): () -> Unit {
-        var depth = 0
-        lateinit var self: () -> Unit
-        self = {
-            if (depth++ < SMS_ISLAND_RETRY_MAX_DEPTH) {
+        forward: (StatusBarNotification, SmsIslandRetry) -> Unit,
+    ): SmsIslandRetry {
+        val counter = SmsIslandRetryDepth(
+            SMS_ISLAND_RETRY_MAX_DEPTH,
+        )
+        lateinit var self: SmsIslandRetry
+        self = SmsIslandRetry(
+            retry = {
+                if (counter.tryConsume()) {
+                    retryIfStillActive(sbn) { current ->
+                        forward(current, self)
+                    }
+                } else {
+                    Log.w(
+                        TAG,
+                        "sms island retry depth cap reached",
+                    )
+                }
+            },
+            deferred = {
                 retryIfStillActive(sbn) { current ->
                     forward(current, self)
                 }
-            } else {
-                Log.w(TAG, "sms island retry depth cap reached")
-            }
-        }
+            },
+        )
         return self
     }
 
@@ -2923,7 +2960,7 @@ class SpeakService : NotificationListenerService() {
         current: StatusBarNotification,
         willSpeak: Boolean,
         groupHasChildren: Boolean,
-        retry: () -> Unit,
+        retry: SmsIslandRetry,
     ) {
         val notification = current.notification ?: return
         val packageName = current.packageName ?: return
@@ -2965,7 +3002,8 @@ class SpeakService : NotificationListenerService() {
         sbn: StatusBarNotification,
         notification: Notification,
         packageName: String,
-        childFlags: Pair<Boolean, Boolean>? = null
+        childFlags: Pair<Boolean, Boolean>? = null,
+        retry: SmsIslandRetry? = null
     ) {
         val groupHasChildren = groupHasChildren(
             sbn, notification, childFlags, GroupPurpose.ISLAND,
@@ -2992,7 +3030,10 @@ class SpeakService : NotificationListenerService() {
                 extracted.title, extracted.body,
                 extracted.messageTimeMs,
             ),
-            retry = smsIslandRetry(sbn) { current, retry ->
+            // A retry layer hands its own pair down: the
+            // depth counter is shared, never reset by a
+            // fresh closure at this layer.
+            retry = retry ?: smsIslandRetry(sbn) { current, next ->
                 // Re-extract from the current notification,
                 // never the stale snapshot.
                 val currentNotification = current.notification
@@ -3000,6 +3041,7 @@ class SpeakService : NotificationListenerService() {
                     forwardUntickedToIsland(
                         current, currentNotification,
                         packageName, childFlags,
+                        retry = next,
                     )
                 }
             },

@@ -120,6 +120,7 @@ private fun sanitizeSpeakBackup(text: String): Pair<String, Boolean>? {
     bool("screenOnSpeak", true)
     bool("silentNoSpeak", true)
     bool("dndNoSpeak", true)
+    bool("silentChannelNoSpeak", false)
     bool("quietEnabled", false)
     bool("dedupe", true)
     bool("skipGroupSummary", false)
@@ -157,7 +158,8 @@ private fun sanitizeSpeakBackup(text: String): Pair<String, Boolean>? {
         "version", "masterEnabled", "volumeStop", "shakeStop",
         "notificationSwitch", "selectedApps", "readMode",
         "maxLength", "ignoreWords", "screenOnSpeak",
-        "silentNoSpeak", "dndNoSpeak", "quietEnabled",
+        "silentNoSpeak", "dndNoSpeak", "silentChannelNoSpeak",
+        "quietEnabled",
         "quietStart", "quietEnd", "dedupe", "skipGroupSummary",
         "duckMusic", "shakeLevel", "shakeSensitivity",
     )

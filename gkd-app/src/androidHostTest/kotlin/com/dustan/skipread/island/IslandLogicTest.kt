@@ -2185,7 +2185,7 @@ class IslandLogicTest {
     fun pendingOutcomeOrphanPrunedAtRemovalPoint() {
         val tracker = IslandLogic.PendingOutcomeTracker()
         tracker.acquire("orphan", 0L)
-        tracker.acquire("queued", 0L)
+        val queuedFirst = tracker.acquire("queued", 0L)
         tracker.acquire("fresh", 59_000L)
         assertTrue(tracker.has("orphan"))
         // Aged + not kept: pruned, so placeholder expiry is
@@ -2200,14 +2200,15 @@ class IslandLogicTest {
         assertFalse(tracker.has("orphan"))
         assertTrue(tracker.has("queued"))
         assertTrue(tracker.has("fresh"))
-        // Counts: two acquires need two releases.
-        tracker.acquire("queued", 62_000L)
-        tracker.release("queued")
+        // Counts: two acquires need two releases, each
+        // bound to its own token.
+        val queuedSecond = tracker.acquire("queued", 62_000L)
+        tracker.release("queued", queuedFirst)
         assertTrue(tracker.has("queued"))
-        tracker.release("queued")
+        tracker.release("queued", queuedSecond)
         assertFalse(tracker.has("queued"))
         // Release of an unknown key is a no-op.
-        tracker.release("nope")
+        tracker.release("nope", queuedFirst)
         assertFalse(tracker.has("nope"))
     }
 
@@ -2217,7 +2218,7 @@ class IslandLogicTest {
         tracker.acquire("k", 0L)
         // Same key acquired again recently: the live count
         // must not be pruned under the old first timestamp.
-        tracker.acquire("k", 61_000L)
+        val recent = tracker.acquire("k", 61_000L)
         val pruned = tracker.pruneOrphans(
             keep = emptySet(),
             nowMs = 61_000L,
@@ -2226,7 +2227,7 @@ class IslandLogicTest {
         assertEquals(emptyList<String>(), pruned)
         assertTrue(tracker.has("k"))
         // Only the recent acquire remains.
-        tracker.release("k")
+        tracker.release("k", recent)
         assertFalse(tracker.has("k"))
     }
 
@@ -2241,6 +2242,31 @@ class IslandLogicTest {
         assertFalse(tracker.has("a"))
         assertTrue(tracker.has("b"))
         assertTrue(tracker.has("d"))
+    }
+
+    @Test
+    fun pendingOutcomeLateReleaseCannotDeductNewCount() {
+        val tracker = IslandLogic.PendingOutcomeTracker()
+        // First acquire is pruned as an orphan; the same key
+        // is then acquired again by a newer forward.
+        val stale = tracker.acquire("k", 0L)
+        tracker.pruneOrphans(
+            keep = emptySet(), nowMs = 61_000L, graceMs = 60_000L,
+        )
+        assertFalse(tracker.has("k"))
+        val fresh = tracker.acquire("k", 62_000L)
+        // The first outcome's late callback releases its own
+        // token: the new count must survive.
+        tracker.release("k", stale)
+        assertTrue(tracker.has("k"))
+        // Releasing the same token twice deducts once.
+        tracker.release("k", fresh)
+        assertFalse(tracker.has("k"))
+        val again = tracker.acquire("k", 63_000L)
+        tracker.release("k", fresh)
+        assertTrue(tracker.has("k"))
+        tracker.release("k", again)
+        assertFalse(tracker.has("k"))
     }
 
 }

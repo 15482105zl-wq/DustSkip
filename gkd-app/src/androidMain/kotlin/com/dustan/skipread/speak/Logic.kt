@@ -6,6 +6,22 @@ package com.dustan.skipread.speak
  * (Apache-2.0, Copyright 2011-2025 Mark Injerd) notification-reading rules,
  * reduced to the settings DustSkip keeps.
  */
+/** Shared depth budget for one SMS island held-copy
+ *  retry chain: every layer of the chain consumes from
+ *  the same counter (never a fresh one per layer), and a
+ *  delayed re-entry that never got held does not consume
+ *  at all — only [tryConsume] counts. */
+class SmsIslandRetryDepth(private val maxDepth: Int) {
+    var depth: Int = 0
+        private set
+
+    fun tryConsume(): Boolean {
+        if (depth >= maxDepth) return false
+        depth++
+        return true
+    }
+}
+
 object Logic {
 
     // ---- Notification-bar switch (通知栏开关) ----
@@ -632,7 +648,15 @@ object Logic {
         /** Phone is ringing (MODE_RINGTONE), call not answered yet. */
         val ringing: Boolean = false,
         /** Group summary body carries real content, not just a count. */
-        val groupSummaryHasContent: Boolean = false
+        val groupSummaryHasContent: Boolean = false,
+        /** "静音通知不念" switch; off by default. */
+        val silentChannelNoSpeak: Boolean = false,
+        /** The notification channel's importance;
+         *  IMPORTANCE_UNSPECIFIED when unreadable. */
+        val channelImportance: Int = IMPORTANCE_UNSPECIFIED,
+        /** SMS (default SMS app or the system SMS service):
+         *  exempt from the silent-channel switch. */
+        val isSms: Boolean = false
     )
 
     /** Returns null when the notification should be spoken, otherwise the
@@ -660,6 +684,11 @@ object Logic {
         input.mediaVolumeZero -> "媒体音量是 0"
         !input.screenOnSpeak && input.screenInteractiveAndUnlocked -> "亮屏时不念"
         input.silentNoSpeak && input.ringerSilentOrVibrate -> "手机静音或震动"
+        // Terminal like an ignore word: the channel being
+        // silent does not lift by itself, so no retry loop.
+        // SMS is exempt; an unreadable importance never blocks.
+        input.silentChannelNoSpeak && !input.isSms &&
+            isSilentChannel(input.channelImportance) -> "静音通知不念"
         // Answered call blocks everything. Ringing blocks ordinary
         // notifications, but a call notification is announced once;
         // it still passed every rule above (quiet hours, DND,
@@ -734,6 +763,11 @@ object Logic {
     const val IMPORTANCE_DEFAULT = 3
     const val IMPORTANCE_HIGH = 4
     const val IMPORTANCE_UNSPECIFIED = -1000
+
+    /** A silent channel: NONE/MIN/LOW importance. The
+     *  unspecified sentinel (unreadable) is not silent. */
+    fun isSilentChannel(importance: Int): Boolean =
+        importance in IMPORTANCE_NONE..2
 
     /**
      * Whether Do Not Disturb blocks this notification. Only the

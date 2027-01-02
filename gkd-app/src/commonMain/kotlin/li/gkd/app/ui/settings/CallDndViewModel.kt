@@ -13,12 +13,6 @@ sealed interface CallDndMessage {
     /** Restore finished; names the slots that were actually restored. */
     data class RestoreSuccessSlots(val slots: List<Int>) : CallDndMessage
 
-    /**
-     * Restore accepted on command success but unverified:
-     * no registration token to confirm with, test by call.
-     */
-    data object RestoreUnverified : CallDndMessage
-
     /** Some slots restored, some did not; both are named. */
     data class RestorePartial(
         val restoredSlots: List<Int>,
@@ -32,6 +26,10 @@ sealed interface CallDndMessage {
     data object ForceCleared : CallDndMessage
     data object CommandFailed : CallDndMessage
     data object PendingRestore : CallDndMessage
+
+    /** Old record's network-type original is unknown:
+     *  dedicated explanation, not pending-restore. */
+    data object MaskOriginalUnknown : CallDndMessage
 
     /** Exact-alarm guide left without granting; nothing was turned on. */
     data object ExactAlarmNotTurnedOn : CallDndMessage
@@ -155,6 +153,8 @@ class CallDndViewModel : BaseViewModel() {
                                 CallDndMessage.SelectedSimUnavailable
                             CallDndActionError.PendingRestore ->
                                 CallDndMessage.PendingRestore
+                            CallDndActionError.MaskOriginalUnknown ->
+                                CallDndMessage.MaskOriginalUnknown
                             CallDndActionError.ShizukuNotReady -> {
                                 notReadyDialog.value = callDndShizukuStatus()
                                 CallDndMessage.CommandFailed
@@ -187,10 +187,6 @@ class CallDndViewModel : BaseViewModel() {
                 val result = callDndRestore()
                 onMessage(
                     when {
-                        result.success &&
-                            result.restoreOutcome ==
-                            CallDndImsRestoreOutcome.Unverified ->
-                            CallDndMessage.RestoreUnverified
                         result.success && result.restoredSlots.isNotEmpty() ->
                             CallDndMessage.RestoreSuccessSlots(result.restoredSlots)
                         result.success -> CallDndMessage.RestoreSuccess
@@ -243,31 +239,6 @@ class CallDndViewModel : BaseViewModel() {
             try {
                 if (callDndForceClearPendingRestore()) {
                     onMessage(CallDndMessage.ForceCleared)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                onMessage(CallDndMessage.RestoreFailed)
-            } finally {
-                busy.value = false
-                refreshStatus()
-            }
-        }
-    }
-
-    /**
-     * Dial-test exit for an unverified restore: the user
-     * called this phone and it rang, so the banner clears
-     * instead of staying red forever on a ROM that exposes
-     * no registration state to read back.
-     */
-    fun confirmRestoreByDialTest(onMessage: (CallDndMessage) -> Unit) {
-        if (busy.value) return
-        busy.value = true
-        scope.launch {
-            try {
-                if (callDndConfirmRestoreByDialTest()) {
-                    onMessage(CallDndMessage.RestoreSuccess)
                 }
             } catch (error: CancellationException) {
                 throw error

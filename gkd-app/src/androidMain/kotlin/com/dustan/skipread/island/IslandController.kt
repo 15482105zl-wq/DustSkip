@@ -1656,12 +1656,19 @@ object IslandController {
         // 永久 hold 住，重复报会误回滚已提交登记。
         var outcomeReported = false
         val outcomeKey = sbn.key ?: "${sbn.packageName}:${sbn.id}"
-        if (onShown != null || onNotShown != null) {
-            pendingOutcomes.acquire(outcomeKey, now())
-        }
+        // Token-bound: this outcome's late callback can
+        // only deduct its own acquire, never a newer
+        // forward of the same key.
+        val outcomeToken =
+            if (onShown != null || onNotShown != null) {
+                pendingOutcomes.acquire(outcomeKey, now())
+            } else {
+                null
+            }
         fun releaseOutcome() {
-            if (onShown == null && onNotShown == null) return
-            pendingOutcomes.release(outcomeKey)
+            outcomeToken?.let {
+                pendingOutcomes.release(outcomeKey, it)
+            }
         }
         // Callback first, release after: releasing first opened
         // a window where hasPendingEvent already read false

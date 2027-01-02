@@ -593,21 +593,24 @@ fun dashboardPage(
                                 Text(
                                     text = when (kind) {
                                         CallDndHomeBannerKind
-                                            .RestoreUnverified ->
-                                            stringResource(
-                                                Res.string
-                                                    .call_dnd_home_banner_restore_unverified,
-                                            )
-                                        CallDndHomeBannerKind
                                             .MaskOriginalUnknown ->
                                             stringResource(
                                                 Res.string.call_dnd_home_banner_mask_unknown,
+                                                callDndSlotLabel(
+                                                    callDndSnapshot
+                                                        .maskUnknownSlots
+                                                        .ifEmpty {
+                                                            callDndSnapshot
+                                                                .activeSlots
+                                                        },
+                                                ),
                                             )
                                         CallDndHomeBannerKind
-                                            .OnUnverified ->
+                                            .OnStillRegistered ->
                                             stringResource(
                                                 Res.string
-                                                    .calldnd_banner_unverified,
+                                                    .call_dnd_home_banner_on_still_registered,
+                                                callDndSimLabel(callDndSnapshot),
                                             )
                                         CallDndHomeBannerKind
                                             .PendingBlockedShizuku ->
@@ -1014,52 +1017,45 @@ private fun HomeFeatureList(
                 onClick = onOpenIsland,
             ) { HomeRowArrow() }
             HomeRowDivider()
-            val restoreUnverified =
-                callDndSnapshot.state == CallDndFeatureState.Off &&
-                    callDndSnapshot.restoreOutcome ==
-                    CallDndImsRestoreOutcome.Unverified
             val maskOriginalUnknown =
-                callDndSnapshot.state == CallDndFeatureState.Off &&
-                    callDndSnapshot.restoreOutcome ==
+                callDndSnapshot.restoreOutcome ==
                     CallDndImsRestoreOutcome.MaskOriginalUnknown
+            // Only an explicitly still-registered card is
+            // red; an unreadable state displays as on.
+            val stillRegistered =
+                callDndSnapshot.imsVerifiedOff == false
             val callStatus: Pair<String, Color?> =
                 when (callDndSnapshot.state) {
                     CallDndFeatureState.On -> {
                         val deadline = callDndSnapshot.autoOffAtMillis
                         if (deadline == null) {
                             stringResource(
-                                if (callDndSnapshot.imsVerifiedOff ==
-                                    true
-                                ) {
-                                    Res.string.home_call_dnd_status_on
-                                } else {
+                                if (stillRegistered) {
                                     Res.string
-                                        .home_call_dnd_status_on_unverified
+                                        .home_call_dnd_status_on_still_registered
+                                } else {
+                                    Res.string.home_call_dnd_status_on
                                 },
                             ) to
-                                if (callDndSnapshot.imsVerifiedOff == true) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
+                                if (stillRegistered) {
                                     MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
                                 }
                         } else {
                             stringResource(
-                                if (callDndSnapshot.imsVerifiedOff ==
-                                    true
-                                ) {
+                                if (stillRegistered) {
                                     Res.string
-                                        .home_call_dnd_status_on_auto
+                                        .home_call_dnd_status_on_auto_still_registered
                                 } else {
                                     Res.string
-                                        .home_call_dnd_status_on_auto_unverified
+                                        .home_call_dnd_status_on_auto
                                 },
                                 formatAutoOffClock(deadline),
-                            ) to if (
-                                callDndSnapshot.imsVerifiedOff == true
-                            ) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
+                            ) to if (stillRegistered) {
                                 MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
                             }
                         }
                     }
@@ -1069,11 +1065,6 @@ private fun HomeFeatureList(
                     else -> if (maskOriginalUnknown) {
                         stringResource(
                             Res.string.home_call_dnd_status_pending,
-                        ) to MaterialTheme.colorScheme.error
-                    } else if (restoreUnverified) {
-                        stringResource(
-                            Res.string
-                                .home_call_dnd_status_off_unverified,
                         ) to MaterialTheme.colorScheme.error
                     } else {
                         stringResource(
@@ -1097,6 +1088,10 @@ private fun HomeFeatureList(
                     !carrierQuietSnapshot.supported ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_unsupported,
+                        ) to null
+                    !carrierQuietSnapshot.hasCheckResult ->
+                        stringResource(
+                            Res.string.carrier_quiet_checking_first,
                         ) to null
                     !carrierQuietSnapshot.anyInstalled ->
                         stringResource(

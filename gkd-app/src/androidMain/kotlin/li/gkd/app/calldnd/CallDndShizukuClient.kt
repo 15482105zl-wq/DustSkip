@@ -29,6 +29,7 @@ import li.gkd.app.META
 import li.gkd.app.app
 import li.gkd.app.ui.settings.CallDndShizukuStatus
 import li.gkd.app.ui.settings.callDndCommandSucceeded
+import li.gkd.app.ui.settings.callDndLogCommandLine
 import org.json.JSONArray
 import rikka.shizuku.Shizuku
 
@@ -234,7 +235,7 @@ object CallDndShizukuClient {
         }
 
         private fun format(result: CallDndCommandResult): String = buildString {
-            appendLine("$ ${result.command}")
+            appendLine("$ ${callDndLogCommandLine(result.command)}")
             appendLine("exitCode: ${result.exitCode}")
             result.stdout.trimEnd().takeIf { it.isNotEmpty() }?.let { appendLine(it) }
             result.stderr.trimEnd().takeIf { it.isNotEmpty() }?.let {
@@ -458,7 +459,7 @@ object CallDndShizukuClient {
         val array = JSONArray(json)
         for (index in 0 until array.length()) {
             val item = array.getJSONObject(index)
-            appendLine("$ ${item.optString("command")}")
+            appendLine("$ ${callDndLogCommandLine(item.optString("command"))}")
             appendLine("exitCode: ${item.optInt("exitCode", -1)}")
             val stdout = item.optString("stdout").trimEnd()
             if (stdout.isNotEmpty()) appendLine(stdout)

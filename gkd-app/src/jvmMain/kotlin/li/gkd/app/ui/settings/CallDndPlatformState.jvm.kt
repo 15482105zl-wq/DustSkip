@@ -28,8 +28,6 @@ actual fun callDndSetSimSlots(slots: List<Int>) = Unit
 
 actual suspend fun callDndForceClearPendingRestore(): Boolean = false
 
-actual suspend fun callDndConfirmRestoreByDialTest(): Boolean = false
-
 actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = Unit
 
 actual fun callDndMarkFirstConfirmSeen() = Unit

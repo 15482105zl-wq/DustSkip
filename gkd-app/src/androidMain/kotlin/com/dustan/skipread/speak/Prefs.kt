@@ -155,6 +155,15 @@ object Prefs {
     fun setDndNoSpeak(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("dnd_no_speak", value).apply()
 
+    /** 静音通知不念, off by default. On: a notification on a
+     *  silent channel is not read (SMS exempt). */
+    fun silentChannelNoSpeak(context: Context): Boolean =
+        prefs(context).getBoolean("silent_channel_no_speak", false)
+
+    fun setSilentChannelNoSpeak(context: Context, value: Boolean) =
+        prefs(context).edit()
+            .putBoolean("silent_channel_no_speak", value).apply()
+
     fun quietEnabled(context: Context): Boolean =
         prefs(context).getBoolean("quiet_enabled", false)
 
@@ -220,6 +229,7 @@ object Prefs {
             .put("screenOnSpeak", screenOnSpeak(context))
             .put("silentNoSpeak", silentNoSpeak(context))
             .put("dndNoSpeak", dndNoSpeak(context))
+            .put("silentChannelNoSpeak", silentChannelNoSpeak(context))
             .put("quietEnabled", quietEnabled(context))
             .put("quietStart", quietStart(context))
             .put("quietEnd", quietEnd(context))
@@ -271,6 +281,7 @@ object Prefs {
         bool("screenOnSpeak", ::setScreenOnSpeak)
         bool("silentNoSpeak", ::setSilentNoSpeak)
         bool("dndNoSpeak", ::setDndNoSpeak)
+        bool("silentChannelNoSpeak", ::setSilentChannelNoSpeak)
         bool("quietEnabled", ::setQuietEnabled)
         int("quietStart", ::setQuietStart)
         int("quietEnd", ::setQuietEnd)

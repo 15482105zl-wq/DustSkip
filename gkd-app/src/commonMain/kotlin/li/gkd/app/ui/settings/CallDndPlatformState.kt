@@ -49,6 +49,11 @@ enum class CallDndActionError {
     CommandFailed,
     RestoreFailed,
     PendingRestore,
+
+    /** Off, but an old record's network-type original is
+     *  unknown: turning on again is refused with its own
+     *  explanation, never pointed at pending-restore. */
+    MaskOriginalUnknown,
     Unsupported,
 }
 
@@ -107,6 +112,11 @@ data class CallDndUiSnapshot(
      */
     val restoreOutcome: CallDndImsRestoreOutcome =
         CallDndImsRestoreOutcome.NotAttempted,
+    /** Slots whose locked network types cannot be written
+     *  back because the original value was never recorded
+     *  (old records only; new turn-ons never lock network
+     *  types). The banner and page name these cards. */
+    val maskUnknownSlots: List<Int> = emptyList(),
     /** Consecutive failed automatic restore attempts (capped). */
     val autoRestoreAttempts: Int = 0,
     /** When the next automatic restore retry may run, if any. */
@@ -347,17 +357,20 @@ enum class CallDndImsOffOutcome {
     /** Every slot explicitly read back not registered. */
     VerifiedOff,
 
-    /** A slot's last explicit reading is still registered. */
+    /** A slot's last explicit reading is still registered:
+     *  the one read-back result that fails turn-on. */
     StillRegistered,
 
     /**
-     * No slot read back registered and none failed to read,
-     * but at least one ROM exposes no token: accepted on
-     * disable-command success, never claimed as verified.
+     * No slot read back registered, but at least one slot's
+     * registration state could not be read (no token, or the
+     * read itself failed). The disable command succeeded, so
+     * the restriction is accepted as on and displayed as on;
+     * the user is never asked to test by dialling.
      */
-    UnverifiedNoToken,
+    AcceptedUnreadable,
 
-    /** A slot's read failed with no explicit reading to judge. */
+    /** No readings at all: nothing was judged. */
     ReadFailed,
 }
 
@@ -367,114 +380,93 @@ enum class CallDndImsOffOutcome {
  * wins per slot: a later failed or token-less read does not
  * erase an explicit not-registered, and a card that
  * registers again after reading off is still registered.
- * With no explicit reading, any failed read fails the
- * judgement; only all-token-less readings are accepted
- * unverified.
+ * Only an explicit still-registered slot fails; unreadable
+ * slots are accepted on disable-command success.
  */
 fun callDndImsOffOutcome(
     slotReadings: List<List<CallDndImsReadState>>,
 ): CallDndImsOffOutcome {
-    if (slotReadings.isEmpty()) return CallDndImsOffOutcome.ReadFailed
-    var unverified = false
+    if (slotReadings.isEmpty() ||
+        slotReadings.any { it.isEmpty() }
+    ) {
+        return CallDndImsOffOutcome.ReadFailed
+    }
+    var unreadable = false
     for (readings in slotReadings) {
         val explicit = readings.lastOrNull {
             it == CallDndImsReadState.Registered ||
                 it == CallDndImsReadState.NotRegistered
         }
-        when {
-            explicit == CallDndImsReadState.Registered ->
+        when (explicit) {
+            CallDndImsReadState.Registered ->
                 return CallDndImsOffOutcome.StillRegistered
-            explicit == CallDndImsReadState.NotRegistered -> Unit
-            readings.isEmpty() ||
-                CallDndImsReadState.ReadFailed in readings ->
-                return CallDndImsOffOutcome.ReadFailed
-            else -> unverified = true
+            CallDndImsReadState.NotRegistered -> Unit
+            else -> unreadable = true
         }
     }
-    return if (unverified) {
-        CallDndImsOffOutcome.UnverifiedNoToken
+    return if (unreadable) {
+        CallDndImsOffOutcome.AcceptedUnreadable
     } else {
         CallDndImsOffOutcome.VerifiedOff
     }
 }
 
 /**
- * Whether one slot's IMS restore is confirmed. Registration is
+ * Whether one slot's IMS restore is accepted. Registration is
  * asynchronous, so callers pass every reading taken after
  * ims-enable (immediate plus delayed re-reads): registered on
  * any reading confirms. A slot that was already not registered
  * in the turn-on snapshot ([originalRegistered] == false) is
  * back to its original state once the enable command itself
- * succeeded, even if it still reads not-registered or
- * unreadable — demanding registration it never had would trap
- * the feature in pending-restore forever. With an originally
- * registered or unknown snapshot, no registered reading means
- * unconfirmed: pending-restore, never a fake 已恢复.
+ * succeeded. When no reading could judge the state at all
+ * (no token, or the read failed), the successful enable
+ * command is accepted and the feature displays as off; the
+ * user is never asked to test by dialling. Only an explicit
+ * not-registered reading (and no registered one) is a
+ * confirmed wrong state that keeps restore pending.
  */
 fun callDndImsRestoreConfirmed(
     originalRegistered: Boolean?,
     readings: List<CallDndImsReadState>,
 ): Boolean =
     readings.any { it == CallDndImsReadState.Registered } ||
-        originalRegistered == false
+        originalRegistered == false ||
+        (readings.isNotEmpty() &&
+            readings.none {
+                it == CallDndImsReadState.NotRegistered
+            })
 
 /**
- * How one restore attempt ended, kept apart so the page and
- * log never collapse them into one generic failure:
- * [NotRegistered] is a confirmed 未恢复 (a reading explicitly
- * said not registered), [Unreadable] is 读不到 (a read failed,
- * timed out, or carried a token that cannot be judged for
- * this slot), and [CommandFailed] means a restore command
- * itself failed or the recorded SIM is gone. None of the
- * three is 已还原. [Unverified] is apart from all of them:
- * the enable command succeeded and every read came back
- * with no registration token anywhere, so the restore is
- * accepted on command success but never reported as
- * confirmed normal — the page keeps the test-call prompt
- * and the emergency-restore exit.
+ * How one restore attempt ended. [NotRegistered] is a
+ * confirmed wrong state (a reading explicitly said not
+ * registered after ims-enable) and [CommandFailed] means a
+ * restore command itself failed or the recorded SIM is
+ * gone; both keep restore pending. [Unverified] and
+ * [Unreadable] are legacy outcomes written by older builds
+ * (accepted-but-unconfirmed / read-back unreadable): new
+ * restores never produce them, and the upgrade migration
+ * clears records carrying them. [MaskOriginalUnknown] is
+ * the old-record case whose locked network types cannot be
+ * written back.
  */
 enum class CallDndImsRestoreOutcome {
     NotAttempted,
     Confirmed,
     Unverified,
-
-    /**
-     * The network mask was locked but its original value is
-     * unknown, so restore cannot write it back: the record
-     * stays in pending-restore (retry or force-clear)
-     * instead of clearing to Off with the lock still in
-     * place and no record left to restore from.
-     */
     MaskOriginalUnknown,
     NotRegistered,
     Unreadable,
     CommandFailed,
 }
 
-/**
- * Judges one slot's restore readings into an outcome. Same
- * confirmation rule as [callDndImsRestoreConfirmed]; below
- * it the source of an unreadable read decides: an explicit
- * not-registered reading is
- * [CallDndImsRestoreOutcome.NotRegistered], readings that
- * are all token-less are
- * [CallDndImsRestoreOutcome.Unverified] (accepted on command
- * success, reported apart), and any failed read makes it
- * [CallDndImsRestoreOutcome.Unreadable] — a timed-out read
- * must never be accepted as a ROM with no state to read.
- */
+/** Judges one slot's restore readings into an outcome. */
 fun callDndImsRestoreOutcome(
     originalRegistered: Boolean?,
     readings: List<CallDndImsReadState>,
 ): CallDndImsRestoreOutcome = when {
     callDndImsRestoreConfirmed(originalRegistered, readings) ->
         CallDndImsRestoreOutcome.Confirmed
-    readings.any { it == CallDndImsReadState.NotRegistered } ->
-        CallDndImsRestoreOutcome.NotRegistered
-    readings.isNotEmpty() &&
-        readings.all { it == CallDndImsReadState.NoToken } ->
-        CallDndImsRestoreOutcome.Unverified
-    else -> CallDndImsRestoreOutcome.Unreadable
+    else -> CallDndImsRestoreOutcome.NotRegistered
 }
 
 /**
@@ -494,10 +486,10 @@ fun callDndAggregateImsRestoreOutcome(
         CallDndImsRestoreOutcome.NotRegistered
     CallDndImsRestoreOutcome.CommandFailed in outcomes ->
         CallDndImsRestoreOutcome.CommandFailed
-    CallDndImsRestoreOutcome.Unreadable in outcomes ->
-        CallDndImsRestoreOutcome.Unreadable
     CallDndImsRestoreOutcome.MaskOriginalUnknown in outcomes ->
         CallDndImsRestoreOutcome.MaskOriginalUnknown
+    CallDndImsRestoreOutcome.Unreadable in outcomes ->
+        CallDndImsRestoreOutcome.Unreadable
     CallDndImsRestoreOutcome.Unverified in outcomes ->
         CallDndImsRestoreOutcome.Unverified
     else -> CallDndImsRestoreOutcome.NotAttempted
@@ -751,20 +743,21 @@ fun callDndForceClearAllowed(
 /**
  * Home banner kind: one decision shared by the banner text,
  * its colour and its click target, so the three can never
- * disagree. The "not restored yet" blocked texts are only
- * for pending-restore: a confirmed On restriction whose
- * Shizuku or notification permission went away is still
- * intentionally on, never "not restored yet".
+ * disagree. An unreadable registration state never banners:
+ * command success displays as on/off. Only a command
+ * failure, an explicitly wrong state (still registered
+ * while on), a pending restore, or an old record whose
+ * network-type original is unknown prompts. The
+ * "not restored yet" blocked texts are only for
+ * pending-restore.
  */
 enum class CallDndHomeBannerKind {
-    /** Off, restore accepted but unconfirmed. */
-    RestoreUnverified,
-
-    /** Off, network original unknown: restore still owed. */
+    /** Old record: network original unknown, restore owed.
+     *  Named with its card(s) wherever it shows. */
     MaskOriginalUnknown,
 
-    /** On, not yet confirmed working. */
-    OnUnverified,
+    /** On, but a card explicitly reads registered again. */
+    OnStillRegistered,
 
     /** Pending restore, nothing blocking the retry. */
     Pending,
@@ -775,7 +768,7 @@ enum class CallDndHomeBannerKind {
     /** Pending restore, notification permission off. */
     PendingBlockedNotification,
 
-    /** On and confirmed. */
+    /** On. */
     On,
 }
 
@@ -786,21 +779,16 @@ fun callDndHomeBannerKind(
     shizukuReady: Boolean,
     notificationsGranted: Boolean,
 ): CallDndHomeBannerKind? = when {
-    state == CallDndFeatureState.Off &&
-        restoreOutcome ==
-        CallDndImsRestoreOutcome.Unverified ->
-        CallDndHomeBannerKind.RestoreUnverified
-    // Mask-original-unknown outranks the blocked texts in
-    // pending-restore too: Shizuku/notification wording
-    // must not cover that the original cannot be written
-    // back automatically.
+    // Mask-original-unknown outranks every other text,
+    // including while on: the owed manual restore must not
+    // be covered by a plain "on" banner.
     restoreOutcome ==
         CallDndImsRestoreOutcome.MaskOriginalUnknown &&
-        state != CallDndFeatureState.On ->
+        state != CallDndFeatureState.Unsupported ->
         CallDndHomeBannerKind.MaskOriginalUnknown
     state == CallDndFeatureState.On &&
-        imsVerifiedOff != true ->
-        CallDndHomeBannerKind.OnUnverified
+        imsVerifiedOff == false ->
+        CallDndHomeBannerKind.OnStillRegistered
     state == CallDndFeatureState.PendingRestore &&
         !shizukuReady ->
         CallDndHomeBannerKind.PendingBlockedShizuku
@@ -832,6 +820,46 @@ fun callDndHomeBannerClick(
     else -> CallDndHomeBannerClick.FeaturePage
 }
 
+/**
+ * Upgrade migration for records an older build left as
+ * "unconfirmed": an Off record whose restore was accepted
+ * but unverified (or unreadable) clears to confirmed, and
+ * an On record with no verified claim is accepted as on.
+ * An explicit still-registered claim (false), a pending
+ * restore, and a mask-original-unknown record are real
+ * owed work and are never cleared here.
+ */
+fun callDndMigrateUnverifiedRecord(
+    state: CallDndFeatureState,
+    imsVerifiedOff: Boolean?,
+    restoreOutcome: CallDndImsRestoreOutcome,
+): Pair<Boolean?, CallDndImsRestoreOutcome> = when {
+    state == CallDndFeatureState.Off &&
+        (restoreOutcome == CallDndImsRestoreOutcome.Unverified ||
+            restoreOutcome ==
+            CallDndImsRestoreOutcome.Unreadable) ->
+        imsVerifiedOff to CallDndImsRestoreOutcome.Confirmed
+    state == CallDndFeatureState.On && imsVerifiedOff == null ->
+        true to restoreOutcome
+    else -> imsVerifiedOff to restoreOutcome
+}
+
+/**
+ * One log line for an executed command: long shell commands
+ * (the dumpsys pipelines) are never printed whole into the
+ * feature log; the line keeps the start of the command and
+ * its total length so the log stays readable.
+ */
+fun callDndLogCommandLine(command: String): String {
+    val oneLine = command.replace(Regex("\\s+"), " ").trim()
+    val max = 100
+    return if (oneLine.length <= max) {
+        oneLine
+    } else {
+        oneLine.take(max) + "…(" + oneLine.length + " chars)"
+    }
+}
+
 expect fun callDndShizukuStatus(): CallDndShizukuStatus
 
 /** Requests Shizuku authorization and returns the refreshed status. */
@@ -859,14 +887,6 @@ expect fun callDndSetSimSlots(slots: List<Int>)
  * Only the record is cleared; no phone setting is changed.
  */
 expect suspend fun callDndForceClearPendingRestore(): Boolean
-
-/**
- * Confirms an accepted but unverified restore by the
- * user's own dial test (called this phone, it rang),
- * clearing the unverified banner. False when there is
- * no unverified restore to confirm.
- */
-expect suspend fun callDndConfirmRestoreByDialTest(): Boolean
 
 expect fun callDndSetAutoOff(autoOff: CallDndAutoOff)
 

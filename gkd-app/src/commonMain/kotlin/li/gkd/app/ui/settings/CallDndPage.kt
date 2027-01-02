@@ -107,7 +107,6 @@ fun CallDndPage() {
     val showExactAlarmGuide by vm.showExactAlarmGuide.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
     var showForceClearConfirm by remember { mutableStateOf(false) }
-    var showDialTestConfirm by remember { mutableStateOf(false) }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -124,8 +123,6 @@ fun CallDndPage() {
             when (message) {
                 CallDndMessage.RestoreSuccess ->
                     Res.string.call_dnd_restore_success.getSync()
-                CallDndMessage.RestoreUnverified ->
-                    Res.string.calldnd_restore_unverified.getSync()
                 is CallDndMessage.RestoreSuccessSlots ->
                     Res.string.calldnd_restore_success_slots.getSync(
                         callDndSlotLabel(message.slots),
@@ -148,6 +145,8 @@ fun CallDndPage() {
                     Res.string.call_dnd_error_command.getSync()
                 CallDndMessage.PendingRestore ->
                     Res.string.call_dnd_error_pending.getSync()
+                CallDndMessage.MaskOriginalUnknown ->
+                    Res.string.calldnd_error_mask_unknown.getSync()
                 CallDndMessage.ExactAlarmNotTurnedOn ->
                     Res.string.calldnd_exact_alarm_not_turned_on.getSync()
             }
@@ -234,28 +233,20 @@ fun CallDndPage() {
             GkCircleHint(
                 text = stringResource(
                     when {
-                        // The blocking/data claim only when
-                        // verified; unverified says so plainly.
-                        isOn && snapshot.imsVerifiedOff == true ->
+                        // Only an explicitly still-registered
+                        // card prompts; an unreadable state
+                        // displays as plain on.
+                        isOn && snapshot.imsVerifiedOff == false ->
+                            Res.string
+                                .call_dnd_status_on_still_registered_subtitle
+                        isOn ->
                             Res.string.call_dnd_status_on_subtitle
-                        isOn -> Res.string
-                            .call_dnd_status_on_unverified_subtitle
                         isPending -> Res.string.call_dnd_status_pending_subtitle
                         else -> Res.string.call_dnd_status_off_subtitle
                     },
                 ),
             )
             if (isOn) {
-                // Unverified is stated plainly with a test-call
-                // prompt; a verified block needs no extra line
-                // under the one-line introduction above.
-                if (snapshot.imsVerifiedOff != true) {
-                    GkCircleHint(
-                        text = stringResource(
-                            Res.string.calldnd_ims_unverified,
-                        ),
-                    )
-                }
                 GkCircleHint(text = autoOffLine(snapshot, nowMillis))
             }
             if ((isOn || isPending) && snapshot.activeSlots.isNotEmpty()) {
@@ -280,10 +271,9 @@ fun CallDndPage() {
                         when (snapshot.restoreOutcome) {
                             CallDndImsRestoreOutcome.NotRegistered ->
                                 Res.string.calldnd_restore_not_registered
-                            CallDndImsRestoreOutcome.Unreadable ->
-                                Res.string.calldnd_restore_unreadable
+                            CallDndImsRestoreOutcome.Unreadable,
                             CallDndImsRestoreOutcome.Unverified ->
-                                Res.string.calldnd_restore_unverified
+                                Res.string.calldnd_restore_in_progress
                             CallDndImsRestoreOutcome
                                 .MaskOriginalUnknown ->
                                 Res.string
@@ -298,46 +288,23 @@ fun CallDndPage() {
                     ),
                 )
             }
-            if (!isOn && !isPending &&
-                snapshot.restoreOutcome ==
+            if (snapshot.restoreOutcome ==
                 CallDndImsRestoreOutcome.MaskOriginalUnknown
             ) {
-                // Dedicated explanation, not the generic
-                // pending text: the original cannot be
-                // written back automatically, manual path
-                // and force-clear are below. Turning on
-                // again is refused until this is cleared.
+                // Dedicated explanation naming the card(s):
+                // the original cannot be written back
+                // automatically, manual path and force-clear
+                // are below. Turning on again is refused
+                // until this is cleared.
                 GkCircleHint(
                     text = stringResource(
                         Res.string.calldnd_restore_mask_unknown,
+                        callDndSlotLabel(
+                            snapshot.maskUnknownSlots.ifEmpty {
+                                snapshot.activeSlots
+                            },
+                        ),
                     ),
-                )
-            }
-            if (!isOn && !isPending &&
-                snapshot.restoreOutcome ==
-                CallDndImsRestoreOutcome.Unverified
-            ) {
-                // Accepted but unverified restore: keep the
-                // test-call prompt on the page (emergency
-                // restore below stays available) instead of
-                // claiming calls are back to normal.
-                GkCircleHint(
-                    text = stringResource(
-                        Res.string.calldnd_restore_unverified,
-                    ),
-                )
-                // Dial-test exit: it rang, confirm and clear
-                // the banner instead of leaving it red
-                // forever with no way out.
-                GkBottomPillButton(
-                    text = stringResource(
-                        Res.string.calldnd_dial_test_confirmed,
-                    ),
-                    enabled = !busy,
-                    // Second confirmation: one stray tap must
-                    // not clear the unconfirmed banner and
-                    // claim calls are back to normal.
-                    onClick = { showDialTestConfirm = true },
                 )
             }
             if (busy) {
@@ -383,8 +350,6 @@ fun CallDndPage() {
                                     stringResource(
                                         Res.string.call_dnd_download_shizuku
                                     ),
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                         TextButton(
@@ -396,8 +361,6 @@ fun CallDndPage() {
                                 text = stringResource(
                                     Res.string.shizuku_download_backup,
                                 ),
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                     }
@@ -408,8 +371,6 @@ fun CallDndPage() {
                                     stringResource(
                                         Res.string.call_dnd_open_shizuku
                                     ),
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                     CallDndShizukuStatus.NotAuthorized -> {
@@ -417,8 +378,6 @@ fun CallDndPage() {
                             Text(
                                 text =
                                     stringResource(Res.string.call_dnd_authorize),
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                         // 被拒后手动出口：打开 Shizuku 在里面允许，
@@ -429,8 +388,6 @@ fun CallDndPage() {
                                     stringResource(
                                         Res.string.call_dnd_open_shizuku
                                     ),
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                     }
@@ -885,48 +842,6 @@ fun CallDndPage() {
         )
     }
 
-    if (showDialTestConfirm) {
-        AlertDialog(
-            containerColor = dialogFillColor,
-            onDismissRequest = { showDialTestConfirm = false },
-            title = {
-                Text(
-                    stringResource(
-                        Res.string.calldnd_dial_test_confirm_title,
-                    ),
-                )
-            },
-            text = {
-                Text(
-                    stringResource(
-                        Res.string.calldnd_dial_test_confirm_body,
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDialTestConfirm = false
-                        vm.confirmRestoreByDialTest(::showMessage)
-                    },
-                ) {
-                    Text(
-                        stringResource(
-                            Res.string.calldnd_dial_test_confirmed,
-                        ),
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDialTestConfirm = false },
-                ) {
-                    Text(stringResource(Res.string.call_dnd_got_it))
-                }
-            },
-        )
-    }
-
     if (showExactAlarmGuide) {
         AlertDialog(
             containerColor = dialogFillColor,
@@ -986,8 +901,6 @@ fun CallDndPage() {
                                             stringResource(
                                                 Res.string.call_dnd_download_shizuku
                                             ),
-                                        maxLines = 1,
-                                        softWrap = false,
                                     )
                         }
                         TextButton(
@@ -999,8 +912,6 @@ fun CallDndPage() {
                                 text = stringResource(
                                     Res.string.shizuku_download_backup,
                                 ),
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         }
                     }
@@ -1016,8 +927,6 @@ fun CallDndPage() {
                                             stringResource(
                                                 Res.string.call_dnd_open_shizuku
                                             ),
-                                        maxLines = 1,
-                                        softWrap = false,
                                     )
                         }
                     CallDndShizukuStatus.NotAuthorized ->
@@ -1030,8 +939,6 @@ fun CallDndPage() {
                             Text(
                                         text =
                                             stringResource(Res.string.call_dnd_authorize),
-                                        maxLines = 1,
-                                        softWrap = false,
                                     )
                         }
                     else -> Unit

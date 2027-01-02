@@ -31,6 +31,8 @@ import li.gkd.app.ui.settings.callDndMaskRestoreConfirmed
 import li.gkd.app.ui.settings.callDndRetryAlarmKey
 import li.gkd.app.ui.settings.callDndSlotRestoreRequired
 import li.gkd.app.ui.settings.callDndTurnOnSlots
+import li.gkd.app.ui.settings.callDndLogCommandLine
+import li.gkd.app.ui.settings.callDndMigrateUnverifiedRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -159,18 +161,24 @@ class CallDndLogicTest {
         assertTrue(
             callDndImsRestoreConfirmed(null, listOf(noToken, reg)),
         )
-        // Originally registered, never reads registered again:
-        // unconfirmed, even after delayed re-reads.
+        // Originally registered, explicitly still not
+        // registered after delayed re-reads: unconfirmed.
         assertFalse(
             callDndImsRestoreConfirmed(true, listOf(notReg, notReg)),
         )
-        assertFalse(
+        // Unreadable state after a successful enable command
+        // is accepted as restored; no dial test is asked for.
+        assertTrue(
             callDndImsRestoreConfirmed(true, listOf(noToken, noToken)),
         )
-        // Original unknown (legacy snapshot / emergency restore):
-        // not-registered or token-less never confirms.
+        assertTrue(
+            callDndImsRestoreConfirmed(true, listOf(failed, noToken)),
+        )
+        // Original unknown (legacy snapshot / emergency
+        // restore): explicit not-registered never confirms,
+        // unreadable is accepted on command success.
         assertFalse(callDndImsRestoreConfirmed(null, listOf(notReg)))
-        assertFalse(
+        assertTrue(
             callDndImsRestoreConfirmed(null, listOf(failed, failed)),
         )
         // Originally not registered: back to the original state
@@ -220,24 +228,23 @@ class CallDndLogicTest {
             CallDndImsOffOutcome.VerifiedOff,
             callDndImsOffOutcome(listOf(listOf(reg, notReg))),
         )
-        // Token-less reads only: accepted unverified, never
-        // covered as verified by the other card.
+        // Token-less or failed reads with no explicit
+        // registered reading: accepted on disable-command
+        // success and displayed as on, never as verified.
         assertEquals(
-            CallDndImsOffOutcome.UnverifiedNoToken,
+            CallDndImsOffOutcome.AcceptedUnreadable,
             callDndImsOffOutcome(
                 listOf(listOf(notReg), listOf(noToken, noToken)),
             ),
         )
-        // A failed read with no explicit reading fails the
-        // judgement: command failure/timeout is not no-state.
         assertEquals(
-            CallDndImsOffOutcome.ReadFailed,
+            CallDndImsOffOutcome.AcceptedUnreadable,
             callDndImsOffOutcome(
                 listOf(listOf(notReg), listOf(failed)),
             ),
         )
         assertEquals(
-            CallDndImsOffOutcome.ReadFailed,
+            CallDndImsOffOutcome.AcceptedUnreadable,
             callDndImsOffOutcome(listOf(listOf(failed, noToken))),
         )
         assertEquals(
@@ -480,10 +487,10 @@ class CallDndLogicTest {
             ),
         )
         // Token-less after successful re-disable: same
-        // unverified acceptance as turn-on, stays On instead
-        // of dying in pending-restore at every restart.
+        // acceptance as turn-on, stays On instead of dying
+        // in pending-restore at every restart.
         assertEquals(
-            CallDndRestartVerifyOutcome.StayOnUnverified,
+            CallDndRestartVerifyOutcome.StayOnAccepted,
             callDndRestartVerifyOutcome(
                 true,
                 mapOf(0 to listOf(noToken), 1 to listOf(notReg)),
@@ -496,9 +503,10 @@ class CallDndLogicTest {
                 true, mapOf(0 to listOf(notReg), 1 to listOf(reg)),
             ),
         )
-        // A failed read is not token-less acceptance.
+        // A failed read is unreadable, accepted on
+        // re-disable command success like turn-on.
         assertEquals(
-            CallDndRestartVerifyOutcome.PendingRestore,
+            CallDndRestartVerifyOutcome.StayOnAccepted,
             callDndRestartVerifyOutcome(
                 true,
                 mapOf(0 to listOf(notReg), 1 to listOf(failed)),
@@ -509,18 +517,18 @@ class CallDndLogicTest {
             CallDndRestartVerifyOutcome.PendingRestore,
             callDndRestartVerifyOutcome(true, emptyMap()),
         )
-        // Shizuku not ready: stay On but unverified (the
-        // verified claim was cleared at restart), whatever
-        // stale readings say.
+        // Shizuku not ready: stay On displayed as on,
+        // whatever stale readings say; re-verification
+        // stays owed.
         assertEquals(
-            CallDndRestartVerifyOutcome.StayOnUnverified,
+            CallDndRestartVerifyOutcome.StayOnAccepted,
             callDndRestartVerifyOutcome(
                 false,
                 mapOf(0 to listOf(notReg), 1 to listOf(notReg)),
             ),
         )
         assertEquals(
-            CallDndRestartVerifyOutcome.StayOnUnverified,
+            CallDndRestartVerifyOutcome.StayOnAccepted,
             callDndRestartVerifyOutcome(false, emptyMap()),
         )
     }
@@ -787,33 +795,33 @@ class CallDndLogicTest {
     }
 
     @Test
-    fun restoreOutcomeSeparatesUnreadableFromNotRegistered() {
+    fun restoreOutcomeAcceptsUnreadableOnCommandSuccess() {
         val reg = CallDndImsReadState.Registered
         val notReg = CallDndImsReadState.NotRegistered
         val noToken = CallDndImsReadState.NoToken
         val failed = CallDndImsReadState.ReadFailed
-        // All token-less readings: accepted on command success
-        // but reported unverified, never as confirmed normal.
+        // Token-less or failed readings after a successful
+        // enable command: accepted as restored, displayed
+        // as off, no dial test.
         assertEquals(
-            CallDndImsRestoreOutcome.Unverified,
+            CallDndImsRestoreOutcome.Confirmed,
             callDndImsRestoreOutcome(true, listOf(noToken, noToken)),
         )
         assertEquals(
-            CallDndImsRestoreOutcome.Unverified,
+            CallDndImsRestoreOutcome.Confirmed,
             callDndImsRestoreOutcome(null, listOf(noToken)),
         )
-        // A failed read anywhere is unreadable, not unverified
-        // acceptance; no readings at all likewise.
         assertEquals(
-            CallDndImsRestoreOutcome.Unreadable,
+            CallDndImsRestoreOutcome.Confirmed,
             callDndImsRestoreOutcome(true, listOf(noToken, failed)),
         )
         assertEquals(
-            CallDndImsRestoreOutcome.Unreadable,
+            CallDndImsRestoreOutcome.Confirmed,
             callDndImsRestoreOutcome(null, listOf(failed)),
         )
+        // No readings at all judged nothing.
         assertEquals(
-            CallDndImsRestoreOutcome.Unreadable,
+            CallDndImsRestoreOutcome.NotRegistered,
             callDndImsRestoreOutcome(null, emptyList()),
         )
         // An explicit not-registered reading is confirmed
@@ -1542,10 +1550,20 @@ class CallDndLogicTest {
                 shizuku = false, notif = false,
             ),
         )
+        // Unreadable while on: plain on banner, no prompt.
         assertEquals(
-            CallDndHomeBannerKind.OnUnverified,
+            CallDndHomeBannerKind.On,
             kind(
                 CallDndFeatureState.On, null,
+                CallDndImsRestoreOutcome.NotAttempted,
+                shizuku = true, notif = false,
+            ),
+        )
+        // Explicitly still registered while on: prompts.
+        assertEquals(
+            CallDndHomeBannerKind.OnStillRegistered,
+            kind(
+                CallDndFeatureState.On, false,
                 CallDndImsRestoreOutcome.NotAttempted,
                 shizuku = true, notif = false,
             ),
@@ -1575,13 +1593,23 @@ class CallDndLogicTest {
                 shizuku = true, notif = true,
             ),
         )
-        // Off outcomes still banner; plain Off does not.
-        assertEquals(
-            CallDndHomeBannerKind.RestoreUnverified,
+        // A legacy unverified Off record no longer banners;
+        // the upgrade migration clears it.
+        assertNull(
             kind(
                 CallDndFeatureState.Off, null,
                 CallDndImsRestoreOutcome.Unverified,
                 shizuku = true, notif = false,
+            ),
+        )
+        // Mask-unknown banners even while on, outranking the
+        // plain on text.
+        assertEquals(
+            CallDndHomeBannerKind.MaskOriginalUnknown,
+            kind(
+                CallDndFeatureState.On, true,
+                CallDndImsRestoreOutcome.MaskOriginalUnknown,
+                shizuku = true, notif = true,
             ),
         )
         assertEquals(
@@ -1628,6 +1656,76 @@ class CallDndLogicTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun unverifiedRecordMigrationClearsOnlyLegacyUnconfirmed() {
+        // Off + legacy unverified/unreadable clears.
+        assertEquals(
+            null to CallDndImsRestoreOutcome.Confirmed,
+            callDndMigrateUnverifiedRecord(
+                CallDndFeatureState.Off, null,
+                CallDndImsRestoreOutcome.Unverified,
+            ),
+        )
+        assertEquals(
+            null to CallDndImsRestoreOutcome.Confirmed,
+            callDndMigrateUnverifiedRecord(
+                CallDndFeatureState.Off, null,
+                CallDndImsRestoreOutcome.Unreadable,
+            ),
+        )
+        // On with no claim is accepted as on.
+        assertEquals(
+            true to CallDndImsRestoreOutcome.NotAttempted,
+            callDndMigrateUnverifiedRecord(
+                CallDndFeatureState.On, null,
+                CallDndImsRestoreOutcome.NotAttempted,
+            ),
+        )
+        // Explicit still-registered, pending restore and
+        // mask-unknown are owed work, never cleared.
+        assertEquals(
+            false to CallDndImsRestoreOutcome.NotAttempted,
+            callDndMigrateUnverifiedRecord(
+                CallDndFeatureState.On, false,
+                CallDndImsRestoreOutcome.NotAttempted,
+            ),
+        )
+        assertEquals(
+            null to CallDndImsRestoreOutcome.Unverified,
+            callDndMigrateUnverifiedRecord(
+                CallDndFeatureState.PendingRestore, null,
+                CallDndImsRestoreOutcome.Unverified,
+            ),
+        )
+        assertEquals(
+            null to CallDndImsRestoreOutcome.MaskOriginalUnknown,
+            callDndMigrateUnverifiedRecord(
+                CallDndFeatureState.Off, null,
+                CallDndImsRestoreOutcome.MaskOriginalUnknown,
+            ),
+        )
+    }
+
+    @Test
+    fun logCommandLineNeverPrintsLongCommandsWhole() {
+        assertEquals(
+            "cmd phone ims disable -s 0",
+            callDndLogCommandLine("cmd phone ims disable -s 0"),
+        )
+        // Whitespace collapses to one line.
+        assertEquals(
+            "dumpsys telephony.registry | grep x",
+            callDndLogCommandLine(
+                "dumpsys  telephony.registry\n  | grep x",
+            ),
+        )
+        val long = "dumpsys " + "x".repeat(200)
+        val line = callDndLogCommandLine(long)
+        assertTrue(line.length < long.length)
+        assertTrue(line.endsWith("…(208 chars)"))
+        assertTrue(line.startsWith("dumpsys xxx"))
     }
 
 }

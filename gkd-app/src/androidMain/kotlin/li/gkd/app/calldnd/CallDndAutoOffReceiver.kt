@@ -1,7 +1,5 @@
 package li.gkd.app.calldnd
 
-import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
-
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -33,13 +31,9 @@ class CallDndAutoOffReceiver : BroadcastReceiver() {
                                 snapshot.simSelection,
                             )
                         val result = CallDndController.restore()
-                        // An unverified restore is reported as
-                        // unverified here too, never as 已还原.
                         CallDndNotifications.showRestoreResult(
                             result.success,
                             simLabel,
-                            unverified = result.restoreOutcome ==
-                                CallDndImsRestoreOutcome.Unverified,
                         )
                     }
                 }

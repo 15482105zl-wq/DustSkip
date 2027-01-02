@@ -113,38 +113,22 @@ object CallDndNotifications {
                 }
         }
 
-    /**
-     * Ongoing reminder. [verified] is whether the block was
-     * read back confirmed: an unverified restriction must
-     * not be announced as confirmed on, it asks for a test
-     * call instead. No default — every caller states which.
-     */
+    /** Ongoing reminder while the restriction is on. */
     fun showOngoing(
         autoOffAtMillis: Long?,
         simLabel: String,
-        verified: Boolean,
     ) {
         post(
             key = PostedNotificationKey.CallDndOngoing,
             title = Res.string.call_dnd_notif_title.getSync(),
-            text = when {
-                autoOffAtMillis != null && verified ->
-                    Res.string.calldnd_notif_text_auto.getSync(
-                        simLabel,
-                        formatTime(autoOffAtMillis),
-                    )
-                autoOffAtMillis != null ->
-                    Res.string.calldnd_notif_text_auto_unverified
-                        .getSync(
-                            simLabel,
-                            formatTime(autoOffAtMillis),
-                        )
-                verified ->
-                    Res.string.calldnd_notif_text_no_auto
-                        .getSync(simLabel)
-                else ->
-                    Res.string.calldnd_notif_text_no_auto_unverified
-                        .getSync(simLabel)
+            text = if (autoOffAtMillis != null) {
+                Res.string.calldnd_notif_text_auto.getSync(
+                    simLabel,
+                    formatTime(autoOffAtMillis),
+                )
+            } else {
+                Res.string.calldnd_notif_text_no_auto
+                    .getSync(simLabel)
             },
             ongoing = true,
             actionLabel = Res.string.call_dnd_notif_turn_off.getSync(),
@@ -180,21 +164,8 @@ object CallDndNotifications {
     fun showRestoreResult(
         success: Boolean,
         simLabel: String,
-        unverified: Boolean,
     ) {
-        if (success && unverified) {
-            // Accepted on command success with no token to
-            // confirm: say so, keep the restore-again exit,
-            // never claim calls are back to normal.
-            post(
-                key = PostedNotificationKey.CallDndRestore,
-                title = Res.string.call_dnd_title.getSync(),
-                text = Res.string.calldnd_restore_unverified.getSync(),
-                ongoing = false,
-                actionLabel = Res.string.call_dnd_restore_again.getSync(),
-                action = CallDndAutoOffReceiver.ACTION_RESTORE,
-            )
-        } else if (success) {
+        if (success) {
             runCatching {
                 NotificationManagerCompat.from(app)
                     .cancel(PostedNotificationKey.CallDndRestore.id)

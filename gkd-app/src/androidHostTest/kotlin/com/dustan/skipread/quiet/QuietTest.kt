@@ -4385,4 +4385,40 @@ class QuietTest {
             ).succeeded,
         )
     }
+    @Test
+    fun checkingOrNoResultNeverListsRedFailures() {
+        fun snapshot(
+            checking: Boolean,
+            hasCheckResult: Boolean,
+        ) = CarrierQuietUiSnapshot(
+            enabled = true,
+            chainEnabled = null,
+            checking = checking,
+            hasCheckResult = hasCheckResult,
+            targets = listOf(
+                CarrierQuietTargetUi(
+                    packageName = "com.example.carrier",
+                    note = "运营商组件",
+                    installed = true,
+                    state = CarrierQuietTargetState.Unknown,
+                ),
+            ),
+        )
+        // Page just opened, first check not done: no red
+        // list, not partial (home row same rule).
+        val first = snapshot(checking = true, hasCheckResult = false)
+        assertTrue(first.failedItems.isEmpty())
+        assertFalse(first.showPartial)
+        // Recheck running over a last result: still no red
+        // list until it completes.
+        val recheck = snapshot(checking = true, hasCheckResult = true)
+        assertTrue(recheck.failedItems.isEmpty())
+        assertFalse(recheck.showPartial)
+        // Completed check that really found the chain
+        // unreadable: red list names it.
+        val done = snapshot(checking = false, hasCheckResult = true)
+        assertTrue(done.failedItems.isNotEmpty())
+        assertEquals("联网限制总开关", done.failedItems.first().name)
+    }
+
 }

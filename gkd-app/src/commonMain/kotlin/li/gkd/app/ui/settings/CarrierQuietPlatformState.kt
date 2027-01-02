@@ -160,6 +160,16 @@ data class CarrierQuietUiSnapshot(
      */
     val attention: Boolean = false,
     val firstConfirmSeen: Boolean = false,
+    /** A check is running right now: the page keeps the
+     *  last result and shows a grey checking line instead
+     *  of the red failed list. */
+    val checking: Boolean = false,
+    /** At least one operation/check has completed in this
+     *  process, so the states are a real last result. The
+     *  controller's initial snapshot is the only
+     *  result-less one; until the first check completes
+     *  the page shows 检查中 and no red list. */
+    val hasCheckResult: Boolean = true,
 ) {
     /** Any component installed at all, preset or user-added:
      *  a phone with only user-added components must not read
@@ -319,7 +329,15 @@ data class CarrierQuietUiSnapshot(
      *  is named once for everything; key-role rows name that
      *  reason first, unreadable rows name the read failure. */
     val failedItems: List<CarrierQuietFailedItem>
-        get() = buildList {
+        get() = if (checking || !hasCheckResult) {
+            // No red list while a check is running or before
+            // the first one completes: the last result (or
+            // 检查中) shows instead, on the page and the
+            // home row alike. Red is only for a completed
+            // check that really found something unsilenced
+            // or a failed command.
+            emptyList()
+        } else buildList {
             if (chainEnabled != true &&
                 (wantedTargets.isNotEmpty() ||
                     wantedCustom.isNotEmpty())
