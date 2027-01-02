@@ -149,7 +149,11 @@ private class SmsIslandPending(
     /** 无盐内容哈希：占位按盐分槽（真第二条同文不顶掉
      *  第一条），双包判定按内容扫描全部占位。 */
     val contentHash: Int,
-    var retry: (() -> Unit)? = null,
+    /** Held-back copies' retries + shown/not-shown state:
+     *  every held copy keeps its own retry, and a late
+     *  true display still registers (see Logic). */
+    val entry: Logic.SmsIslandPendingEntry =
+        Logic.SmsIslandPendingEntry(),
 )
 
 // 临时拦截/失败抑制登记用 Logic.SuppressedAttemptRecord：
@@ -618,20 +622,15 @@ class SpeakService : NotificationListenerService() {
                         packageName, postTimeMs, smsIdentityHash,
                     ) -> {
                         // Every held-back copy registers its
-                        // retry on the pending entry, salt
-                        // collisions included: if that entry
-                        // never shows, this copy retries at
-                        // once instead of being lost.
-                        if (pending != null &&
-                            pending.retry == null
-                        ) {
-                            pending.retry = retry
-                        }
+                        // own retry on the pending entry,
+                        // salt collisions included: if that
+                        // entry never shows, every held copy
+                        // retries at once instead of all but
+                        // the first being lost.
+                        pending?.entry?.addRetry(retry)
                     }
                     saltPending != null -> {
-                        if (saltPending.retry == null) {
-                            saltPending.retry = retry
-                        }
+                        saltPending.entry.addRetry(retry)
                     }
                     else -> {
                         val mine = SmsIslandPending(
@@ -647,15 +646,17 @@ class SpeakService : NotificationListenerService() {
                             smsIslandPending.remove(oldest.saltHash)
                             evicted += oldest
                         }
-                        val resolve = Logic.OnceResolve()
                         val gate = SmsIslandGate(
                             onShown = {
-                                if (!resolve.tryResolve()) {
+                                // 真显示才提交身份登记的岛
+                                // 一侧；过期已被判没显示后
+                                // 迟到的真显示照样登记，
+                                // 不让下一份再弹一遍。
+                                if (!mine.entry.resolveShown()) {
                                     return@SmsIslandGate
                                 }
-                                // 真显示才提交身份登记的岛一侧。
                                 smsIdentityHash?.let { identity ->
-                                    runCatching {
+                                    val marked = runCatching {
                                         Prefs.markSmsIdentity(
                                             applicationContext,
                                             identity,
@@ -668,6 +669,13 @@ class SpeakService : NotificationListenerService() {
                                                 "failed",
                                             e,
                                         )
+                                    }.getOrDefault(false)
+                                    if (!marked) {
+                                        Log.w(
+                                            TAG,
+                                            "sms island identity " +
+                                                "commit failed",
+                                        )
                                     }
                                 }
                                 synchronized(smsIslandPending) {
@@ -676,49 +684,47 @@ class SpeakService : NotificationListenerService() {
                                     ) {
                                         smsIslandPending
                                             .remove(saltHash)
-                                        smsIslandForwardedAt[saltHash] =
-                                            System
-                                                .currentTimeMillis()
-                                        smsIslandForwardedFrom[
-                                            contentHash
-                                        ] = Triple(
-                                            packageName,
-                                            postTimeMs,
-                                            smsIdentityHash,
-                                        )
-                                        boundMap(
-                                            smsIslandForwardedAt, 50,
-                                        )
-                                        boundMap(
-                                            smsIslandForwardedFrom,
-                                            50,
-                                        )
                                     }
+                                    // Late shown after expiry:
+                                    // the entry may already be
+                                    // evicted, but the
+                                    // forwarded registration
+                                    // still lands.
+                                    smsIslandForwardedAt[saltHash] =
+                                        System.currentTimeMillis()
+                                    smsIslandForwardedFrom[
+                                        contentHash
+                                    ] = Triple(
+                                        packageName,
+                                        postTimeMs,
+                                        smsIdentityHash,
+                                    )
+                                    boundMap(
+                                        smsIslandForwardedAt, 50,
+                                    )
+                                    boundMap(
+                                        smsIslandForwardedFrom,
+                                        50,
+                                    )
                                 }
                             },
                             onNotShown = {
-                                if (!resolve.tryResolve()) {
-                                    return@SmsIslandGate
-                                }
-                                val retryHeld =
-                                    synchronized(smsIslandPending) {
-                                        if (smsIslandPending[
-                                                saltHash
-                                            ] === mine
-                                        ) {
-                                            smsIslandPending
-                                                .remove(saltHash)
-                                        }
-                                        // Even when cap/expiry
-                                        // already evicted this
-                                        // entry, its held retry
-                                        // still runs.
-                                        val held = mine.retry
-                                        mine.retry = null
-                                        held
+                                val retries =
+                                    mine.entry.resolveNotShown()
+                                synchronized(smsIslandPending) {
+                                    if (smsIslandPending[
+                                            saltHash
+                                        ] === mine
+                                    ) {
+                                        smsIslandPending
+                                            .remove(saltHash)
                                     }
-                                retryHeld?.let {
-                                    runCatching { it() }
+                                }
+                                // Even when cap/expiry already
+                                // evicted this entry, every
+                                // held retry still runs.
+                                retries.forEach { held ->
+                                    runCatching { held() }
                                         .onFailure { e ->
                                             Log.w(
                                                 TAG,
@@ -3635,10 +3641,17 @@ class SpeakService : NotificationListenerService() {
                                 System.currentTimeMillis(),
                             )
                             decision.smsIdentityHash?.let { identity ->
-                                Prefs.markSmsIdentity(
-                                    appContext, identity,
-                                    Logic.SMS_IDENTITY_SPOKEN,
-                                )
+                                if (!Prefs.markSmsIdentity(
+                                        appContext, identity,
+                                        Logic.SMS_IDENTITY_SPOKEN,
+                                    )
+                                ) {
+                                    Log.w(
+                                        TAG,
+                                        "sms spoken identity " +
+                                            "commit failed",
+                                    )
+                                }
                             }
                             Prefs.updateHistoryResult(
                                 appContext, historyId, "已朗读",
@@ -3660,10 +3673,17 @@ class SpeakService : NotificationListenerService() {
                             commit = true
                             failed = false
                             decision.smsIdentityHash?.let { identity ->
-                                Prefs.markSmsIdentity(
-                                    appContext, identity,
-                                    Logic.SMS_IDENTITY_SPOKEN,
-                                )
+                                if (!Prefs.markSmsIdentity(
+                                        appContext, identity,
+                                        Logic.SMS_IDENTITY_SPOKEN,
+                                    )
+                                ) {
+                                    Log.w(
+                                        TAG,
+                                        "sms spoken identity " +
+                                            "commit failed",
+                                    )
+                                }
                             }
                             if (!isGroupSummary && sbn.groupKey != null) {
                                 recordChildSpoken(groupId, processedId, sbn)

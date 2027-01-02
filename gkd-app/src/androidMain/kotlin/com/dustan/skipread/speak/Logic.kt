@@ -1451,6 +1451,49 @@ object Logic {
     }
 
     /**
+     * Island pending entry state machine. Every held-back
+     * copy registers its own retry (a list, not one slot:
+     * the second held copy used to lose its retry and
+     * never pop when the first entry did not show).
+     * Not-shown (blocked, cap eviction, expiry) hands all
+     * retries back exactly once. Shown registers exactly
+     * once even when it arrives late, after expiry
+     * already resolved the entry as not-shown: a late true
+     * display still commits the identity/forwarded
+     * registration, so a further copy does not pop again.
+     * Shown first means the retries never run.
+     */
+    class SmsIslandPendingEntry {
+        private val retries = mutableListOf<() -> Unit>()
+        private var shown = false
+        private var notShownResolved = false
+
+        @Synchronized
+        fun addRetry(retry: () -> Unit) {
+            if (!shown && retries.size < 10) retries += retry
+        }
+
+        /** True only for the first shown, late or not. */
+        @Synchronized
+        fun resolveShown(): Boolean {
+            if (shown) return false
+            shown = true
+            retries.clear()
+            return true
+        }
+
+        /** Retries to run, once; empty if already shown. */
+        @Synchronized
+        fun resolveNotShown(): List<() -> Unit> {
+            if (shown || notShownResolved) return emptyList()
+            notShownResolved = true
+            val held = retries.toList()
+            retries.clear()
+            return held
+        }
+    }
+
+    /**
      * Dual-package repeat against both registrations: the
      * committed one (the other package really spoke / really
      * showed on the island) and the pending one (the other

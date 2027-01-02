@@ -20,6 +20,8 @@
     <string name="home_call_dnd_status_on">On · blocking call interruptions</string>
     <string name="home_call_dnd_status_on_auto">On · blocking call interruptions, restores automatically at %1$s</string>
     <string name="home_call_dnd_status_pending">Pending restore · call restrictions are not restored yet, tap here to restore</string>
+    <string name="home_call_dnd_status_off_unverified">Off · not yet confirmed calls are back to normal, tap for details</string>
+    <string name="call_dnd_home_banner_restore_unverified">Call restrictions are off, but not yet confirmed back to normal, tap for details</string>
     <string name="home_carrier_quiet_status_off">Off · limits components' network and location</string>
     <string name="home_carrier_quiet_status_on">On · real state not confirmed yet, tap for details</string>
     <string name="home_carrier_quiet_status_silenced">On · components are restricted</string>
@@ -1460,7 +1462,7 @@
     <string name="call_dnd_probe_result_empty">The probe has not run yet, and it only reads state without changing incoming calls</string>
     <string name="call_dnd_benefits_title">What this feature does</string>
     <string name="call_dnd_benefits_1">While on, call interruptions are blocked and cannot ring through</string>
-    <string name="call_dnd_benefits_2">Mobile data keeps working: video, navigation and chat apps are unaffected</string>
+    <string name="call_dnd_benefits_2">Mobile data keeps working: video, navigation and chat apps generally keep working</string>
     <string name="call_dnd_benefits_3">It restores automatically when the time is up, and you can turn it off anytime with the button</string>
     <string name="call_dnd_risk_title">Please note before use</string>
     <string name="call_dnd_risk_text">While on, emergency calls and text messages may be delayed; in an emergency, turn this off first or use another phone. A failed turn-on restores automatically</string>

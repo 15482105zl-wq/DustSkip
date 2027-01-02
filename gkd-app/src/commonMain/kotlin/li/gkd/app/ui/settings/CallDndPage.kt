@@ -283,6 +283,9 @@ fun CallDndPage() {
                                 Res.string.calldnd_restore_unreadable
                             CallDndImsRestoreOutcome.Unverified ->
                                 Res.string.calldnd_restore_unverified
+                            CallDndImsRestoreOutcome
+                                .MaskOriginalUnknown ->
+                                Res.string.calldnd_restore_unverified
                             CallDndImsRestoreOutcome.CommandFailed ->
                                 Res.string.calldnd_restore_command_failed
                             CallDndImsRestoreOutcome.Confirmed ->

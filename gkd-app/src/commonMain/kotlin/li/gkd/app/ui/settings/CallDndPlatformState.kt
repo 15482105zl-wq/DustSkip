@@ -182,7 +182,9 @@ fun callDndReadCommandSucceeded(
  * restore in pending-restore forever when the snapshot's
  * original registration was also unreadable. Recognised keys:
  * contiguous (`imsRegistered`, `mImsRegistrationState`,
- * `imsRegState`, `volteRegistered`), spaced/hyphenated
+ * `imsRegState`, `volteRegistered`, `imsVoiceRegistered`;
+ * arbitrary `ims*state` fields are not registration keys),
+ * spaced/hyphenated
  * (`IMS registration state:`, `ims-registered =`), and
  * `ims state`. Values may be quoted and may be the two-word
  * `not registered`; `yes`/`no` count. A numeric value on a
@@ -224,8 +226,16 @@ private fun callDndScanImsRegistered(
 ): Pair<Boolean?, Boolean> {
     var sawNotRegistered = false
     var sawToken = false
+    // Registration keys only, spelled out: an arbitrary
+    // ims*state field (imsCallState, imsServiceState,
+    // imsFeatureState...) is not a registration token and
+    // must neither decide the read-back nor count as a
+    // token that exists but cannot be judged.
     val token = Regex(
-        """((?:ims|volte)[a-z0-9_]*?(?:regist[a-z_]*|reg_?state|state)""" +
+        """(m?(?:ims|volte)_?(?:voice|video)?_?""" +
+            """(?:registration_?(?:state|status)?|registered|""" +
+            """reg_?state)""" +
+            """|m?(?:ims|volte)_?state""" +
             """|(?:ims|volte)[ _-]+(?:registration|registered|registering)""" +
             """(?:[ _-]+(?:state|status))?""" +
             """|(?:ims|volte)[ _-]+(?:reg[ _-]+state|state))""" +
@@ -427,6 +437,15 @@ enum class CallDndImsRestoreOutcome {
     NotAttempted,
     Confirmed,
     Unverified,
+
+    /**
+     * The network mask was locked but its original value is
+     * unknown, so restore cannot write it back: the record
+     * stays in pending-restore (retry or force-clear)
+     * instead of clearing to Off with the lock still in
+     * place and no record left to restore from.
+     */
+    MaskOriginalUnknown,
     NotRegistered,
     Unreadable,
     CommandFailed,
@@ -477,26 +496,36 @@ fun callDndAggregateImsRestoreOutcome(
         CallDndImsRestoreOutcome.CommandFailed
     CallDndImsRestoreOutcome.Unreadable in outcomes ->
         CallDndImsRestoreOutcome.Unreadable
+    CallDndImsRestoreOutcome.MaskOriginalUnknown in outcomes ->
+        CallDndImsRestoreOutcome.MaskOriginalUnknown
     CallDndImsRestoreOutcome.Unverified in outcomes ->
         CallDndImsRestoreOutcome.Unverified
     else -> CallDndImsRestoreOutcome.NotAttempted
 }
 
 /**
- * Whether restore must touch one recorded card. An
+ * Whether restore must touch one recorded card. A live
+ * On restriction includes every recorded card: turn-on
+ * only completes after every selected card was attempted,
+ * and a legacy On record written before the attempt marks
+ * existed derives "never attempted" for every card, which
+ * used to restore nothing and still report success. In
+ * pending-restore (a turn-on may have stopped halfway) an
  * explicit per-card mark wins; records written before
  * the mark existed derive it from the attempt marks, so
  * a card turn-on never reached (no IMS disable, no mask
  * change, no disabled package) is left alone.
  */
 fun callDndSlotRestoreRequired(
+    state: CallDndFeatureState,
     restoreRequired: Boolean?,
     imsDisabled: Boolean,
     maskChanged: Boolean,
     hasDisabledPackages: Boolean,
-): Boolean = restoreRequired ?: (
-    imsDisabled || maskChanged || hasDisabledPackages
-    )
+): Boolean = state == CallDndFeatureState.On ||
+    (restoreRequired ?: (
+        imsDisabled || maskChanged || hasDisabledPackages
+        ))
 
 /**
  * Mask restore read-back confirmation: the get-mask
@@ -517,14 +546,20 @@ fun callDndMaskRestoreConfirmed(
 
 /**
  * Idempotency key for the restore-retry alarm: the retry
- * time and the exact-alarm permission state together, so
- * a permission grant/revoke re-arms the same retry time
- * instead of being swallowed as already scheduled.
+ * time, the exact-alarm permission state, and whether
+ * the armed alarm really is exact, together. Permission
+ * granted but the exact schedule call failed (inexact
+ * fallback armed) is a different key from exact armed,
+ * so a later refresh retries the exact alarm instead of
+ * swallowing the inexact one as already scheduled; a
+ * permission grant/revoke likewise re-arms.
  */
 fun callDndRetryAlarmKey(
     atMillis: Long,
     exactAlarmGranted: Boolean,
-): Pair<Long, Boolean> = atMillis to exactAlarmGranted
+    armedExact: Boolean,
+): Triple<Long, Boolean, Boolean> =
+    Triple(atMillis, exactAlarmGranted, armedExact)
 
 /**
  * Automatic restore retries are finite: after this many

@@ -336,7 +336,34 @@ object Prefs {
             "dustskip_sms_identity", Context.MODE_PRIVATE,
         )
 
+    /**
+     * Identity records whose commit() failed, kept in
+     * memory for this process: dedupe keeps working for
+     * the session instead of the failed write being
+     * silently dropped and the same text re-read/re-popped
+     * minutes later. A restart may still lose them; the
+     * next successful mark rewrites the whole table.
+     */
+    @Volatile
+    private var smsIdentityMemoryFallback:
+        List<Triple<Int, Int, Long>> = emptyList()
+
     fun smsIdentityRecords(
+        context: Context,
+    ): List<Triple<Int, Int, Long>> {
+        val stored = smsIdentityStoredRecords(context)
+        val fallback = smsIdentityMemoryFallback
+        if (fallback.isEmpty()) return stored
+        var merged = stored
+        for ((hash, flags, at) in fallback) {
+            merged = Logic.mergeSmsIdentity(
+                merged, hash, flags, at,
+            )
+        }
+        return merged
+    }
+
+    private fun smsIdentityStoredRecords(
         context: Context,
     ): List<Triple<Int, Int, Long>> {
         // Records written before the isolated file existed
@@ -381,10 +408,15 @@ object Prefs {
             )
             .commit()
         if (committed) {
+            smsIdentityMemoryFallback = emptyList()
             // Migrated: the legacy copy in the settings file
             // must not resurrect if the isolated file clears.
             prefs(context).edit()
                 .remove("sms_identity_records").apply()
+        } else {
+            // Commit failed: keep the merged table in
+            // memory so this process still dedupes.
+            smsIdentityMemoryFallback = records
         }
         committed
     }

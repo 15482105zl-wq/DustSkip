@@ -390,10 +390,16 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 "hdr=substr(line,RSTART,RLENGTH);" +
                 "if(hdr!=\"\"){s=hdr;gsub(/[^0-9]/,\"\",s);cur=s+0}" +
                 "rest=line;" +
-                "while(match(rest,/((ims|volte)[a-z0-9_]*state|" +
-                "(ims|volte)[a-z0-9_]*" +
-                "regist[a-z_]*|(ims|volte)[a-z0-9_]*reg_?state|" +
-                "(ims|volte)state|(ims|volte)[ _-]+(registration|" +
+                // Registration keys only, spelled out like
+                // the caller's parser: an arbitrary
+                // ims*state field (imsCallState,
+                // imsServiceState...) is not a registration
+                // token and must not be emitted as one.
+                "while(match(rest,/(m?(ims|volte)_?" +
+                "(voice|video)?_?(registration_?(state|status)?|" +
+                "registered|reg_?state)|" +
+                "m?(ims|volte)_?state|" +
+                "(ims|volte)[ _-]+(registration|" +
                 "registered|registering)([ _-]+(state|status))?|" +
                 "(ims|volte)[ _-]+(reg[ _-]+state|state))" +
                 "([ \\t]*[=:][ \\t]*|[ \\t]+is[ \\t]+)" +

@@ -123,6 +123,7 @@ import li.gkd.app.ui.platform.observeIslandWindowStatus
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
 import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
@@ -394,9 +395,17 @@ fun dashboardPage(
             val availHeight = maxHeight
             val systemDensity = LocalDensity.current
             val fontScale = minOf(systemDensity.fontScale, 1.3f)
+            // An accepted but unconfirmed restore (Off +
+            // Unverified) also banners: the home row must
+            // not hide that calls are not confirmed back.
+            val restoreUnverified =
+                callDndSnapshot.state == CallDndFeatureState.Off &&
+                    callDndSnapshot.restoreOutcome ==
+                    CallDndImsRestoreOutcome.Unverified
             val showBanner =
                 callDndSnapshot.state == CallDndFeatureState.On ||
-                    callDndSnapshot.state == CallDndFeatureState.PendingRestore
+                    callDndSnapshot.state == CallDndFeatureState.PendingRestore ||
+                    restoreUnverified
             // 条件块（来电提示条、权限卡、警告卡）排在圆圈下面、功能列表上面，
             // 圆圈位置和比例不被提醒挤动；全完成时一块都不显示。
             // 高度估算含各自下面的 10dp 间距，放不下整页滚动。
@@ -514,7 +523,11 @@ fun dashboardPage(
                                     !callDndSnapshot.notificationsGranted ||
                                     callDndSnapshot.state ==
                                         CallDndFeatureState.PendingRestore ||
-                                    callDndSnapshot.imsVerifiedOff != true
+                                    restoreUnverified ||
+                                    (callDndSnapshot.state ==
+                                        CallDndFeatureState.On &&
+                                        callDndSnapshot
+                                            .imsVerifiedOff != true)
                             Card(
                                 modifier =
                                     Modifier.fillMaxWidth()
@@ -594,6 +607,11 @@ fun dashboardPage(
                                             CallDndFeatureState.On ->
                                             stringResource(
                                                 Res.string.call_dnd_home_banner_on,
+                                            )
+                                        restoreUnverified ->
+                                            stringResource(
+                                                Res.string
+                                                    .call_dnd_home_banner_restore_unverified,
                                             )
                                         else -> stringResource(
                                             Res.string.call_dnd_home_banner_pending,
@@ -1026,7 +1044,16 @@ private fun HomeFeatureList(
                     CallDndFeatureState.PendingRestore ->
                         stringResource(Res.string.home_call_dnd_status_pending) to
                             MaterialTheme.colorScheme.error
-                    else -> stringResource(Res.string.home_call_dnd_status_off) to null
+                    else -> if (restoreUnverified) {
+                        stringResource(
+                            Res.string
+                                .home_call_dnd_status_off_unverified,
+                        ) to MaterialTheme.colorScheme.error
+                    } else {
+                        stringResource(
+                            Res.string.home_call_dnd_status_off,
+                        ) to null
+                    }
                 }
             HomeFeatureRow(
                 rowMinHeight = rowMinHeight,

@@ -1131,6 +1131,7 @@ class CallDndLogicTest {
         // Explicit mark wins both ways.
         assertTrue(
             callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
                 true, imsDisabled = false,
                 maskChanged = false,
                 hasDisabledPackages = false,
@@ -1138,6 +1139,7 @@ class CallDndLogicTest {
         )
         assertFalse(
             callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
                 false, imsDisabled = true,
                 maskChanged = true,
                 hasDisabledPackages = true,
@@ -1146,6 +1148,7 @@ class CallDndLogicTest {
         // Legacy record, card never attempted: leave alone.
         assertFalse(
             callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
                 null, imsDisabled = false,
                 maskChanged = false,
                 hasDisabledPackages = false,
@@ -1154,6 +1157,7 @@ class CallDndLogicTest {
         // Legacy record, any attempt mark: restore it.
         assertTrue(
             callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
                 null, imsDisabled = true,
                 maskChanged = false,
                 hasDisabledPackages = false,
@@ -1161,6 +1165,7 @@ class CallDndLogicTest {
         )
         assertTrue(
             callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
                 null, imsDisabled = false,
                 maskChanged = true,
                 hasDisabledPackages = false,
@@ -1217,15 +1222,197 @@ class CallDndLogicTest {
     fun retryAlarmKeyIncludesExactPermission() {
         val at = 1_000_000L
         assertEquals(
-            callDndRetryAlarmKey(at, true),
-            callDndRetryAlarmKey(at, true),
+            callDndRetryAlarmKey(at, true, armedExact = true),
+            callDndRetryAlarmKey(at, true, armedExact = true),
         )
         // Same retry time, permission changed: different
         // key, so the alarm re-arms instead of being
         // swallowed as already scheduled.
         assertFalse(
-            callDndRetryAlarmKey(at, true) ==
-                callDndRetryAlarmKey(at, false),
+            callDndRetryAlarmKey(at, true, armedExact = true) ==
+                callDndRetryAlarmKey(
+                    at, false, armedExact = false,
+                ),
+        )
+        // Granted but the exact call failed and an inexact
+        // fallback is armed: a different key from exact
+        // armed, so refresh retries exact instead of
+        // swallowing the fallback as already scheduled.
+        assertFalse(
+            callDndRetryAlarmKey(at, true, armedExact = true) ==
+                callDndRetryAlarmKey(
+                    at, true, armedExact = false,
+                ),
         )
     }
+    @Test
+    fun legacyOnRecordRestoresEveryRecordedCard() {
+        // Legacy On record with no attempt marks at all:
+        // derivation used to say "never attempted" for
+        // every card, restore touched nothing and still
+        // reported success. On includes every recorded
+        // card; pending-restore keeps the per-card marks.
+        assertTrue(
+            callDndSlotRestoreRequired(
+                CallDndFeatureState.On,
+                null, imsDisabled = false,
+                maskChanged = false,
+                hasDisabledPackages = false,
+            ),
+        )
+        assertTrue(
+            callDndSlotRestoreRequired(
+                CallDndFeatureState.On,
+                false, imsDisabled = false,
+                maskChanged = false,
+                hasDisabledPackages = false,
+            ),
+        )
+        assertFalse(
+            callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
+                null, imsDisabled = false,
+                maskChanged = false,
+                hasDisabledPackages = false,
+            ),
+        )
+    }
+
+    @Test
+    fun arbitraryImsStateFieldsAreNotRegistrationTokens() {
+        // ims*state fields that are not registration keys
+        // must neither decide the read-back nor count as
+        // a token that exists but cannot be judged.
+        for (dump in listOf(
+            "imsCallState=2",
+            "imsServiceState=registered",
+            "imsFeatureState=true",
+            "volteCallState=1",
+            "mImsMmTelState=registered",
+        )) {
+            assertNull(dump, callDndParseImsRegistered(dump))
+            assertEquals(
+                dump,
+                CallDndImsReadState.NoToken,
+                callDndImsReadState(true, dump),
+            )
+        }
+        // Real registration keys still decide, voice
+        // registration included.
+        assertEquals(
+            true,
+            callDndParseImsRegistered(
+                "imsVoiceRegistered=true",
+            ),
+        )
+        assertEquals(
+            false,
+            callDndParseImsRegistered(
+                "slot=0 imsCallState=2\n" +
+                    "slot=0 imsRegistered=false",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+    }
+
+    @Test
+    fun maskOriginalUnknownOutcomeStaysDistinct() {
+        // Mask-unknown is its own outcome, outranking the
+        // accepted-unverified IMS outcome, so the record
+        // stays pending instead of clearing to Off.
+        assertEquals(
+            CallDndImsRestoreOutcome.MaskOriginalUnknown,
+            callDndAggregateImsRestoreOutcome(
+                listOf(
+                    CallDndImsRestoreOutcome.Confirmed,
+                    CallDndImsRestoreOutcome
+                        .MaskOriginalUnknown,
+                ),
+            ),
+        )
+        assertEquals(
+            CallDndImsRestoreOutcome.MaskOriginalUnknown,
+            callDndAggregateImsRestoreOutcome(
+                listOf(
+                    CallDndImsRestoreOutcome.Unverified,
+                    CallDndImsRestoreOutcome
+                        .MaskOriginalUnknown,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun reverifyMaskDecisionNeedsDataTypeAndKnownOriginal() {
+        val locked = setOf(13, 19, 20)
+        val unlocked = setOf(1, 13, 16, 19, 20)
+        // Already locked, original unknown: stay
+        // unverified, do not adopt the locked mask.
+        assertEquals(
+            CallDndReverifyMaskDecision.UnknownAlreadyLocked,
+            callDndReverifyMaskDecision(
+                originalKnown = false, maskChanged = true,
+                maskOriginalUnknown = true,
+                currentTypes = locked,
+            ),
+        )
+        // Fallback types back, original unknown: re-lock
+        // without recording current as the original.
+        assertEquals(
+            CallDndReverifyMaskDecision.UnknownLockNow,
+            callDndReverifyMaskDecision(
+                originalKnown = false, maskChanged = true,
+                maskOriginalUnknown = false,
+                currentTypes = unlocked,
+            ),
+        )
+        // No data type at all is not a locked mask: fail
+        // instead of staying On unverified.
+        assertEquals(
+            CallDndReverifyMaskDecision.FailNoDataType,
+            callDndReverifyMaskDecision(
+                originalKnown = false, maskChanged = true,
+                maskOriginalUnknown = true,
+                currentTypes = setOf(18),
+            ),
+        )
+        assertEquals(
+            CallDndReverifyMaskDecision.FailNoDataType,
+            callDndReverifyMaskDecision(
+                originalKnown = false, maskChanged = false,
+                maskOriginalUnknown = true,
+                currentTypes = emptySet(),
+            ),
+        )
+        // Never locked by this build: current is the
+        // untouched original.
+        assertEquals(
+            CallDndReverifyMaskDecision
+                .AdoptCurrentAsOriginal,
+            callDndReverifyMaskDecision(
+                originalKnown = false, maskChanged = false,
+                maskOriginalUnknown = false,
+                currentTypes = unlocked,
+            ),
+        )
+        // Known original always locks from the original.
+        assertEquals(
+            CallDndReverifyMaskDecision
+                .LockWithKnownOriginal,
+            callDndReverifyMaskDecision(
+                originalKnown = true, maskChanged = true,
+                maskOriginalUnknown = false,
+                currentTypes = null,
+            ),
+        )
+        assertEquals(
+            CallDndReverifyMaskDecision.FailUnreadable,
+            callDndReverifyMaskDecision(
+                originalKnown = false, maskChanged = true,
+                maskOriginalUnknown = true,
+                currentTypes = null,
+            ),
+        )
+    }
+
 }

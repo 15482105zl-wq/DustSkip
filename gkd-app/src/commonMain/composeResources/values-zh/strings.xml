@@ -20,6 +20,8 @@
     <string name="home_call_dnd_status_on">已开启 · 正在屏蔽来电打扰</string>
     <string name="home_call_dnd_status_on_auto">已开启 · 正在屏蔽来电打扰，将在 %1$s 自动恢复</string>
     <string name="home_call_dnd_status_pending">待还原 · 来电限制还没还原，点这里还原</string>
+    <string name="home_call_dnd_status_off_unverified">已关闭 · 还没确认来电恢复正常，点这里看详情</string>
+    <string name="call_dnd_home_banner_restore_unverified">来电限制已关闭，但还没确认恢复正常，点此看详情</string>
     <string name="home_carrier_quiet_status_off">已关闭 · 限制组件联网和定位</string>
     <string name="home_carrier_quiet_status_on">已开启 · 真实状态还没确认，点这里看详情</string>
     <string name="home_carrier_quiet_status_silenced">已开启 · 组件已被限制</string>
@@ -1454,7 +1456,7 @@
     <string name="call_dnd_probe_result_empty">还没有运行探针，探针只读取状态，不会改变来电</string>
     <string name="call_dnd_benefits_title">这个功能能做什么</string>
     <string name="call_dnd_benefits_1">开启期间来电打扰会被屏蔽，对方打不进来</string>
-    <string name="call_dnd_benefits_2">移动数据照常使用，刷视频、导航、微信聊天都不受影响</string>
+    <string name="call_dnd_benefits_2">移动数据照常使用，刷视频、导航、微信聊天一般不受影响</string>
     <string name="call_dnd_benefits_3">到时间自动恢复，也可以随时点按钮关闭</string>
     <string name="call_dnd_risk_title">使用前请注意</string>
     <string name="call_dnd_risk_text">开启期间紧急电话和短信可能延迟；遇到紧急情况先关闭本功能，或换一部手机拨打。开启失败会自动还原</string>

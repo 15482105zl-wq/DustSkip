@@ -108,6 +108,64 @@ fun callDndSlotsNeedingRedisable(
     .map { it.key }
     .sorted()
 
+/** What restart re-verification does with one card's mask. */
+enum class CallDndReverifyMaskDecision {
+    /** Original recorded: confirm the lock, or re-lock. */
+    LockWithKnownOriginal,
+
+    /**
+     * No original and this build never locked the card:
+     * the current mask is the untouched original, record
+     * it and lock from it.
+     */
+    AdoptCurrentAsOriginal,
+
+    /**
+     * The mask was locked but the original is unknown and
+     * the current mask is already locked (data types
+     * present, no fallback type): stay On unverified,
+     * restore stays pending on the unknown original.
+     */
+    UnknownAlreadyLocked,
+
+    /**
+     * Original unknown and fallback types are allowed
+     * again: lock to the data types present now without
+     * recording the current mask as the original.
+     */
+    UnknownLockNow,
+
+    /**
+     * Original unknown and the current mask carries no
+     * data type at all: that is not a locked mask, it is
+     * a broken one — fail into pending-restore instead of
+     * staying On unverified with data dead.
+     */
+    FailNoDataType,
+
+    /** Current mask unreadable and no original recorded. */
+    FailUnreadable,
+}
+
+fun callDndReverifyMaskDecision(
+    originalKnown: Boolean,
+    maskChanged: Boolean,
+    maskOriginalUnknown: Boolean,
+    currentTypes: Set<Int>?,
+): CallDndReverifyMaskDecision = when {
+    originalKnown ->
+        CallDndReverifyMaskDecision.LockWithKnownOriginal
+    currentTypes == null ->
+        CallDndReverifyMaskDecision.FailUnreadable
+    !maskChanged && !maskOriginalUnknown ->
+        CallDndReverifyMaskDecision.AdoptCurrentAsOriginal
+    currentTypes.none { it in NetworkMask.DATA_TYPES } ->
+        CallDndReverifyMaskDecision.FailNoDataType
+    currentTypes.none { it in NetworkMask.CS_FALLBACK_TYPES } ->
+        CallDndReverifyMaskDecision.UnknownAlreadyLocked
+    else -> CallDndReverifyMaskDecision.UnknownLockNow
+}
+
 /**
  * State machine for call do-not-disturb: Off / On / PendingRestore.
  *
@@ -519,9 +577,18 @@ object CallDndController {
                     update { state ->
                         state.copy(
                             slots = state.slots.map { saved ->
+                                // Match the recorded card by
+                                // slot and subscription id: two
+                                // records can share a slot
+                                // number, and marking by slot
+                                // alone marks the wrong card.
                                 val current = effective
                                     .firstOrNull {
-                                        it.first.slot == saved.slot
+                                        it.first.slot ==
+                                            saved.slot &&
+                                            it.first
+                                                .subscriptionId ==
+                                                saved.subscriptionId
                                     }?.second
                                 if (current == slot) {
                                     saved.copy(
@@ -558,56 +625,145 @@ object CallDndController {
                     val slot = currentSlot!!
                     val (raw, currentMask) =
                         readMask(session, slot)
-                    // No recorded original: a current mask
-                    // that still allows fallback types is the
-                    // untouched original and can be recorded;
-                    // a current mask already locked to data
-                    // types proves nothing about the original
-                    // (the lock itself may have removed the
-                    // fallback types), so it stays unknown —
-                    // independently unverified, and restore
-                    // must never report it as 已还原.
-                    val originalUnknown =
-                        recordedSlot.originalMaskBinary == null &&
-                            currentMask != null &&
-                            NetworkMask.toTypes(currentMask)
-                                .none {
-                                    it in NetworkMask
-                                        .CS_FALLBACK_TYPES
-                                }
-                    if (originalUnknown) {
-                        maskOriginalUnknown = true
-                        update { state ->
-                            state.copy(
-                                maskRestoreRequired = true,
-                                slots = state.slots.map { saved ->
-                                    if (saved.slot ==
-                                        recordedSlot.slot &&
-                                        saved.subscriptionId ==
-                                        recordedSlot
-                                            .subscriptionId
-                                    ) {
-                                        saved.copy(
-                                            maskChanged = true,
-                                            restoreRequired = true,
-                                            maskOriginalUnknown =
-                                                true,
+                    // No recorded original is only adopted
+                    // from the current mask when this build
+                    // never locked the card. Once the mask
+                    // was changed (or already marked
+                    // unknown), the current mask proves
+                    // nothing about the original: a locked
+                    // mask stays unknown, fallback types
+                    // showing again get re-locked without
+                    // recording the current value as the
+                    // original, and a mask with no data
+                    // type at all fails instead of staying
+                    // On unverified.
+                    val decision = callDndReverifyMaskDecision(
+                        originalKnown =
+                            recordedSlot.originalMaskBinary !=
+                                null,
+                        maskChanged = recordedSlot.maskChanged,
+                        maskOriginalUnknown =
+                            recordedSlot.maskOriginalUnknown,
+                        currentTypes = currentMask?.let {
+                            NetworkMask.toTypes(it)
+                        },
+                    )
+                    when (decision) {
+                        CallDndReverifyMaskDecision
+                            .UnknownAlreadyLocked,
+                        CallDndReverifyMaskDecision
+                            .UnknownLockNow,
+                        CallDndReverifyMaskDecision
+                            .FailNoDataType,
+                        CallDndReverifyMaskDecision
+                            .FailUnreadable -> {
+                            // Only a card this build already
+                            // locked gets the unknown mark: a
+                            // never-locked card whose mask is
+                            // merely unreadable this once must
+                            // not be marked mask-changed, or
+                            // restore would demand an original
+                            // nobody ever took.
+                            if (!recordedSlot.maskChanged &&
+                                !recordedSlot
+                                    .maskOriginalUnknown
+                            ) {
+                                failure =
+                                    "network mask unreadable " +
+                                        "on slot $slot"
+                                appendLog(
+                                    "restart re-verify " +
+                                        "($reason): $failure " +
+                                        "(raw=" +
+                                        raw.take(120) + ")",
+                                )
+                                continue
+                            }
+                            maskOriginalUnknown = true
+                            update { state ->
+                                state.copy(
+                                    maskRestoreRequired = true,
+                                    slots = state.slots.map {
+                                        saved ->
+                                        if (saved.slot ==
+                                            recordedSlot.slot &&
+                                            saved.subscriptionId ==
+                                            recordedSlot
+                                                .subscriptionId
+                                        ) {
+                                            saved.copy(
+                                                maskChanged = true,
+                                                restoreRequired =
+                                                    true,
+                                                maskOriginalUnknown =
+                                                    true,
+                                            )
+                                        } else {
+                                            saved
+                                        }
+                                    },
+                                )
+                            }
+                            when (decision) {
+                                CallDndReverifyMaskDecision
+                                    .UnknownAlreadyLocked ->
+                                    appendLog(
+                                        "restart re-verify " +
+                                            "($reason): network " +
+                                            "mask already " +
+                                            "locked on slot " +
+                                            "$slot but its " +
+                                            "original is " +
+                                            "unknown; staying " +
+                                            "unverified, " +
+                                            "restore will stay " +
+                                            "pending",
+                                    )
+                                CallDndReverifyMaskDecision
+                                    .UnknownLockNow -> {
+                                    val lockFailure = lockMask(
+                                        session, slot,
+                                        currentMask!!,
+                                    )
+                                    if (lockFailure != null) {
+                                        failure = lockFailure
+                                        appendLog(
+                                            "restart " +
+                                                "re-verify " +
+                                                "($reason): " +
+                                                "$failure",
                                         )
                                     } else {
-                                        saved
+                                        appendLog(
+                                            "restart " +
+                                                "re-verify " +
+                                                "($reason): " +
+                                                "re-locked slot " +
+                                                "$slot, " +
+                                                "original still " +
+                                                "unknown",
+                                        )
                                     }
-                                },
-                            )
+                                }
+                                else -> {
+                                    failure =
+                                        "network mask on " +
+                                            "slot $slot has " +
+                                            "no data type or " +
+                                            "is unreadable " +
+                                            "and its original " +
+                                            "is unknown"
+                                    appendLog(
+                                        "restart re-verify " +
+                                            "($reason): " +
+                                            "$failure (raw=" +
+                                            raw.take(120) + ")",
+                                    )
+                                }
+                            }
+                            continue
                         }
-                        appendLog(
-                            "restart re-verify ($reason): " +
-                                "network mask already locked " +
-                                "on slot $slot but its " +
-                                "original is unknown; staying " +
-                                "unverified, restore will " +
-                                "report unverified",
-                        )
-                        continue
+                        else -> Unit
                     }
                     val original =
                         recordedSlot.originalMaskBinary
@@ -1467,6 +1623,7 @@ object CallDndController {
                 // that cannot be mapped confirms nothing.
                 val recorded = persisted.slots.filter {
                     callDndSlotRestoreRequired(
+                        persisted.state,
                         it.restoreRequired, it.imsDisabled,
                         it.maskChanged,
                         it.disabledPackages.isNotEmpty(),
@@ -1543,13 +1700,16 @@ object CallDndController {
                         }
                     }
                 }.getOrNull()
-                // An unreadable/token-less refresh does not
-                // downgrade a verified claim: only an explicit
-                // registered reading does. (A restart clears
-                // the claim first, so this never keeps a stale
-                // pre-restart true.)
-                if (verifiedOff != null &&
-                    verifiedOff != persisted.imsVerifiedOff
+                // A refresh that cannot read the state back
+                // (failed/token-less read, unmapped card,
+                // mask no longer confirmable) downgrades a
+                // verified claim to unverified: the claim is
+                // only as good as the last read-back, and a
+                // stale true must not outlive the evidence.
+                // The next successful read re-upgrades it.
+                if (verifiedOff != persisted.imsVerifiedOff &&
+                    (verifiedOff != null ||
+                        persisted.imsVerifiedOff == true)
                 ) {
                     update { it.copy(imsVerifiedOff = verifiedOff) }
                     appendLog(
@@ -1982,6 +2142,11 @@ object CallDndController {
                             CallDndImsRestoreOutcome.Unreadable ->
                                 "ims registration unreadable " +
                                     "after ims-enable"
+                            CallDndImsRestoreOutcome
+                                .MaskOriginalUnknown ->
+                                "network mask original " +
+                                    "unknown, lock not " +
+                                    "written back"
                             else -> "restore command failed"
                         },
                     ),
@@ -2080,6 +2245,7 @@ object CallDndController {
             distinctSlots.none { it.maskChanged }
         fun restoreRequired(slot: CallDndSlotSnapshot): Boolean =
             callDndSlotRestoreRequired(
+                persisted.state,
                 slot.restoreRequired, slot.imsDisabled,
                 slot.maskChanged,
                 slot.disabledPackages.isNotEmpty(),
@@ -2091,7 +2257,8 @@ object CallDndController {
         val failed = mutableSetOf<Int>()
         val commandOk = mutableSetOf<Int>()
         // Cards whose mask original is unknown restore IMS
-        // but report independently unverified, never 已还原.
+        // but stay failed / pending-restore, never 已还原
+        // and never cleared to Off.
         val maskUnknownSlots = mutableSetOf<Int>()
         for ((slot, currentSlot) in effective) {
             if (!restoreRequired(slot)) {
@@ -2139,7 +2306,8 @@ object CallDndController {
                     appendLog(
                         "slot ${slot.slot} original mask " +
                             "unknown, mask not written back, " +
-                            "restore unverified for this card",
+                            "restore stays pending for " +
+                            "this card",
                     )
                     maskUnknownSlots += slot.slot
                 } else if (!session.execute(
@@ -2290,7 +2458,14 @@ object CallDndController {
             }
         }
         if (maskUnknownSlots.isNotEmpty()) {
-            outcomes += CallDndImsRestoreOutcome.Unverified
+            // Unknown mask original: the lock is still in
+            // place and cannot be written back, so the
+            // record must stay in pending-restore. Clearing
+            // to Off here deleted the only record and left
+            // the card locked with nothing to restore from.
+            failed += maskUnknownSlots
+            outcomes +=
+                CallDndImsRestoreOutcome.MaskOriginalUnknown
         }
         val allSlots = distinctSlots
             .filter { restoreRequired(it) }
@@ -2365,15 +2540,24 @@ object CallDndController {
     private var lastAlarmExact: Boolean? = null
 
     /**
-     * Deadline + exact-permission state the current alarm was
-     * armed for. Refresh paths call scheduleAlarm freely; it
-     * only actually re-schedules when this key changes (or
-     * [force] is set after boot/update/early firing, where the
-     * old alarm may be gone even though the key looks the same),
-     * so a revoked permission falls back to inexact, a granted
-     * one upgrades to exact, and neither spams the log.
+     * Deadline + exact-permission state + really-armed
+     * exactness the current alarm was armed for. Refresh
+     * paths call scheduleAlarm freely; it only actually
+     * re-schedules when this key changes (or [force] is
+     * set after boot/update/early firing, where the old
+     * alarm may be gone even though the key looks the
+     * same), so a revoked permission falls back to
+     * inexact, a granted one upgrades to exact, and
+     * neither spams the log. Permission granted but the
+     * exact call failed is keyed inexact, so a later
+     * refresh retries exact (throttled below) instead of
+     * swallowing the fallback as already scheduled.
      */
-    private var scheduledAlarmKey: Pair<Long, Boolean>? = null
+    private var scheduledAlarmKey:
+        Triple<Long, Boolean, Boolean>? = null
+
+    /** Last failed exact-alarm attempt, for retry throttling. */
+    private var lastExactAlarmFailAt: Long = 0L
 
     private fun scheduleAlarm(force: Boolean = false) {
         // Exact-alarm permission can be revoked between the check
@@ -2396,9 +2580,19 @@ object CallDndController {
                 scheduledRetryAt = null
                 return
             }
-            val key = deadline to exactAlarmGranted()
-            if (!force && key == scheduledAlarmKey) return
-            val exactScheduled = key.second &&
+            val granted = exactAlarmGranted()
+            val stored = scheduledAlarmKey
+            if (!force && stored != null &&
+                stored.first == deadline &&
+                stored.second == granted &&
+                (stored.third || !granted ||
+                    System.currentTimeMillis() -
+                    lastExactAlarmFailAt <
+                    EXACT_ALARM_RETRY_THROTTLE_MS)
+            ) {
+                return
+            }
+            val exactScheduled = granted &&
                 runCatching {
                     manager.setExactAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
@@ -2408,7 +2602,9 @@ object CallDndController {
                 }.isSuccess
             if (exactScheduled) {
                 lastAlarmExact = true
-                scheduledAlarmKey = key
+                scheduledAlarmKey = callDndRetryAlarmKey(
+                    deadline, granted, armedExact = true,
+                )
                 scheduledRetryAt = null
                 appendLog("exact alarm scheduled at $deadline")
             } else {
@@ -2420,10 +2616,21 @@ object CallDndController {
                     )
                 }.isSuccess
                 lastAlarmExact = false
+                if (granted) {
+                    lastExactAlarmFailAt =
+                        System.currentTimeMillis()
+                }
                 // Only remember the key when an alarm really got
                 // armed; a total failure retries on next refresh.
-                scheduledAlarmKey =
-                    if (inexactScheduled) key else null
+                // Keyed armedExact=false so the exact alarm is
+                // retried after the throttle, not swallowed.
+                scheduledAlarmKey = if (inexactScheduled) {
+                    callDndRetryAlarmKey(
+                        deadline, granted, armedExact = false,
+                    )
+                } else {
+                    null
+                }
                 if (inexactScheduled) scheduledRetryAt = null
                 appendLog(
                     if (inexactScheduled) {
@@ -2451,7 +2658,10 @@ object CallDndController {
 
     /** Retry time the current alarm was armed for, if it is a
      *  restore-retry alarm rather than the auto-off alarm. */
-    private var scheduledRetryAt: Pair<Long, Boolean>? = null
+    private var scheduledRetryAt:
+        Triple<Long, Boolean, Boolean>? = null
+
+    private var lastRetryExactAlarmFailAt: Long = 0L
 
     /**
      * Arms the alarm for the next automatic restore retry, so
@@ -2463,17 +2673,28 @@ object CallDndController {
      * decides. Idempotent for the same retry time.
      */
     private fun scheduleAutoRestoreRetryAlarm(atMillis: Long?) {
-        // Idempotent per (retry time, exact permission): a
-        // permission change re-arms the same retry time
-        // instead of being swallowed.
-        val key = atMillis?.let {
-            callDndRetryAlarmKey(it, exactAlarmGranted())
+        // Idempotent per (retry time, exact permission,
+        // really-armed exactness): a permission change
+        // re-arms the same retry time instead of being
+        // swallowed, and an inexact fallback after a
+        // failed exact call retries exact after the
+        // throttle instead of posing as exact.
+        val granted = exactAlarmGranted()
+        val stored = scheduledRetryAt
+        if (atMillis == null || (stored != null &&
+                stored.first == atMillis &&
+                stored.second == granted &&
+                (stored.third || !granted ||
+                    System.currentTimeMillis() -
+                    lastRetryExactAlarmFailAt <
+                    EXACT_ALARM_RETRY_THROTTLE_MS))
+        ) {
+            return
         }
-        if (atMillis == null || scheduledRetryAt == key) return
         runCatching {
             val manager = app.getSystemService(AlarmManager::class.java)
                 ?: return
-            val exactScheduled = exactAlarmGranted() &&
+            val exactScheduled = granted &&
                 runCatching {
                     manager.setExactAndAllowWhileIdle(
                         AlarmManager.RTC_WAKEUP,
@@ -2489,7 +2710,17 @@ object CallDndController {
                         alarmPendingIntent(atMillis),
                     )
                 }.isSuccess
-            scheduledRetryAt = if (scheduled) key else null
+            if (granted && !exactScheduled) {
+                lastRetryExactAlarmFailAt =
+                    System.currentTimeMillis()
+            }
+            scheduledRetryAt = if (scheduled) {
+                callDndRetryAlarmKey(
+                    atMillis, granted, exactScheduled,
+                )
+            } else {
+                null
+            }
             if (scheduled) {
                 scheduledAlarmKey = null
                 appendLog(
@@ -2515,6 +2746,10 @@ object CallDndController {
     private const val ALARM_REQUEST_CODE = 1201
     private const val MAX_LOG_CHARS = 30_000
     private const val IMS_READBACK_THROTTLE_MS = 60_000L
+
+    /** Exact-alarm retry spacing after a failed exact call. */
+    private const val EXACT_ALARM_RETRY_THROTTLE_MS =
+        5 * 60_000L
 
     /**
      * Waits before delayed IMS re-reads on turn-on:

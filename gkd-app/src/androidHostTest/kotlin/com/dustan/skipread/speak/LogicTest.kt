@@ -2657,4 +2657,44 @@ class LogicTest {
         assertFalse(gate.tryResolve())
         assertFalse(gate.tryResolve())
     }
+    @Test
+    fun islandPendingKeepsEveryHeldRetry() {
+        // Two held-back copies: both retries survive and
+        // both run when the entry does not show. One slot
+        // used to drop the second copy for good.
+        val entry = Logic.SmsIslandPendingEntry()
+        val ran = mutableListOf<String>()
+        entry.addRetry { ran += "first" }
+        entry.addRetry { ran += "second" }
+        val retries = entry.resolveNotShown()
+        assertEquals(2, retries.size)
+        retries.forEach { it() }
+        assertEquals(listOf("first", "second"), ran)
+        // Not-shown resolves once only.
+        assertTrue(entry.resolveNotShown().isEmpty())
+    }
+
+    @Test
+    fun islandLateShownAfterExpiryStillRegisters() {
+        // Expiry resolved the entry as not-shown, then the
+        // island truly shows late: shown still registers
+        // exactly once so identity/forwarded commit and a
+        // further copy does not pop again.
+        val entry = Logic.SmsIslandPendingEntry()
+        entry.addRetry { }
+        assertEquals(1, entry.resolveNotShown().size)
+        assertTrue(entry.resolveShown())
+        assertFalse(entry.resolveShown())
+    }
+
+    @Test
+    fun islandShownFirstSuppressesRetries() {
+        val entry = Logic.SmsIslandPendingEntry()
+        entry.addRetry { }
+        entry.addRetry { }
+        assertTrue(entry.resolveShown())
+        assertTrue(entry.resolveNotShown().isEmpty())
+        assertFalse(entry.resolveShown())
+    }
+
 }
