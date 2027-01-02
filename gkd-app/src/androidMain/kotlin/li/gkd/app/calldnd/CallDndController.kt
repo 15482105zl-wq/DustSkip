@@ -192,14 +192,20 @@ fun callDndReverifyMaskDecision(
  *
  * Rules that must not be weakened:
  * - Snapshot is persisted before any phone state changes.
- * - Turning on only disables IMS per selected slot. It never
- *   locks the allowed network types: circuit-switched calls
- *   may still ring, and the copy says so. Records from older
- *   builds that did lock network types still write the
- *   recorded original back on restore; an old record whose
- *   original is unknown stays owed (banner names the card,
- *   turn-on is refused with its own explanation) until the
- *   user restores the network types manually and force-clears.
+ * - Turning on disables IMS per selected slot and locks the
+ *   allowed network types to the slot's original data types
+ *   (4G/5G), so circuit-switched 2G/3G calls cannot ring
+ *   through either while mobile data keeps working. Each
+ *   slot's original mask is recorded before anything
+ *   changes; a slot whose original cannot be read, or has
+ *   no data type to keep, aborts the whole turn-on with
+ *   nothing changed, and any later step failing (command
+ *   failure, or a readable mask still allowing 2G/3G)
+ *   rolls every attempted slot back — never half-on. An
+ *   old record whose original is unknown stays owed
+ *   (banner names the card, turn-on is refused with its
+ *   own explanation) until the user restores the network
+ *   types manually and force-clears.
  * - The IMS package is never disabled (that survives reboot/uninstall).
  * - A failed enable rolls back what it changed; a failed rollback or
  *   restore lands in PendingRestore and blocks re-enabling.
@@ -549,10 +555,18 @@ object CallDndController {
      * registered is verified; unreadable after successful
      * re-disable commands is accepted as on; only a still
      * registered card, a gone SIM, or a failed re-disable
-     * lands in PendingRestore. Network types are never
-     * re-locked here: an old record's lock stays as recorded
-     * and restore writes its original back. Shizuku not
-     * ready stays On with re-verification still owed.
+     * lands in PendingRestore. The network lock is
+     * re-verified per card too: a readable mask allowing
+     * 2G/3G again is re-locked to the recorded original's
+     * data types, a record from before the lock existed
+     * (1.7.61) adopts its untouched current mask as the
+     * original and locks now, and an unreadable mask after
+     * a successful re-lock command is accepted as on. Only
+     * a failed lock command, a readable mask with no data
+     * type, or a never-locked card whose mask cannot be
+     * read at all (nothing safe to lock from) lands in
+     * PendingRestore. Shizuku not ready stays On with
+     * re-verification still owed.
      */
     private suspend fun reverifyOnLocked(reason: String) {
         if (persisted.state != CallDndFeatureState.On || isOverdue()) {
@@ -618,7 +632,7 @@ object CallDndController {
         var finalReadings: Map<Int, List<CallDndImsReadState>> =
             emptyMap()
         var failure: String? = null
-        val maskOriginalUnknown =
+        var maskOriginalUnknown =
             maskUnknownSlots(persisted).isNotEmpty()
         try {
             CallDndShizukuClient.withCommandService(::appendLog) { session ->
@@ -673,9 +687,249 @@ object CallDndController {
                         )
                     }
                 }
-                // No network-type locking here: turn-on no
-                // longer locks, and an old record's lock is
-                // left exactly as recorded for restore.
+                // Network lock re-verification, same rule as
+                // turn-on: every recorded card's mask must
+                // still be locked to its original data types.
+                val legacyMaskRestore = callDndLegacyMaskRestore(
+                    persisted.maskRestoreRequired,
+                    recorded.map { it.maskChanged },
+                )
+                for ((recordedSlot, currentSlot) in effective) {
+                    val slot = currentSlot!!
+                    val effectiveMaskChanged =
+                        callDndEffectiveMaskChanged(
+                            recordedSlot.maskChanged,
+                            legacyMaskRestore,
+                        )
+                    val (raw, currentMask) =
+                        readMask(session, slot)
+                    // No recorded original is only adopted
+                    // from the current mask when this build
+                    // never locked the card. Once the mask
+                    // was changed (or already marked
+                    // unknown), the current mask proves
+                    // nothing about the original: a locked
+                    // mask stays unknown, fallback types
+                    // showing again get re-locked without
+                    // recording the current value as the
+                    // original, and a mask with no data
+                    // type at all fails instead of staying
+                    // On with data dead.
+                    val decision = callDndReverifyMaskDecision(
+                        originalKnown =
+                            recordedSlot.originalMaskBinary !=
+                                null,
+                        maskChanged = effectiveMaskChanged,
+                        maskOriginalUnknown =
+                            recordedSlot.maskOriginalUnknown,
+                        currentTypes = currentMask?.let {
+                            NetworkMask.toTypes(it)
+                        },
+                    )
+                    when (decision) {
+                        CallDndReverifyMaskDecision
+                            .UnknownAlreadyLocked,
+                        CallDndReverifyMaskDecision
+                            .UnknownLockNow,
+                        CallDndReverifyMaskDecision
+                            .FailNoDataType,
+                        CallDndReverifyMaskDecision
+                            .FailUnreadable -> {
+                            if (!effectiveMaskChanged &&
+                                !recordedSlot
+                                    .maskOriginalUnknown
+                            ) {
+                                // Never locked and the mask
+                                // cannot be read: there is
+                                // no original to record and
+                                // nothing safe to lock
+                                // from, so this cannot stay
+                                // On claiming the 2G/3G
+                                // path is blocked.
+                                failure =
+                                    "network mask unreadable " +
+                                        "on slot $slot"
+                                appendLog(
+                                    "restart re-verify " +
+                                        "($reason): $failure " +
+                                        "(raw=" +
+                                        raw.take(120) + ")",
+                                )
+                                continue
+                            }
+                            maskOriginalUnknown = true
+                            update { state ->
+                                state.copy(
+                                    maskRestoreRequired = true,
+                                    slots = state.slots.map {
+                                        saved ->
+                                        if (saved.slot ==
+                                            recordedSlot.slot &&
+                                            saved.subscriptionId ==
+                                            recordedSlot
+                                                .subscriptionId
+                                        ) {
+                                            saved.copy(
+                                                maskChanged = true,
+                                                restoreRequired =
+                                                    true,
+                                                maskOriginalUnknown =
+                                                    true,
+                                            )
+                                        } else {
+                                            saved
+                                        }
+                                    },
+                                )
+                            }
+                            when (decision) {
+                                CallDndReverifyMaskDecision
+                                    .UnknownAlreadyLocked ->
+                                    appendLog(
+                                        "restart re-verify " +
+                                            "($reason): network " +
+                                            "mask already " +
+                                            "locked on slot " +
+                                            "$slot but its " +
+                                            "original is " +
+                                            "unknown; restore " +
+                                            "stays owed on the " +
+                                            "unknown original",
+                                    )
+                                CallDndReverifyMaskDecision
+                                    .UnknownLockNow -> {
+                                    val lockFailure = lockMask(
+                                        session, slot,
+                                        currentMask!!,
+                                    )
+                                    if (lockFailure != null) {
+                                        failure = lockFailure
+                                        appendLog(
+                                            "restart " +
+                                                "re-verify " +
+                                                "($reason): " +
+                                                "$failure",
+                                        )
+                                    } else {
+                                        appendLog(
+                                            "restart " +
+                                                "re-verify " +
+                                                "($reason): " +
+                                                "re-locked slot " +
+                                                "$slot, " +
+                                                "original still " +
+                                                "unknown",
+                                        )
+                                    }
+                                }
+                                CallDndReverifyMaskDecision
+                                    .FailUnreadable ->
+                                    // Already locked by an
+                                    // earlier turn-on and
+                                    // now unreadable: no
+                                    // explicit wrong state,
+                                    // accepted as on; the
+                                    // unknown-original
+                                    // banner stays.
+                                    appendLog(
+                                        "restart re-verify " +
+                                            "($reason): network " +
+                                            "mask unreadable " +
+                                            "on slot $slot, " +
+                                            "original unknown; " +
+                                            "staying on, " +
+                                            "restore still owed",
+                                    )
+                                else -> {
+                                    failure =
+                                        "network mask on " +
+                                            "slot $slot has " +
+                                            "no data type " +
+                                            "and its original " +
+                                            "is unknown"
+                                    appendLog(
+                                        "restart re-verify " +
+                                            "($reason): " +
+                                            "$failure (raw=" +
+                                            raw.take(120) + ")",
+                                    )
+                                }
+                            }
+                            continue
+                        }
+                        else -> Unit
+                    }
+                    val original =
+                        recordedSlot.originalMaskBinary
+                            ?: currentMask
+                    val locked = original?.let {
+                        NetworkMask.lockedMask(it)
+                    }
+                    if (original == null || locked == null) {
+                        failure = "network mask original " +
+                            "unreadable or has no data " +
+                            "type on slot $slot"
+                        appendLog(
+                            "restart re-verify ($reason): " +
+                                "$failure (raw=" +
+                                raw.take(120) + ")",
+                        )
+                        continue
+                    }
+                    // Persist original + maskChanged before
+                    // any set-mask, like turn-on.
+                    update { state ->
+                        state.copy(
+                            maskRestoreRequired = true,
+                            slots = state.slots.map { saved ->
+                                if (saved.slot ==
+                                    recordedSlot.slot &&
+                                    saved.subscriptionId ==
+                                    recordedSlot.subscriptionId
+                                ) {
+                                    saved.copy(
+                                        originalMaskRaw =
+                                            saved.originalMaskRaw
+                                                .ifEmpty { raw },
+                                        originalMaskBinary =
+                                            original,
+                                        maskChanged = true,
+                                        restoreRequired = true,
+                                        maskOriginalUnknown = false,
+                                    )
+                                } else {
+                                    saved
+                                }
+                            },
+                        )
+                    }
+                    if (currentMask != null &&
+                        NetworkMask.maskLockConfirmed(
+                            currentMask, locked,
+                        )
+                    ) {
+                        appendLog(
+                            "restart re-verify ($reason): " +
+                                "network lock still confirmed " +
+                                "on slot $slot",
+                        )
+                    } else {
+                        // Readable but unlocked again, or
+                        // unreadable with a known original:
+                        // re-lock; lockMask accepts an
+                        // unreadable read-back after a
+                        // successful set-mask.
+                        val lockFailure =
+                            lockMask(session, slot, original)
+                        if (lockFailure != null) {
+                            failure = lockFailure
+                            appendLog(
+                                "restart re-verify " +
+                                    "($reason): $failure",
+                            )
+                        }
+                    }
+                }
                 finalReadings = if (needing.isEmpty()) {
                     initial.mapValues { listOf(it.value) }
                 } else {
@@ -1007,18 +1261,26 @@ object CallDndController {
         // when the device has a single active SIM.
         val allowUntagged = allActiveSlots.size <= 1
         // 1. Snapshot the selected slots before any change:
-        // each slot's original IMS registration, so restore
+        // each slot's original IMS registration (so restore
         // can tell "back to how it was" from "still stuck"
-        // for a card that never registered. Network types
-        // are never read or locked here, and an unreadable
-        // registration state never blocks turn-on.
+        // for a card that never registered) and its original
+        // allowed-network-types mask (so restore writes it
+        // back exactly). Pre-check every slot's lock before
+        // touching anything: a slot whose original mask
+        // cannot be read or parsed, or whose lock would
+        // leave no data type, fails the whole turn-on with
+        // nothing changed — locking without a recorded
+        // original would bury the restore, and the block is
+        // never presented as on half-applied. An unreadable
+        // IMS registration state never blocks turn-on.
         val slots =
             selectedSlots.map { (slot, subscriptionId) ->
+                val (maskRaw, maskBinary) = readMask(session, slot)
                 CallDndSlotSnapshot(
                     slot = slot,
                     subscriptionId = subscriptionId,
-                    originalMaskRaw = "",
-                    originalMaskBinary = null,
+                    originalMaskRaw = maskRaw,
+                    originalMaskBinary = maskBinary,
                     imsPackage = null,
                     originalImsRegistered = readImsRegistered(
                         session, slot, allowUntagged,
@@ -1033,6 +1295,23 @@ object CallDndController {
                     "slot ${slot.slot}=${slot.originalImsRegistered}"
                 },
         )
+        val unlockable = slots.firstOrNull { slot ->
+            slot.originalMaskBinary == null ||
+                NetworkMask.lockedMask(slot.originalMaskBinary) ==
+                null
+        }
+        if (unlockable != null) {
+            appendLog(
+                "turn on aborted: slot ${unlockable.slot} " +
+                    "original network mask unreadable or has " +
+                    "no data type to keep (raw=" +
+                    unlockable.originalMaskRaw.take(120) +
+                    "); nothing changed, not claiming blocked",
+            )
+            return CallDndActionResult(
+                false, CallDndActionError.CommandFailed,
+            )
+        }
 
         // Persist the snapshot as pending before writing anything, so a
         // killed process still knows a restriction may be in place.
@@ -1051,38 +1330,47 @@ object CallDndController {
             )
         }
 
-        // 2. Enable per selected slot: IMS off only. Every
-        // attempted slot joins the rollback list and is
-        // persisted before its command runs: a command that
-        // took effect but returned a non-zero exit, or a
-        // process killed mid-enable, still belongs to the
-        // recorded restriction and rolls back / restores.
-        // Any failure rolls back every attempted slot (IMS
-        // back on) and the turn-on fails.
+        // 2. Enable per selected slot: IMS off, then lock the
+        // allowed network types to the original data types
+        // and read the lock back. Every attempted slot joins
+        // the rollback list and is persisted before its
+        // commands run: a command that took effect but
+        // returned a non-zero exit, or a process killed
+        // mid-enable, still belongs to the recorded
+        // restriction and rolls back / restores. Any step
+        // failing rolls back every attempted slot (original
+        // mask back, IMS back on) and the turn-on fails —
+        // never half-on presented as on.
         val attempted = mutableListOf<CallDndSlotSnapshot>()
         var failure: String? = null
         for (slot in slots) {
-            // Per-card marks, persisted before the command
+            // Per-card marks, persisted before each command
             // they cover: this card joins restore only once
-            // its own disable is attempted. A card the loop
-            // never reaches keeps restoreRequired=false and
-            // restore never touches it.
-            val current = slot.copy(
+            // its own disable is attempted, and its mask
+            // only once locking it is attempted. A card the
+            // loop never reaches keeps restoreRequired=false
+            // and restore never touches it; a card whose
+            // ims-disable failed gets no set-mask either.
+            var current = slot.copy(
                 imsDisabled = true, restoreRequired = true,
             )
             attempted += current
-            update { state ->
-                state.copy(
-                    maskRestoreRequired = false,
-                    slots = state.slots.map { saved ->
-                        attempted.firstOrNull {
-                            it.slot == saved.slot &&
-                                it.subscriptionId ==
-                                saved.subscriptionId
-                        } ?: saved
-                    },
-                )
+            fun persistAttempted() {
+                update { state ->
+                    state.copy(
+                        maskRestoreRequired =
+                            attempted.any { it.maskChanged },
+                        slots = state.slots.map { saved ->
+                            attempted.firstOrNull {
+                                it.slot == saved.slot &&
+                                    it.subscriptionId ==
+                                    saved.subscriptionId
+                            } ?: saved
+                        },
+                    )
+                }
             }
+            persistAttempted()
             if (!session.execute(
                     "ims-disable", slot.slot,
                 ).success
@@ -1090,6 +1378,13 @@ object CallDndController {
                 failure = "ims disable failed on slot ${slot.slot}"
                 break
             }
+            current = current.copy(maskChanged = true)
+            attempted[attempted.lastIndex] = current
+            persistAttempted()
+            failure = lockMask(
+                session, slot.slot, slot.originalMaskBinary!!,
+            )
+            if (failure != null) break
         }
 
         // 3. Read IMS registration back per slot, with delayed
@@ -1189,7 +1484,7 @@ object CallDndController {
                 autoOffAtMillis = deadline,
                 failures = emptyList(),
                 imsVerifiedOff = imsReadBack,
-                maskRestoreRequired = false,
+                maskRestoreRequired = true,
                 restoreOutcome =
                     CallDndImsRestoreOutcome.NotAttempted,
                 autoRestoreAttempts = 0,
@@ -1201,6 +1496,75 @@ object CallDndController {
         showOngoing()
         appendLog("turned on, autoOff=${persisted.autoOff} deadline=$deadline")
         return CallDndActionResult(true)
+    }
+
+    /** One slot's allowed-network-types mask: raw getter
+     *  output plus the parsed binary mask (null when the
+     *  read failed or the output cannot be parsed — an
+     *  incomplete conversion is never written back). */
+    private fun readMask(
+        session: CallDndShizukuClient.CommandSession,
+        slot: Int,
+    ): Pair<String, String?> {
+        val result = session.execute("get-mask", slot)
+        val raw = result.stdout.trim()
+        return raw to if (result.success) {
+            NetworkMask.parse(raw)
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Locks one slot's allowed network types to its original
+     * data types and reads the lock back. The set-mask
+     * command failing, or a readable mask still allowing
+     * 2G/3G (or missing a kept data type), is a failure the
+     * caller rolls back. A read-back that cannot be read at
+     * all is accepted on set-mask success, same rule as the
+     * IMS read-back. Callers persist maskChanged and the
+     * original before calling, so any failure here rolls
+     * back through the recorded snapshot. Returns the
+     * failure reason, or null when the lock is accepted.
+     */
+    private fun lockMask(
+        session: CallDndShizukuClient.CommandSession,
+        slot: Int,
+        originalBinary: String,
+    ): String? {
+        val locked = NetworkMask.lockedMask(originalBinary)
+            ?: return "network lock has no data type to keep " +
+                "on slot $slot"
+        val setSucceeded =
+            session.execute("set-mask", slot, locked).success
+        if (!setSucceeded) {
+            return "set-mask failed on slot $slot"
+        }
+        val (raw, readBack) = readMask(session, slot)
+        if (!NetworkMask.maskLockAccepted(
+                setSucceeded, readBack, locked,
+            )
+        ) {
+            appendLog(
+                "network lock read-back still allows " +
+                    "fallback types or lost data on " +
+                    "slot $slot (locked=$locked readBack=" +
+                    raw.take(120) + ")",
+            )
+            return "network lock read-back not confirmed " +
+                "on slot $slot"
+        }
+        appendLog(
+            if (readBack == null) {
+                "network lock accepted on slot $slot: " +
+                    "set-mask succeeded, mask unreadable " +
+                    "(locked=$locked)"
+            } else {
+                "network lock confirmed on slot $slot " +
+                    "(original=$originalBinary locked=$locked)"
+            },
+        )
+        return null
     }
 
     /**
@@ -1999,9 +2363,9 @@ object CallDndController {
             activeSlots,
         )
         val effective = distinctSlots.zip(mapping)
-        // Only a beta-recorded restriction changed the network
-        // types; a new turn-on never does, so its restore skips
-        // the mask. The per-slot snapshot mark is authoritative:
+        // Only a recorded restriction that locked the network
+        // types restores the mask. The per-slot snapshot mark
+        // is authoritative:
         // one slot's mark must not force a mask restore (with an
         // unknown original) onto the other card. The global flag
         // only covers legacy records where no slot is marked.
@@ -2031,6 +2395,10 @@ object CallDndController {
 
         val failed = mutableSetOf<Int>()
         val commandOk = mutableSetOf<Int>()
+        // Slots whose set-mask (original written back)
+        // command succeeded; the mask read-back below is
+        // judged against this, not the getter's exit code.
+        val maskSetOk = mutableSetOf<Int>()
         // Cards whose mask original is unknown restore IMS
         // but stay failed / pending-restore, never 已还原
         // and never cleared to Off.
@@ -2085,10 +2453,12 @@ object CallDndController {
                             "this card",
                     )
                     maskUnknownSlots += slot.slot
-                } else if (!session.execute(
+                } else if (session.execute(
                         "set-mask", currentSlot, original,
                     ).success
                 ) {
+                    maskSetOk += slot.slot
+                } else {
                     slotOk = false
                 }
             }
@@ -2115,16 +2485,17 @@ object CallDndController {
                 continue
             }
             val readBack = session.execute("get-mask", currentSlot)
-            // Command success first: a failed get-mask that
-            // happens to print the original confirms
-            // nothing, and its output is not parsed at all.
+            // A failed or unparseable get-mask is unreadable,
+            // not a mismatch: accepted on set-mask success,
+            // same rule as the IMS read-back. Only a readable
+            // mask that differs from the original fails.
             val parsed = if (readBack.success) {
                 NetworkMask.parse(readBack.stdout.trim())
             } else {
                 null
             }
             if (!callDndMaskRestoreConfirmed(
-                    readBack.success,
+                    slot.slot in maskSetOk,
                     parsed?.let { NetworkMask.toTypes(it) },
                     NetworkMask.toTypes(original),
                 )

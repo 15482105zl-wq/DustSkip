@@ -82,9 +82,9 @@ object CallDndNotifications {
                 .setSmallIcon(app.notificationSmallIcon)
                 .setContentTitle(title)
                 .setContentText(text)
-                // The honest IMS-only wording is long; expanded
+                // The reminder wording is long; expanded
                 // view must show all of it, not a truncated
-                // "callers cannot get through".
+                // line.
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(openFeatureIntent(key.id))
                 .setOngoing(ongoing)

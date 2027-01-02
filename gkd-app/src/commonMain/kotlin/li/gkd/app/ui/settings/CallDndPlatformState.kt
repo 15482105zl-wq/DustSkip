@@ -114,8 +114,9 @@ data class CallDndUiSnapshot(
         CallDndImsRestoreOutcome.NotAttempted,
     /** Slots whose locked network types cannot be written
      *  back because the original value was never recorded
-     *  (old records only; new turn-ons never lock network
-     *  types). The banner and page name these cards. */
+     *  (old records only; a new turn-on records the
+     *  original before locking). The banner and page name
+     *  these cards. */
     val maskUnknownSlots: List<Int> = emptyList(),
     /** Consecutive failed automatic restore attempts (capped). */
     val autoRestoreAttempts: Int = 0,
@@ -520,22 +521,21 @@ fun callDndSlotRestoreRequired(
 ): Boolean = state == CallDndFeatureState.On ||
     (restoreRequired ?: true)
 
-/**
- * Mask restore read-back confirmation: the get-mask
- * command itself must have succeeded before its output
- * is parsed at all, and the parsed types must match the
- * recorded original symmetrically (same set both ways,
- * neither empty) — a failed read that happens to print
- * the original, or an empty parse, confirms nothing.
- */
+/** Whether writing a slot's original network types back
+ *  counts as restored: the set-mask command must have
+ *  succeeded, and the read-back must either match the
+ *  original exactly or be unreadable (null: getter failed
+ *  or unparseable — accepted on command success, same
+ *  rule as the IMS read-back). A readable mask that
+ *  differs from the original, including an empty one, is
+ *  an explicitly wrong state and stays pending-restore. */
 fun callDndMaskRestoreConfirmed(
-    commandSucceeded: Boolean,
+    setCommandSucceeded: Boolean,
     readBackTypes: Set<Int>?,
     originalTypes: Set<Int>,
-): Boolean = commandSucceeded &&
-    !readBackTypes.isNullOrEmpty() &&
+): Boolean = setCommandSucceeded &&
     originalTypes.isNotEmpty() &&
-    readBackTypes == originalTypes
+    (readBackTypes == null || readBackTypes == originalTypes)
 
 /**
  * Idempotency key for the restore-retry alarm: the retry

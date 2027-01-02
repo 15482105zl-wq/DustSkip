@@ -265,7 +265,14 @@ fun CallDndPage() {
                     ),
                 )
             }
-            if (isPending) {
+            if (isPending &&
+                snapshot.restoreOutcome !=
+                CallDndImsRestoreOutcome.MaskOriginalUnknown
+            ) {
+                // Mask-original-unknown has its own dedicated
+                // hint below naming the card; showing the
+                // generic one too duplicated it (and passed
+                // no card-name argument for its placeholder).
                 GkCircleHint(
                     text = stringResource(
                         when (snapshot.restoreOutcome) {
@@ -276,8 +283,7 @@ fun CallDndPage() {
                                 Res.string.calldnd_restore_in_progress
                             CallDndImsRestoreOutcome
                                 .MaskOriginalUnknown ->
-                                Res.string
-                                    .calldnd_restore_mask_unknown
+                                Res.string.calldnd_restore_in_progress
                             CallDndImsRestoreOutcome.CommandFailed ->
                                 Res.string.calldnd_restore_command_failed
                             CallDndImsRestoreOutcome.Confirmed ->
@@ -785,15 +791,7 @@ fun CallDndPage() {
             onDismissRequest = vm::dismissFirstConfirm,
             title = { Text(stringResource(Res.string.call_dnd_confirm_title)) },
             text = {
-                Column {
-                    Text(stringResource(Res.string.call_dnd_confirm_body))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        stringResource(
-                            Res.string.calldnd_ims_only_cs_warning,
-                        ),
-                    )
-                }
+                Text(stringResource(Res.string.call_dnd_confirm_body))
             },
             confirmButton = {
                 TextButton(onClick = { vm.confirmFirstTurnOn(::showMessage) }) {
@@ -974,7 +972,10 @@ private fun OptionButton(
 ) {
     Box(
         modifier =
-            modifier.height(48.dp)
+            // Minimum height, not fixed: at large font the
+            // label wraps to a second line instead of being
+            // clipped inside a 48dp single-line box.
+            modifier.heightIn(min = 48.dp)
                 .alpha(if (enabled) 1f else 0.5f)
                 .clip(RoundedCornerShape(14.dp))
                 .background(
@@ -1002,8 +1003,9 @@ private fun OptionButton(
                 if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(
+                horizontal = 4.dp, vertical = 6.dp,
+            ),
         )
     }
 }

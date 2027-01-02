@@ -1188,15 +1188,73 @@ class CallDndLogicTest {
     }
 
     @Test
+    fun maskLockAcceptedOnCommandSuccessUnlessExplicitlyWrong() {
+        val locked = NetworkMask.fromTypes(setOf(13, 19, 20))
+        // Read-back confirms the lock.
+        assertTrue(
+            NetworkMask.maskLockAccepted(true, locked, locked),
+        )
+        // Read-back unreadable after a successful set-mask:
+        // accepted, no dial test, no unconfirmed banner.
+        assertTrue(
+            NetworkMask.maskLockAccepted(true, null, locked),
+        )
+        // Set-mask itself failed: never accepted, readable
+        // or not.
+        assertFalse(
+            NetworkMask.maskLockAccepted(false, locked, locked),
+        )
+        assertFalse(
+            NetworkMask.maskLockAccepted(false, null, locked),
+        )
+        // Readable mask still allowing a 2G/3G fallback
+        // type: explicitly wrong, turn-on rolls back.
+        for (type in NetworkMask.CS_FALLBACK_TYPES) {
+            assertFalse(
+                "fallback type $type",
+                NetworkMask.maskLockAccepted(
+                    true,
+                    NetworkMask.fromTypes(
+                        setOf(13, 19, 20, type),
+                    ),
+                    locked,
+                ),
+            )
+        }
+        // Readable mask that lost a kept data type, or
+        // allows nothing at all: explicitly wrong.
+        assertFalse(
+            NetworkMask.maskLockAccepted(
+                true,
+                NetworkMask.fromTypes(setOf(13, 19)),
+                locked,
+            ),
+        )
+        assertFalse(
+            NetworkMask.maskLockAccepted(
+                true, "00000000000000000000", locked,
+            ),
+        )
+    }
+
+    @Test
     fun maskRestoreReadBackNeedsCommandSuccess() {
         val original = setOf(1, 13, 19, 20)
         assertTrue(
             callDndMaskRestoreConfirmed(true, original, original),
         )
-        // Failed get-mask printing the original confirms
-        // nothing.
+        // Set-mask failed: never restored, whatever the
+        // read-back prints.
         assertFalse(
             callDndMaskRestoreConfirmed(false, original, original),
+        )
+        assertFalse(
+            callDndMaskRestoreConfirmed(false, null, original),
+        )
+        // Read-back unreadable after a successful set-mask:
+        // accepted as restored.
+        assertTrue(
+            callDndMaskRestoreConfirmed(true, null, original),
         )
         // Symmetric: extra or missing types both fail.
         assertFalse(
@@ -1209,14 +1267,17 @@ class CallDndLogicTest {
                 true, original - 1, original,
             ),
         )
-        // Empty sets never confirm each other.
+        // Empty sets never confirm each other, and a
+        // readable empty mask is explicitly wrong.
         assertFalse(
             callDndMaskRestoreConfirmed(
                 true, emptySet(), emptySet(),
             ),
         )
         assertFalse(
-            callDndMaskRestoreConfirmed(true, null, original),
+            callDndMaskRestoreConfirmed(
+                true, emptySet(), original,
+            ),
         )
         assertFalse(
             NetworkMask.sameTypes(

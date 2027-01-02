@@ -136,4 +136,24 @@ object NetworkMask {
             readBack.none { it in CS_FALLBACK_TYPES } &&
             readBack.containsAll(toTypes(lockedBinary))
     }
+
+    /**
+     * Whether a lock step counts as done: the set-mask
+     * command must have succeeded, and the read-back must
+     * either confirm the lock or be unreadable (null: the
+     * getter failed or printed nothing parseable — accepted
+     * on command success, same rule as the IMS read-back,
+     * never a dial test). A readable mask that still allows
+     * a fallback type, or lost a kept data type, is an
+     * explicitly wrong state and fails, so turn-on rolls
+     * back instead of half-applying.
+     */
+    fun maskLockAccepted(
+        setSucceeded: Boolean,
+        readBackBinary: String?,
+        lockedBinary: String,
+    ): Boolean = setSucceeded &&
+        toTypes(lockedBinary).isNotEmpty() &&
+        (readBackBinary == null ||
+            maskLockConfirmed(readBackBinary, lockedBinary))
 }
