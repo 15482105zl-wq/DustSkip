@@ -960,11 +960,11 @@ class CallDndLogicTest {
 
     @Test
     fun forceClearIsTheExitWhenReadBackStaysUnreadable() {
-        // The unreadable-null trap lands in pending-restore;
-        // force-clear must stay available there (the page
-        // warns IMS may still be off), and only there.
+        // Unreadable read-back after a successful enable
+        // command is accepted as restored now; force-clear
+        // stays available in pending-restore, and only there.
         assertEquals(
-            CallDndImsRestoreOutcome.Unreadable,
+            CallDndImsRestoreOutcome.Confirmed,
             callDndImsRestoreOutcome(
                 null,
                 listOf(
