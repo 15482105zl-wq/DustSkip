@@ -3719,12 +3719,40 @@ class SpeakService : NotificationListenerService() {
         }
     }
 
+    /** SMS is read the way DustSpeak reads it: always the newest
+     *  text in the notification, with no "already seen" watermark.
+     *  Repeats are left to the normal dedupe. */
+    private fun extractSms(extras: android.os.Bundle): Extracted {
+        fun text(key: String) =
+            extras.getCharSequence(key)?.toString()?.trim().orEmpty()
+        var title = text(Notification.EXTRA_TITLE)
+        var body = ""
+        val last = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            ?.lastOrNull() as? android.os.Bundle
+        if (last != null) {
+            val sender = last.getCharSequence("sender")?.toString()?.trim().orEmpty()
+            if (sender.isNotEmpty()) title = sender
+            body = last.getCharSequence("text")?.toString()?.trim().orEmpty()
+        }
+        if (body.isEmpty()) body = text(Notification.EXTRA_BIG_TEXT)
+        if (body.isEmpty()) body = text(Notification.EXTRA_TEXT)
+        if (body.isEmpty()) {
+            body = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.lastOrNull()?.toString()?.trim().orEmpty()
+        }
+        return Extracted(title, body)
+    }
+
     private fun extractText(
         notification: Notification,
         notificationKey: String,
         postTimeMs: Long = 0L
     ): Extracted {
         val extras = notification.extras ?: return Extracted("", "")
+        val isSms = notificationKey.split('|').any {
+            Logic.isSmsAliasPackage(it, defaultSmsPackage())
+        }
+        if (isSms) return extractSms(extras)
         var title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?.trim().orEmpty()
         var body = ""

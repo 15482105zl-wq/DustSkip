@@ -16,7 +16,7 @@
     <string name="today_saved_hours">%1$s 小时</string>
     <string name="home_voice_status_running">通知朗读运行中</string>
     <string name="home_voice_status_off">通知朗读未开启</string>
-    <string name="home_call_dnd_status_off">已暂停开启 · 还原无法确认，查清前不能开启</string>
+    <string name="home_call_dnd_status_off">已关闭 · 开启后只关 IMS（VoLTE），CS 回落来电可能仍打进来</string>
     <string name="home_call_dnd_status_on">已开启 · 只关 IMS，CS 回落来电可能仍打进来，未全拦</string>
     <string name="home_call_dnd_status_on_auto">已开启 · 只关 IMS，未全拦，将在 %1$s 自动关闭</string>
     <string name="home_call_dnd_status_pending">待还原 · 来电限制还没还原，点这里还原</string>
@@ -1428,9 +1428,7 @@
     <string name="snapshot_node_expand">展开</string>
     <string name="snapshot_node_collapse">收起</string>
     <string name="call_dnd_title">来电免打扰</string>
-    <string name="call_dnd_home_subtitle_off">开启已暂停：还原无法确认，查清前不能开启</string>
-    <string name="calldnd_turn_on_disabled_circle">已暂停</string>
-    <string name="calldnd_turn_on_disabled">开启已暂停：部分机型开启后 IMS 状态读不到、还原无法确认，电话可能打不进来，查清前不能开启；已经开启或待还原的，点紧急还原照常还原</string>
+    <string name="call_dnd_home_subtitle_off">只关 IMS（VoLTE），CS 回落来电可能仍打进来，你照常上网、用微信</string>
     <string name="call_dnd_home_subtitle_pending">来电限制还没还原，点这里还原</string>
     <string name="call_dnd_status_off">来电正常</string>
     <string name="call_dnd_probe_hint">当前为探针版，只读取电话状态，不会改变来电</string>

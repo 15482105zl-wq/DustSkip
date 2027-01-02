@@ -934,13 +934,13 @@ class LogicTest {
                 matchesInterruptionFilter = true
             )
         )
-        // Silent channel blocks ordinary, never a call.
+        // Importance classification, still used by the island.
         assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_LOW))
         assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_MIN))
         assertFalse(Logic.isSilentChannel(Logic.IMPORTANCE_DEFAULT))
         assertFalse(Logic.isSilentChannel(Logic.IMPORTANCE_UNSPECIFIED))
-        assertEquals(
-            "这条通知是静音的",
+        // Silent channel no longer blocks speech (DustSpeak rule).
+        assertNull(
             Logic.ignoreReason(baseInput().copy(silentChannel = true))
         )
         assertNull(

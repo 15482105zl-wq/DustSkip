@@ -16,7 +16,7 @@
     <string name="today_saved_hours">%1$s hours</string>
     <string name="home_voice_status_running">Notification reading is on</string>
     <string name="home_voice_status_off">Notification reading is off</string>
-    <string name="home_call_dnd_status_off">Turn-on paused · restore cannot be confirmed, cannot turn on until this is understood</string>
+    <string name="home_call_dnd_status_off">Off · when turned on, only IMS (VoLTE) is off, CS fallback calls may still come through</string>
     <string name="home_call_dnd_status_on">On · only IMS is off, CS fallback calls may still come through, not a full block</string>
     <string name="home_call_dnd_status_on_auto">On · only IMS is off, not a full block, turns off automatically at %1$s</string>
     <string name="home_call_dnd_status_pending">Pending restore · call restrictions are not restored yet, tap here to restore</string>
@@ -1434,9 +1434,7 @@
     <string name="snapshot_node_expand">Expand</string>
     <string name="snapshot_node_collapse">Collapse</string>
     <string name="call_dnd_title">Call Do Not Disturb</string>
-    <string name="call_dnd_home_subtitle_off">Turn-on paused: restore cannot be confirmed, cannot turn on until this is understood</string>
-    <string name="calldnd_turn_on_disabled_circle">Paused</string>
-    <string name="calldnd_turn_on_disabled">Turn-on is paused: on some phones the IMS state cannot be read after turning on, restore cannot be confirmed and calls may not come in; already on or pending restore can still use emergency restore as usual</string>
+    <string name="call_dnd_home_subtitle_off">Only IMS (VoLTE) is turned off, CS fallback calls may still come through, while you keep using the internet and WeChat as usual</string>
     <string name="call_dnd_home_subtitle_pending">The call restriction has not been restored yet, tap here to restore</string>
     <string name="call_dnd_status_off">Incoming calls are normal</string>
     <string name="call_dnd_probe_hint">This probe version only reads phone state and does not change incoming calls</string>

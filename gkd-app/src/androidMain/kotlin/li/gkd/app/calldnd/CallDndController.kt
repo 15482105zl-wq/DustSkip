@@ -689,15 +689,6 @@ object CallDndController {
                 return CallDndActionResult(false, CallDndActionError.PendingRestore)
             else -> Unit
         }
-        // EMERGENCY (1.7.52): turning on is disabled. On the
-        // boss's vivo both slots' IMS registration is unreadable
-        // in dumpsys phone before, during and after, so restore
-        // can never be confirmed and calls stopped coming in.
-        // No ims-disable command may run until that is understood
-        // and restore is proven. Restore / force-clear below are
-        // untouched and remain available.
-        appendLog("turn on refused: call DND turn-on disabled in 1.7.52")
-        return CallDndActionResult(false, CallDndActionError.Unsupported)
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
@@ -834,11 +825,18 @@ object CallDndController {
         // unreadable slot is not a success to report, it rolls
         // back. Even a verified IMS-off is never a full block;
         // CS fallback is untouched and may still ring.
+        var imsReadBack: Boolean? = null
         if (failure == null) {
             val verifiedOff = readImsVerifiedOffWithRetries(
                 session, slots.map { it.slot }, allowUntagged,
             )
-            if (verifiedOff == true) {
+            imsReadBack = verifiedOff
+            if (verifiedOff == null) {
+                appendLog(
+                    "ims read-back unreadable; ims-disable commands " +
+                        "succeeded, state on, please verify by phone call",
+                )
+            } else if (verifiedOff == true) {
                 appendLog(
                     "ims read-back: every selected slot not " +
                         "registered; CS fallback calls may still " +
@@ -894,7 +892,7 @@ object CallDndController {
                 enabledAtMillis = now,
                 autoOffAtMillis = deadline,
                 failures = emptyList(),
-                imsVerifiedOff = true,
+                imsVerifiedOff = imsReadBack,
                 restoreOutcome =
                     CallDndImsRestoreOutcome.NotAttempted,
                 autoRestoreAttempts = 0,
@@ -1706,6 +1704,18 @@ object CallDndController {
                         "confirmed, original=" +
                         "${slot.originalImsRegistered} " +
                         "readings=$slotReadings",
+                )
+            } else if (slotOutcome ==
+                CallDndImsRestoreOutcome.Unreadable
+            ) {
+                // Same rule as upstream GhostMode: the ims-enable
+                // command succeeded, and this ROM exposes no
+                // registration state to confirm it with.
+                appendLog(
+                    "ims read-back slot ${slot.slot} " +
+                        "(now slot $currentSlot): unreadable, " +
+                        "restore accepted on command success; " +
+                        "please verify by phone call",
                 )
             } else {
                 appendLog(

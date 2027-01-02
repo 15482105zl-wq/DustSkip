@@ -659,7 +659,6 @@ object Logic {
             SUMMARY_WAITING_CHILD_REASON
         input.quietEnabled && input.inQuietWindow -> "夜里不打扰时段"
         input.dndNoSpeak && input.doNotDisturb -> "勿扰模式"
-        input.silentChannel && !input.isCallNotification -> "这条通知是静音的"
         input.mediaVolumeZero -> "媒体音量是 0"
         !input.screenOnSpeak && input.screenInteractiveAndUnlocked -> "亮屏时不念"
         input.silentNoSpeak && input.ringerSilentOrVibrate -> "手机静音或震动"

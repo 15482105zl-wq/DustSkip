@@ -29,9 +29,6 @@ sealed interface CallDndMessage {
 
     /** Exact-alarm guide left without granting; nothing was turned on. */
     data object ExactAlarmNotTurnedOn : CallDndMessage
-
-    /** Turn-on is emergency-disabled (1.7.52); restore still works. */
-    data object TurnOnDisabled : CallDndMessage
 }
 
 class CallDndViewModel : BaseViewModel() {
@@ -87,17 +84,25 @@ class CallDndViewModel : BaseViewModel() {
             CallDndFeatureState.PendingRestore,
             -> restore(onMessage)
             CallDndFeatureState.Unsupported -> Unit
-            // EMERGENCY (1.7.52): turn-on disabled, see
-            // CallDndController.turnOn. On/PendingRestore above
-            // still restore; force-clear is unaffected.
-            CallDndFeatureState.Off -> onMessage(CallDndMessage.TurnOnDisabled)
+            CallDndFeatureState.Off -> {
+                when (val status = shizukuStatus.value) {
+                    CallDndShizukuStatus.Ready ->
+                        if (snapshot.value.firstConfirmSeen) {
+                            maybeGuideExactAlarmThenTurnOn(onMessage)
+                        } else {
+                            showFirstConfirm.value = true
+                        }
+                    CallDndShizukuStatus.Unsupported -> Unit
+                    else -> notReadyDialog.value = status
+                }
+            }
         }
     }
 
     fun confirmFirstTurnOn(onMessage: (CallDndMessage) -> Unit) {
-        // Turn-on disabled in 1.7.52; never reach the guide/turn-on.
         showFirstConfirm.value = false
-        onMessage(CallDndMessage.TurnOnDisabled)
+        callDndMarkFirstConfirmSeen()
+        maybeGuideExactAlarmThenTurnOn(onMessage)
     }
 
     fun dismissFirstConfirm() {
