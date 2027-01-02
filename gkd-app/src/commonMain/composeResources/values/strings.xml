@@ -1173,7 +1173,7 @@
     <string name="open_source_apps_hint">Tap for details and downloads</string>
     <string name="open_source_apps_checking_version">Checking the latest version…</string>
     <string name="open_source_apps_size_unknown">size unknown</string>
-    <string name="open_source_apps_source">Source</string>
+    <string name="open_source_apps_source">View source</string>
     <string name="open_source_apps_download">Download</string>
     <string name="open_source_apps_download_loading">Finding download…</string>
     <string name="open_source_apps_downloading">Downloading %1$s</string>
@@ -1186,9 +1186,9 @@
     <string name="open_source_apps_install_conflict">The installed app has a different signature, uninstall it first</string>
     <string name="open_source_apps_install_missing">The downloaded file is gone (cache cleared), download it again</string>
     <string name="open_source_apps_install_invalid">This package is damaged or does not match, download it again</string>
-    <string name="open_source_app_dustora_desc">Local AI input method</string>
-    <string name="open_source_app_dustgo_desc">One tap to check and install the three Google components</string>
-    <string name="open_source_app_dustspeak_desc">Reads notifications aloud, only from apps you pick</string>
+    <string name="open_source_app_dustora_desc">Local AI input method: 9-key, 14-key and 26-key layouts, offline voice input, handwriting and whole-sentence suggestions, models downloaded on demand. Android 9.0+. Open source and free</string>
+    <string name="open_source_app_dustgo_desc">Google framework helper: checks which of the three Google components is missing or installed incorrectly, guides installation and self-checks; GBox / GSpace for Huawei HarmonyOS. Android 12 and above. Open source and free</string>
+    <string name="open_source_app_dustspeak_desc">Notification reader: reads notifications aloud, only from apps you pick, so you do not need to look at your phone when busy; records stay on this device only. Android 8.0+, needs notification access; choose either this or the DustSkip reader. Open source and free</string>
     <string name="update_found_title">New version available</string>
     <string name="update_never_prompt">Don\'t remind again</string>
     <string name="update_snooze_prompt">Remind me later</string>

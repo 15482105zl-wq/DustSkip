@@ -1,6 +1,5 @@
 package li.gkd.app.ui.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,12 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.ensureActive
@@ -27,7 +25,6 @@ import li.gkd.app.ui.component.glassDividerColor
 import li.gkd.app.ui.component.glassSurface
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,9 +64,7 @@ import li.gkd.app.ui.settings.InterfaceSettingsViewModel
 import li.gkd.app.ui.update.UpdateCheckState
 import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemPadding
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -288,7 +282,6 @@ fun settingsPage(
 
 private data class OpenSourceApp(
     val name: String,
-    val icon: DrawableResource,
     val description: StringResource,
     val repository: String,
     val packageName: String,
@@ -354,7 +347,6 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
     val apps = listOf(
         OpenSourceApp(
             name = "DustOra",
-            icon = Res.drawable.dustora_icon,
             description = Res.string.open_source_app_dustora_desc,
             repository = AppLinks.DustOraRepository,
             packageName = "com.dustan.dustora",
@@ -367,7 +359,6 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
         ),
         OpenSourceApp(
             name = "DustGo",
-            icon = Res.drawable.dustgo_icon,
             description = Res.string.open_source_app_dustgo_desc,
             repository = AppLinks.DustGoRepository,
             packageName = "com.dustan.go",
@@ -380,7 +371,6 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
         ),
         OpenSourceApp(
             name = "DustSpeak",
-            icon = Res.drawable.dustspeak_icon,
             description = Res.string.open_source_app_dustspeak_desc,
             repository = AppLinks.DustSpeakRepository,
             packageName = "com.dustan.speak",
@@ -449,129 +439,90 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
         title = { Text(stringResource(Res.string.open_source_apps)) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 480.dp)
+                // 三段长介绍加大字体也容得下：高度放宽，
+                // 超出滚动，不截断。
+                modifier = Modifier.heightIn(max = 600.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // 统一样式卡片：图标、名字、一句介绍；底行左
-                // 版本大小、右下载按钮。查不到最新版时底行
-                // 照样写内置正式版的版本大小，并红字明说。
-                apps.forEach { app ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape
-                            .RoundedCornerShape(18.dp),
-                        colors = homeCardColors,
-                        border = homeCardBorder,
-                    ) {
-                    Column(Modifier.padding(14.dp)) {
+                // 长介绍列表样式：每款「名字 版本号」加粗
+                // 标题，下面长介绍整段，底下文字按钮
+                // 「下载」「查看源码」，款与款之间细分隔线，
+                // 无卡片无图标。版本号显示查到的最新版，
+                // 查不到显示内置版号并红字明说。
+                apps.forEachIndexed { index, app ->
+                    if (index > 0) {
+                        HorizontalDivider(color = glassDividerColor)
+                    }
+                    Column {
                         val resolved = resolvedApps[app.name]
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(
-                                painter = painterResource(app.icon),
-                                contentDescription = app.name,
-                                modifier = Modifier.size(44.dp).clip(
-                                    androidx.compose.foundation.shape
-                                        .RoundedCornerShape(12.dp),
+                        Text(
+                            text = if (resolved != null) {
+                                app.name + " " + resolved.asset.version
+                            } else {
+                                app.name
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(app.description),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (resolved == null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(
+                                    Res.string
+                                        .open_source_apps_checking_version,
                                 ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = app.name,
-                                    style = MaterialTheme.typography
-                                        .titleMedium,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(app.description),
-                                    style = MaterialTheme.typography
-                                        .bodyMedium,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                            }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        if (resolved != null && !resolved.fromLatest) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(
+                                    Res.string
+                                        .open_source_apps_fallback_note,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = when {
-                                        resolved == null ->
-                                            stringResource(
-                                                Res.string
-                                                    .open_source_apps_checking_version,
-                                            )
-                                        resolved.asset.size > 0 ->
-                                            resolved.asset.version +
-                                                " · " + formatApkSize(
-                                                    resolved.asset.size,
-                                                )
-                                        // 网页兜底查到的最新版
-                                        // 大小未知，明说，不
-                                        // 只剩一个版本号。
-                                        else -> resolved.asset.version +
-                                            " · " + stringResource(
-                                                Res.string
-                                                    .open_source_apps_size_unknown,
-                                            )
-                                    },
-                                    style = MaterialTheme.typography
-                                        .bodyMedium,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                                if (resolved != null &&
-                                    !resolved.fromLatest
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            Res.string
-                                                .open_source_apps_fallback_note,
-                                        ),
-                                        style = MaterialTheme.typography
-                                            .bodySmall,
-                                        color = MaterialTheme.colorScheme
-                                            .error,
+                            Text(
+                                text = when {
+                                    resolved == null -> ""
+                                    resolved.asset.size > 0 ->
+                                        formatApkSize(resolved.asset.size)
+                                    // 网页兜底查到的最新版大小
+                                    // 未知，明说，不只剩版本号。
+                                    else -> stringResource(
+                                        Res.string
+                                            .open_source_apps_size_unknown,
                                     )
-                                }
-                            }
-                            // 源码与取消同位：下载中取消占
-                            // 源码的位置，底行不挤、不跳。
-                            if (loadingApp != app.name) {
-                                TextButton(
-                                    onClick = {
-                                        SystemActionFeedback
-                                            .openExternal(app.repository)
-                                    },
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            Res.string
-                                                .open_source_apps_source,
-                                        ),
-                                    )
-                                }
-                            }
-                            if (loadingApp == app.name) {
-                                TextButton(
-                                    onClick = { downloadJob?.cancel() },
-                                ) {
-                                    Text(stringResource(Res.string.action_cancel))
-                                }
-                            }
-                            Button(
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
                                 enabled = loadingApp == null ||
                                     loadingApp == app.name,
                                 onClick = {
                                     if (loadingApp != null) {
-                                        return@Button
+                                        return@TextButton
                                     }
                                     if (downloadedApp == app.name) {
                                         downloadedFile?.let { install(app, it) }
-                                        return@Button
+                                        return@TextButton
                                     }
                                     loadingApp = app.name
                                     downloadProgress = 0f
@@ -702,6 +653,30 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                     },
                                 )
                             }
+                            // 源码与取消同位：下载中取消占
+                            // 源码的位置，底行不挤、不跳。
+                            if (loadingApp != app.name) {
+                                TextButton(
+                                    onClick = {
+                                        SystemActionFeedback
+                                            .openExternal(app.repository)
+                                    },
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            Res.string
+                                                .open_source_apps_source,
+                                        ),
+                                    )
+                                }
+                            }
+                            if (loadingApp == app.name) {
+                                TextButton(
+                                    onClick = { downloadJob?.cancel() },
+                                ) {
+                                    Text(stringResource(Res.string.action_cancel))
+                                }
+                            }
                         }
                         if (loadingApp == app.name) {
                             Spacer(Modifier.height(10.dp))
@@ -765,7 +740,6 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                     color = MaterialTheme.colorScheme.error,
                                 )
                             }
-                    }
                     }
                 }
             }
