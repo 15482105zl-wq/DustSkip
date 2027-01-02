@@ -1039,7 +1039,7 @@ private fun formatClock(millis: Long, nowMillis: Long): String {
 }
 
 /** 卡 1 / 卡 2 / 两张卡 label for toast messages. */
-private fun callDndSlotLabel(slots: List<Int>): String =
+fun callDndSlotLabel(slots: List<Int>): String =
     when (slots.distinct().sorted()) {
         listOf(0) -> Res.string.call_dnd_sim_1.getSync()
         listOf(1) -> Res.string.call_dnd_sim_2.getSync()
