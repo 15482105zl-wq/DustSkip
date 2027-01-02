@@ -153,10 +153,11 @@ fun GkCircleHint(
     text: String,
     color: Color? = null,
     modifier: Modifier = Modifier,
-    // Long hints (restore outcomes, dial-test prompts)
-    // pass 3-4: at the default 2 their exit instruction
-    // was ellipsised away.
-    maxLines: Int = 2,
+    // No line cap by default: long hints (restore
+    // outcomes, dial-test prompts) ellipsised their exit
+    // instruction away at 2 lines, and the English text
+    // still truncated at 4.
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     Text(
         text = text,

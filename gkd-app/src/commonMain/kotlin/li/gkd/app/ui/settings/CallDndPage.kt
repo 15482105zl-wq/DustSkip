@@ -107,6 +107,7 @@ fun CallDndPage() {
     val showExactAlarmGuide by vm.showExactAlarmGuide.collectAsStateWithLifecycle()
     var logExpanded by remember { mutableStateOf(false) }
     var showForceClearConfirm by remember { mutableStateOf(false) }
+    var showDialTestConfirm by remember { mutableStateOf(false) }
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -253,7 +254,6 @@ fun CallDndPage() {
                         text = stringResource(
                             Res.string.calldnd_ims_unverified,
                         ),
-                        maxLines = 4,
                     )
                 }
                 GkCircleHint(text = autoOffLine(snapshot, nowMillis))
@@ -296,7 +296,6 @@ fun CallDndPage() {
                                 Res.string.calldnd_restore_in_progress
                         },
                     ),
-                    maxLines = 4,
                 )
             }
             if (!isOn && !isPending &&
@@ -311,7 +310,6 @@ fun CallDndPage() {
                     text = stringResource(
                         Res.string.calldnd_restore_unverified,
                     ),
-                    maxLines = 4,
                 )
                 // Dial-test exit: it rang, confirm and clear
                 // the banner instead of leaving it red
@@ -321,9 +319,10 @@ fun CallDndPage() {
                         Res.string.calldnd_dial_test_confirmed,
                     ),
                     enabled = !busy,
-                    onClick = {
-                        vm.confirmRestoreByDialTest(::showMessage)
-                    },
+                    // Second confirmation: one stray tap must
+                    // not clear the unconfirmed banner and
+                    // claim calls are back to normal.
+                    onClick = { showDialTestConfirm = true },
                 )
             }
             if (busy) {
@@ -723,9 +722,13 @@ fun CallDndPage() {
             )
             // 待还原强制清除出口：状态损坏、卡拔出、还原一直
             // 失败时清记录脱困，不用清应用数据。
-            if (isPending ||
-                snapshot.restoreOutcome ==
-                CallDndImsRestoreOutcome.MaskOriginalUnknown
+            // Only where force-clear can actually run
+            // (pending, or Off with the mask-unknown record
+            // left behind): On with that outcome used to show
+            // this button and silently do nothing.
+            if (callDndForceClearAllowed(
+                    snapshot.state, snapshot.restoreOutcome,
+                )
             ) {
                 GkBottomPillButton(
                     text = stringResource(Res.string.calldnd_force_clear),
@@ -860,6 +863,48 @@ fun CallDndPage() {
             dismissButton = {
                 TextButton(
                     onClick = { showForceClearConfirm = false },
+                ) {
+                    Text(stringResource(Res.string.call_dnd_got_it))
+                }
+            },
+        )
+    }
+
+    if (showDialTestConfirm) {
+        AlertDialog(
+            containerColor = dialogFillColor,
+            onDismissRequest = { showDialTestConfirm = false },
+            title = {
+                Text(
+                    stringResource(
+                        Res.string.calldnd_dial_test_confirm_title,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.calldnd_dial_test_confirm_body,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDialTestConfirm = false
+                        vm.confirmRestoreByDialTest(::showMessage)
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            Res.string.calldnd_dial_test_confirmed,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDialTestConfirm = false },
                 ) {
                     Text(stringResource(Res.string.call_dnd_got_it))
                 }

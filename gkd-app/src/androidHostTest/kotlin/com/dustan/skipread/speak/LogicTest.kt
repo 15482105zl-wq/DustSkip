@@ -2688,6 +2688,33 @@ class LogicTest {
     }
 
     @Test
+    fun islandAddRetryAfterNotShownIsNotSwallowed() {
+        // Entry already resolved not-shown: a late held copy
+        // registering its retry used to be swallowed (the
+        // retry list was already handed out). addRetry must
+        // say so, and the entry must read resolved-not-shown
+        // so the caller drops the stale placeholder and
+        // retries the copy itself.
+        val entry = Logic.SmsIslandPendingEntry()
+        assertTrue(entry.addRetry { })
+        assertEquals(1, entry.resolveNotShown().size)
+        assertFalse(entry.addRetry { })
+        assertTrue(entry.isResolvedNotShown())
+        // Shown is handled the other way: the held copy is
+        // a duplicate and must not pop, so addRetry reports
+        // handled and resolved-not-shown stays false.
+        val shown = Logic.SmsIslandPendingEntry()
+        assertTrue(shown.resolveShown())
+        assertTrue(shown.addRetry { })
+        assertFalse(shown.isResolvedNotShown())
+        // Full held list also reports not-handled.
+        val full = Logic.SmsIslandPendingEntry()
+        repeat(50) { assertTrue(full.addRetry { }) }
+        assertFalse(full.addRetry { })
+        assertFalse(full.isResolvedNotShown())
+    }
+
+    @Test
     fun islandShownFirstSuppressesRetries() {
         val entry = Logic.SmsIslandPendingEntry()
         entry.addRetry { }

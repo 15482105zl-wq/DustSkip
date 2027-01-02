@@ -1716,11 +1716,17 @@ object CallDndController {
                 // never the recorded slot number, which may
                 // hold another card after a SIM move. A card
                 // that cannot be mapped confirms nothing.
+                val legacyMaskRestore = callDndLegacyMaskRestore(
+                    persisted.maskRestoreRequired,
+                    persisted.slots.map { it.maskChanged },
+                )
                 val recorded = persisted.slots.filter {
                     callDndSlotRestoreRequired(
                         persisted.state,
                         it.restoreRequired, it.imsDisabled,
-                        it.maskChanged,
+                        callDndEffectiveMaskChanged(
+                            it.maskChanged, legacyMaskRestore,
+                        ),
                         it.disabledPackages.isNotEmpty(),
                     )
                 }
@@ -2273,7 +2279,10 @@ object CallDndController {
      * instead of bricked in pending-restore. Needs no Shizuku.
      */
     suspend fun forceClearPendingRestore(): Boolean = mutex.withLock {
-        if (!callDndForceClearAllowed(persisted.state)) {
+        if (!callDndForceClearAllowed(
+                persisted.state, persisted.restoreOutcome,
+            )
+        ) {
             return@withLock false
         }
         cancelAlarm()
@@ -2375,7 +2384,14 @@ object CallDndController {
             callDndSlotRestoreRequired(
                 persisted.state,
                 slot.restoreRequired, slot.imsDisabled,
-                slot.maskChanged,
+                // Effective, not raw: a legacy pending record
+                // whose only mask mark is the global flag
+                // derives mask-changed for every card; the raw
+                // per-slot false skipped the whole card and
+                // restore reported success touching nothing.
+                callDndEffectiveMaskChanged(
+                    slot.maskChanged, legacyMaskRestore,
+                ),
                 slot.disabledPackages.isNotEmpty(),
             )
         fun maskRequired(slot: CallDndSlotSnapshot): Boolean =

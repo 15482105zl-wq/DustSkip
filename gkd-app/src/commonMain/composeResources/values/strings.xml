@@ -1547,7 +1547,7 @@
     <string name="calldnd_ims_unverified">Not confirmed yet whether it took effect; please test with a call yourself</string>
     <string name="calldnd_force_clear">Force-clear the pending restore record</string>
     <string name="calldnd_force_clear_title">Force-clear the pending restore record</string>
-    <string name="calldnd_force_clear_body">Use this when the state record is damaged, the SIM was removed, or restore keeps failing. It only clears this app's pending restore record, changes no phone settings, and needs no app-data clear; calls may still be blocked afterwards, and you can tap Emergency restore again afterwards</string>
+    <string name="calldnd_force_clear_body">Use this when the state record is damaged, the SIM was removed, or restore keeps failing. Clearing only deletes this app's pending restore record; it changes no phone settings and does not restore call restrictions to how they were, and needs no app-data clear. Calls and network types may still be restricted afterwards; you can tap Emergency restore again, or change it back manually in system settings: Settings → Mobile network → this SIM → Preferred network type, back to the original (usually 5G/4G/3G/2G automatic)</string>
     <string name="calldnd_force_clear_confirm">Clear it</string>
     <string name="calldnd_force_cleared">Pending restore record cleared</string>
     <string name="calldnd_selected_sim_unavailable">The SIM you selected is not in the phone right now; nothing was turned on and no other SIM was touched. Pick another SIM and try again</string>
@@ -1563,8 +1563,10 @@
     <string name="calldnd_restore_not_registered">Restore did not finish: calls are not back to normal yet, tap Emergency restore to retry</string>
     <string name="calldnd_restore_unreadable">Cannot confirm whether restore finished; tap Emergency restore to retry, or force-clear the record if it stays unconfirmed</string>
     <string name="calldnd_restore_unverified">The restore command ran, but we cannot confirm calls are back to normal. Please call this phone from another phone to test; if it does not ring, tap Emergency restore below to retry</string>
-    <string name="calldnd_restore_mask_unknown">The original network types were never recorded, so they cannot be written back automatically and the restore is not finished. Please call this phone from another phone to test; if it rings, force-clear the record below, and if it does not, tap Emergency restore to retry</string>
+    <string name="calldnd_restore_mask_unknown">The original network types were never recorded, so they cannot be written back automatically and the restore is not finished. Please call this phone from another phone to test; if it does not ring, tap Emergency restore to retry. Ringing does not mean the network types are restored: force-clear below only deletes this app's record and changes no phone settings. To put the network types back, change them manually in system settings: Settings → Mobile network → this SIM → Preferred network type, back to the original (usually 5G/4G/3G/2G automatic), then force-clear the record</string>
     <string name="calldnd_dial_test_confirmed">Test call rang, back to normal</string>
+    <string name="calldnd_dial_test_confirm_title">Confirm calls are back to normal?</string>
+    <string name="calldnd_dial_test_confirm_body">First call this phone from another phone and make sure it rings normally, then confirm. Confirming clears the unconfirmed reminder; do not confirm before testing</string>
     <string name="calldnd_restore_command_failed">The restore command did not succeed, tap Emergency restore to retry</string>
     <string name="carrier_quiet_title">Carrier Quiet</string>
     <string name="carrier_quiet_status_silenced">Silenced</string>

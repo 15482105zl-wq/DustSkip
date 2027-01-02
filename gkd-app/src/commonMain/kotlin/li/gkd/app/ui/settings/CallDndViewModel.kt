@@ -231,7 +231,13 @@ class CallDndViewModel : BaseViewModel() {
      */
     fun forceClearPendingRestore(onMessage: (CallDndMessage) -> Unit) {
         if (busy.value) return
-        if (!callDndForceClearAllowed(snapshot.value.state)) return
+        if (!callDndForceClearAllowed(
+                snapshot.value.state,
+                snapshot.value.restoreOutcome,
+            )
+        ) {
+            return
+        }
         busy.value = true
         scope.launch {
             try {

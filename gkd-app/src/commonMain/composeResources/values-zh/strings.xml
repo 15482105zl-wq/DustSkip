@@ -1541,7 +1541,7 @@
     <string name="calldnd_ims_unverified">还没确认是否生效，请自己拨打测试一次</string>
     <string name="calldnd_force_clear">强制清除待恢复记录</string>
     <string name="calldnd_force_clear_title">强制清除待恢复记录</string>
-    <string name="calldnd_force_clear_body">状态记录损坏、卡已拔出或还原一直失败时用。只清本应用的待恢复记录，不改手机设置，不用清应用数据；清掉后来电仍可能被拦，清完后可点紧急还原再试</string>
+    <string name="calldnd_force_clear_body">状态记录损坏、卡已拔出或还原一直失败时用。清除只删本应用的待恢复记录，不改手机设置，也不是把来电限制恢复原样；不用清应用数据。清掉后来电和网络制式仍可能被限制，清完后可点紧急还原再试，或到系统设置里手动改回：设置 → 移动网络 → 选这张卡 → 首选网络类型，选回原来的（一般选 5G/4G/3G/2G 自动）</string>
     <string name="calldnd_force_clear_confirm">确认清除</string>
     <string name="calldnd_force_cleared">已清除待恢复记录</string>
     <string name="calldnd_selected_sim_unavailable">选的那张卡现在不在手机里，没有开启，也没有动其他卡；换一张卡再开</string>
@@ -1557,8 +1557,10 @@
     <string name="calldnd_restore_not_registered">还原没完成：来电还没恢复正常，点紧急还原重试</string>
     <string name="calldnd_restore_unreadable">没法确认还原是否完成；点紧急还原重试，一直确认不了可强制清除记录</string>
     <string name="calldnd_restore_unverified">还原命令已执行，但没法确认是否恢复正常。请用另一部手机拨打本机试试，打不通就点下方紧急还原重试</string>
-    <string name="calldnd_restore_mask_unknown">网络制式原值没记录下来，没法自动写回原样，还原还没完成。请用另一部手机拨打本机试试；打得通可点下方强制清除记录，打不通点紧急还原重试</string>
+    <string name="calldnd_restore_mask_unknown">网络制式原来的值没记录下来，没法自动写回原样，还原还没完成。请用另一部手机拨打本机试试；打不通点紧急还原重试。打得通也不代表网络制式已恢复：下方强制清除只删本应用的记录，不改手机设置；要把网络制式改回原样，请到系统设置里手动改：设置 → 移动网络 → 选这张卡 → 首选网络类型，选回原来的（一般选 5G/4G/3G/2G 自动），改完再点强制清除记录</string>
     <string name="calldnd_dial_test_confirmed">拨打测试已恢复正常</string>
+    <string name="calldnd_dial_test_confirm_title">确认来电已恢复正常？</string>
+    <string name="calldnd_dial_test_confirm_body">请先用另一部手机拨打本机，确认能打通、能正常响铃，再点确认。确认后未确认提醒会清除；还没拨打测试就不要确认</string>
     <string name="calldnd_restore_command_failed">还原命令没执行成功，点紧急还原重试</string>
     <string name="carrier_quiet_title">运营商静默</string>
     <string name="carrier_quiet_status_silenced">已静默</string>

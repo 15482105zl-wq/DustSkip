@@ -123,11 +123,15 @@ import li.gkd.app.ui.platform.observeIslandWindowStatus
 import li.gkd.app.ui.platform.observeSpeakRunning
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
 import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndHomeBannerClick
+import li.gkd.app.ui.settings.CallDndHomeBannerKind
 import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CallDndUiSnapshot
 import li.gkd.app.ui.settings.CarrierQuietUiSnapshot
 import li.gkd.app.ui.settings.callDndCheckExpiredOnOpen
+import li.gkd.app.ui.settings.callDndHomeBannerClick
+import li.gkd.app.ui.settings.callDndHomeBannerKind
 import li.gkd.app.ui.settings.callDndOpenNotificationSettings
 import li.gkd.app.ui.settings.callDndStateFlow
 import li.gkd.app.ui.settings.carrierQuietCheck
@@ -398,14 +402,21 @@ fun dashboardPage(
             // An accepted but unconfirmed restore (Off +
             // Unverified) also banners: the home row must
             // not hide that calls are not confirmed back.
-            val restoreUnverified =
-                callDndSnapshot.state == CallDndFeatureState.Off &&
-                    callDndSnapshot.restoreOutcome ==
-                    CallDndImsRestoreOutcome.Unverified
-            val showBanner =
-                callDndSnapshot.state == CallDndFeatureState.On ||
-                    callDndSnapshot.state == CallDndFeatureState.PendingRestore ||
-                    restoreUnverified
+            // One banner decision for text, colour and click:
+            // they used to branch separately and disagreed
+            // (a confirmed On banner saying "not restored
+            // yet", a "see details" text opening notification
+            // settings). Off with a mask-original-unknown
+            // outcome still owes a restore and banners too.
+            val bannerKind = callDndHomeBannerKind(
+                state = callDndSnapshot.state,
+                imsVerifiedOff = callDndSnapshot.imsVerifiedOff,
+                restoreOutcome = callDndSnapshot.restoreOutcome,
+                shizukuReady = callDndSnapshot.shizukuReady,
+                notificationsGranted =
+                    callDndSnapshot.notificationsGranted,
+            )
+            val showBanner = bannerKind != null
             // 条件块（来电提示条、权限卡、警告卡）排在圆圈下面、功能列表上面，
             // 圆圈位置和比例不被提醒挤动；全完成时一块都不显示。
             // 高度估算含各自下面的 10dp 间距，放不下整页滚动。
@@ -518,23 +529,19 @@ fun dashboardPage(
                             // restricted (or not fully blocked)
                             // and that a restore is still owed. A
                             // pale tint was too easy to miss.
+                            val kind = bannerKind
+                                ?: CallDndHomeBannerKind.On
                             val bannerBlocked =
-                                !callDndSnapshot.shizukuReady ||
-                                    !callDndSnapshot.notificationsGranted ||
-                                    callDndSnapshot.state ==
-                                        CallDndFeatureState.PendingRestore ||
-                                    restoreUnverified ||
-                                    (callDndSnapshot.state ==
-                                        CallDndFeatureState.On &&
-                                        callDndSnapshot
-                                            .imsVerifiedOff != true)
+                                kind != CallDndHomeBannerKind.On
                             Card(
                                 modifier =
                                     Modifier.fillMaxWidth()
                                         .clickable {
-                                            if (callDndSnapshot.shizukuReady &&
-                                                !callDndSnapshot
-                                                    .notificationsGranted
+                                            if (callDndHomeBannerClick(
+                                                    kind,
+                                                ) ==
+                                                CallDndHomeBannerClick
+                                                    .NotificationSettings
                                             ) {
                                                 // Straight to the fix:
                                                 // notification settings,
@@ -584,55 +591,47 @@ fun dashboardPage(
                                 ),
                             ) {
                                 Text(
-                                    // Unconfirmed states first:
-                                    // Shizuku/notification
-                                    // blockers must not cover
-                                    // that a restore is owed
-                                    // or unconfirmed.
-                                    text = when {
-                                        restoreUnverified ->
+                                    text = when (kind) {
+                                        CallDndHomeBannerKind
+                                            .RestoreUnverified ->
                                             stringResource(
                                                 Res.string
                                                     .call_dnd_home_banner_restore_unverified,
                                             )
-                                        callDndSnapshot.state ==
-                                            CallDndFeatureState.On &&
-                                            callDndSnapshot
-                                                .imsVerifiedOff != true ->
-                                            stringResource(
-                                                Res.string
-                                                    .calldnd_banner_unverified,
-                                            )
-                                        callDndSnapshot.state ==
-                                            CallDndFeatureState
-                                                .PendingRestore &&
-                                            callDndSnapshot
-                                                .shizukuReady &&
-                                            callDndSnapshot
-                                                .notificationsGranted ->
+                                        CallDndHomeBannerKind
+                                            .MaskOriginalUnknown ->
                                             stringResource(
                                                 Res.string.call_dnd_home_banner_pending,
                                                 callDndSimLabel(callDndSnapshot),
                                             )
-                                        !callDndSnapshot.shizukuReady ->
+                                        CallDndHomeBannerKind
+                                            .OnUnverified ->
+                                            stringResource(
+                                                Res.string
+                                                    .calldnd_banner_unverified,
+                                            )
+                                        CallDndHomeBannerKind
+                                            .PendingBlockedShizuku ->
                                             stringResource(
                                                 Res.string
                                                     .call_dnd_home_banner_blocked_shizuku,
                                             )
-                                        !callDndSnapshot.notificationsGranted ->
+                                        CallDndHomeBannerKind
+                                            .PendingBlockedNotification ->
                                             stringResource(
                                                 Res.string
                                                     .call_dnd_home_banner_blocked_notification,
                                             )
-                                        callDndSnapshot.state ==
-                                            CallDndFeatureState.On ->
+                                        CallDndHomeBannerKind
+                                            .Pending ->
+                                            stringResource(
+                                                Res.string.call_dnd_home_banner_pending,
+                                                callDndSimLabel(callDndSnapshot),
+                                            )
+                                        CallDndHomeBannerKind.On ->
                                             stringResource(
                                                 Res.string.call_dnd_home_banner_on,
                                             )
-                                        else -> stringResource(
-                                            Res.string.call_dnd_home_banner_pending,
-                                            callDndSimLabel(callDndSnapshot),
-                                        )
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
@@ -1020,6 +1019,10 @@ private fun HomeFeatureList(
                 callDndSnapshot.state == CallDndFeatureState.Off &&
                     callDndSnapshot.restoreOutcome ==
                     CallDndImsRestoreOutcome.Unverified
+            val maskOriginalUnknown =
+                callDndSnapshot.state == CallDndFeatureState.Off &&
+                    callDndSnapshot.restoreOutcome ==
+                    CallDndImsRestoreOutcome.MaskOriginalUnknown
             val callStatus: Pair<String, Color?> =
                 when (callDndSnapshot.state) {
                     CallDndFeatureState.On -> {
@@ -1064,7 +1067,11 @@ private fun HomeFeatureList(
                     CallDndFeatureState.PendingRestore ->
                         stringResource(Res.string.home_call_dnd_status_pending) to
                             MaterialTheme.colorScheme.error
-                    else -> if (restoreUnverified) {
+                    else -> if (maskOriginalUnknown) {
+                        stringResource(
+                            Res.string.home_call_dnd_status_pending,
+                        ) to MaterialTheme.colorScheme.error
+                    } else if (restoreUnverified) {
                         stringResource(
                             Res.string
                                 .home_call_dnd_status_off_unverified,

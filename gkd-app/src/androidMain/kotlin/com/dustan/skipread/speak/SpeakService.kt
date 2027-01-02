@@ -590,6 +590,10 @@ class SpeakService : NotificationListenerService() {
         }
         var result: SmsIslandGate? = null
         val evicted = mutableListOf<SmsIslandPending>()
+        // A held copy whose retry could not be registered
+        // because the entry already resolved not-shown
+        // retries itself after the lock (see below).
+        var retrySelf = false
         synchronized(smsIslandPending) {
             // Expired pendings resolve as not-shown instead
             // of holding their content forever: a callback
@@ -635,10 +639,61 @@ class SpeakService : NotificationListenerService() {
                         // entry never shows, every held copy
                         // retries at once instead of all but
                         // the first being lost.
-                        pending?.entry?.addRetry(retry)
+                        if (pending != null &&
+                            !pending.entry.addRetry(retry)
+                        ) {
+                            // Already resolved not-shown:
+                            // the retry list was handed out
+                            // without this copy, registering
+                            // now would swallow it. Drop the
+                            // stale placeholder (the resolver
+                            // removes by identity, so this is
+                            // idempotent) and retry this copy
+                            // itself once the lock is released.
+                            // A full held list keeps the
+                            // placeholder: dropping it would
+                            // let every held copy pop.
+                            if (pending.entry
+                                    .isResolvedNotShown()
+                            ) {
+                                if (smsIslandPending[
+                                        pending.saltHash
+                                    ] === pending
+                                ) {
+                                    smsIslandPending.remove(
+                                        pending.saltHash,
+                                    )
+                                }
+                                retrySelf = true
+                            } else {
+                                Log.w(
+                                    TAG,
+                                    "sms island held retries " +
+                                        "full, copy dropped",
+                                )
+                            }
+                        }
                     }
                     saltPending != null -> {
-                        saltPending.entry.addRetry(retry)
+                        if (!saltPending.entry.addRetry(retry)) {
+                            if (saltPending.entry
+                                    .isResolvedNotShown()
+                            ) {
+                                if (smsIslandPending[saltHash]
+                                    === saltPending
+                                ) {
+                                    smsIslandPending
+                                        .remove(saltHash)
+                                }
+                                retrySelf = true
+                            } else {
+                                Log.w(
+                                    TAG,
+                                    "sms island held retries " +
+                                        "full, copy dropped",
+                                )
+                            }
+                        }
                     }
                     else -> {
                         val mine = SmsIslandPending(
@@ -768,6 +823,11 @@ class SpeakService : NotificationListenerService() {
                 .onFailure {
                     Log.w(TAG, "sms island evict failed", it)
                 }
+        }
+        if (retrySelf) {
+            runCatching { retry() }.onFailure {
+                Log.w(TAG, "sms island self retry failed", it)
+            }
         }
         return result
     }

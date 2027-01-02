@@ -181,6 +181,86 @@ object IslandLogic {
      * 锁屏/横屏/全屏藏着、建窗失败时都不算真弹，
      * 登记推迟到真露面那一刻，不提前压迟到汇总。
      */
+    /**
+     * Shown/not-shown outcome counts per event key. A caller
+     * holding a dedupe placeholder asks [has] before expiring
+     * it: expiring while the event is still queued on the
+     * island would release a held duplicate to pop the same
+     * notification a second time. An orphaned count (its
+     * callback was lost without ever reporting) must not
+     * block that expiry forever, so removal points prune
+     * entries that are no longer current/queued/callbacked
+     * once they are older than a grace window (an in-flight
+     * forward whose post has not run yet is younger than
+     * that and is never pruned). The map is also capped:
+     * acquiring past the cap evicts the oldest entry.
+     */
+    class PendingOutcomeTracker(
+        private val cap: Int = 500,
+    ) {
+        private class Entry(
+            var count: Int,
+            val firstAtMs: Long,
+        )
+
+        private val lock = Any()
+        private val entries = mutableMapOf<String, Entry>()
+
+        fun acquire(key: String, nowMs: Long) {
+            synchronized(lock) {
+                val existing = entries[key]
+                if (existing != null) {
+                    existing.count += 1
+                    return@synchronized
+                }
+                while (entries.size >= cap && entries.isNotEmpty()) {
+                    val oldest = entries.entries
+                        .minByOrNull { it.value.firstAtMs }
+                        ?.key ?: break
+                    entries.remove(oldest)
+                }
+                entries[key] = Entry(1, nowMs)
+            }
+        }
+
+        fun release(key: String) {
+            synchronized(lock) {
+                val existing = entries[key] ?: return@synchronized
+                if (existing.count <= 1) {
+                    entries.remove(key)
+                } else {
+                    existing.count -= 1
+                }
+            }
+        }
+
+        fun has(key: String): Boolean = synchronized(lock) {
+            (entries[key]?.count ?: 0) > 0
+        }
+
+        /**
+         * Drops orphaned counts: keys outside [keep] whose
+         * first acquire is older than [graceMs]. Returns the
+         * pruned keys. Kept keys (current, queued, or with a
+         * stored callback) are never pruned however old:
+         * a long lock-screen queue is not an orphan.
+         */
+        fun pruneOrphans(
+            keep: Set<String>,
+            nowMs: Long,
+            graceMs: Long,
+        ): List<String> = synchronized(lock) {
+            val orphans = entries.entries
+                .filter { (key, entry) ->
+                    key !in keep &&
+                        nowMs - entry.firstAtMs > graceMs
+                }
+                .map { it.key }
+            orphans.forEach { entries.remove(it) }
+            orphans
+        }
+    }
+
     fun shouldFireShownCallback(
         isCurrent: Boolean,
         previewShowing: Boolean,

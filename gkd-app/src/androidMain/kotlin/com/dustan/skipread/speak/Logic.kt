@@ -1468,10 +1468,30 @@ object Logic {
         private var shown = false
         private var notShownResolved = false
 
+        /**
+         * Registers a held copy's retry. True means handled:
+         * the retry will run on not-shown, or the entry
+         * already showed so the held copy is a duplicate
+         * that must not pop. False means NOT handled — the
+         * entry already resolved not-shown (its retry list
+         * was already handed out) or the held list is full —
+         * and the caller must retry the copy itself instead
+         * of the registration being silently swallowed.
+         */
         @Synchronized
-        fun addRetry(retry: () -> Unit) {
-            if (!shown && retries.size < 50) retries += retry
+        fun addRetry(retry: () -> Unit): Boolean {
+            if (shown) return true
+            if (notShownResolved) return false
+            if (retries.size >= 50) return false
+            retries += retry
+            return true
         }
+
+        /** Already resolved not-shown: safe to drop the
+         *  stale placeholder and let a held copy retry. */
+        @Synchronized
+        fun isResolvedNotShown(): Boolean =
+            notShownResolved && !shown
 
         /** True only for the first shown, late or not. */
         @Synchronized

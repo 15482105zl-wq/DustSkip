@@ -3,12 +3,16 @@ package li.gkd.app.calldnd
 import li.gkd.app.ui.settings.CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS
 import li.gkd.app.ui.settings.CallDndAutoRestoreDecision
 import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndHomeBannerClick
+import li.gkd.app.ui.settings.CallDndHomeBannerKind
 import li.gkd.app.ui.settings.CallDndImsOffOutcome
 import li.gkd.app.ui.settings.CallDndImsReadState
 import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.callDndCommandSucceeded
 import li.gkd.app.ui.settings.callDndForceClearAllowed
+import li.gkd.app.ui.settings.callDndHomeBannerClick
+import li.gkd.app.ui.settings.callDndHomeBannerKind
 import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.CallDndAlarmAction
@@ -1443,6 +1447,175 @@ class CallDndLogicTest {
                 currentTypes = null,
             ),
         )
+    }
+
+
+    @Test
+    fun legacyGlobalMaskPendingCardIsRestored() {
+        // Legacy pending record: only the global mask flag,
+        // no per-slot marks. Restore must pass the effective
+        // mask-changed into the per-card decision; the raw
+        // false skipped the whole card and reported success.
+        val legacy = callDndLegacyMaskRestore(
+            globalMaskRestoreRequired = true,
+            slotMaskChanged = listOf(false, false),
+        )
+        assertTrue(legacy)
+        assertTrue(
+            callDndSlotRestoreRequired(
+                CallDndFeatureState.PendingRestore,
+                null, imsDisabled = false,
+                maskChanged = callDndEffectiveMaskChanged(
+                    slotMaskChanged = false,
+                    legacyMaskRestore = legacy,
+                ),
+                hasDisabledPackages = false,
+            ),
+        )
+        // One slot marked: the global flag no longer
+        // derives the other card.
+        assertFalse(
+            callDndLegacyMaskRestore(
+                globalMaskRestoreRequired = true,
+                slotMaskChanged = listOf(true, false),
+            ),
+        )
+    }
+
+    @Test
+    fun forceClearGateByStateAndOutcome() {
+        assertTrue(
+            callDndForceClearAllowed(
+                CallDndFeatureState.PendingRestore,
+                CallDndImsRestoreOutcome.NotAttempted,
+            ),
+        )
+        assertTrue(
+            callDndForceClearAllowed(
+                CallDndFeatureState.Off,
+                CallDndImsRestoreOutcome.MaskOriginalUnknown,
+            ),
+        )
+        // On with that outcome: no dead button, the live
+        // restriction's record is not clearable.
+        assertFalse(
+            callDndForceClearAllowed(
+                CallDndFeatureState.On,
+                CallDndImsRestoreOutcome.MaskOriginalUnknown,
+            ),
+        )
+        assertFalse(
+            callDndForceClearAllowed(
+                CallDndFeatureState.Off,
+                CallDndImsRestoreOutcome.Unverified,
+            ),
+        )
+        assertFalse(
+            callDndForceClearAllowed(
+                CallDndFeatureState.Off,
+                CallDndImsRestoreOutcome.Confirmed,
+            ),
+        )
+    }
+
+    @Test
+    fun homeBannerKindTextAndClickAgree() {
+        fun kind(
+            state: CallDndFeatureState,
+            verified: Boolean?,
+            outcome: CallDndImsRestoreOutcome,
+            shizuku: Boolean,
+            notif: Boolean,
+        ) = callDndHomeBannerKind(
+            state, verified, outcome, shizuku, notif,
+        )
+        // Confirmed On: never "not restored yet", whatever
+        // Shizuku/notification did afterwards.
+        assertEquals(
+            CallDndHomeBannerKind.On,
+            kind(
+                CallDndFeatureState.On, true,
+                CallDndImsRestoreOutcome.NotAttempted,
+                shizuku = false, notif = false,
+            ),
+        )
+        assertEquals(
+            CallDndHomeBannerKind.OnUnverified,
+            kind(
+                CallDndFeatureState.On, null,
+                CallDndImsRestoreOutcome.NotAttempted,
+                shizuku = true, notif = false,
+            ),
+        )
+        // Blocked texts only for pending-restore.
+        assertEquals(
+            CallDndHomeBannerKind.PendingBlockedShizuku,
+            kind(
+                CallDndFeatureState.PendingRestore, null,
+                CallDndImsRestoreOutcome.CommandFailed,
+                shizuku = false, notif = false,
+            ),
+        )
+        assertEquals(
+            CallDndHomeBannerKind.PendingBlockedNotification,
+            kind(
+                CallDndFeatureState.PendingRestore, null,
+                CallDndImsRestoreOutcome.CommandFailed,
+                shizuku = true, notif = false,
+            ),
+        )
+        assertEquals(
+            CallDndHomeBannerKind.Pending,
+            kind(
+                CallDndFeatureState.PendingRestore, null,
+                CallDndImsRestoreOutcome.CommandFailed,
+                shizuku = true, notif = true,
+            ),
+        )
+        // Off outcomes still banner; plain Off does not.
+        assertEquals(
+            CallDndHomeBannerKind.RestoreUnverified,
+            kind(
+                CallDndFeatureState.Off, null,
+                CallDndImsRestoreOutcome.Unverified,
+                shizuku = true, notif = false,
+            ),
+        )
+        assertEquals(
+            CallDndHomeBannerKind.MaskOriginalUnknown,
+            kind(
+                CallDndFeatureState.Off, null,
+                CallDndImsRestoreOutcome.MaskOriginalUnknown,
+                shizuku = true, notif = true,
+            ),
+        )
+        assertNull(
+            kind(
+                CallDndFeatureState.Off, null,
+                CallDndImsRestoreOutcome.Confirmed,
+                shizuku = true, notif = true,
+            ),
+        )
+        // Click: only the notification-blocked text goes to
+        // notification settings; "see details" texts land
+        // on the feature page.
+        assertEquals(
+            CallDndHomeBannerClick.NotificationSettings,
+            callDndHomeBannerClick(
+                CallDndHomeBannerKind
+                    .PendingBlockedNotification,
+            ),
+        )
+        for (other in CallDndHomeBannerKind.entries) {
+            if (other != CallDndHomeBannerKind
+                    .PendingBlockedNotification
+            ) {
+                assertEquals(
+                    CallDndHomeBannerClick.FeaturePage,
+                    callDndHomeBannerClick(other),
+                )
+            }
+        }
     }
 
 }

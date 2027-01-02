@@ -2180,4 +2180,48 @@ class IslandLogicTest {
         assertTrue(gate.shouldRegister(rootB, "k2"))
     }
 
+
+    @Test
+    fun pendingOutcomeOrphanPrunedAtRemovalPoint() {
+        val tracker = IslandLogic.PendingOutcomeTracker()
+        tracker.acquire("orphan", 0L)
+        tracker.acquire("queued", 0L)
+        tracker.acquire("fresh", 59_000L)
+        assertTrue(tracker.has("orphan"))
+        // Aged + not kept: pruned, so placeholder expiry is
+        // no longer defeated forever. Kept (queued) and
+        // young (in-flight) entries survive.
+        val pruned = tracker.pruneOrphans(
+            keep = setOf("queued"),
+            nowMs = 61_000L,
+            graceMs = 60_000L,
+        )
+        assertEquals(listOf("orphan"), pruned)
+        assertFalse(tracker.has("orphan"))
+        assertTrue(tracker.has("queued"))
+        assertTrue(tracker.has("fresh"))
+        // Counts: two acquires need two releases.
+        tracker.acquire("queued", 62_000L)
+        tracker.release("queued")
+        assertTrue(tracker.has("queued"))
+        tracker.release("queued")
+        assertFalse(tracker.has("queued"))
+        // Release of an unknown key is a no-op.
+        tracker.release("nope")
+        assertFalse(tracker.has("nope"))
+    }
+
+    @Test
+    fun pendingOutcomeTrackerIsCapped() {
+        val tracker = IslandLogic.PendingOutcomeTracker(cap = 3)
+        tracker.acquire("a", 0L)
+        tracker.acquire("b", 1L)
+        tracker.acquire("c", 2L)
+        tracker.acquire("d", 3L)
+        // Oldest evicted past the cap, never unbounded.
+        assertFalse(tracker.has("a"))
+        assertTrue(tracker.has("b"))
+        assertTrue(tracker.has("d"))
+    }
+
 }

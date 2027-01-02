@@ -731,6 +731,102 @@ fun callDndBootAction(
 fun callDndForceClearAllowed(state: CallDndFeatureState): Boolean =
     state == CallDndFeatureState.PendingRestore
 
+/**
+ * Force-clear exit by state and outcome: pending-restore
+ * always, plus Off with a mask-original-unknown outcome
+ * (the record/banner left behind must be clearable). On
+ * with that outcome is not clearable — the restriction is
+ * live and clearing its record would strand it — so the
+ * page must not show a dead button there.
+ */
+fun callDndForceClearAllowed(
+    state: CallDndFeatureState,
+    restoreOutcome: CallDndImsRestoreOutcome,
+): Boolean = state == CallDndFeatureState.PendingRestore ||
+    (state == CallDndFeatureState.Off &&
+        restoreOutcome ==
+        CallDndImsRestoreOutcome.MaskOriginalUnknown)
+
+/**
+ * Home banner kind: one decision shared by the banner text,
+ * its colour and its click target, so the three can never
+ * disagree. The "not restored yet" blocked texts are only
+ * for pending-restore: a confirmed On restriction whose
+ * Shizuku or notification permission went away is still
+ * intentionally on, never "not restored yet".
+ */
+enum class CallDndHomeBannerKind {
+    /** Off, restore accepted but unconfirmed. */
+    RestoreUnverified,
+
+    /** Off, network original unknown: restore still owed. */
+    MaskOriginalUnknown,
+
+    /** On, not yet confirmed working. */
+    OnUnverified,
+
+    /** Pending restore, nothing blocking the retry. */
+    Pending,
+
+    /** Pending restore, Shizuku not ready. */
+    PendingBlockedShizuku,
+
+    /** Pending restore, notification permission off. */
+    PendingBlockedNotification,
+
+    /** On and confirmed. */
+    On,
+}
+
+fun callDndHomeBannerKind(
+    state: CallDndFeatureState,
+    imsVerifiedOff: Boolean?,
+    restoreOutcome: CallDndImsRestoreOutcome,
+    shizukuReady: Boolean,
+    notificationsGranted: Boolean,
+): CallDndHomeBannerKind? = when {
+    state == CallDndFeatureState.Off &&
+        restoreOutcome ==
+        CallDndImsRestoreOutcome.Unverified ->
+        CallDndHomeBannerKind.RestoreUnverified
+    state == CallDndFeatureState.Off &&
+        restoreOutcome ==
+        CallDndImsRestoreOutcome.MaskOriginalUnknown ->
+        CallDndHomeBannerKind.MaskOriginalUnknown
+    state == CallDndFeatureState.On &&
+        imsVerifiedOff != true ->
+        CallDndHomeBannerKind.OnUnverified
+    state == CallDndFeatureState.PendingRestore &&
+        !shizukuReady ->
+        CallDndHomeBannerKind.PendingBlockedShizuku
+    state == CallDndFeatureState.PendingRestore &&
+        !notificationsGranted ->
+        CallDndHomeBannerKind.PendingBlockedNotification
+    state == CallDndFeatureState.PendingRestore ->
+        CallDndHomeBannerKind.Pending
+    state == CallDndFeatureState.On ->
+        CallDndHomeBannerKind.On
+    else -> null
+}
+
+/** Banner click target, from the same kind as the text. */
+enum class CallDndHomeBannerClick {
+    FeaturePage,
+    NotificationSettings,
+}
+
+fun callDndHomeBannerClick(
+    kind: CallDndHomeBannerKind,
+): CallDndHomeBannerClick = when (kind) {
+    // Only the banner that says notification permission is
+    // the blocker goes straight to notification settings;
+    // every other text promises details/restore on the
+    // feature page and must land there.
+    CallDndHomeBannerKind.PendingBlockedNotification ->
+        CallDndHomeBannerClick.NotificationSettings
+    else -> CallDndHomeBannerClick.FeaturePage
+}
+
 expect fun callDndShizukuStatus(): CallDndShizukuStatus
 
 /** Requests Shizuku authorization and returns the refreshed status. */

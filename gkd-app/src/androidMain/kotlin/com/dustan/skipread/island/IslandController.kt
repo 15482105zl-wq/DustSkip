@@ -102,6 +102,10 @@ class PendingAttachListenerGate {
  */
 object IslandController {
     private const val TAG = "DustIsland"
+
+    // Orphaned outcome counts older than this are pruned at
+    // removal points; younger ones may be in-flight forwards.
+    private const val OUTCOME_ORPHAN_GRACE_MS = 60_000L
     private val handler = Handler(Looper.getMainLooper())
     private val state = IslandLogic.State()
     private var windowManager: WindowManager? = null
@@ -608,20 +612,40 @@ object IslandController {
 
     /** 全部没真弹的登记回调清掉并回报没显示（断开/撤销/关岛）。 */
     private fun dropAllPendingShown() {
-        if (pendingShownCallbacks.isEmpty()) return
-        val all = pendingShownCallbacks.values.flatten()
-        pendingShownCallbacks.clear()
-        all.forEach { runCatching { it.onNotShown.invoke() } }
+        if (pendingShownCallbacks.isNotEmpty()) {
+            val all = pendingShownCallbacks.values.flatten()
+            pendingShownCallbacks.clear()
+            all.forEach {
+                runCatching { it.onNotShown.invoke() }
+            }
+        }
+        // Same orphan prune as pruneShownCallbacks: after a
+        // disconnect nothing is kept, so aged counts go.
+        pendingOutcomes.pruneOrphans(
+            emptySet(), now(), OUTCOME_ORPHAN_GRACE_MS,
+        )
     }
 
     /** 清掉已不在当前/排队里的登记回调并回报没显示。 */
     private fun pruneShownCallbacks() {
-        if (pendingShownCallbacks.isEmpty()) return
         val keep = mutableSetOf<String>()
         state.current?.key?.let { keep.add(it) }
         keep.addAll(state.queuedKeys())
-        val stale = pendingShownCallbacks.keys.filter { it !in keep }
-        stale.forEach { dropPendingShown(it) }
+        if (pendingShownCallbacks.isNotEmpty()) {
+            val stale = pendingShownCallbacks.keys
+                .filter { it !in keep }
+            stale.forEach { dropPendingShown(it) }
+        }
+        // Removal point for orphaned outcome counts: a lost
+        // callback must not keep hasPendingEvent true forever
+        // and defeat the caller's placeholder expiry. Keys
+        // still current/queued/callbacked are kept however
+        // old; younger entries may be in-flight forwards
+        // whose post has not run yet.
+        val keepOutcomes = keep + pendingShownCallbacks.keys
+        pendingOutcomes.pruneOrphans(
+            keepOutcomes, now(), OUTCOME_ORPHAN_GRACE_MS,
+        )
     }
 
     /**
@@ -1584,11 +1608,11 @@ object IslandController {
      * queued on the island would release a held duplicate
      * to pop the same notification a second time.
      */
-    private val pendingOutcomeCounts =
-        java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val pendingOutcomes =
+        IslandLogic.PendingOutcomeTracker()
 
     fun hasPendingEvent(key: String): Boolean =
-        (pendingOutcomeCounts[key] ?: 0) > 0
+        pendingOutcomes.has(key)
 
     fun onNotification(
         context: Context,
@@ -1608,25 +1632,34 @@ object IslandController {
         var outcomeReported = false
         val outcomeKey = sbn.key ?: "${sbn.packageName}:${sbn.id}"
         if (onShown != null || onNotShown != null) {
-            pendingOutcomeCounts.merge(outcomeKey, 1, Int::plus)
+            pendingOutcomes.acquire(outcomeKey, now())
         }
         fun releaseOutcome() {
             if (onShown == null && onNotShown == null) return
-            pendingOutcomeCounts.compute(outcomeKey) { _, count ->
-                if (count == null || count <= 1) null else count - 1
-            }
+            pendingOutcomes.release(outcomeKey)
         }
+        // Callback first, release after: releasing first opened
+        // a window where hasPendingEvent already read false
+        // but the caller had not yet committed (shown) or
+        // rolled back (not shown) its placeholder, so a held
+        // duplicate could expire/retry and pop a second time.
         fun reportShown() {
             if (outcomeReported) return
             outcomeReported = true
-            releaseOutcome()
-            runCatching { onShown?.invoke() }
+            try {
+                runCatching { onShown?.invoke() }
+            } finally {
+                releaseOutcome()
+            }
         }
         fun reportNotShown() {
             if (outcomeReported) return
             outcomeReported = true
-            releaseOutcome()
-            runCatching { onNotShown?.invoke() }
+            try {
+                runCatching { onNotShown?.invoke() }
+            } finally {
+                releaseOutcome()
+            }
         }
         try {
             val n = sbn.notification ?: run {
@@ -1869,6 +1902,7 @@ object IslandController {
                     contentIntents.remove(key)
                     // 没真弹就被移除：回报没显示回滚占位。
                     dropPendingShown(key)
+                    pruneShownCallbacks()
                     if (!IslandPrefs.enabled(context)) {
                         state.removeByKey(key, now())
                         scheduleCallReconcile(context)
