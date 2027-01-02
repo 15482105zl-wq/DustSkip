@@ -1000,6 +1000,10 @@ private fun HomeFeatureList(
                 onClick = onOpenIsland,
             ) { HomeRowArrow() }
             HomeRowDivider()
+            val restoreUnverified =
+                callDndSnapshot.state == CallDndFeatureState.Off &&
+                    callDndSnapshot.restoreOutcome ==
+                    CallDndImsRestoreOutcome.Unverified
             val callStatus: Pair<String, Color?> =
                 when (callDndSnapshot.state) {
                     CallDndFeatureState.On -> {
