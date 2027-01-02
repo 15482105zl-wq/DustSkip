@@ -159,4 +159,53 @@ class PrefsTest {
             Prefs.knownSelectedApps(context),
         )
     }
+
+    @Test
+    fun smsIdentityCommitsIsolatedAndMigratesLegacy() {
+        val now = System.currentTimeMillis()
+        val isolated = context.getSharedPreferences(
+            "dustskip_sms_identity", Context.MODE_PRIVATE,
+        )
+        isolated.edit().clear().commit()
+        // Legacy record in the settings file still counts.
+        Prefs.prefs(context).edit()
+            .putString(
+                "sms_identity_records",
+                "111:${Logic.SMS_IDENTITY_SPOKEN}:$now",
+            )
+            .commit()
+        assertTrue(
+            Prefs.smsIdentityHas(
+                context, 111, Logic.SMS_IDENTITY_SPOKEN, now,
+            ),
+        )
+        // Marking commits synchronously into the isolated
+        // file, migrates the legacy record with it, and
+        // clears the legacy copy.
+        assertTrue(
+            Prefs.markSmsIdentity(
+                context, 222, Logic.SMS_IDENTITY_ISLAND, now,
+            ),
+        )
+        assertTrue(
+            isolated.getString("sms_identity_records", "")
+                .orEmpty().contains("222:"),
+        )
+        assertTrue(
+            Prefs.smsIdentityHas(
+                context, 111, Logic.SMS_IDENTITY_SPOKEN, now,
+            ),
+        )
+        assertTrue(
+            Prefs.smsIdentityHas(
+                context, 222, Logic.SMS_IDENTITY_ISLAND, now,
+            ),
+        )
+        assertEquals(
+            null,
+            Prefs.prefs(context)
+                .getString("sms_identity_records", null),
+        )
+        isolated.edit().clear().commit()
+    }
 }

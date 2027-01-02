@@ -20,9 +20,9 @@
     <string name="home_call_dnd_status_on">On · blocking call interruptions</string>
     <string name="home_call_dnd_status_on_auto">On · blocking call interruptions, restores automatically at %1$s</string>
     <string name="home_call_dnd_status_pending">Pending restore · call restrictions are not restored yet, tap here to restore</string>
-    <string name="home_carrier_quiet_status_off">Off · limits carrier components' network and location</string>
+    <string name="home_carrier_quiet_status_off">Off · limits components' network and location</string>
     <string name="home_carrier_quiet_status_on">On · real state not confirmed yet, tap for details</string>
-    <string name="home_carrier_quiet_status_silenced">On · carrier components are restricted</string>
+    <string name="home_carrier_quiet_status_silenced">On · components are restricted</string>
     <string name="home_carrier_quiet_status_attention">Not fully silenced · tap to see which ones are not restricted yet</string>
     <string name="home_carrier_quiet_status_unsupported">Needs Android 13 or newer</string>
     <string name="home_today_skipped_label">Ads skipped today</string>
@@ -1472,6 +1472,9 @@
     <string name="call_dnd_status_on_caller_line">Blocking call interruptions, mobile data as usual</string>
     <string name="call_dnd_status_pending">The call restriction has not been restored yet</string>
     <string name="call_dnd_status_on_subtitle">Blocking call interruptions, mobile data as usual</string>
+    <string name="call_dnd_status_on_unverified_subtitle">Call do-not-disturb is on, not yet confirmed working</string>
+    <string name="home_call_dnd_status_on_unverified">On · not yet confirmed working, tap for details</string>
+    <string name="home_call_dnd_status_on_auto_unverified">On · not yet confirmed working, restores at %1$s</string>
     <string name="call_dnd_status_off_subtitle">Blocks call interruptions while mobile data keeps working</string>
     <string name="call_dnd_status_pending_subtitle">Restore is not confirmed yet, tap Emergency restore to retry; if it stays unconfirmed, force-clear the record below</string>
     <string name="call_dnd_turn_on_desc">Turn on Call Do Not Disturb</string>
@@ -1565,10 +1568,10 @@
     <string name="carrier_quiet_status_off">Off</string>
     <string name="carrier_quiet_status_attention">Not fully silenced</string>
     <string name="carrier_quiet_status_unsupported">Not supported here</string>
-    <string name="carrier_quiet_status_on_subtitle">Carrier components are limited; tap Check status to re-verify</string>
+    <string name="carrier_quiet_status_on_subtitle">Components are limited; tap Check status to re-verify</string>
     <string name="carrier_quiet_status_on_unknown_subtitle">The switch is on, real state not confirmed yet</string>
     <string name="carrier_quiet_target_off_hint">Switched off individually; silenced together next time the master switch turns on</string>
-    <string name="carrier_quiet_status_off_subtitle">Limits carrier components' network and location</string>
+    <string name="carrier_quiet_status_off_subtitle">Limits components' network and location</string>
     <string name="carrier_quiet_attention_subtitle">Partial success; tap the circle to retry only the failed ones</string>
     <string name="carrier_quiet_attention_no_rerun_subtitle">Partial success; see the reason below, tap Restore all to restore</string>
     <string name="carrier_quiet_unsupported_subtitle">Needs Android 13 or higher</string>

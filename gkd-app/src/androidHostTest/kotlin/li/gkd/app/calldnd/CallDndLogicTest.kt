@@ -23,6 +23,9 @@ import li.gkd.app.ui.settings.callDndAlarmAction
 import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndRestoreSlotMapping
 import li.gkd.app.ui.settings.callDndReadCommandSucceeded
+import li.gkd.app.ui.settings.callDndMaskRestoreConfirmed
+import li.gkd.app.ui.settings.callDndRetryAlarmKey
+import li.gkd.app.ui.settings.callDndSlotRestoreRequired
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1120,6 +1123,109 @@ class CallDndLogicTest {
         assertEquals(
             setOf(13, 20),
             NetworkMask.toTypes(NetworkMask.parse("LTE|NR")!!),
+        )
+    }
+
+    @Test
+    fun slotRestoreRequiredPerCard() {
+        // Explicit mark wins both ways.
+        assertTrue(
+            callDndSlotRestoreRequired(
+                true, imsDisabled = false,
+                maskChanged = false,
+                hasDisabledPackages = false,
+            ),
+        )
+        assertFalse(
+            callDndSlotRestoreRequired(
+                false, imsDisabled = true,
+                maskChanged = true,
+                hasDisabledPackages = true,
+            ),
+        )
+        // Legacy record, card never attempted: leave alone.
+        assertFalse(
+            callDndSlotRestoreRequired(
+                null, imsDisabled = false,
+                maskChanged = false,
+                hasDisabledPackages = false,
+            ),
+        )
+        // Legacy record, any attempt mark: restore it.
+        assertTrue(
+            callDndSlotRestoreRequired(
+                null, imsDisabled = true,
+                maskChanged = false,
+                hasDisabledPackages = false,
+            ),
+        )
+        assertTrue(
+            callDndSlotRestoreRequired(
+                null, imsDisabled = false,
+                maskChanged = true,
+                hasDisabledPackages = false,
+            ),
+        )
+    }
+
+    @Test
+    fun maskRestoreReadBackNeedsCommandSuccess() {
+        val original = setOf(1, 13, 19, 20)
+        assertTrue(
+            callDndMaskRestoreConfirmed(true, original, original),
+        )
+        // Failed get-mask printing the original confirms
+        // nothing.
+        assertFalse(
+            callDndMaskRestoreConfirmed(false, original, original),
+        )
+        // Symmetric: extra or missing types both fail.
+        assertFalse(
+            callDndMaskRestoreConfirmed(
+                true, original + 18, original,
+            ),
+        )
+        assertFalse(
+            callDndMaskRestoreConfirmed(
+                true, original - 1, original,
+            ),
+        )
+        // Empty sets never confirm each other.
+        assertFalse(
+            callDndMaskRestoreConfirmed(
+                true, emptySet(), emptySet(),
+            ),
+        )
+        assertFalse(
+            callDndMaskRestoreConfirmed(true, null, original),
+        )
+        assertFalse(
+            NetworkMask.sameTypes(
+                "00000000000000000000",
+                "00000000000000000000",
+            ),
+        )
+        assertFalse(
+            NetworkMask.maskLockConfirmed(
+                NetworkMask.fromTypes(setOf(13, 19, 20)),
+                "00000000000000000000",
+            ),
+        )
+    }
+
+    @Test
+    fun retryAlarmKeyIncludesExactPermission() {
+        val at = 1_000_000L
+        assertEquals(
+            callDndRetryAlarmKey(at, true),
+            callDndRetryAlarmKey(at, true),
+        )
+        // Same retry time, permission changed: different
+        // key, so the alarm re-arms instead of being
+        // swallowed as already scheduled.
+        assertFalse(
+            callDndRetryAlarmKey(at, true) ==
+                callDndRetryAlarmKey(at, false),
         )
     }
 }

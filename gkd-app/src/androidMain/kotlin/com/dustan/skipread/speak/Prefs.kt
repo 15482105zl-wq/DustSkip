@@ -324,11 +324,28 @@ object Prefs {
     // dual-package copy or an unchanged repost is recognised
     // as the same text long after the repeat window, across
     // process restarts. Speaking and island commit separately.
+    // Identity records live in their own preferences file
+    // so marking one can commit() synchronously — a process
+    // kill right after speaking/showing must not lose the
+    // record and re-read/re-pop the same text — without
+    // flushing the whole settings file on that path.
+    private fun smsIdentityPrefs(
+        context: Context,
+    ): SharedPreferences = context.applicationContext
+        .getSharedPreferences(
+            "dustskip_sms_identity", Context.MODE_PRIVATE,
+        )
+
     fun smsIdentityRecords(
         context: Context,
     ): List<Triple<Int, Int, Long>> {
-        val raw = prefs(context)
-            .getString("sms_identity_records", "") ?: ""
+        // Records written before the isolated file existed
+        // still count until the first new mark migrates them.
+        val raw = smsIdentityPrefs(context)
+            .getString("sms_identity_records", "")
+            ?.takeIf { it.isNotEmpty() }
+            ?: prefs(context)
+                .getString("sms_identity_records", "") ?: ""
         if (raw.isEmpty()) return emptyList()
         return raw.split(',').mapNotNull { part ->
             val bits = part.split(':')
@@ -350,21 +367,26 @@ object Prefs {
     fun markSmsIdentity(
         context: Context, identityHash: Int, flag: Int,
         atMillis: Long = System.currentTimeMillis(),
-    ) {
-        synchronized(lock) {
-            val records = Logic.mergeSmsIdentity(
-                smsIdentityRecords(context), identityHash, flag,
-                atMillis,
+    ): Boolean = synchronized(lock) {
+        val records = Logic.mergeSmsIdentity(
+            smsIdentityRecords(context), identityHash, flag,
+            atMillis,
+        )
+        val committed = smsIdentityPrefs(context).edit()
+            .putString(
+                "sms_identity_records",
+                records.joinToString(",") {
+                    "${it.first}:${it.second}:${it.third}"
+                },
             )
+            .commit()
+        if (committed) {
+            // Migrated: the legacy copy in the settings file
+            // must not resurrect if the isolated file clears.
             prefs(context).edit()
-                .putString(
-                    "sms_identity_records",
-                    records.joinToString(",") {
-                        "${it.first}:${it.second}:${it.third}"
-                    },
-                )
-                .apply()
+                .remove("sms_identity_records").apply()
         }
+        committed
     }
 
     fun smsIdentityHas(

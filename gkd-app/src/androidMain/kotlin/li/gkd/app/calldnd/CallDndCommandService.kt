@@ -390,7 +390,8 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 "hdr=substr(line,RSTART,RLENGTH);" +
                 "if(hdr!=\"\"){s=hdr;gsub(/[^0-9]/,\"\",s);cur=s+0}" +
                 "rest=line;" +
-                "while(match(rest,/((ims|volte)[a-z0-9_]*" +
+                "while(match(rest,/((ims|volte)[a-z0-9_]*state|" +
+                "(ims|volte)[a-z0-9_]*" +
                 "regist[a-z_]*|(ims|volte)[a-z0-9_]*reg_?state|" +
                 "(ims|volte)state|(ims|volte)[ _-]+(registration|" +
                 "registered|registering)([ _-]+(state|status))?|" +

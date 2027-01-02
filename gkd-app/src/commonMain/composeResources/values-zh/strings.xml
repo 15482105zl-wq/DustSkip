@@ -20,9 +20,9 @@
     <string name="home_call_dnd_status_on">已开启 · 正在屏蔽来电打扰</string>
     <string name="home_call_dnd_status_on_auto">已开启 · 正在屏蔽来电打扰，将在 %1$s 自动恢复</string>
     <string name="home_call_dnd_status_pending">待还原 · 来电限制还没还原，点这里还原</string>
-    <string name="home_carrier_quiet_status_off">已关闭 · 限制运营商组件联网和定位</string>
+    <string name="home_carrier_quiet_status_off">已关闭 · 限制组件联网和定位</string>
     <string name="home_carrier_quiet_status_on">已开启 · 真实状态还没确认，点这里看详情</string>
-    <string name="home_carrier_quiet_status_silenced">已开启 · 运营商组件已被限制</string>
+    <string name="home_carrier_quiet_status_silenced">已开启 · 组件已被限制</string>
     <string name="home_carrier_quiet_status_attention">未完全静默 · 点这里看看哪几个没限制住</string>
     <string name="home_carrier_quiet_status_unsupported">需要 Android 13 或更高版本</string>
     <string name="home_today_skipped_label">今日跳过广告</string>
@@ -1466,6 +1466,9 @@
     <string name="call_dnd_status_on_caller_line">正在屏蔽来电打扰，移动数据照常使用</string>
     <string name="call_dnd_status_pending">来电限制还没还原</string>
     <string name="call_dnd_status_on_subtitle">正在屏蔽来电打扰，移动数据照常使用</string>
+    <string name="call_dnd_status_on_unverified_subtitle">来电免打扰已开启，还没确认是否生效</string>
+    <string name="home_call_dnd_status_on_unverified">已开启 · 还没确认是否生效，点这里看详情</string>
+    <string name="home_call_dnd_status_on_auto_unverified">已开启 · 还没确认是否生效，将在 %1$s 自动恢复</string>
     <string name="call_dnd_status_off_subtitle">开启后屏蔽来电打扰，移动数据照常使用</string>
     <string name="call_dnd_status_pending_subtitle">还原还没确认完成，点紧急还原重试；一直确认不了时，可在下方强制清除记录</string>
     <string name="call_dnd_turn_on_desc">开启来电免打扰</string>
@@ -1559,10 +1562,10 @@
     <string name="carrier_quiet_status_off">已关闭</string>
     <string name="carrier_quiet_status_attention">未完全静默</string>
     <string name="carrier_quiet_status_unsupported">本机不支持</string>
-    <string name="carrier_quiet_status_on_subtitle">运营商组件已被限制，点检查状态复查</string>
+    <string name="carrier_quiet_status_on_subtitle">组件已被限制，点检查状态复查</string>
     <string name="carrier_quiet_status_on_unknown_subtitle">开关开着，真实状态还没确认</string>
     <string name="carrier_quiet_target_off_hint">已单独关掉，总开关下次打开时一起静默</string>
-    <string name="carrier_quiet_status_off_subtitle">开启后限制运营商组件联网和定位</string>
+    <string name="carrier_quiet_status_off_subtitle">开启后限制组件联网和定位</string>
     <string name="carrier_quiet_attention_subtitle">部分成功，点圆圈只重试失败的几个</string>
     <string name="carrier_quiet_attention_no_rerun_subtitle">部分成功，原因见下面；点全部恢复可恢复</string>
     <string name="carrier_quiet_unsupported_subtitle">需要 Android 13 或更高版本</string>

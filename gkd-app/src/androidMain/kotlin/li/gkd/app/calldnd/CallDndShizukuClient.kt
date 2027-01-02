@@ -70,7 +70,7 @@ object CallDndShizukuClient {
     // 11: slot-tagged ims-registration read-back, no global
     // fallback on multi-SIM devices.
     // 12: ims-registration reports dumpsys' own exit code.
-    private const val USER_SERVICE_VERSION = 12
+    private const val USER_SERVICE_VERSION = 13
     private const val EXECUTE_TIMEOUT_MILLIS = 20_000L
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }

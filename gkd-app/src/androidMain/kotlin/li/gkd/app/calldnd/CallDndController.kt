@@ -42,6 +42,9 @@ import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
 import li.gkd.app.ui.settings.callDndImsOffOutcome
 import li.gkd.app.ui.settings.callDndImsReadState
 import li.gkd.app.ui.settings.callDndImsRestoreOutcome
+import li.gkd.app.ui.settings.callDndMaskRestoreConfirmed
+import li.gkd.app.ui.settings.callDndRetryAlarmKey
+import li.gkd.app.ui.settings.callDndSlotRestoreRequired
 import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.callDndReadCommandSucceeded
 import li.gkd.app.ui.settings.callDndRestoreSlotMapping
@@ -459,6 +462,7 @@ object CallDndController {
                     originalMaskRaw = "",
                     originalMaskBinary = null,
                     imsPackage = null,
+                    restoreRequired = true,
                 )
             }
         }.distinctBy { it.slot to it.subscriptionId }
@@ -494,6 +498,9 @@ object CallDndController {
         var finalReadings: Map<Int, List<CallDndImsReadState>> =
             emptyMap()
         var failure: String? = null
+        var maskOriginalUnknown = recorded.any {
+            it.maskOriginalUnknown
+        }
         try {
             CallDndShizukuClient.withCommandService(::appendLog) { session ->
                 val initial = currentSlots.associateWith { slot ->
@@ -517,7 +524,10 @@ object CallDndController {
                                         it.first.slot == saved.slot
                                     }?.second
                                 if (current == slot) {
-                                    saved.copy(imsDisabled = true)
+                                    saved.copy(
+                                        imsDisabled = true,
+                                        restoreRequired = true,
+                                    )
                                 } else {
                                     saved
                                 }
@@ -548,6 +558,57 @@ object CallDndController {
                     val slot = currentSlot!!
                     val (raw, currentMask) =
                         readMask(session, slot)
+                    // No recorded original: a current mask
+                    // that still allows fallback types is the
+                    // untouched original and can be recorded;
+                    // a current mask already locked to data
+                    // types proves nothing about the original
+                    // (the lock itself may have removed the
+                    // fallback types), so it stays unknown —
+                    // independently unverified, and restore
+                    // must never report it as 已还原.
+                    val originalUnknown =
+                        recordedSlot.originalMaskBinary == null &&
+                            currentMask != null &&
+                            NetworkMask.toTypes(currentMask)
+                                .none {
+                                    it in NetworkMask
+                                        .CS_FALLBACK_TYPES
+                                }
+                    if (originalUnknown) {
+                        maskOriginalUnknown = true
+                        update { state ->
+                            state.copy(
+                                maskRestoreRequired = true,
+                                slots = state.slots.map { saved ->
+                                    if (saved.slot ==
+                                        recordedSlot.slot &&
+                                        saved.subscriptionId ==
+                                        recordedSlot
+                                            .subscriptionId
+                                    ) {
+                                        saved.copy(
+                                            maskChanged = true,
+                                            restoreRequired = true,
+                                            maskOriginalUnknown =
+                                                true,
+                                        )
+                                    } else {
+                                        saved
+                                    }
+                                },
+                            )
+                        }
+                        appendLog(
+                            "restart re-verify ($reason): " +
+                                "network mask already locked " +
+                                "on slot $slot but its " +
+                                "original is unknown; staying " +
+                                "unverified, restore will " +
+                                "report unverified",
+                        )
+                        continue
+                    }
                     val original =
                         recordedSlot.originalMaskBinary
                             ?: currentMask
@@ -582,6 +643,8 @@ object CallDndController {
                                         originalMaskBinary =
                                             original,
                                         maskChanged = true,
+                                        restoreRequired = true,
+                                        maskOriginalUnknown = false,
                                     )
                                 } else {
                                     saved
@@ -651,6 +714,13 @@ object CallDndController {
         if (persisted.state != CallDndFeatureState.On) return
         val outcome = if (failure != null) {
             CallDndRestartVerifyOutcome.PendingRestore
+        } else if (maskOriginalUnknown &&
+            callDndRestartVerifyOutcome(true, finalReadings) ==
+            CallDndRestartVerifyOutcome.StayOnVerified
+        ) {
+            // IMS confirmed but a mask original is unknown:
+            // the full block is not verified.
+            CallDndRestartVerifyOutcome.StayOnUnverified
         } else {
             callDndRestartVerifyOutcome(true, finalReadings)
         }
@@ -948,6 +1018,7 @@ object CallDndController {
                         session, slot, allowUntagged,
                         logReason = true,
                     ),
+                    restoreRequired = false,
                 )
             }
         appendLog(
@@ -1005,25 +1076,41 @@ object CallDndController {
         val attempted = mutableListOf<CallDndSlotSnapshot>()
         var failure: String? = null
         for (slot in slots) {
-            attempted += slot.copy(
-                imsDisabled = true, maskChanged = true,
+            // Per-card marks, persisted before each command
+            // they cover: this card joins restore only once
+            // its own disable is attempted, and its mask
+            // only once locking it is attempted. A card the
+            // loop never reaches keeps restoreRequired=false
+            // and restore never touches it; a card whose
+            // ims-disable failed gets no set-mask either.
+            var current = slot.copy(
+                imsDisabled = true, restoreRequired = true,
             )
-            update { state ->
-                state.copy(
-                    maskRestoreRequired = true,
-                    slots =
-                        state.slots.map { saved ->
+            attempted += current
+            fun persistAttempted() {
+                update { state ->
+                    state.copy(
+                        maskRestoreRequired =
+                            attempted.any { it.maskChanged },
+                        slots = state.slots.map { saved ->
                             attempted.firstOrNull {
-                                it.slot == saved.slot
+                                it.slot == saved.slot &&
+                                    it.subscriptionId ==
+                                    saved.subscriptionId
                             } ?: saved
                         },
-                )
+                    )
+                }
             }
+            persistAttempted()
             val ims = session.execute("ims-disable", slot.slot)
             if (!ims.success) {
                 failure = "ims disable failed on slot ${slot.slot}"
                 break
             }
+            current = current.copy(maskChanged = true)
+            attempted[attempted.lastIndex] = current
+            persistAttempted()
             failure = lockMask(
                 session, slot.slot, slot.originalMaskBinary!!,
             )
@@ -1373,24 +1460,85 @@ object CallDndController {
                     return@withLock
                 }
                 val active = refreshAvailableSlots()
-                val slots = recordedSlots().ifEmpty { listOf(0) }
+                // Read each recorded card in the slot it
+                // occupies now, mapped by subscription id —
+                // never the recorded slot number, which may
+                // hold another card after a SIM move. A card
+                // that cannot be mapped confirms nothing.
+                val recorded = persisted.slots.filter {
+                    callDndSlotRestoreRequired(
+                        it.restoreRequired, it.imsDisabled,
+                        it.maskChanged,
+                        it.disabledPackages.isNotEmpty(),
+                    )
+                }
+                val mapping = callDndRestoreSlotMapping(
+                    recorded.map { it.slot to it.subscriptionId },
+                    active,
+                )
                 val verifiedOff = runCatching {
                     CallDndShizukuClient.withCommandService(
                         log = {},
                     ) { session ->
-                        val states = slots.distinct().map { slot ->
-                            readImsState(
-                                session, slot, active.size <= 1,
+                        if (recorded.isEmpty() ||
+                            mapping.any { it == null }
+                        ) {
+                            return@withCommandService null
+                        }
+                        val states = mapping.filterNotNull()
+                            .map { slot ->
+                                readImsState(
+                                    session, slot,
+                                    active.size <= 1,
+                                )
+                            }
+                        // IMS alone never upgrades to
+                        // verified: every card's network
+                        // lock must also read back confirmed
+                        // against its recorded original. An
+                        // unknown original, an unreadable
+                        // mask, or a lock no longer in place
+                        // keeps the claim unverified (a lost
+                        // lock reads false and re-verifies).
+                        var maskConfirmed = true
+                        var maskLost = false
+                        for ((slotSnapshot, currentSlot) in
+                            recorded.zip(mapping)) {
+                            val original =
+                                slotSnapshot.originalMaskBinary
+                            val locked = original?.let {
+                                NetworkMask.lockedMask(it)
+                            }
+                            if (slotSnapshot
+                                    .maskOriginalUnknown ||
+                                original == null ||
+                                locked == null
+                            ) {
+                                maskConfirmed = false
+                                continue
+                            }
+                            val (_, currentMask) = readMask(
+                                session, currentSlot!!,
                             )
+                            if (currentMask == null) {
+                                maskConfirmed = false
+                            } else if (!NetworkMask
+                                    .maskLockConfirmed(
+                                        currentMask, locked,
+                                    )
+                            ) {
+                                maskConfirmed = false
+                                maskLost = true
+                            }
                         }
                         when {
                             states.any {
                                 it == CallDndImsReadState.Registered
-                            } -> false
+                            } || maskLost -> false
                             states.isNotEmpty() && states.all {
                                 it ==
                                     CallDndImsReadState.NotRegistered
-                            } -> true
+                            } && maskConfirmed -> true
                             else -> null
                         }
                     }
@@ -1704,6 +1852,7 @@ object CallDndController {
                         originalMaskRaw = "",
                         originalMaskBinary = null,
                         imsPackage = null,
+                        restoreRequired = true,
                     )
                 }
             } else {
@@ -1724,6 +1873,7 @@ object CallDndController {
                             originalMaskRaw = "",
                             originalMaskBinary = null,
                             imsPackage = null,
+                            restoreRequired = true,
                         )
                     }
                 }
@@ -1928,12 +2078,31 @@ object CallDndController {
         // only covers legacy records where no slot is marked.
         val legacyMaskRestore = persisted.maskRestoreRequired &&
             distinctSlots.none { it.maskChanged }
+        fun restoreRequired(slot: CallDndSlotSnapshot): Boolean =
+            callDndSlotRestoreRequired(
+                slot.restoreRequired, slot.imsDisabled,
+                slot.maskChanged,
+                slot.disabledPackages.isNotEmpty(),
+            )
         fun maskRequired(slot: CallDndSlotSnapshot): Boolean =
-            slot.maskChanged || legacyMaskRestore
+            restoreRequired(slot) &&
+                (slot.maskChanged || legacyMaskRestore)
 
         val failed = mutableSetOf<Int>()
         val commandOk = mutableSetOf<Int>()
+        // Cards whose mask original is unknown restore IMS
+        // but report independently unverified, never 已还原.
+        val maskUnknownSlots = mutableSetOf<Int>()
         for ((slot, currentSlot) in effective) {
+            if (!restoreRequired(slot)) {
+                // Turn-on never reached this card: restore
+                // must not touch it at all.
+                appendLog(
+                    "slot ${slot.slot} was never restricted, " +
+                        "restore leaves it alone",
+                )
+                continue
+            }
             if (currentSlot == null) {
                 appendLog(
                     "slot ${slot.slot} subscription " +
@@ -1963,11 +2132,16 @@ object CallDndController {
             if (maskRequired(slot)) {
                 val original = slot.originalMaskBinary
                 if (original == null) {
+                    // Unknown original: writing a guessed
+                    // mask back would be a fake restore.
+                    // IMS still restores; the outcome is
+                    // independently unverified.
                     appendLog(
-                        "slot ${slot.slot} original mask unknown, " +
-                            "cannot restore mask",
+                        "slot ${slot.slot} original mask " +
+                            "unknown, mask not written back, " +
+                            "restore unverified for this card",
                     )
-                    slotOk = false
+                    maskUnknownSlots += slot.slot
                 } else if (!session.execute(
                         "set-mask", currentSlot, original,
                     ).success
@@ -1993,13 +2167,24 @@ object CallDndController {
             if (currentSlot == null || !maskRequired(slot)) continue
             val original = slot.originalMaskBinary
             if (original == null) {
-                failed += slot.slot
+                // Already counted unverified above; no
+                // read-back can confirm an unknown original.
                 continue
             }
             val readBack = session.execute("get-mask", currentSlot)
-            val parsed = NetworkMask.parse(readBack.stdout.trim())
-            if (parsed == null ||
-                !NetworkMask.sameTypes(parsed, original)
+            // Command success first: a failed get-mask that
+            // happens to print the original confirms
+            // nothing, and its output is not parsed at all.
+            val parsed = if (readBack.success) {
+                NetworkMask.parse(readBack.stdout.trim())
+            } else {
+                null
+            }
+            if (!callDndMaskRestoreConfirmed(
+                    readBack.success,
+                    parsed?.let { NetworkMask.toTypes(it) },
+                    NetworkMask.toTypes(original),
+                )
             ) {
                 appendLog(
                     "mask restore verify mismatch on slot " +
@@ -2104,8 +2289,12 @@ object CallDndController {
                 failed += slot.slot
             }
         }
-        val allSlots =
-            distinctSlots.map { it.slot }.distinct().sorted()
+        if (maskUnknownSlots.isNotEmpty()) {
+            outcomes += CallDndImsRestoreOutcome.Unverified
+        }
+        val allSlots = distinctSlots
+            .filter { restoreRequired(it) }
+            .map { it.slot }.distinct().sorted()
         // Slots that never reached the IMS read-back (command
         // failed, recorded SIM gone, mask mismatch) are a
         // command failure, not an unreadable registration.
@@ -2262,7 +2451,7 @@ object CallDndController {
 
     /** Retry time the current alarm was armed for, if it is a
      *  restore-retry alarm rather than the auto-off alarm. */
-    private var scheduledRetryAt: Long? = null
+    private var scheduledRetryAt: Pair<Long, Boolean>? = null
 
     /**
      * Arms the alarm for the next automatic restore retry, so
@@ -2274,7 +2463,13 @@ object CallDndController {
      * decides. Idempotent for the same retry time.
      */
     private fun scheduleAutoRestoreRetryAlarm(atMillis: Long?) {
-        if (atMillis == null || scheduledRetryAt == atMillis) return
+        // Idempotent per (retry time, exact permission): a
+        // permission change re-arms the same retry time
+        // instead of being swallowed.
+        val key = atMillis?.let {
+            callDndRetryAlarmKey(it, exactAlarmGranted())
+        }
+        if (atMillis == null || scheduledRetryAt == key) return
         runCatching {
             val manager = app.getSystemService(AlarmManager::class.java)
                 ?: return
@@ -2294,7 +2489,7 @@ object CallDndController {
                         alarmPendingIntent(atMillis),
                     )
                 }.isSuccess
-            scheduledRetryAt = if (scheduled) atMillis else null
+            scheduledRetryAt = if (scheduled) key else null
             if (scheduled) {
                 scheduledAlarmKey = null
                 appendLog(

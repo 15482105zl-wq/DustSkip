@@ -483,6 +483,50 @@ fun callDndAggregateImsRestoreOutcome(
 }
 
 /**
+ * Whether restore must touch one recorded card. An
+ * explicit per-card mark wins; records written before
+ * the mark existed derive it from the attempt marks, so
+ * a card turn-on never reached (no IMS disable, no mask
+ * change, no disabled package) is left alone.
+ */
+fun callDndSlotRestoreRequired(
+    restoreRequired: Boolean?,
+    imsDisabled: Boolean,
+    maskChanged: Boolean,
+    hasDisabledPackages: Boolean,
+): Boolean = restoreRequired ?: (
+    imsDisabled || maskChanged || hasDisabledPackages
+    )
+
+/**
+ * Mask restore read-back confirmation: the get-mask
+ * command itself must have succeeded before its output
+ * is parsed at all, and the parsed types must match the
+ * recorded original symmetrically (same set both ways,
+ * neither empty) — a failed read that happens to print
+ * the original, or an empty parse, confirms nothing.
+ */
+fun callDndMaskRestoreConfirmed(
+    commandSucceeded: Boolean,
+    readBackTypes: Set<Int>?,
+    originalTypes: Set<Int>,
+): Boolean = commandSucceeded &&
+    !readBackTypes.isNullOrEmpty() &&
+    originalTypes.isNotEmpty() &&
+    readBackTypes == originalTypes
+
+/**
+ * Idempotency key for the restore-retry alarm: the retry
+ * time and the exact-alarm permission state together, so
+ * a permission grant/revoke re-arms the same retry time
+ * instead of being swallowed as already scheduled.
+ */
+fun callDndRetryAlarmKey(
+    atMillis: Long,
+    exactAlarmGranted: Boolean,
+): Pair<Long, Boolean> = atMillis to exactAlarmGranted
+
+/**
  * Automatic restore retries are finite: after this many
  * consecutive failed automatic attempts (alarm expiry, the
  * periodic overdue check, boot) the feature stops retrying

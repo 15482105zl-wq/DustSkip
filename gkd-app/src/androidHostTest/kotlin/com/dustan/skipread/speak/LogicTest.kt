@@ -2565,4 +2565,96 @@ class LogicTest {
         assertEquals(1, pruned.size)
         assertEquals(second, pruned.single().first)
     }
+
+    @Test
+    fun smsDualPackageIdentityDifferentSecondTextNotSwallowed() {
+        val t = 1_000_000L
+        // Same identity, other package, inside 5s: dual copy.
+        assertTrue(
+            Logic.smsDualPackageRepeat(
+                "com.a", t, 111, "com.b", t + 1_000L, 111,
+            ),
+        )
+        // Different identities: genuine second text with the
+        // same words, never swallowed by the 5s window.
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                "com.a", t, 111, "com.b", t + 1_000L, 222,
+            ),
+        )
+        // No identity on either side: window still applies.
+        assertTrue(
+            Logic.smsDualPackageRepeat(
+                "com.a", t, null, "com.b", t + 1_000L, 222,
+            ),
+        )
+        assertTrue(
+            Logic.smsDualPackageRepeat(
+                "com.a", t, 111, "com.b", t + 1_000L, null,
+            ),
+        )
+        // Same package or outside the window: not dual.
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                "com.a", t, 111, "com.a", t + 1_000L, 111,
+            ),
+        )
+        assertFalse(
+            Logic.smsDualPackageRepeat(
+                "com.a", t, 111, "com.b", t + 6_000L, 111,
+            ),
+        )
+    }
+
+    @Test
+    fun smsIdentityClockRollbackStillRecognised() {
+        val now = 1_000_000_000L
+        val records = Logic.mergeSmsIdentity(
+            emptyList(), 42, Logic.SMS_IDENTITY_SPOKEN, now,
+        )
+        // Clock moved backwards after the commit: the text
+        // stays recognised instead of being read again.
+        assertTrue(
+            Logic.smsIdentityHas(
+                records, 42, Logic.SMS_IDENTITY_SPOKEN,
+                now - 3_600_000L,
+            ),
+        )
+        val kept = Logic.mergeSmsIdentity(
+            records, 43, Logic.SMS_IDENTITY_SPOKEN,
+            now - 3_600_000L,
+        )
+        assertEquals(2, kept.size)
+    }
+
+    @Test
+    fun smsIslandRepopFreshnessBound() {
+        val now = 1_000_000_000L
+        assertTrue(Logic.smsIslandRepopFresh(now, now))
+        assertTrue(
+            Logic.smsIslandRepopFresh(
+                now - Logic.SMS_ISLAND_REPOP_MAX_AGE_MS, now,
+            ),
+        )
+        assertFalse(
+            Logic.smsIslandRepopFresh(
+                now - Logic.SMS_ISLAND_REPOP_MAX_AGE_MS - 1, now,
+            ),
+        )
+        // Small clock skew ahead still counts fresh.
+        assertTrue(
+            Logic.smsIslandRepopFresh(now + 60_000L, now),
+        )
+        assertFalse(
+            Logic.smsIslandRepopFresh(now + 3_600_000L, now),
+        )
+    }
+
+    @Test
+    fun onceResolveOnlyFirstWins() {
+        val gate = Logic.OnceResolve()
+        assertTrue(gate.tryResolve())
+        assertFalse(gate.tryResolve())
+        assertFalse(gate.tryResolve())
+    }
 }

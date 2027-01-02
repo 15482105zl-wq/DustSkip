@@ -110,6 +110,7 @@ private data class PendingRegistration(
     val pendingInboxSeen: Map<Int, Int>?,
     val postTimeMs: Long,
     val smsContentHash: Int?,
+    val smsIdentityHash: Int? = null,
     val packageName: String,
     val failureCount: Int,
     val historyId: String,
@@ -127,6 +128,7 @@ private data class SmsSpeakPending(
     val packageName: String,
     val postTimeMs: Long,
     val processedId: String,
+    val identityHash: Int? = null,
     /** 无盐内容哈希：占位按登记身份分槽存放（真第二条
      *  同文不顶掉第一条的占位），双包判定按内容扫描。 */
     val contentHash: Int,
@@ -139,6 +141,11 @@ private class SmsIslandPending(
     val packageName: String,
     val postTimeMs: Long,
     val saltHash: Int,
+    val identityHash: Int? = null,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    /** Resolves this entry as not-shown (cap eviction /
+     *  expiry); set once the gate exists. */
+    var resolveNotShown: (() -> Unit)? = null,
     /** 无盐内容哈希：占位按盐分槽（真第二条同文不顶掉
      *  第一条），双包判定按内容扫描全部占位。 */
     val contentHash: Int,
@@ -570,84 +577,174 @@ class SpeakService : NotificationListenerService() {
         ) {
             return null
         }
+        var result: SmsIslandGate? = null
+        val evicted = mutableListOf<SmsIslandPending>()
         synchronized(smsIslandPending) {
+            // Expired pendings resolve as not-shown instead
+            // of holding their content forever: a callback
+            // that never arrived must not block the other
+            // package (or a genuine later text) for good.
+            val expired = smsIslandPending.values.filter {
+                now - it.createdAtMs > SMS_ISLAND_PENDING_TTL_MS
+            }
+            expired.forEach {
+                smsIslandPending.remove(it.saltHash)
+                evicted += it
+            }
             val last = smsIslandForwardedAt[saltHash] ?: 0L
-            if (now - last < Logic.REPEAT_WINDOW_MS) return null
-            val committed = smsIslandForwardedFrom[contentHash]
-            val pendings = smsIslandPending.values
-                .filter { it.contentHash == contentHash }
-            val pending = pendings.firstOrNull {
-                Logic.smsDualPackageRepeat(
-                    it.packageName, it.postTimeMs,
-                    packageName, postTimeMs,
-                )
-            }
-            if (pending != null || Logic.smsDualPackageRepeat(
-                    committed?.first, committed?.second ?: 0L,
-                    packageName, postTimeMs,
-                )
-            ) {
-                // 占位中的另一包若没显示成，这条立刻重试。
-                if (pending != null &&
-                    pending.packageName != packageName &&
-                    pending.retry == null
-                ) {
-                    pending.retry = retry
+            if (now - last >= Logic.REPEAT_WINDOW_MS) {
+                val committed = smsIslandForwardedFrom[contentHash]
+                val pendings = smsIslandPending.values
+                    .filter { it.contentHash == contentHash }
+                val pending = pendings.firstOrNull {
+                    // Same identity already on its way to the
+                    // island blocks however long it queued;
+                    // different identities are genuine second
+                    // texts and never block each other.
+                    (smsIdentityHash != null &&
+                        it.identityHash == smsIdentityHash) ||
+                        Logic.smsDualPackageRepeat(
+                            it.packageName, it.postTimeMs,
+                            it.identityHash,
+                            packageName, postTimeMs,
+                            smsIdentityHash,
+                        )
                 }
-                return null
+                val saltPending = smsIslandPending[saltHash]
+                when {
+                    pending != null || Logic.smsDualPackageRepeat(
+                        committed?.first, committed?.second ?: 0L,
+                        committed?.third,
+                        packageName, postTimeMs, smsIdentityHash,
+                    ) -> {
+                        // Every held-back copy registers its
+                        // retry on the pending entry, salt
+                        // collisions included: if that entry
+                        // never shows, this copy retries at
+                        // once instead of being lost.
+                        if (pending != null &&
+                            pending.retry == null
+                        ) {
+                            pending.retry = retry
+                        }
+                    }
+                    saltPending != null -> {
+                        if (saltPending.retry == null) {
+                            saltPending.retry = retry
+                        }
+                    }
+                    else -> {
+                        val mine = SmsIslandPending(
+                            packageName, postTimeMs, saltHash,
+                            smsIdentityHash,
+                            contentHash = contentHash,
+                        )
+                        smsIslandPending[saltHash] = mine
+                        while (smsIslandPending.size > 50) {
+                            val oldest = smsIslandPending.values
+                                .firstOrNull { it !== mine }
+                                ?: break
+                            smsIslandPending.remove(oldest.saltHash)
+                            evicted += oldest
+                        }
+                        val resolve = Logic.OnceResolve()
+                        val gate = SmsIslandGate(
+                            onShown = {
+                                if (!resolve.tryResolve()) {
+                                    return@SmsIslandGate
+                                }
+                                // 真显示才提交身份登记的岛一侧。
+                                smsIdentityHash?.let { identity ->
+                                    runCatching {
+                                        Prefs.markSmsIdentity(
+                                            applicationContext,
+                                            identity,
+                                            Logic.SMS_IDENTITY_ISLAND,
+                                        )
+                                    }.onFailure { e ->
+                                        Log.w(
+                                            TAG,
+                                            "sms island identity " +
+                                                "failed",
+                                            e,
+                                        )
+                                    }
+                                }
+                                synchronized(smsIslandPending) {
+                                    if (smsIslandPending[saltHash]
+                                        === mine
+                                    ) {
+                                        smsIslandPending
+                                            .remove(saltHash)
+                                        smsIslandForwardedAt[saltHash] =
+                                            System
+                                                .currentTimeMillis()
+                                        smsIslandForwardedFrom[
+                                            contentHash
+                                        ] = Triple(
+                                            packageName,
+                                            postTimeMs,
+                                            smsIdentityHash,
+                                        )
+                                        boundMap(
+                                            smsIslandForwardedAt, 50,
+                                        )
+                                        boundMap(
+                                            smsIslandForwardedFrom,
+                                            50,
+                                        )
+                                    }
+                                }
+                            },
+                            onNotShown = {
+                                if (!resolve.tryResolve()) {
+                                    return@SmsIslandGate
+                                }
+                                val retryHeld =
+                                    synchronized(smsIslandPending) {
+                                        if (smsIslandPending[
+                                                saltHash
+                                            ] === mine
+                                        ) {
+                                            smsIslandPending
+                                                .remove(saltHash)
+                                        }
+                                        // Even when cap/expiry
+                                        // already evicted this
+                                        // entry, its held retry
+                                        // still runs.
+                                        val held = mine.retry
+                                        mine.retry = null
+                                        held
+                                    }
+                                retryHeld?.let {
+                                    runCatching { it() }
+                                        .onFailure { e ->
+                                            Log.w(
+                                                TAG,
+                                                "sms island retry " +
+                                                    "failed",
+                                                e,
+                                            )
+                                        }
+                                }
+                            },
+                        )
+                        mine.resolveNotShown = gate.onNotShown
+                        result = gate
+                    }
+                }
             }
-            if (smsIslandPending[saltHash] != null) {
-                return null
-            }
-            val mine = SmsIslandPending(
-                packageName, postTimeMs, saltHash, contentHash,
-            )
-            smsIslandPending[saltHash] = mine
-            boundMap(smsIslandPending, 50)
-            return SmsIslandGate(
-                onShown = {
-                    // 真显示才提交身份登记的岛一侧。
-                    smsIdentityHash?.let { identity ->
-                        runCatching {
-                            Prefs.markSmsIdentity(
-                                applicationContext, identity,
-                                Logic.SMS_IDENTITY_ISLAND,
-                            )
-                        }.onFailure { e ->
-                            Log.w(TAG, "sms island identity failed", e)
-                        }
-                    }
-                    synchronized(smsIslandPending) {
-                        if (smsIslandPending[saltHash] === mine) {
-                            smsIslandPending.remove(saltHash)
-                            smsIslandForwardedAt[saltHash] =
-                                System.currentTimeMillis()
-                            smsIslandForwardedFrom[contentHash] =
-                                packageName to postTimeMs
-                            boundMap(smsIslandForwardedAt, 50)
-                            boundMap(smsIslandForwardedFrom, 50)
-                        }
-                    }
-                },
-                onNotShown = {
-                    val retryHeld = synchronized(smsIslandPending) {
-                        if (smsIslandPending[saltHash] === mine) {
-                            smsIslandPending.remove(saltHash)
-                            val held = mine.retry
-                            mine.retry = null
-                            held
-                        } else {
-                            null
-                        }
-                    }
-                    retryHeld?.let {
-                        runCatching { it() }.onFailure { e ->
-                            Log.w(TAG, "sms island retry failed", e)
-                        }
-                    }
-                },
-            )
         }
+        // Cap/expired evictions resolve outside the lock:
+        // their retry re-enters this gate.
+        evicted.forEach { entry ->
+            runCatching { entry.resolveNotShown?.invoke() }
+                .onFailure {
+                    Log.w(TAG, "sms island evict failed", it)
+                }
+        }
+        return result
     }
 
     /** 提交一份登记：已处理、水位、已念行、短信去重
@@ -673,7 +770,10 @@ class SpeakService : NotificationListenerService() {
         reg.smsContentHash?.let { hash ->
             synchronized(smsSpeakPending) {
                 smsSpeakPending.remove(reg.processedId)
-                smsSpokenFrom[hash] = reg.packageName to reg.postTimeMs
+                smsSpokenFrom[hash] = Triple(
+                    reg.packageName, reg.postTimeMs,
+                    reg.smsIdentityHash,
+                )
                 boundMap(smsSpokenFrom, 50)
             }
         }
@@ -1372,7 +1472,14 @@ class SpeakService : NotificationListenerService() {
                     )
                     synchronized(smsSpeakPending) {
                         if (hash !in smsSpokenFrom) {
-                            smsSpokenFrom[hash] = pkg to sbn.postTime
+                            smsSpokenFrom[hash] = Triple(
+                                pkg, sbn.postTime,
+                                Logic.smsIdentityHash(
+                                    extracted.title,
+                                    extracted.body,
+                                    extracted.messageTimeMs,
+                                ),
+                            )
                             boundMap(smsSpokenFrom, 50)
                         }
                     }
@@ -2230,14 +2337,25 @@ class SpeakService : NotificationListenerService() {
                 val pendings = smsSpeakPending.values
                     .filter { it.contentHash == smsContentHash }
                 smsDualPending = pendings.any {
-                    Logic.smsDualPackageRepeat(
-                        it.packageName, it.postTimeMs,
-                        packageName, sbn.postTime,
-                    )
+                    // Same identity already queued/speaking
+                    // blocks however long the queue held it
+                    // (the 5-second window alone let a queued
+                    // copy and a late copy both speak);
+                    // different identities are genuine second
+                    // texts and never block each other.
+                    (smsIdentityHash != null &&
+                        it.identityHash == smsIdentityHash) ||
+                        Logic.smsDualPackageRepeat(
+                            it.packageName, it.postTimeMs,
+                            it.identityHash,
+                            packageName, sbn.postTime,
+                            smsIdentityHash,
+                        )
                 }
                 smsDualPending || Logic.smsDualPackageRepeat(
                     committed?.first, committed?.second ?: 0L,
-                    packageName, sbn.postTime,
+                    committed?.third,
+                    packageName, sbn.postTime, smsIdentityHash,
                 )
             }
         val activeHash = SpeakEngine.isActiveHash(hash)
@@ -2391,8 +2509,20 @@ class SpeakService : NotificationListenerService() {
         channelImportance: Int,
         canBypassDnd: Boolean,
         matchesInterruptionFilter: Boolean,
-        isCallNotification: Boolean
+        isCallNotification: Boolean,
+        smsIdentityHash: Int? = null,
     ): String? {
+        // Queued-copy recheck: the other package may have
+        // spoken this exact identity while this copy waited
+        // in the queue, past every short window. Terminal
+        // repeat, never a retry loop.
+        if (smsIdentityHash != null && Prefs.smsIdentityHas(
+                this, smsIdentityHash,
+                Logic.SMS_IDENTITY_SPOKEN,
+            )
+        ) {
+            return "重复的通知"
+        }
         // Channel/category facts are re-read fresh, not the values
         // captured at enqueue: the user may have silenced the
         // channel, revoked its DND bypass, or the notification
@@ -2608,15 +2738,23 @@ class SpeakService : NotificationListenerService() {
             title, body, smsSalt, packageName, sbn.postTime,
             smsIdentityHash, retry,
         ) ?: return
-        forwardIslandWithFreshFacts(
-            sbn, notification, title, body, appLabel,
-            willSpeak, groupHasChildren,
-            onShown = {
-                recordChildPopped(sbn)
-                gate.onShown()
-            },
-            onNotShown = gate.onNotShown,
-        )
+        try {
+            forwardIslandWithFreshFacts(
+                sbn, notification, title, body, appLabel,
+                willSpeak, groupHasChildren,
+                onShown = {
+                    recordChildPopped(sbn)
+                    gate.onShown()
+                },
+                onNotShown = gate.onNotShown,
+            )
+        } catch (e: Throwable) {
+            // A throw after the pending entry was taken must
+            // roll it back (held copy retries), never leave
+            // it holding the content forever.
+            Log.w(TAG, "island forward threw, rolling back", e)
+            gate.onNotShown()
+        }
     }
 
     /** 双包重试前确认通知还在：名单可读且已不在就不
@@ -3090,6 +3228,9 @@ class SpeakService : NotificationListenerService() {
             val identity = decision.smsIdentityHash
             if (!catchUp && identity != null && islandOn &&
                 isConnected && instance === this &&
+                Logic.smsIslandRepopFresh(
+                    sbn.postTime, System.currentTimeMillis(),
+                ) &&
                 !Prefs.smsIdentityHas(
                     this, identity, Logic.SMS_IDENTITY_ISLAND,
                 )
@@ -3142,6 +3283,7 @@ class SpeakService : NotificationListenerService() {
             pendingInboxSeen = decision.pendingInboxSeen,
             postTimeMs = sbn.postTime,
             smsContentHash = decision.smsContentHash,
+            smsIdentityHash = decision.smsIdentityHash,
             packageName = packageName,
             failureCount = suppression?.failureCount ?: 0,
             historyId = historyId,
@@ -3167,7 +3309,20 @@ class SpeakService : NotificationListenerService() {
         // 计数/空正文汇总且子通知未到：只延迟岛转发等
         // 子通知（与未勾选路径同口径），朗读照常立即走，
         // 不先弹汇总再弹子通知重复一遍。
-        if (!catchUp) {
+        // Catch-up normally never forwards to the island
+        // (seeded), but an SMS held back by DND and only
+        // spoken on reconcile must pop too, while it is
+        // still fresh and its identity never showed.
+        val catchUpIdentity = decision.smsIdentityHash
+        val catchUpIslandRepop = catchUp &&
+            catchUpIdentity != null &&
+            Logic.smsIslandRepopFresh(
+                sbn.postTime, System.currentTimeMillis(),
+            ) && !Prefs.smsIdentityHas(
+                this, catchUpIdentity,
+                Logic.SMS_IDENTITY_ISLAND,
+            )
+        if (!catchUp || catchUpIslandRepop) {
             runCatching {
                 if (islandOn && isConnected && instance === this) {
                     if (shouldDeferTickedSummaryIslandForward(
@@ -3366,7 +3521,8 @@ class SpeakService : NotificationListenerService() {
         decision.smsContentHash?.let { smsHash ->
             synchronized(smsSpeakPending) {
                 smsSpeakPending[processedId] = SmsSpeakPending(
-                    packageName, sbn.postTime, processedId, smsHash,
+                    packageName, sbn.postTime, processedId,
+                    decision.smsIdentityHash, smsHash,
                 )
                 boundMap(smsSpeakPending, 50)
             }
@@ -3418,7 +3574,8 @@ class SpeakService : NotificationListenerService() {
                         decision.channelImportance,
                         decision.canBypassDnd,
                         decision.matchesInterruptionFilter,
-                        isCallNotification
+                        isCallNotification,
+                        decision.smsIdentityHash,
                     )
                 },
                 onDropped = { droppedReason ->
@@ -4148,6 +4305,8 @@ class SpeakService : NotificationListenerService() {
     companion object {
         private const val TAG = "DustSkipSpeak"
         private const val SUMMARY_DELAY_MS = 2_500L
+        private const val SMS_ISLAND_PENDING_TTL_MS =
+            10L * 60 * 1000
         private const val RECONCILE_INTERVAL_MS = Logic.RECONCILE_INTERVAL_MS
         private const val SUMMARY_MAX_ATTEMPTS = 3
 
@@ -4204,12 +4363,12 @@ class SpeakService : NotificationListenerService() {
         /** 短信双包已提交去重（真念成 / 真显示后才记）：
          *  无盐内容哈希 -> (包名, 发布时间)，跨桶认同一条。 */
         private val smsSpokenFrom:
-            MutableMap<Int, Pair<String, Long>> =
+            MutableMap<Int, Triple<String, Long, Int?>> =
             java.util.Collections.synchronizedMap(
                 java.util.LinkedHashMap()
             )
         private val smsIslandForwardedFrom:
-            MutableMap<Int, Pair<String, Long>> =
+            MutableMap<Int, Triple<String, Long, Int?>> =
             java.util.Collections.synchronizedMap(
                 java.util.LinkedHashMap()
             )

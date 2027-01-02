@@ -1411,6 +1411,46 @@ object Logic {
         kotlin.math.abs(postTimeMs - lastPostTimeMs) <= 5_000L
 
     /**
+     * Identity-aware dual-package repeat: when both copies
+     * carry a message-time identity and the identities
+     * differ, they are two genuine texts with the same
+     * words, however close together the other package
+     * posted them — the 5-second window must not swallow
+     * the second one. Only the same identity, or a copy
+     * with no identity to tell apart, counts as dual.
+     */
+    fun smsDualPackageRepeat(
+        lastPackage: String?, lastPostTimeMs: Long,
+        lastIdentityHash: Int?,
+        packageName: String, postTimeMs: Long,
+        identityHash: Int?,
+    ): Boolean = smsDualPackageRepeat(
+        lastPackage, lastPostTimeMs, packageName, postTimeMs,
+    ) && (lastIdentityHash == null || identityHash == null ||
+        lastIdentityHash == identityHash)
+
+    /** Island re-pop freshness: a processed text whose
+     *  island never showed may still pop from the other
+     *  package, but only while the notification itself is
+     *  fresh; an hours-old repost must not pop as new. */
+    const val SMS_ISLAND_REPOP_MAX_AGE_MS = 30L * 60 * 1000
+
+    fun smsIslandRepopFresh(
+        postTimeMs: Long, nowMs: Long,
+    ): Boolean = nowMs - postTimeMs in
+        -5L * 60 * 1000..SMS_ISLAND_REPOP_MAX_AGE_MS
+
+    /** One-shot resolve guard for an island pending entry:
+     *  shown / not-shown resolves exactly once, however
+     *  many callbacks, evictions or throw paths race. */
+    class OnceResolve {
+        private val done =
+            java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun tryResolve(): Boolean = done.compareAndSet(false, true)
+    }
+
+    /**
      * Dual-package repeat against both registrations: the
      * committed one (the other package really spoke / really
      * showed on the island) and the pending one (the other
@@ -1469,7 +1509,10 @@ object Logic {
         nowMs: Long,
     ): Boolean = records.any { (hash, flags, atMs) ->
         hash == identityHash && flags and flag != 0 &&
-            nowMs - atMs in 0..SMS_IDENTITY_RETENTION_MS
+            // Clock rollback must not un-recognise a handled
+            // text: a commit stamped in the future stays
+            // recognised until retention past its stamp.
+            nowMs - atMs <= SMS_IDENTITY_RETENTION_MS
     }
 
     /** Merge one committed flag, refreshing the entry's place
@@ -1482,7 +1525,7 @@ object Logic {
     ): List<Triple<Int, Int, Long>> {
         val kept = records.filter { (hash, _, atMs) ->
             hash != identityHash &&
-                nowMs - atMs in 0..SMS_IDENTITY_RETENTION_MS
+                nowMs - atMs <= SMS_IDENTITY_RETENTION_MS
         }
         val oldFlags = records.firstOrNull {
             it.first == identityHash

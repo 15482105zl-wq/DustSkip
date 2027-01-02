@@ -30,6 +30,24 @@ data class CallDndSlotSnapshot(
      * be held in pending-restore for failing to register.
      */
     val originalImsRegistered: Boolean? = null,
+    /**
+     * Whether restore must touch this card at all. Turn-on
+     * records every selected card before touching any, so
+     * a card the enable loop never reached (an earlier
+     * card failed) must not be restored — no ims-enable,
+     * no set-mask on a card nothing changed. Null in
+     * records written before this field: derived from the
+     * per-card attempt marks instead.
+     */
+    val restoreRequired: Boolean? = null,
+    /**
+     * The network mask was locked but its original value
+     * is unknown (recorded before originals were kept, or
+     * already locked when re-verified): restore cannot
+     * write an original back and must report unverified,
+     * never 已还原.
+     */
+    val maskOriginalUnknown: Boolean = false,
 )
 
 /**
@@ -241,6 +259,14 @@ object CallDndStateStore {
                                 .put(
                                     "originalImsRegistered",
                                     slot.originalImsRegistered ?: JSONObject.NULL,
+                                )
+                                .put(
+                                    "restoreRequired",
+                                    slot.restoreRequired ?: JSONObject.NULL,
+                                )
+                                .put(
+                                    "maskOriginalUnknown",
+                                    slot.maskOriginalUnknown,
                                 ),
                         )
                     }
@@ -294,6 +320,14 @@ object CallDndStateStore {
                         } else {
                             item.optBoolean("originalImsRegistered")
                         },
+                    restoreRequired =
+                        if (item.isNull("restoreRequired")) {
+                            null
+                        } else {
+                            item.optBoolean("restoreRequired")
+                        },
+                    maskOriginalUnknown =
+                        item.optBoolean("maskOriginalUnknown"),
                 )
             }
         fun intList(name: String): List<Int> {

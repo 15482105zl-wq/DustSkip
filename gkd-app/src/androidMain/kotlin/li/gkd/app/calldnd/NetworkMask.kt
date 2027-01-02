@@ -76,8 +76,19 @@ object NetworkMask {
         return (1..63).filter { type -> value and (1L shl (type - 1)) != 0L }.toSet()
     }
 
-    /** Two masks match when they enable the same network types. */
-    fun sameTypes(first: String, second: String): Boolean = toTypes(first) == toTypes(second)
+    /**
+     * Two masks match when they enable the same network
+     * types. An empty type set on either side matches
+     * nothing: two unparseable/empty masks must never
+     * confirm each other as restored.
+     */
+    fun sameTypes(first: String, second: String): Boolean {
+        val firstTypes = toTypes(first)
+        val secondTypes = toTypes(second)
+        return firstTypes.isNotEmpty() &&
+            secondTypes.isNotEmpty() &&
+            firstTypes == secondTypes
+    }
 
     /**
      * Circuit-switched fallback types (2G/3G voice): GPRS 1,
@@ -121,6 +132,7 @@ object NetworkMask {
     ): Boolean {
         val readBack = toTypes(readBackBinary)
         return readBack.isNotEmpty() &&
+            toTypes(lockedBinary).isNotEmpty() &&
             readBack.none { it in CS_FALLBACK_TYPES } &&
             readBack.containsAll(toTypes(lockedBinary))
     }

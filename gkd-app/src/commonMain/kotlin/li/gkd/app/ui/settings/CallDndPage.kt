@@ -233,7 +233,12 @@ fun CallDndPage() {
             GkCircleHint(
                 text = stringResource(
                     when {
-                        isOn -> Res.string.call_dnd_status_on_subtitle
+                        // The blocking/data claim only when
+                        // verified; unverified says so plainly.
+                        isOn && snapshot.imsVerifiedOff == true ->
+                            Res.string.call_dnd_status_on_subtitle
+                        isOn -> Res.string
+                            .call_dnd_status_on_unverified_subtitle
                         isPending -> Res.string.call_dnd_status_pending_subtitle
                         else -> Res.string.call_dnd_status_off_subtitle
                     },

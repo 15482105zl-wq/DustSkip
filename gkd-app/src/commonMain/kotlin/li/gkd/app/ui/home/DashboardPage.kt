@@ -987,7 +987,16 @@ private fun HomeFeatureList(
                     CallDndFeatureState.On -> {
                         val deadline = callDndSnapshot.autoOffAtMillis
                         if (deadline == null) {
-                            stringResource(Res.string.home_call_dnd_status_on) to
+                            stringResource(
+                                if (callDndSnapshot.imsVerifiedOff ==
+                                    true
+                                ) {
+                                    Res.string.home_call_dnd_status_on
+                                } else {
+                                    Res.string
+                                        .home_call_dnd_status_on_unverified
+                                },
+                            ) to
                                 if (callDndSnapshot.imsVerifiedOff == true) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -995,7 +1004,15 @@ private fun HomeFeatureList(
                                 }
                         } else {
                             stringResource(
-                                Res.string.home_call_dnd_status_on_auto,
+                                if (callDndSnapshot.imsVerifiedOff ==
+                                    true
+                                ) {
+                                    Res.string
+                                        .home_call_dnd_status_on_auto
+                                } else {
+                                    Res.string
+                                        .home_call_dnd_status_on_auto_unverified
+                                },
                                 formatAutoOffClock(deadline),
                             ) to if (
                                 callDndSnapshot.imsVerifiedOff == true
