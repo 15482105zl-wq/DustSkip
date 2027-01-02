@@ -147,6 +147,8 @@ fun CallDndPage() {
                     Res.string.call_dnd_error_pending.getSync()
                 CallDndMessage.ExactAlarmNotTurnedOn ->
                     Res.string.calldnd_exact_alarm_not_turned_on.getSync()
+                CallDndMessage.TurnOnDisabled ->
+                    Res.string.calldnd_turn_on_disabled.getSync()
             }
         ToastUtils.show(text)
     }
@@ -207,7 +209,8 @@ fun CallDndPage() {
                     when {
                         isOn -> Res.string.circle_on
                         isPending -> Res.string.circle_pending_restore
-                        else -> Res.string.circle_off
+                        // Turn-on emergency-disabled in 1.7.52.
+                        else -> Res.string.calldnd_turn_on_disabled_circle
                     },
                 ),
                 active = isOn,
@@ -233,7 +236,7 @@ fun CallDndPage() {
                     when {
                         isOn -> Res.string.call_dnd_status_on_subtitle
                         isPending -> Res.string.call_dnd_status_pending_subtitle
-                        else -> Res.string.call_dnd_status_off_subtitle
+                        else -> Res.string.calldnd_turn_on_disabled
                     },
                 ),
             )

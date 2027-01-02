@@ -689,6 +689,15 @@ object CallDndController {
                 return CallDndActionResult(false, CallDndActionError.PendingRestore)
             else -> Unit
         }
+        // EMERGENCY (1.7.52): turning on is disabled. On the
+        // boss's vivo both slots' IMS registration is unreadable
+        // in dumpsys phone before, during and after, so restore
+        // can never be confirmed and calls stopped coming in.
+        // No ims-disable command may run until that is understood
+        // and restore is proven. Restore / force-clear below are
+        // untouched and remain available.
+        appendLog("turn on refused: call DND turn-on disabled in 1.7.52")
+        return CallDndActionResult(false, CallDndActionError.Unsupported)
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
