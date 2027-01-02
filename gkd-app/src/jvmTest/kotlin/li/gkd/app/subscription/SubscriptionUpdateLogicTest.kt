@@ -297,9 +297,9 @@ class SubscriptionUpdateLogicTest {
             false,
             enabledSubscriptionHasRules(listOf(667L), mapOf(667L to empty)),
         )
-        // 有应用规则才算有规则在跳。
+        // 应用在但一条规则组都没有：没规则在跳，不假报。
         assertEquals(
-            true,
+            false,
             enabledSubscriptionHasRules(listOf(667L), mapOf(667L to withApp)),
         )
         // 没启用的订阅有规则也不算。

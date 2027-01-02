@@ -30,6 +30,7 @@ sealed interface CallDndMessage {
     /** Old record's network-type original is unknown:
      *  dedicated explanation, not pending-restore. */
     data object MaskOriginalUnknown : CallDndMessage
+    data object InCall : CallDndMessage
 
     /** Exact-alarm guide left without granting; nothing was turned on. */
     data object ExactAlarmNotTurnedOn : CallDndMessage
@@ -155,6 +156,8 @@ class CallDndViewModel : BaseViewModel() {
                                 CallDndMessage.PendingRestore
                             CallDndActionError.MaskOriginalUnknown ->
                                 CallDndMessage.MaskOriginalUnknown
+                            CallDndActionError.InCall ->
+                                CallDndMessage.InCall
                             CallDndActionError.ShizukuNotReady -> {
                                 notReadyDialog.value = callDndShizukuStatus()
                                 CallDndMessage.CommandFailed

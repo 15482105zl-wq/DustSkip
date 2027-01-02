@@ -3,6 +3,7 @@ package li.gkd.app.calldnd
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -1202,6 +1203,19 @@ object CallDndController {
                 false, CallDndActionError.MaskOriginalUnknown,
             )
         }
+        // Turning on mid-call can cut the current call off when
+        // the network types lock; refuse until the call ends.
+        val audioMode = runCatching {
+            app.getSystemService(AudioManager::class.java)?.mode
+        }.getOrNull()
+        if (audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_COMMUNICATION
+        ) {
+            appendLog("turn on refused: call in progress")
+            return CallDndActionResult(
+                false, CallDndActionError.InCall,
+            )
+        }
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
@@ -1990,6 +2004,43 @@ object CallDndController {
                             )
                         }
                         CallDndAutoRestoreDecision.Allow -> {
+                            if (CallDndShizukuClient.status() !=
+                                CallDndShizukuStatus.Ready
+                            ) {
+                                // Shizuku not running: restoring
+                                // cannot even start, so this must
+                                // not burn one of the finite
+                                // automatic attempts. Push the
+                                // next try out and prompt once.
+                                val next =
+                                    System.currentTimeMillis() +
+                                        AUTO_RESTORE_SHIZUKU_WAIT_MS
+                                update {
+                                    it.copy(
+                                        state =
+                                            CallDndFeatureState
+                                                .PendingRestore,
+                                        nextAutoRestoreAtMillis = next,
+                                    )
+                                }
+                                scheduleAutoRestoreRetryAlarm(next)
+                                if (logAutoRestoreGateOnce(
+                                        "shizuku-wait",
+                                        "automatic restore waiting: " +
+                                            "Shizuku not running, " +
+                                            "attempt budget kept, " +
+                                            "next try at $next",
+                                    )
+                                ) {
+                                    CallDndNotifications
+                                        .showRestorePrompt(simLabel())
+                                }
+                                return@withLock CallDndActionResult(
+                                    false,
+                                    CallDndActionError
+                                        .ShizukuNotReady,
+                                )
+                            }
                             attempted = true
                             appendLog(
                                 "auto turn-off due, restoring " +
@@ -2214,7 +2265,7 @@ object CallDndController {
         val (restoredSlots, failedSlots, outcome) =
             try {
                 CallDndShizukuClient.withCommandService(::appendLog) { session ->
-                    restoreSlots(session, slots, activeSlots)
+                    restoreSlots(session, slots, activeSlots, emergencyRestore = wasOff)
                 }
             } catch (throwable: Throwable) {
                 appendLog(
@@ -2355,6 +2406,7 @@ object CallDndController {
         session: CallDndShizukuClient.CommandSession,
         slots: List<CallDndSlotSnapshot>,
         activeSlots: List<Pair<Int, Int?>>,
+        emergencyRestore: Boolean = false,
     ): Triple<List<Int>, List<Int>, CallDndImsRestoreOutcome> {
         val distinctSlots =
             slots.distinctBy { it.slot to it.subscriptionId }
@@ -2439,9 +2491,43 @@ object CallDndController {
                     slotOk = false
                 }
             }
+            // Emergency restore is the exit when the record is
+            // gone (uninstall / clear data left the lock in the
+            // system): a locked-looking mask is written back to
+            // automatic. Only locked-looking masks are touched,
+            // and only on this explicit user action.
+            fun emergencyUnlockMask(): Boolean {
+                val (_, currentMask) = readMask(session, currentSlot)
+                if (currentMask == null ||
+                    !NetworkMask.looksLocked(currentMask)
+                ) {
+                    return true
+                }
+                val ok = session.execute(
+                    "set-mask", currentSlot,
+                    NetworkMask.automaticMask(),
+                ).success
+                appendLog(
+                    "emergency restore slot ${slot.slot}: " +
+                        "locked-looking mask " +
+                        if (ok) {
+                            "written back to automatic"
+                        } else {
+                            "could not be written back"
+                        },
+                )
+                return ok
+            }
+            if (emergencyRestore && !maskRequired(slot)) {
+                if (!emergencyUnlockMask()) slotOk = false
+            }
             if (maskRequired(slot)) {
                 val original = slot.originalMaskBinary
-                if (original == null) {
+                if (original == null && emergencyRestore) {
+                    if (!emergencyUnlockMask()) {
+                        maskUnknownSlots += slot.slot
+                    }
+                } else if (original == null) {
                     // Unknown original: writing a guessed
                     // mask back would be a fake restore.
                     // IMS still restores; the record stays
@@ -2874,6 +2960,8 @@ object CallDndController {
         Regex("__DUSTSKIP_AWK_EXIT__=(-?\\d+)")
 
     private const val ALARM_REQUEST_CODE = 1201
+    // Shizuku 没运行时自动还原的等待间隔：不烧重试次数。
+    private const val AUTO_RESTORE_SHIZUKU_WAIT_MS = 15 * 60_000L
     private const val MAX_LOG_CHARS = 30_000
     private const val IMS_READBACK_THROTTLE_MS = 60_000L
 

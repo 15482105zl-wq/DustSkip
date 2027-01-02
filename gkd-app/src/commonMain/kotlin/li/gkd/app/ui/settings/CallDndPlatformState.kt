@@ -54,6 +54,9 @@ enum class CallDndActionError {
      *  unknown: turning on again is refused with its own
      *  explanation, never pointed at pending-restore. */
     MaskOriginalUnknown,
+
+    /** A call is in progress: turning on could cut it off. */
+    InCall,
     Unsupported,
 }
 

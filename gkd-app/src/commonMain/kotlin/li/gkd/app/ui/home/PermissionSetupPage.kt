@@ -43,6 +43,7 @@ import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.navigation.PrivilegeServiceRoute
 import li.gkd.app.ui.navigation.RestrictedSettingsRoute
+import li.gkd.app.ui.navigation.WorkModeRoute
 import li.gkd.app.ui.component.GkExpandableSection
 import li.gkd.app.ui.component.dialogFillColor
 import li.gkd.app.ui.component.GlassPrimaryButton
@@ -57,6 +58,9 @@ import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.platform.RefreshPermissions
 import li.gkd.app.ui.platform.ignoresBatteryOptimizations
 import li.gkd.app.ui.platform.notificationListenerEnabled
+import li.gkd.app.ui.platform.observeSpeakRunning
+import li.gkd.app.ui.platform.requestSpeakRebindManual
+import li.gkd.app.ui.platform.switchAutomator
 import li.gkd.app.ui.platform.openA11ySettings
 import li.gkd.app.ui.platform.openAppDetails
 import li.gkd.app.ui.platform.openNotificationListenerSettings
@@ -112,6 +116,8 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
     RefreshPermissions()
     val store by SettingsRepository.settings.collectAsStateWithLifecycle()
     val listenerEnabled = notificationListenerEnabled()
+    val speakRunning by observeSpeakRunning()
+        .collectAsStateWithLifecycle()
     val batteryUnrestricted = ignoresBatteryOptimizations()
     // 主无障碍服务只在工作模式选了“无障碍”时才要求，且只归跳广告；
     // 选“自动化”时要求特权服务连上，没连不能报全部就绪。
@@ -122,17 +128,28 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
         owner == PermissionOwner.SkipAds && automatorMode == AutomatorMode.Automation
     val listenerRequired = owner == PermissionOwner.Speak
     val batteryRequired = owner == PermissionOwner.SkipAds
+    // 权限齐了开关没开也不会跳：跳广告开关算一步，
+    // 不再假报全部就绪。
+    val skipSwitchRequired = owner == PermissionOwner.SkipAds
     val total =
-        listOf(a11yRequired, privilegeRequired, listenerRequired, batteryRequired)
-            .count { it }
+        listOf(
+            a11yRequired, privilegeRequired, listenerRequired,
+            batteryRequired, skipSwitchRequired,
+        ).count { it }
     // 无障碍数真绑定（a11yReady），与自动引导、首页胶囊同一口径：
     // 名单勾着但服务没绑上时引导页不能显示剩余 0/全部就绪。
     val remaining =
         listOfNotNull(
                 if (a11yRequired) platform.a11yReady else null,
                 if (privilegeRequired) platform.privilegeReady else null,
-                if (listenerRequired) listenerEnabled else null,
+                // 授权了但服务没连上不算就绪。
+                if (listenerRequired) {
+                    listenerEnabled && speakRunning
+                } else {
+                    null
+                },
                 if (batteryRequired) batteryUnrestricted else null,
+                if (skipSwitchRequired) store.enableAutomator else null,
             )
             .count { !it }
     GkScaffold(
@@ -270,15 +287,59 @@ fun PermissionSetupPage(owner: PermissionOwner = PermissionOwner.SkipAds) {
                     howLabel = stringResource(Res.string.setup_how_to),
                 )
             }
+            if (privilegeRequired) {
+                // 安卓 10 及以下没有无线调试配对：给无障碍退路，
+                // 不让新装用户卡死在配对这一步。不计入步数。
+                SetupStepCard(
+                    step = 1,
+                    imageVector = GkIcons.Memory,
+                    title = stringResource(
+                        Res.string.setup_a11y_fallback_title,
+                    ),
+                    description = stringResource(
+                        Res.string.setup_a11y_fallback_why,
+                    ),
+                    purpose = stringResource(Res.string.setup_purpose_a11y),
+                    satisfied = false,
+                    onEnable = {
+                        mainVm.navigator.navigate(WorkModeRoute)
+                    },
+                    howTo = stringResource(
+                        Res.string.setup_a11y_fallback_how,
+                    ),
+                    howLabel = stringResource(Res.string.setup_how_to),
+                )
+            }
+            if (skipSwitchRequired) SetupStepCard(
+                step = total - 1,
+                imageVector = GkIcons.Bolt,
+                title = stringResource(Res.string.setup_skip_switch_title),
+                description = stringResource(
+                    Res.string.setup_skip_switch_why,
+                ),
+                purpose = stringResource(Res.string.setup_purpose_a11y),
+                satisfied = store.enableAutomator,
+                onEnable = { switchAutomator() },
+                howTo = stringResource(Res.string.setup_skip_switch_how),
+                howLabel = stringResource(Res.string.setup_how_to),
+            )
             if (listenerRequired) SetupStepCard(
                 step = 1,
                 imageVector = GkIcons.Notifications,
                 title = stringResource(Res.string.notification_listener_label),
-                description = stringResource(Res.string.setup_listener_why),
+                description = stringResource(
+                    if (listenerEnabled && !speakRunning) {
+                        Res.string.setup_listener_not_connected_why
+                    } else {
+                        Res.string.setup_listener_why
+                    },
+                ),
                 purpose = stringResource(Res.string.setup_purpose_listener),
-                satisfied = listenerEnabled,
+                satisfied = listenerEnabled && speakRunning,
                 onEnable = {
-                    if (
+                    if (listenerEnabled && !speakRunning) {
+                        requestSpeakRebindManual()
+                    } else if (
                         host.openNotificationListenerSettings() == PlatformResult.Unsupported
                     ) {
                         ToastUtils.show(Res.string.platform_action_unsupported.getSync())

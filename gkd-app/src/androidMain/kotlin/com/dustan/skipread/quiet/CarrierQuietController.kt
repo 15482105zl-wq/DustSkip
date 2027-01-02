@@ -2015,6 +2015,13 @@ object CarrierQuietController {
                     keepReport = false,
                     clearReadback = true,
                 )
+                // 检查到此结束（没读到真实状态）：落到确定
+                // 状态，不让页面永久显示检查中。红字名单按
+                // 未知状态如实列，开关关着/无组件时为空。
+                snapshot.value = snapshot.value.copy(
+                    checking = false,
+                    hasCheckResult = true,
+                )
                 return@withLock CarrierQuietActionResult(
                     false, CarrierQuietActionError.ShizukuNotReady,
                 )

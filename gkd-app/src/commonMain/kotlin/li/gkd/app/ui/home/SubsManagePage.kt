@@ -417,6 +417,8 @@ fun subsManagePage(
                             enabledSubscriptionHasRules(
                                 subItems.filter { it.enable }.map { it.id },
                                 subsIdToRaw,
+                                (loadableState as? Loadable.Ready)
+                                    ?.value?.configSnapshot,
                             )
                         val skipActive = platform.serviceEnabled &&
                             store.enableMatch && hasEnabledRules
@@ -429,6 +431,11 @@ fun subsManagePage(
                                         subsReady &&
                                         !hasEnabledRules ->
                                         Res.string.circle_no_subs
+                                    // 服务常驻但匹配关着是暂停，
+                                    // 不是已关闭。
+                                    platform.serviceEnabled &&
+                                        !store.enableMatch ->
+                                        Res.string.skip_circle_paused
                                     else -> Res.string.circle_off
                                 },
                             ),
@@ -451,7 +458,21 @@ fun subsManagePage(
                                     }
                                 }
                             },
+                            // 长按停服务：圆圈关闭只是暂停匹配，
+                            // 服务常驻读事件要有真出口。
+                            onLongClick = if (platform.serviceEnabled) {
+                                { switchAutomator() }
+                            } else {
+                                null
+                            },
                         )
+                        if (platform.serviceEnabled) {
+                            GkCircleHint(
+                                text = stringResource(
+                                    Res.string.skip_circle_hint,
+                                ),
+                            )
+                        }
                         // 圆圈下面是记录入口：实时今日跳过次数，点进跳过记录。
                         GkCircleHint(
                             text = stringResource(

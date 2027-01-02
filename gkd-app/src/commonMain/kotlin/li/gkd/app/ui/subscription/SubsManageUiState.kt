@@ -2,6 +2,7 @@ package li.gkd.app.ui.subscription
 
 import li.gkd.app.subscription.RawSubscription
 import li.gkd.db.SubsItem
+import li.gkd.db.SubscriptionConfigSnapshot
 
 data class SubsManageUiState(
     val subItems: List<SubsItem>,
@@ -9,4 +10,5 @@ data class SubsManageUiState(
     val loadErrors: Map<Long, Exception>,
     val refreshErrors: Map<Long, Exception>,
     val triggerCounts: Map<Long, Long>,
+    val configSnapshot: SubscriptionConfigSnapshot? = null,
 )

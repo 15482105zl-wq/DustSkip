@@ -354,6 +354,20 @@ actual fun setIslandChargingResident(resident: Boolean) {
     runCatching { IslandController.onChargingResidentChanged(app) }
 }
 
+private val islandDndNoPopFlow by lazy {
+    MutableStateFlow(IslandPrefs.dndNoPop(app))
+}
+
+actual fun observeIslandDndNoPop(): StateFlow<Boolean> {
+    islandDndNoPopFlow.value = IslandPrefs.dndNoPop(app)
+    return islandDndNoPopFlow
+}
+
+actual fun setIslandDndNoPop(noPop: Boolean) {
+    IslandPrefs.setDndNoPop(app, noPop)
+    islandDndNoPopFlow.value = noPop
+}
+
 private val islandSizeFlow by lazy {
     MutableStateFlow(IslandPrefs.sizeLevel(app))
 }

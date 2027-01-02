@@ -76,6 +76,14 @@ object IslandPrefs {
         prefs(context).edit().putBoolean("chargingResident", resident).apply()
     }
 
+    /** 勿扰时不弹：默认开，保持原行为。 */
+    fun dndNoPop(context: Context): Boolean =
+        safeBoolean(context, "dndNoPop", true)
+
+    fun setDndNoPop(context: Context, noPop: Boolean) {
+        prefs(context).edit().putBoolean("dndNoPop", noPop).apply()
+    }
+
     /**
      * 挖孔微调（dp），治个别 ROM 挖孔矩形不准。
      * 上下内部基准下移 24dp：boss 真机实测岛贴状态栏会盖住

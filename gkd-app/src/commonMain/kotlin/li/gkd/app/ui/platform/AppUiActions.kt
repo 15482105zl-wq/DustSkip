@@ -113,6 +113,8 @@ expect fun observeIslandWindowStatus(): StateFlow<IslandLogic.WindowStatus>
 /** 充电时一直显示开关（默认关=插电弹一下）。 */
 expect fun observeIslandChargingResident(): StateFlow<Boolean>
 expect fun setIslandChargingResident(resident: Boolean)
+expect fun observeIslandDndNoPop(): StateFlow<Boolean>
+expect fun setIslandDndNoPop(noPop: Boolean)
 /** 岛大小档位：0 默认 / 1 大 / 2 超大。 */
 expect fun observeIslandSize(): StateFlow<Int>
 expect fun setIslandSize(level: Int)

@@ -271,6 +271,10 @@ fun CarrierQuietPage() {
                             Res.string.carrier_quiet_no_component_subtitle
                         snapshot.displaySilenced ->
                             Res.string.carrier_quiet_status_on_subtitle
+                        isOn && snapshot.wantedCount == 0 &&
+                            snapshot.hasCheckResult ->
+                            Res.string
+                                .carrier_quiet_no_wanted_subtitle
                         snapshot.showPartial ->
                             when (carrierQuietAttentionSubtitle(
                                 snapshot.showRerun,

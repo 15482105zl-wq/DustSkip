@@ -42,7 +42,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import li.gkd.app.resources.*
 import li.gkd.app.service.A11yService
+import li.gkd.app.util.ToastUtils
 import com.dustan.skipread.speak.SpeakEngine
 import kotlin.math.max
 import kotlin.math.min
@@ -3823,7 +3825,13 @@ object IslandController {
                             ((y - cy) * (y - cy)) / (ry * ry) <= 1f
                     }
                 if (!inIsland && !inBubble && !inMascot) return false
-                if (inBubble && !inIsland && !inMascot) return true
+                if (inBubble && !inIsland && !inMascot) {
+                    // 点排队小泡切到下一条，不再吞掉没反应。
+                    if (ev.action == MotionEvent.ACTION_UP) {
+                        dismissShown(ctx)
+                    }
+                    return true
+                }
                 if (ev.action == MotionEvent.ACTION_DOWN) {
                     gestureStartedInIsland = true
                 }
@@ -4178,6 +4186,11 @@ object IslandController {
                         launchPackage(context, shown.packageName)
                 else -> sendPending(contentIntents[shown.key]) ||
                     launchPackage(context, shown.packageName)
+            }
+            if (!opened) {
+                ToastUtils.show(
+                    Res.string.island_open_failed.getSync(),
+                )
             }
             if (!opened || shown.kind == IslandLogic.Kind.CALL ||
                 shown.kind == IslandLogic.Kind.NOTIFICATION

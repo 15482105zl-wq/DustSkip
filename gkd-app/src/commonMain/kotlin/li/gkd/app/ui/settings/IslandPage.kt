@@ -66,6 +66,8 @@ import li.gkd.app.ui.platform.notificationListenerEnabled
 import li.gkd.app.ui.platform.observeIslandA11yOverlay
 import li.gkd.app.ui.platform.observeIslandA11yRunning
 import li.gkd.app.ui.platform.observeIslandChargingResident
+import li.gkd.app.ui.platform.observeIslandDndNoPop
+import li.gkd.app.ui.platform.setIslandDndNoPop
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandCustomQuip
 import li.gkd.app.ui.platform.observeIslandMascot
@@ -104,6 +106,7 @@ fun IslandPage() {
     val enabled by observeIslandEnabled().collectAsStateWithLifecycle()
     val offset by observeIslandOffset().collectAsStateWithLifecycle()
     val chargingResident by observeIslandChargingResident().collectAsStateWithLifecycle()
+    val dndNoPop by observeIslandDndNoPop().collectAsStateWithLifecycle()
     val islandSize by observeIslandSize().collectAsStateWithLifecycle()
     val islandWidthAdjust by observeIslandWidthAdjust().collectAsStateWithLifecycle()
     val overlayGranted = islandOverlayGranted()
@@ -562,6 +565,17 @@ fun IslandPage() {
                         subtitle = stringResource(Res.string.island_charging_subtitle),
                         checked = chargingResident,
                         onCheckedChange = { setIslandChargingResident(it) },
+                    )
+                    GkUnifiedDivider()
+                    GkUnifiedSwitchRow(
+                        title = stringResource(
+                            Res.string.island_dnd_no_pop_title,
+                        ),
+                        subtitle = stringResource(
+                            Res.string.island_dnd_no_pop_subtitle,
+                        ),
+                        checked = dndNoPop,
+                        onCheckedChange = { setIslandDndNoPop(it) },
                     )
                     GkUnifiedDivider()
                     Column(

@@ -121,6 +121,7 @@ import com.dustan.skipread.island.IslandLogic
 import li.gkd.app.ui.platform.observeIslandEnabled
 import li.gkd.app.ui.platform.observeIslandWindowStatus
 import li.gkd.app.ui.platform.observeSpeakRunning
+import li.gkd.app.ui.platform.observeSpeakSelectedCount
 import li.gkd.app.ui.platform.observeSpeakMasterEnabled
 import li.gkd.app.ui.settings.CallDndFeatureState
 import li.gkd.app.ui.settings.CallDndHomeBannerClick
@@ -142,7 +143,9 @@ import li.gkd.app.ui.style.itemHorizontalPadding
 import li.gkd.app.ui.style.itemVerticalPadding
 import li.gkd.app.subscription.HomeSkipAdsStatus
 import li.gkd.app.subscription.SubscriptionRepository
+import li.gkd.app.subscription.EnabledRuleScope
 import li.gkd.app.subscription.enabledSubscriptionHasRules
+import li.gkd.app.subscription.enabledSubscriptionRuleScope
 import li.gkd.app.subscription.homeSkipAdsStatus
 import li.gkd.app.ui.subscription.SubsManageUiState
 import li.gkd.app.util.ToastUtils
@@ -218,6 +221,8 @@ fun dashboardPage(
     val listenerEnabled = notificationListenerEnabled()
     val isRunning by observeSpeakRunning().collectAsStateWithLifecycle()
     val masterEnabled by observeSpeakMasterEnabled().collectAsStateWithLifecycle()
+    val speakSelectedCount by
+        observeSpeakSelectedCount().collectAsStateWithLifecycle()
     val scroll = rememberColumnScrollState()
     ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Dashboard, scroll::resetScrollAndAwait)
     val serviceSubtitleRes = platform.subtitle(store)
@@ -248,7 +253,13 @@ fun dashboardPage(
         hasEnabledRules = enabledSubscriptionHasRules(
             enabledSubItems.map { it.id },
             subscriptionsState.value?.subscriptions.orEmpty(),
+            subscriptionsState.value?.configSnapshot,
         ),
+    )
+    val skipRuleScope = enabledSubscriptionRuleScope(
+        enabledSubItems.map { it.id },
+        subscriptionsState.value?.subscriptions.orEmpty(),
+        subscriptionsState.value?.configSnapshot,
     )
     val heroSubItem =
         enabledSubItems.firstOrNull { it.id == 667L } ?: enabledSubItems.firstOrNull()
@@ -481,12 +492,15 @@ fun dashboardPage(
                                     listOf(
                                         skipAdsStatus ==
                                             HomeSkipAdsStatus.Enabled,
-                                        isRunning && masterEnabled,
+                                        isRunning && masterEnabled &&
+                                            speakSelectedCount > 0,
                                         islandEnabled && islandWindowGranted &&
                                             listenerEnabled,
                                         callDndSnapshot.state ==
                                             CallDndFeatureState.On,
-                                        carrierQuietSnapshot.enabled ||
+                                        (carrierQuietSnapshot.enabled &&
+                                            carrierQuietSnapshot
+                                                .wantedCount > 0) ||
                                             carrierQuietSnapshot.custom.any {
                                                 it.enabled
                                             },
@@ -677,9 +691,29 @@ fun dashboardPage(
                                                 MaterialTheme.colorScheme.error
                                         HomeSkipAdsStatus.Enabled ->
                                             stringResource(
-                                                if (automatorMode == AutomatorMode.Automation)
-                                                    Res.string.skip_ads_automation_enabled
-                                                else Res.string.skip_ads_enabled
+                                                when {
+                                                    skipRuleScope ==
+                                                        EnabledRuleScope
+                                                            .GlobalOnly ->
+                                                        Res.string
+                                                            .skip_ads_global_only
+                                                    // 按实际在跑的服务写，
+                                                    // 不按设置里的模式猜。
+                                                    platform
+                                                        .automationRunning ->
+                                                        Res.string
+                                                            .skip_ads_automation_enabled
+                                                    platform.a11yRunning ->
+                                                        Res.string
+                                                            .skip_ads_enabled
+                                                    automatorMode ==
+                                                        AutomatorMode
+                                                            .Automation ->
+                                                        Res.string
+                                                            .skip_ads_automation_enabled
+                                                    else -> Res.string
+                                                        .skip_ads_enabled
+                                                }
                                             ) to null
                                         HomeSkipAdsStatus.Disabled ->
                                             if (serviceWarning) {
@@ -701,6 +735,13 @@ fun dashboardPage(
                                                 MaterialTheme.colorScheme.error
                                         !masterEnabled && isRunning ->
                                             stringResource(Res.string.home_status_paused) to
+                                                MaterialTheme.colorScheme.error
+                                        isRunning &&
+                                            speakSelectedCount == 0 ->
+                                            stringResource(
+                                                Res.string
+                                                    .home_voice_status_no_apps,
+                                            ) to
                                                 MaterialTheme.colorScheme.error
                                         isRunning ->
                                             stringResource(
@@ -1029,6 +1070,16 @@ private fun HomeFeatureList(
                 when (callDndSnapshot.state) {
                     CallDndFeatureState.On -> {
                         val deadline = callDndSnapshot.autoOffAtMillis
+                        if (!stillRegistered &&
+                            !callDndSnapshot.shizukuReady
+                        ) {
+                            // On record, Shizuku not running: not
+                            // re-verified, calls may ring through.
+                            stringResource(
+                                Res.string
+                                    .home_call_dnd_status_on_shizuku_not_ready,
+                            ) to MaterialTheme.colorScheme.error
+                        } else
                         if (deadline == null) {
                             stringResource(
                                 if (stillRegistered) {
@@ -1090,10 +1141,6 @@ private fun HomeFeatureList(
                         stringResource(
                             Res.string.home_carrier_quiet_status_unsupported,
                         ) to null
-                    !carrierQuietSnapshot.hasCheckResult ->
-                        stringResource(
-                            Res.string.carrier_quiet_checking_first,
-                        ) to null
                     !carrierQuietSnapshot.anyInstalled ->
                         stringResource(
                             Res.string.carrier_quiet_no_component,
@@ -1107,14 +1154,23 @@ private fun HomeFeatureList(
                             Res.string
                                 .carrier_quiet_restore_incomplete_subtitle,
                         ) to MaterialTheme.colorScheme.error
-                    carrierQuietSnapshot.showPartial ->
+                    carrierQuietSnapshot.showPartial ||
+                        carrierQuietSnapshot.failedItems
+                            .isNotEmpty() ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_attention,
+                        ) to MaterialTheme.colorScheme.error
+                    carrierQuietSnapshot.enabled &&
+                        carrierQuietSnapshot.wantedCount == 0 &&
+                        carrierQuietSnapshot.hasCheckResult ->
+                        stringResource(
+                            Res.string
+                                .home_carrier_quiet_status_no_wanted,
                         ) to MaterialTheme.colorScheme.error
                     carrierQuietSnapshot.enabled ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_on,
-                        ) to null
+                        ) to MaterialTheme.colorScheme.error
                     else ->
                         stringResource(
                             Res.string.home_carrier_quiet_status_off,

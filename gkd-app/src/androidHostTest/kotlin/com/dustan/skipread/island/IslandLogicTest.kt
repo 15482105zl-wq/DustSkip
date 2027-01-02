@@ -1294,8 +1294,8 @@ class IslandLogicTest {
             IslandLogic.mascotFramePhase(700 + 2800 * 10),
             0.001f,
         )
-        // 约 30fps。
-        assertEquals(33L, IslandLogic.MASCOT_FRAME_INTERVAL_MS)
+        // 约 15fps。
+        assertEquals(66L, IslandLogic.MASCOT_FRAME_INTERVAL_MS)
     }
 
     @Test
@@ -1928,6 +1928,23 @@ class IslandLogicTest {
     }
 
     @Test
+    fun longPauseDropsQueuedOldNotifications() {
+        // 锁屏久了解锁：旧通知不补弹，来电保留。
+        val s = IslandLogic.State()
+        s.offer(event("a", at = 0), 0)
+        s.offer(event("b", at = 1000), 1000)
+        s.setPaused(true, 2000)
+        assertTrue(s.setPaused(false, 2000 + 121_000))
+        assertEquals(null, s.current)
+        assertEquals(emptyList<String>(), s.queuedKeys())
+        val s2 = IslandLogic.State()
+        s2.offer(event("call", IslandLogic.Kind.CALL, at = 0), 0)
+        s2.setPaused(true, 1000)
+        s2.setPaused(false, 1000 + 121_000)
+        assertEquals("call", s2.current?.key)
+    }
+
+    @Test
     fun smsDualPackageDedupOnIsland() {
         fun sms(key: String, pkg: String, at: Long, title: String = "10086") =
             IslandLogic.Event(
@@ -2068,7 +2085,7 @@ class IslandLogicTest {
                 isPreview = false, actuallySpeaking = true,
             ),
         )
-        // 状态图标自绘口径：充电电池、静音通知静音、其余无。
+        // 状态图标自绘口径：充电电池、其余无（不挂静音误导）。
         assertEquals(
             IslandLogic.StatusIcon.BATTERY,
             IslandLogic.statusIcon(
@@ -2076,7 +2093,7 @@ class IslandLogicTest {
             ),
         )
         assertEquals(
-            IslandLogic.StatusIcon.MUTE,
+            IslandLogic.StatusIcon.NONE,
             IslandLogic.statusIcon(
                 false, IslandLogic.Kind.NOTIFICATION, false,
             ),

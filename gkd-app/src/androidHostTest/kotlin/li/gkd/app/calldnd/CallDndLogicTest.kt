@@ -1091,6 +1091,31 @@ class CallDndLogicTest {
     }
 
     @Test
+    fun emergencyRestoreOnlyUnlocksLockedLookingMask() {
+        assertTrue(
+            NetworkMask.looksLocked(
+                NetworkMask.fromTypes(setOf(13, 19, 20)),
+            ),
+        )
+        assertTrue(
+            NetworkMask.looksLocked(
+                NetworkMask.fromTypes(setOf(13, 18)),
+            ),
+        )
+        // 还允许 2G/3G 回落的不是锁，不动用户自设。
+        assertFalse(
+            NetworkMask.looksLocked(
+                NetworkMask.fromTypes(setOf(1, 3, 13, 19, 20)),
+            ),
+        )
+        assertFalse(NetworkMask.looksLocked("00000000000000000000"))
+        assertEquals(
+            (1..20).toSet(),
+            NetworkMask.toTypes(NetworkMask.automaticMask()),
+        )
+    }
+
+    @Test
     fun networkLockReadBackMustShowNoFallbackAndKeptData() {
         val locked = NetworkMask.fromTypes(setOf(13, 19, 20))
         assertTrue(NetworkMask.maskLockConfirmed(locked, locked))

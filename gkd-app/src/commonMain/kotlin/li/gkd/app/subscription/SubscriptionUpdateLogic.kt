@@ -1,6 +1,7 @@
 package li.gkd.app.subscription
 
 import li.gkd.app.state.Loadable
+import li.gkd.db.SubscriptionConfigSnapshot
 import li.gkd.db.SubscriptionIds
 
 /**
@@ -149,14 +150,67 @@ fun homeSkipAdsStatus(
  * 且应用规则或全局规则至少有一条。没启用任何订阅是另一回事，
  * 首页已有单独提示，这里只回答有没有规则在跳。
  */
+enum class EnabledRuleScope { None, GlobalOnly, AppRules }
+
+/**
+ * 启用的订阅里真正在跳的是哪一层：应用类别全关时全局开屏
+ * 规则仍会跳（全局组不受类别开关控制），首页必须如实写
+ * “仅全局”，不能报全开。类别/组开关按配置快照判定，
+ * 快照没到时按订阅自带默认值判定。
+ */
+fun enabledSubscriptionRuleScope(
+    enabledIds: Collection<Long>,
+    subscriptions: Map<Long, RawSubscription>,
+    config: SubscriptionConfigSnapshot? = null,
+): EnabledRuleScope {
+    var globalOnly = false
+    for (id in enabledIds) {
+        val raw = subscriptions[id] ?: continue
+        val categoryConfigs = config?.categoryConfigs
+            ?.filter { it.subsId == id }
+            ?.associateBy { it.categoryKey }
+            .orEmpty()
+        val appGroupConfigs = config?.appGroupConfigs
+            ?.filter { it.subsId == id }
+            ?.associateBy { it.appId to it.groupKey }
+            .orEmpty()
+        val appRulesOn = raw.apps.any { app ->
+            app.groups.any { group ->
+                val category = raw.getCategory(group.name)
+                appGroupConfigs[app.id to group.key]?.enable
+                    ?: categoryConfigs[category?.key]?.enable
+                    ?: category?.enable
+                    ?: group.enable
+                    ?: true
+            }
+        }
+        if (appRulesOn) return EnabledRuleScope.AppRules
+        val globalConfigs = config?.globalGroupConfigs
+            ?.filter { it.subsId == id }
+            ?.associateBy { it.groupKey }
+            .orEmpty()
+        if (raw.globalGroups.any { group ->
+                globalConfigs[group.key]?.enable
+                    ?: group.enable ?: true
+            }
+        ) {
+            globalOnly = true
+        }
+    }
+    return if (globalOnly) {
+        EnabledRuleScope.GlobalOnly
+    } else {
+        EnabledRuleScope.None
+    }
+}
+
 fun enabledSubscriptionHasRules(
     enabledIds: Collection<Long>,
     subscriptions: Map<Long, RawSubscription>,
+    config: SubscriptionConfigSnapshot? = null,
 ): Boolean =
-    enabledIds.any { id ->
-        val raw = subscriptions[id] ?: return@any false
-        raw.apps.isNotEmpty() || raw.globalGroups.isNotEmpty()
-    }
+    enabledSubscriptionRuleScope(enabledIds, subscriptions, config) !=
+        EnabledRuleScope.None
 
 /**
  * 后台更新失败是否让 WorkManager 退避重试：整轮失败或

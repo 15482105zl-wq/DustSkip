@@ -62,7 +62,9 @@ class HomeViewModel : BaseViewModel() {
                         combine(
                                 Db.subsItemDao.query(),
                                 Db.ruleTriggerStatsDao.observe(),
-                            ) { subItems, records ->
+                                li.gkd.db.SubscriptionConfigStore
+                                    .observe(),
+                            ) { subItems, records, configSnapshot ->
                                 SubsManageUiState(
                                     subItems = subItems,
                                     subscriptions = snapshotState.value.subscriptions,
@@ -74,6 +76,7 @@ class HomeViewModel : BaseViewModel() {
                                             .mapValues { (_, rows) ->
                                                 rows.sumOf { it.triggerCount }
                                             },
+                                    configSnapshot = configSnapshot,
                                 )
                             }
                             .map<SubsManageUiState, Loadable<SubsManageUiState>> {

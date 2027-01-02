@@ -148,6 +148,25 @@ object NetworkMask {
      * explicitly wrong state and fails, so turn-on rolls
      * back instead of half-applying.
      */
+    /**
+     * Whether a mask looks like our lock (or a manual 4G/5G-only
+     * setting): only data types (plus IWLAN) allowed, no 2G/3G
+     * fallback. Emergency restore uses this to decide whether
+     * writing the automatic mask back is warranted; a mask that
+     * still allows fallback types is left exactly as the user
+     * set it.
+     */
+    fun looksLocked(binary: String): Boolean {
+        val types = toTypes(binary)
+        return types.isNotEmpty() &&
+            types.none { it in CS_FALLBACK_TYPES } &&
+            types.any { it in DATA_TYPES } &&
+            types.all { it in DATA_TYPES || it == 18 }
+    }
+
+    /** Automatic all-types mask emergency restore writes back. */
+    fun automaticMask(): String = fromTypes((1..20).toSet())
+
     fun maskLockAccepted(
         setSucceeded: Boolean,
         readBackBinary: String?,

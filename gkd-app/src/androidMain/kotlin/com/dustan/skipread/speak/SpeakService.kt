@@ -27,6 +27,7 @@ import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.dustan.skipread.island.IslandController
+import com.dustan.skipread.island.IslandPrefs
 
 /**
  * 勾选路径的分组汇总，岛转发是否延迟等子通知：正文只是
@@ -2285,7 +2286,7 @@ class SpeakService : NotificationListenerService() {
     ): Boolean {
         val (channelImportance, canBypassDnd, matchesFilter) =
             channelFacts(sbn)
-        return Logic.dndBlocks(
+        return IslandPrefs.dndNoPop(this) && Logic.dndBlocks(
             interruptionFilter, canBypassDnd,
             channelImportance, notification?.category,
             matchesInterruptionFilter = matchesFilter
@@ -2590,7 +2591,7 @@ class SpeakService : NotificationListenerService() {
             groupHasChildrenIsland = groupHasChildren(
                 sbn, notification, purpose = GroupPurpose.ISLAND,
             ),
-            dndBlocked = doNotDisturb,
+            dndBlocked = doNotDisturb && IslandPrefs.dndNoPop(this),
             dedupeSalt = dedupeSalt,
             smsContentHash = smsContentHash,
             smsIdentityHash = smsIdentityHash,
@@ -2621,7 +2622,9 @@ class SpeakService : NotificationListenerService() {
         // spoken this exact identity while this copy waited
         // in the queue, past every short window. Terminal
         // repeat, never a retry loop.
-        if (smsIdentityHash != null && Prefs.smsIdentityHas(
+        // 去重关了就不拦：排队复检与到达判定同口径。
+        if (Prefs.dedupe(this) &&
+            smsIdentityHash != null && Prefs.smsIdentityHas(
                 this, smsIdentityHash,
                 Logic.SMS_IDENTITY_SPOKEN,
             )
@@ -2808,11 +2811,12 @@ class SpeakService : NotificationListenerService() {
             appLabel = appLabel,
             willSpeak = willSpeak,
             groupHasChildren = groupHasChildren,
-            dndBlocked = Logic.dndBlocks(
-                currentInterruptionFilter(), canBypassDnd,
-                channelImportance, notification.category,
-                matchesInterruptionFilter = matchesFilter
-            ),
+            dndBlocked = IslandPrefs.dndNoPop(this) &&
+                Logic.dndBlocks(
+                    currentInterruptionFilter(), canBypassDnd,
+                    channelImportance, notification.category,
+                    matchesInterruptionFilter = matchesFilter
+                ),
             onShown = onShown,
             onNotShown = onNotShown,
         )
@@ -4112,12 +4116,13 @@ class SpeakService : NotificationListenerService() {
                         // 子照常弹、照常算数。
                         val (importance, bypass, matches) =
                             channelFacts(other)
-                        !Logic.dndBlocks(
-                            currentInterruptionFilter(), bypass,
-                            importance,
-                            other.notification.category,
-                            matchesInterruptionFilter = matches,
-                        )
+                        !(IslandPrefs.dndNoPop(this) &&
+                            Logic.dndBlocks(
+                                currentInterruptionFilter(), bypass,
+                                importance,
+                                other.notification.category,
+                                matchesInterruptionFilter = matches,
+                            ))
                     } else {
                         true
                     }
@@ -4225,17 +4230,81 @@ class SpeakService : NotificationListenerService() {
      *  the salt to a 5-second post-time bucket, which swallowed
      *  a genuine second identical text inside the bucket and
      *  re-read a dual-package copy that arrived after it. */
-    private fun extractSms(extras: android.os.Bundle): Extracted {
+    private fun extractSms(
+        extras: android.os.Bundle,
+        notificationKey: String,
+    ): Extracted {
         fun text(key: String) =
             extras.getCharSequence(key)?.toString()?.trim().orEmpty()
         var title = text(Notification.EXTRA_TITLE)
+        val bundles = extras
+            .getParcelableArray(Notification.EXTRA_MESSAGES)
+            ?.filterIsInstance<android.os.Bundle>()
+            .orEmpty()
+        val messages = bundles.mapNotNull { bundle ->
+            val body = bundle.getCharSequence("text")
+                ?.toString()?.trim().orEmpty()
+            if (body.isEmpty()) {
+                null
+            } else {
+                Logic.ChatMessage(
+                    sender = bundle.getCharSequence("sender")
+                        ?.toString()?.trim().orEmpty(),
+                    text = body,
+                    timeMs = bundle.getLong("time", 0L),
+                    isSelf = false,
+                )
+            }
+        }.sortedBy { it.timeMs }
+        if (messages.size > 1) {
+            // 多条新短信全念，不只念最新一条。水位与普通
+            // MessagingStyle 同一套：判定后才提交，临时拦截
+            // 不提交，解除后补念仍能念全。首次见只念与最新
+            // 一条相近（2 分钟内）的，通知里旧历史不翻出来念，
+            // 水位照常推进到最新。
+            val lastSeen = synchronized(messagingSeen) {
+                messagingSeen[notificationKey]
+            }
+            val newest = messages.maxOf { it.timeMs }
+            val window = if (lastSeen == null && newest > 0L) {
+                messages.filter {
+                    it.timeMs >= newest - SMS_FIRST_SIGHT_WINDOW_MS
+                }
+            } else {
+                messages
+            }
+            val composed = Logic.composeMessaging(
+                conversationTitle = title,
+                isGroup = false,
+                messages = window,
+                lastSeen = lastSeen,
+                nowMs = System.currentTimeMillis(),
+            )
+            if (composed.hasFresh && composed.body.isNotEmpty()) {
+                return Extracted(
+                    title = composed.title.ifEmpty { title },
+                    body = composed.body,
+                    messageTimeMs = composed.seen.timeMs,
+                    pendingMessagingSeen = composed.seen,
+                    hasFresh = true,
+                )
+            }
+            if (lastSeen != null) {
+                // 全是已处理过的：无新内容，不回退单条复活旧短信。
+                return Extracted(
+                    title = composed.title.ifEmpty { title },
+                    body = "",
+                    messageTimeMs = composed.seen.timeMs,
+                    pendingMessagingSeen = composed.seen,
+                    hasFresh = false,
+                )
+            }
+        }
         var body = ""
         var messageTimeMs = 0L
         // 正文、发送人、时间取同一条消息：按时间取最新
         // 一条，不拿最后一条的时间配另一条的正文。
-        val last = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-            ?.filterIsInstance<android.os.Bundle>()
-            ?.maxByOrNull { it.getLong("time", 0L) }
+        val last = bundles.maxByOrNull { it.getLong("time", 0L) }
         if (last != null) {
             val sender = last.getCharSequence("sender")?.toString()?.trim().orEmpty()
             if (sender.isNotEmpty()) title = sender
@@ -4244,9 +4313,6 @@ class SpeakService : NotificationListenerService() {
                 messageTimeMs = last.getLong("time", 0L)
             }
         }
-        // 正文回退到大文本/文本/多行时，那不是上面那条
-        // 消息的正文，时间不能跟着用：无消息时间处理，
-        // 不拿错时间给这条正文定身份。
         if (body.isEmpty()) body = text(Notification.EXTRA_BIG_TEXT)
         if (body.isEmpty()) body = text(Notification.EXTRA_TEXT)
         if (body.isEmpty()) {
@@ -4265,7 +4331,7 @@ class SpeakService : NotificationListenerService() {
         val isSms = notificationKey.split('|').any {
             Logic.isSmsAliasPackage(it, defaultSmsPackage())
         }
-        if (isSms) return extractSms(extras)
+        if (isSms) return extractSms(extras, notificationKey)
         var title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?.trim().orEmpty()
         var body = ""
@@ -4522,6 +4588,8 @@ class SpeakService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "DustSkipSpeak"
+        // 首次见多条短信只念最新 2 分钟内的，旧历史不翻念。
+        private const val SMS_FIRST_SIGHT_WINDOW_MS = 120_000L
         private const val SUMMARY_DELAY_MS = 2_500L
         private const val SMS_ISLAND_PENDING_TTL_MS =
             10L * 60 * 1000

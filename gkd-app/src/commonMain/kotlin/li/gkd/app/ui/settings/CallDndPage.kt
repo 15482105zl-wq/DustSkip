@@ -145,6 +145,8 @@ fun CallDndPage() {
                     Res.string.call_dnd_error_command.getSync()
                 CallDndMessage.PendingRestore ->
                     Res.string.call_dnd_error_pending.getSync()
+                CallDndMessage.InCall ->
+                    Res.string.call_dnd_in_call.getSync()
                 CallDndMessage.MaskOriginalUnknown ->
                     Res.string.calldnd_error_mask_unknown.getSync()
                 CallDndMessage.ExactAlarmNotTurnedOn ->
@@ -239,6 +241,11 @@ fun CallDndPage() {
                         isOn && snapshot.imsVerifiedOff == false ->
                             Res.string
                                 .call_dnd_status_on_still_registered_subtitle
+                        // On record but Shizuku not running (e.g.
+                        // after a restart): not re-verified, calls
+                        // may ring through; never claim blocked.
+                        isOn && !snapshot.shizukuReady ->
+                            Res.string.call_dnd_on_shizuku_not_ready
                         isOn ->
                             Res.string.call_dnd_status_on_subtitle
                         isPending -> Res.string.call_dnd_status_pending_subtitle

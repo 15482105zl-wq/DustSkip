@@ -171,7 +171,8 @@ object IslandLogic {
         willSpeak: Boolean,
     ): StatusIcon = when {
         chargingEvent -> StatusIcon.BATTERY
-        kind == Kind.NOTIFICATION && !willSpeak -> StatusIcon.MUTE
+        // 不再挂静音图标：没勾应用、音量 0、暂停、勿扰、
+        // 夜里都会让 willSpeak 为假，挂红叉全是误导。
         else -> StatusIcon.NONE
     }
 
@@ -555,15 +556,18 @@ object IslandLogic {
         powerSave: Boolean,
     ): Boolean = animationEnabled && !powerSave
 
-    /** 手动帧间隔（ms）：约 30fps，够顺不空转。 */
-    const val MASCOT_FRAME_INTERVAL_MS = 33L
+    /** 手动帧间隔（ms）：约 15fps，呼吸浮动够顺，省电。 */
+    const val MASCOT_FRAME_INTERVAL_MS = 66L
+
+    /** 暂停超过这个时长，恢复时丢弃排队旧通知（来电除外）。 */
+    const val LONG_PAUSE_DROP_MS = 120_000L
 
     /**
      * 帧循环兜底实查间隔（帧数）：每帧只看本地标志，
      * 系统实查（悬浮窗权限/省电/锁屏/熄屏/横屏/偏好）
-     * 降到约 1 秒一次（30 帧乘 33ms），不每帧 binder 查询。
+     * 降到约 1 秒一次（15 帧乘 66ms），不每帧 binder 查询。
      */
-    const val MASCOT_FALLBACK_EVERY_FRAMES = 30
+    const val MASCOT_FALLBACK_EVERY_FRAMES = 15
 
     /** 第 frameCount 帧是否到兜底实查点（从 1 数）。 */
     fun mascotFallbackDue(frameCount: Int): Boolean =
@@ -1021,6 +1025,13 @@ object IslandLogic {
             if (since == null) return false
             pausedSince = null
             val shift = (now - since).coerceAtLeast(0L)
+            if (shift > LONG_PAUSE_DROP_MS) {
+                // 锁屏/横屏久了：旧通知解锁后不再成批补弹，
+                // 只留来电。短暂停仍按下面平移保留。
+                if (current?.kind != Kind.CALL) current = null
+                queue.removeAll { it.event.kind != Kind.CALL }
+                return true
+            }
             if (shift == 0L) return true
             val cur = current
             if (cur != null && cur.kind != Kind.CALL) {

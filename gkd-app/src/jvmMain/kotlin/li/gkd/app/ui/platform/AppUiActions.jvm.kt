@@ -122,6 +122,8 @@ actual fun observeIslandWindowStatus():
     MutableStateFlow(com.dustan.skipread.island.IslandLogic.WindowStatus.UNKNOWN)
 actual fun observeIslandChargingResident(): StateFlow<Boolean> = MutableStateFlow(false)
 actual fun setIslandChargingResident(resident: Boolean) {}
+actual fun observeIslandDndNoPop(): StateFlow<Boolean> = MutableStateFlow(true)
+actual fun setIslandDndNoPop(noPop: Boolean) {}
 actual fun observeIslandSize(): StateFlow<Int> = MutableStateFlow(0)
 actual fun setIslandSize(level: Int) {}
 actual fun observeIslandWidthAdjust(): StateFlow<Int> = MutableStateFlow(0)

@@ -517,7 +517,15 @@ object Prefs {
             prefs(context).edit()
                 .remove(HISTORY_KEY)
                 .remove("spoken_records")
+                // 短信身份登记也清：清了历史还被同一条短信
+                // 身份吞掉，用户无从理解。已处理登记不清，
+                // 免得旧通知被对账当漏收重念。
+                .remove("sms_identity_records")
                 .apply()
+            smsIdentityPrefs(context).edit()
+                .remove("sms_identity_records")
+                .apply()
+            smsIdentityMemoryFallback = emptyList()
         }
     }
 

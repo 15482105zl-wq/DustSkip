@@ -97,10 +97,11 @@ class CarrierQuietViewModel : BaseViewModel() {
             // check attempt clears the read-back to 未检查.
             val stale = snapshot.value
             if (stale.supported &&
-                (stale.displaySilenced ||
-                    stale.chainEnabled == true) &&
-                (stale.anyInstalled ||
-                    stale.custom.any { it.installed })
+                (!stale.hasCheckResult ||
+                    ((stale.displaySilenced ||
+                        stale.chainEnabled == true) &&
+                        (stale.anyInstalled ||
+                            stale.custom.any { it.installed })))
             ) {
                 liveCheckRunning = true
                 scope.launch {
@@ -121,7 +122,8 @@ class CarrierQuietViewModel : BaseViewModel() {
         val current = snapshot.value
         if (!current.supported) return
         if (!current.anyInstalled &&
-            current.custom.none { it.installed }
+            current.custom.none { it.installed } &&
+            current.hasCheckResult
         ) {
             return
         }
@@ -727,6 +729,10 @@ class CarrierQuietViewModel : BaseViewModel() {
                 val result = action()
                 onMessage(
                     when {
+                        // 命令成功但还有没静默住的，不弹假成功。
+                        result.success &&
+                            snapshot.value.failedItems.isNotEmpty() ->
+                            CarrierQuietMessage.Partial
                         result.success -> success
                         result.error ==
                             CarrierQuietActionError.NoComponent ->
