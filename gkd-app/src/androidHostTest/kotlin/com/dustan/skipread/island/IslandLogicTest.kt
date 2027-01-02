@@ -1355,15 +1355,15 @@ class IslandLogicTest {
             "switch-off",
             local(switchCache = false, suppressedCache = true),
         )
-        // 兜底实查约 1 秒一次：30 帧乘 33ms，只在整点触发。
-        assertEquals(30, IslandLogic.MASCOT_FALLBACK_EVERY_FRAMES)
+        // 兜底实查约 1 秒一次：15 帧乘 66ms，只在整点触发。
+        assertEquals(15, IslandLogic.MASCOT_FALLBACK_EVERY_FRAMES)
         assertFalse(IslandLogic.mascotFallbackDue(0))
         assertFalse(IslandLogic.mascotFallbackDue(1))
-        assertFalse(IslandLogic.mascotFallbackDue(29))
+        assertFalse(IslandLogic.mascotFallbackDue(14))
+        assertTrue(IslandLogic.mascotFallbackDue(15))
+        assertFalse(IslandLogic.mascotFallbackDue(16))
         assertTrue(IslandLogic.mascotFallbackDue(30))
-        assertFalse(IslandLogic.mascotFallbackDue(31))
-        assertTrue(IslandLogic.mascotFallbackDue(60))
-        assertFalse(IslandLogic.mascotFallbackDue(-30))
+        assertFalse(IslandLogic.mascotFallbackDue(-15))
     }
 
     @Test
