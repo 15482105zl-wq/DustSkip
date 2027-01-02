@@ -138,7 +138,7 @@ data class CommandResult(
          *  "0 errors, 1 failed" carries a real failure after
          *  the benign head and must not be dropped whole. */
         val BENIGN_STDERR_LINE = Regex(
-            "^\\s*(0|no)\\s+(errors?|failures?|failed)\\s*\\.?\\s*$" +
+            "^\\s*(0|no)\\s+(errors?|failures?|failed)(\\s+(found|reported))?\\s*\\.?\\s*$" +
                 "|^\\s*(errors?|failures?|failed)\\s*[:=]\\s*0\\s*\\.?\\s*$",
             RegexOption.IGNORE_CASE,
         )
