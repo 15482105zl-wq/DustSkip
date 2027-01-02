@@ -362,13 +362,16 @@ fun dashboardPage(
         val playEntrance =
             remember { animationsEnabled && !HomeEntranceState.played }
         LaunchedEffect(Unit) { HomeEntranceState.played = true }
-        // 首页运营商静默状态实际回读：开关开着/未恢复时进首页
-        // 先读一次、之后每 15 秒复读，不拿旧快照冒充已静默；
-        // Shizuku 没就绪时检查会把旧状态清成未检查。
+        // 首页运营商静默状态实际回读：本进程还没查过时读
+        // 一次（应用重启或手机重启后重新查）；查过就正常
+        // 显示上次结果，不再每 15 秒复查闪动。手动检查和
+        // 每次操作仍真回读，Shizuku 没就绪时检查会把旧
+        // 状态清成未检查。
         LaunchedEffect(Unit) {
             while (true) {
                 val quiet = carrierQuietStateFlow().value
-                if (quiet.supported && quiet.anyInstalled &&
+                if (!quiet.hasCheckResult &&
+                    quiet.supported && quiet.anyInstalled &&
                     (quiet.enabled || quiet.restoreIncomplete ||
                         quiet.targets.any { it.restoreIncomplete } ||
                         quiet.custom.any {

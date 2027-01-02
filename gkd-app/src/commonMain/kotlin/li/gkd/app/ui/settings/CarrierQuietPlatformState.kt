@@ -160,9 +160,10 @@ data class CarrierQuietUiSnapshot(
      */
     val attention: Boolean = false,
     val firstConfirmSeen: Boolean = false,
-    /** A check is running right now: the page keeps the
-     *  last result and shows a grey checking line instead
-     *  of the red failed list. */
+    /** A check is running right now. With a last result the
+     *  page keeps showing it whole (red list included), no
+     *  checking line flashing over it; only the first check
+     *  of the process shows 检查中. */
     val checking: Boolean = false,
     /** At least one operation/check has completed in this
      *  process, so the states are a real last result. The
@@ -329,13 +330,14 @@ data class CarrierQuietUiSnapshot(
      *  is named once for everything; key-role rows name that
      *  reason first, unreadable rows name the read failure. */
     val failedItems: List<CarrierQuietFailedItem>
-        get() = if (checking || !hasCheckResult) {
-            // No red list while a check is running or before
-            // the first one completes: the last result (or
-            // 检查中) shows instead, on the page and the
-            // home row alike. Red is only for a completed
-            // check that really found something unsilenced
-            // or a failed command.
+        get() = if (!hasCheckResult) {
+            // No red list before the first check of this
+            // process completes: 检查中 shows instead, on the
+            // page and the home row alike. Once a result
+            // exists it stays displayed whole while any
+            // re-check runs, so nothing flashes away and back.
+            // Red is only for a completed check that really
+            // found something unsilenced or a failed command.
             emptyList()
         } else buildList {
             if (chainEnabled != true &&

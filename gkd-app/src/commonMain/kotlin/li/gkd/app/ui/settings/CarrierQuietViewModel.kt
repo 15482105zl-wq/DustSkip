@@ -83,11 +83,13 @@ class CarrierQuietViewModel : BaseViewModel() {
     private var liveCheckRunning = false
 
     /**
-     * Page poll read-back: while the page is open, re-read the
-     * real component state from the system instead of showing
-     * the last operation's snapshot forever. Silent (no toast, no
-     * busy spinner) and merged: a poll that lands while a check
-     * or a manual action is running is dropped.
+     * Automatic read-back, once per process: the first check
+     * after the app starts (or the phone reboots) reads the
+     * real component state; after that the last result stays
+     * on screen as-is — no periodic re-check, no checking line
+     * flashing on page entry or poll. The manual 检查状态
+     * button and every operation still read back for real, and
+     * Shizuku dying still clears a stale 已静默 below.
      */
     private fun liveCheck() {
         if (busy.value || liveCheckRunning) return
@@ -121,6 +123,9 @@ class CarrierQuietViewModel : BaseViewModel() {
         }
         val current = snapshot.value
         if (!current.supported) return
+        // Already checked in this process: keep showing the
+        // last result, do not re-check on entry/poll.
+        if (current.hasCheckResult) return
         if (!current.anyInstalled &&
             current.custom.none { it.installed } &&
             current.hasCheckResult

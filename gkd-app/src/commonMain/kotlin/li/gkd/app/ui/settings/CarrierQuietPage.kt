@@ -304,18 +304,12 @@ fun CarrierQuietPage() {
                     ),
                 )
             }
-            // 检查没完成时不列红字：沿用上次结果，灰字
-            // 正在检查；没有上次结果显示检查中。
-            if (snapshot.supported &&
-                (snapshot.checking || !snapshot.hasCheckResult)
-            ) {
+            // 本进程第一次检查没完成时显示检查中、不列红字；
+            // 有上次结果就正常显示上次结果，不闪检查提示。
+            if (snapshot.supported && !snapshot.hasCheckResult) {
                 Text(
                     text = stringResource(
-                        if (snapshot.hasCheckResult) {
-                            Res.string.carrier_quiet_checking
-                        } else {
-                            Res.string.carrier_quiet_checking_first
-                        },
+                        Res.string.carrier_quiet_checking_first,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

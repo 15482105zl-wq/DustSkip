@@ -4386,7 +4386,7 @@ class QuietTest {
         )
     }
     @Test
-    fun checkingOrNoResultNeverListsRedFailures() {
+    fun noResultNeverListsRedFailuresAndRecheckKeepsLast() {
         fun snapshot(
             checking: Boolean,
             hasCheckResult: Boolean,
@@ -4409,11 +4409,12 @@ class QuietTest {
         val first = snapshot(checking = true, hasCheckResult = false)
         assertTrue(first.failedItems.isEmpty())
         assertFalse(first.showPartial)
-        // Recheck running over a last result: still no red
-        // list until it completes.
+        // Recheck running over a last result: the last
+        // result stays whole, red list included, so the
+        // page does not flash it away and back.
         val recheck = snapshot(checking = true, hasCheckResult = true)
-        assertTrue(recheck.failedItems.isEmpty())
-        assertFalse(recheck.showPartial)
+        assertTrue(recheck.failedItems.isNotEmpty())
+        assertEquals("联网限制总开关", recheck.failedItems.first().name)
         // Completed check that really found the chain
         // unreadable: red list names it.
         val done = snapshot(checking = false, hasCheckResult = true)
