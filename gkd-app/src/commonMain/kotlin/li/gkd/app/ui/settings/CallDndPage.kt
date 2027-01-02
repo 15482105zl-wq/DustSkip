@@ -253,6 +253,7 @@ fun CallDndPage() {
                         text = stringResource(
                             Res.string.calldnd_ims_unverified,
                         ),
+                        maxLines = 4,
                     )
                 }
                 GkCircleHint(text = autoOffLine(snapshot, nowMillis))
@@ -285,7 +286,8 @@ fun CallDndPage() {
                                 Res.string.calldnd_restore_unverified
                             CallDndImsRestoreOutcome
                                 .MaskOriginalUnknown ->
-                                Res.string.calldnd_restore_unverified
+                                Res.string
+                                    .calldnd_restore_mask_unknown
                             CallDndImsRestoreOutcome.CommandFailed ->
                                 Res.string.calldnd_restore_command_failed
                             CallDndImsRestoreOutcome.Confirmed ->
@@ -294,6 +296,7 @@ fun CallDndPage() {
                                 Res.string.calldnd_restore_in_progress
                         },
                     ),
+                    maxLines = 4,
                 )
             }
             if (!isOn && !isPending &&
@@ -308,6 +311,19 @@ fun CallDndPage() {
                     text = stringResource(
                         Res.string.calldnd_restore_unverified,
                     ),
+                    maxLines = 4,
+                )
+                // Dial-test exit: it rang, confirm and clear
+                // the banner instead of leaving it red
+                // forever with no way out.
+                GkBottomPillButton(
+                    text = stringResource(
+                        Res.string.calldnd_dial_test_confirmed,
+                    ),
+                    enabled = !busy,
+                    onClick = {
+                        vm.confirmRestoreByDialTest(::showMessage)
+                    },
                 )
             }
             if (busy) {
@@ -707,7 +723,10 @@ fun CallDndPage() {
             )
             // 待还原强制清除出口：状态损坏、卡拔出、还原一直
             // 失败时清记录脱困，不用清应用数据。
-            if (isPending) {
+            if (isPending ||
+                snapshot.restoreOutcome ==
+                CallDndImsRestoreOutcome.MaskOriginalUnknown
+            ) {
                 GkBottomPillButton(
                     text = stringResource(Res.string.calldnd_force_clear),
                     enabled = !busy,

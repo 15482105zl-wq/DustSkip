@@ -759,6 +759,14 @@ expect fun callDndSetSimSlots(slots: List<Int>)
  */
 expect suspend fun callDndForceClearPendingRestore(): Boolean
 
+/**
+ * Confirms an accepted but unverified restore by the
+ * user's own dial test (called this phone, it rang),
+ * clearing the unverified banner. False when there is
+ * no unverified restore to confirm.
+ */
+expect suspend fun callDndConfirmRestoreByDialTest(): Boolean
+
 expect fun callDndSetAutoOff(autoOff: CallDndAutoOff)
 
 expect fun callDndMarkFirstConfirmSeen()

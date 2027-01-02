@@ -147,6 +147,27 @@ enum class CallDndReverifyMaskDecision {
     FailUnreadable,
 }
 
+/**
+ * Legacy mask-lock derivation, shared by restore and
+ * restart re-verification: a record whose global
+ * maskRestoreRequired flag is set but no slot carries the
+ * per-slot mark was locked by a build that only recorded
+ * the global flag, so every recorded card counts as
+ * mask-changed. Re-verification used to ignore the global
+ * flag and adopt the already-locked current mask as the
+ * original, impersonating an original nobody recorded.
+ */
+fun callDndLegacyMaskRestore(
+    globalMaskRestoreRequired: Boolean,
+    slotMaskChanged: List<Boolean>,
+): Boolean = globalMaskRestoreRequired &&
+    slotMaskChanged.none { it }
+
+fun callDndEffectiveMaskChanged(
+    slotMaskChanged: Boolean,
+    legacyMaskRestore: Boolean,
+): Boolean = slotMaskChanged || legacyMaskRestore
+
 fun callDndReverifyMaskDecision(
     originalKnown: Boolean,
     maskChanged: Boolean,
@@ -621,8 +642,17 @@ object CallDndController {
                 // record it and lock now. Unreadable original
                 // or a lock that cannot be confirmed fails
                 // into PendingRestore, never a verified claim.
+                val legacyMaskRestore = callDndLegacyMaskRestore(
+                    persisted.maskRestoreRequired,
+                    recorded.map { it.maskChanged },
+                )
                 for ((recordedSlot, currentSlot) in effective) {
                     val slot = currentSlot!!
+                    val effectiveMaskChanged =
+                        callDndEffectiveMaskChanged(
+                            recordedSlot.maskChanged,
+                            legacyMaskRestore,
+                        )
                     val (raw, currentMask) =
                         readMask(session, slot)
                     // No recorded original is only adopted
@@ -641,7 +671,7 @@ object CallDndController {
                         originalKnown =
                             recordedSlot.originalMaskBinary !=
                                 null,
-                        maskChanged = recordedSlot.maskChanged,
+                        maskChanged = effectiveMaskChanged,
                         maskOriginalUnknown =
                             recordedSlot.maskOriginalUnknown,
                         currentTypes = currentMask?.let {
@@ -664,7 +694,7 @@ object CallDndController {
                             // not be marked mask-changed, or
                             // restore would demand an original
                             // nobody ever took.
-                            if (!recordedSlot.maskChanged &&
+                            if (!effectiveMaskChanged &&
                                 !recordedSlot
                                     .maskOriginalUnknown
                             ) {
@@ -1582,9 +1612,18 @@ object CallDndController {
      * turn-on snapshot forever.
      */
     private fun refreshImsRegistration() {
+        // Off + Unverified also refreshes: an automatic
+        // read-back that now finds every active card
+        // registered confirms the restore and clears the
+        // banner without waiting for a dial test.
+        val offUnverified =
+            persisted.state == CallDndFeatureState.Off &&
+                persisted.restoreOutcome ==
+                CallDndImsRestoreOutcome.Unverified
         if (
             persisted.state != CallDndFeatureState.On &&
-                persisted.state != CallDndFeatureState.PendingRestore
+                persisted.state != CallDndFeatureState.PendingRestore &&
+                !offUnverified
         ) {
             return
         }
@@ -1593,16 +1632,72 @@ object CallDndController {
         lastImsReadBackAt = now
         scope.launch {
             mutex.withLock {
+                val offUnverifiedNow =
+                    persisted.state == CallDndFeatureState.Off &&
+                        persisted.restoreOutcome ==
+                        CallDndImsRestoreOutcome.Unverified
                 if (
                     persisted.state != CallDndFeatureState.On &&
                         persisted.state !=
-                        CallDndFeatureState.PendingRestore
+                        CallDndFeatureState.PendingRestore &&
+                        !offUnverifiedNow
                 ) {
                     return@withLock
                 }
                 if (CallDndShizukuClient.status() !=
                     CallDndShizukuStatus.Ready
                 ) {
+                    // Shizuku gone: a verified claim cannot
+                    // be re-read, so it downgrades to
+                    // unverified instead of outliving its
+                    // evidence, and the ongoing notification
+                    // refreshes to match.
+                    if (persisted.state ==
+                        CallDndFeatureState.On &&
+                        persisted.imsVerifiedOff == true
+                    ) {
+                        update { it.copy(imsVerifiedOff = null) }
+                        appendLog(
+                            "ims read-back skipped: Shizuku " +
+                                "not ready, verified claim " +
+                                "downgraded to unverified",
+                        )
+                        showOngoingIfOn()
+                    }
+                    return@withLock
+                }
+                if (offUnverifiedNow) {
+                    val active = refreshAvailableSlots()
+                    val confirmed = runCatching {
+                        CallDndShizukuClient.withCommandService(
+                            log = {},
+                        ) { session ->
+                            active.isNotEmpty() &&
+                                active.all { (slot, _) ->
+                                    readImsState(
+                                        session, slot,
+                                        active.size <= 1,
+                                    ) ==
+                                        CallDndImsReadState
+                                            .Registered
+                                }
+                        }
+                    }.getOrDefault(false)
+                    if (confirmed) {
+                        update {
+                            it.copy(
+                                restoreOutcome =
+                                    CallDndImsRestoreOutcome
+                                        .Confirmed,
+                            )
+                        }
+                        appendLog(
+                            "restore auto-confirmed: every " +
+                                "active card reads registered " +
+                                "again, unverified banner " +
+                                "cleared",
+                        )
+                    }
                     return@withLock
                 }
                 // A restart re-verification deferred for
@@ -2210,6 +2305,37 @@ object CallDndController {
     }
 
     /**
+     * Dial-test exit for an accepted but unverified restore
+     * (Off + Unverified on a ROM with no registration token
+     * to read back): the user called this phone from
+     * another phone and it rang, so the restore is
+     * confirmed by the only evidence that exists and the
+     * permanent red banner clears. Without this exit (or
+     * the automatic read-back in refreshImsRegistration)
+     * the banner had no way to ever go away.
+     */
+    suspend fun confirmRestoreByDialTest(): Boolean =
+        mutex.withLock {
+            if (persisted.state != CallDndFeatureState.Off ||
+                persisted.restoreOutcome !=
+                CallDndImsRestoreOutcome.Unverified
+            ) {
+                return@withLock false
+            }
+            update {
+                it.copy(
+                    restoreOutcome =
+                        CallDndImsRestoreOutcome.Confirmed,
+                )
+            }
+            appendLog(
+                "restore confirmed by user dial test; " +
+                    "unverified banner cleared",
+            )
+            true
+        }
+
+    /**
      * Restores every recorded SIM, continuing past individual
      * failures. Each SIM is restored in the slot it occupies now
      * (mapped by subscription id from [activeSlots]); a recorded
@@ -2241,8 +2367,10 @@ object CallDndController {
         // one slot's mark must not force a mask restore (with an
         // unknown original) onto the other card. The global flag
         // only covers legacy records where no slot is marked.
-        val legacyMaskRestore = persisted.maskRestoreRequired &&
-            distinctSlots.none { it.maskChanged }
+        val legacyMaskRestore = callDndLegacyMaskRestore(
+            persisted.maskRestoreRequired,
+            distinctSlots.map { it.maskChanged },
+        )
         fun restoreRequired(slot: CallDndSlotSnapshot): Boolean =
             callDndSlotRestoreRequired(
                 persisted.state,
@@ -2252,7 +2380,9 @@ object CallDndController {
             )
         fun maskRequired(slot: CallDndSlotSnapshot): Boolean =
             restoreRequired(slot) &&
-                (slot.maskChanged || legacyMaskRestore)
+                callDndEffectiveMaskChanged(
+                    slot.maskChanged, legacyMaskRestore,
+                )
 
         val failed = mutableSetOf<Int>()
         val commandOk = mutableSetOf<Int>()

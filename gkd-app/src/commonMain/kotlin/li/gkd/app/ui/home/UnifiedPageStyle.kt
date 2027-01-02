@@ -149,14 +149,22 @@ fun GkStatusCircle(
 
 /** 圆圈下一句说明（朗读页原样）。 */
 @Composable
-fun GkCircleHint(text: String, color: Color? = null, modifier: Modifier = Modifier) {
+fun GkCircleHint(
+    text: String,
+    color: Color? = null,
+    modifier: Modifier = Modifier,
+    // Long hints (restore outcomes, dial-test prompts)
+    // pass 3-4: at the default 2 their exit instruction
+    // was ellipsised away.
+    maxLines: Int = 2,
+) {
     Text(
         text = text,
         modifier = modifier,
         style = MaterialTheme.typography.bodyMedium,
         color = color ?: MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        maxLines = 2,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }

@@ -1557,6 +1557,8 @@
     <string name="calldnd_restore_not_registered">还原没完成：来电还没恢复正常，点紧急还原重试</string>
     <string name="calldnd_restore_unreadable">没法确认还原是否完成；点紧急还原重试，一直确认不了可强制清除记录</string>
     <string name="calldnd_restore_unverified">还原命令已执行，但没法确认是否恢复正常。请用另一部手机拨打本机试试，打不通就点下方紧急还原重试</string>
+    <string name="calldnd_restore_mask_unknown">网络制式原值没记录下来，没法自动写回原样，还原还没完成。请用另一部手机拨打本机试试；打得通可点下方强制清除记录，打不通点紧急还原重试</string>
+    <string name="calldnd_dial_test_confirmed">拨打测试已恢复正常</string>
     <string name="calldnd_restore_command_failed">还原命令没执行成功，点紧急还原重试</string>
     <string name="carrier_quiet_title">运营商静默</string>
     <string name="carrier_quiet_status_silenced">已静默</string>

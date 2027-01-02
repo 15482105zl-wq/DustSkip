@@ -1575,6 +1575,21 @@ object IslandController {
      * 共享提取与判定算好传进来，岛不另提取、不另判定，
      * 内容与声波标记和朗读一致。过滤在 IslandLogic。
      */
+    /**
+     * Event keys whose shown/not-shown outcome has not been
+     * reported yet (queued, suppressed, or showing). Counted
+     * because the same key can be forwarded twice. Callers
+     * holding a dedupe placeholder ask [hasPendingEvent]
+     * before expiring it: expiring while the event is still
+     * queued on the island would release a held duplicate
+     * to pop the same notification a second time.
+     */
+    private val pendingOutcomeCounts =
+        java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun hasPendingEvent(key: String): Boolean =
+        (pendingOutcomeCounts[key] ?: 0) > 0
+
     fun onNotification(
         context: Context,
         sbn: StatusBarNotification,
@@ -1591,14 +1606,26 @@ object IslandController {
         // 去重登记（如短信双包占位），漏报会把另一包
         // 永久 hold 住，重复报会误回滚已提交登记。
         var outcomeReported = false
+        val outcomeKey = sbn.key ?: "${sbn.packageName}:${sbn.id}"
+        if (onShown != null || onNotShown != null) {
+            pendingOutcomeCounts.merge(outcomeKey, 1, Int::plus)
+        }
+        fun releaseOutcome() {
+            if (onShown == null && onNotShown == null) return
+            pendingOutcomeCounts.compute(outcomeKey) { _, count ->
+                if (count == null || count <= 1) null else count - 1
+            }
+        }
         fun reportShown() {
             if (outcomeReported) return
             outcomeReported = true
+            releaseOutcome()
             runCatching { onShown?.invoke() }
         }
         fun reportNotShown() {
             if (outcomeReported) return
             outcomeReported = true
+            releaseOutcome()
             runCatching { onNotShown?.invoke() }
         }
         try {

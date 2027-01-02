@@ -584,7 +584,36 @@ fun dashboardPage(
                                 ),
                             ) {
                                 Text(
+                                    // Unconfirmed states first:
+                                    // Shizuku/notification
+                                    // blockers must not cover
+                                    // that a restore is owed
+                                    // or unconfirmed.
                                     text = when {
+                                        restoreUnverified ->
+                                            stringResource(
+                                                Res.string
+                                                    .call_dnd_home_banner_restore_unverified,
+                                            )
+                                        callDndSnapshot.state ==
+                                            CallDndFeatureState.On &&
+                                            callDndSnapshot
+                                                .imsVerifiedOff != true ->
+                                            stringResource(
+                                                Res.string
+                                                    .calldnd_banner_unverified,
+                                            )
+                                        callDndSnapshot.state ==
+                                            CallDndFeatureState
+                                                .PendingRestore &&
+                                            callDndSnapshot
+                                                .shizukuReady &&
+                                            callDndSnapshot
+                                                .notificationsGranted ->
+                                            stringResource(
+                                                Res.string.call_dnd_home_banner_pending,
+                                                callDndSimLabel(callDndSnapshot),
+                                            )
                                         !callDndSnapshot.shizukuReady ->
                                             stringResource(
                                                 Res.string
@@ -596,22 +625,9 @@ fun dashboardPage(
                                                     .call_dnd_home_banner_blocked_notification,
                                             )
                                         callDndSnapshot.state ==
-                                            CallDndFeatureState.On &&
-                                            callDndSnapshot
-                                                .imsVerifiedOff != true ->
-                                            stringResource(
-                                                Res.string
-                                                    .calldnd_banner_unverified,
-                                            )
-                                        callDndSnapshot.state ==
                                             CallDndFeatureState.On ->
                                             stringResource(
                                                 Res.string.call_dnd_home_banner_on,
-                                            )
-                                        restoreUnverified ->
-                                            stringResource(
-                                                Res.string
-                                                    .call_dnd_home_banner_restore_unverified,
                                             )
                                         else -> stringResource(
                                             Res.string.call_dnd_home_banner_pending,

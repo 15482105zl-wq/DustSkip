@@ -1563,6 +1563,8 @@
     <string name="calldnd_restore_not_registered">Restore did not finish: calls are not back to normal yet, tap Emergency restore to retry</string>
     <string name="calldnd_restore_unreadable">Cannot confirm whether restore finished; tap Emergency restore to retry, or force-clear the record if it stays unconfirmed</string>
     <string name="calldnd_restore_unverified">The restore command ran, but we cannot confirm calls are back to normal. Please call this phone from another phone to test; if it does not ring, tap Emergency restore below to retry</string>
+    <string name="calldnd_restore_mask_unknown">The original network types were never recorded, so they cannot be written back automatically and the restore is not finished. Please call this phone from another phone to test; if it rings, force-clear the record below, and if it does not, tap Emergency restore to retry</string>
+    <string name="calldnd_dial_test_confirmed">Test call rang, back to normal</string>
     <string name="calldnd_restore_command_failed">The restore command did not succeed, tap Emergency restore to retry</string>
     <string name="carrier_quiet_title">Carrier Quiet</string>
     <string name="carrier_quiet_status_silenced">Silenced</string>

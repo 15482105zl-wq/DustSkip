@@ -1470,7 +1470,7 @@ object Logic {
 
         @Synchronized
         fun addRetry(retry: () -> Unit) {
-            if (!shown && retries.size < 10) retries += retry
+            if (!shown && retries.size < 50) retries += retry
         }
 
         /** True only for the first shown, late or not. */

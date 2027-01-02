@@ -249,6 +249,31 @@ class CallDndViewModel : BaseViewModel() {
         }
     }
 
+    /**
+     * Dial-test exit for an unverified restore: the user
+     * called this phone and it rang, so the banner clears
+     * instead of staying red forever on a ROM that exposes
+     * no registration state to read back.
+     */
+    fun confirmRestoreByDialTest(onMessage: (CallDndMessage) -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            try {
+                if (callDndConfirmRestoreByDialTest()) {
+                    onMessage(CallDndMessage.RestoreSuccess)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                onMessage(CallDndMessage.RestoreFailed)
+            } finally {
+                busy.value = false
+                refreshStatus()
+            }
+        }
+    }
+
     fun setAutoOff(autoOff: CallDndAutoOff) {
         callDndSetAutoOff(autoOff)
         refreshStatus()

@@ -27,6 +27,9 @@ actual fun callDndSetSimSlots(slots: List<Int>) =
 actual suspend fun callDndForceClearPendingRestore(): Boolean =
     CallDndController.forceClearPendingRestore()
 
+actual suspend fun callDndConfirmRestoreByDialTest(): Boolean =
+    CallDndController.confirmRestoreByDialTest()
+
 actual fun callDndSetAutoOff(autoOff: CallDndAutoOff) = CallDndController.setAutoOff(autoOff)
 
 actual fun callDndMarkFirstConfirmSeen() = CallDndController.markFirstConfirmSeen()

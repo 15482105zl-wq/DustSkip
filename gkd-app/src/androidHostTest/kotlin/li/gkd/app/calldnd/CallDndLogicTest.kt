@@ -1343,6 +1343,36 @@ class CallDndLogicTest {
     }
 
     @Test
+    fun legacyMaskRestoreDerivationShared() {
+        // Global flag only, no per-slot mark: legacy lock,
+        // every card counts as mask-changed in both restore
+        // and re-verification, so the locked current mask
+        // is never adopted as the original.
+        assertEquals(
+            true,
+            callDndLegacyMaskRestore(true, listOf(false, false)),
+        )
+        assertEquals(
+            true,
+            callDndEffectiveMaskChanged(false, true),
+        )
+        // A per-slot mark makes the global flag redundant,
+        // not a reason to touch the unmarked card.
+        assertEquals(
+            false,
+            callDndLegacyMaskRestore(true, listOf(true, false)),
+        )
+        assertEquals(
+            false,
+            callDndEffectiveMaskChanged(false, false),
+        )
+        assertEquals(
+            false,
+            callDndLegacyMaskRestore(false, listOf(false)),
+        )
+    }
+
+    @Test
     fun reverifyMaskDecisionNeedsDataTypeAndKnownOriginal() {
         val locked = setOf(13, 19, 20)
         val unlocked = setOf(1, 13, 16, 19, 20)

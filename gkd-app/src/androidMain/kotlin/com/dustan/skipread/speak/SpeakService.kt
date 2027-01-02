@@ -149,6 +149,12 @@ private class SmsIslandPending(
     /** 无盐内容哈希：占位按盐分槽（真第二条同文不顶掉
      *  第一条），双包判定按内容扫描全部占位。 */
     val contentHash: Int,
+    /** Island event key this copy was forwarded as: expiry
+     *  asks the island whether that event is still queued /
+     *  showing before resolving not-shown, so a long lock
+     *  screen queue cannot expire the placeholder and let
+     *  the held copy pop the same text a second time. */
+    val eventKey: String,
     /** Held-back copies' retries + shown/not-shown state:
      *  every held copy keeps its own retry, and a late
      *  true display still registers (see Logic). */
@@ -567,6 +573,7 @@ class SpeakService : NotificationListenerService() {
         title: String, body: String, salt: String,
         packageName: String, postTimeMs: Long,
         smsIdentityHash: Int?,
+        eventKey: String,
         retry: () -> Unit,
     ): SmsIslandGate? {
         val saltHash = Logic.smsDedupeHash(title, body, salt)
@@ -589,7 +596,8 @@ class SpeakService : NotificationListenerService() {
             // that never arrived must not block the other
             // package (or a genuine later text) for good.
             val expired = smsIslandPending.values.filter {
-                now - it.createdAtMs > SMS_ISLAND_PENDING_TTL_MS
+                now - it.createdAtMs > SMS_ISLAND_PENDING_TTL_MS &&
+                    !IslandController.hasPendingEvent(it.eventKey)
             }
             expired.forEach {
                 smsIslandPending.remove(it.saltHash)
@@ -637,11 +645,22 @@ class SpeakService : NotificationListenerService() {
                             packageName, postTimeMs, saltHash,
                             smsIdentityHash,
                             contentHash = contentHash,
+                            eventKey = eventKey,
                         )
                         smsIslandPending[saltHash] = mine
                         while (smsIslandPending.size > 50) {
+                            // Never evict a copy still queued
+                            // on the island: resolving it
+                            // not-shown would let its held
+                            // retry pop the same text again.
                             val oldest = smsIslandPending.values
-                                .firstOrNull { it !== mine }
+                                .firstOrNull {
+                                    it !== mine &&
+                                        !IslandController
+                                            .hasPendingEvent(
+                                                it.eventKey,
+                                            )
+                                }
                                 ?: break
                             smsIslandPending.remove(oldest.saltHash)
                             evicted += oldest
@@ -2742,7 +2761,10 @@ class SpeakService : NotificationListenerService() {
         }
         val gate = smsIslandGate(
             title, body, smsSalt, packageName, sbn.postTime,
-            smsIdentityHash, retry,
+            smsIdentityHash,
+            eventKey = sbn.key
+                ?: "${sbn.packageName}:${sbn.id}",
+            retry = retry,
         ) ?: return
         try {
             forwardIslandWithFreshFacts(

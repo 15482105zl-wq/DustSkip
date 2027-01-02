@@ -288,6 +288,29 @@ object CallDndStateStore {
             )
             .put("restartReverifyPending", state.restartReverifyPending)
 
+    /**
+     * Nullable string field: JSONObject.NULL must decode as
+     * null, never as the literal text "null" optString
+     * produces for it — a mask original that was unknown
+     * would otherwise come back after a restart as a fake
+     * original named "null". Files already written with
+     * that literal (an older build re-saved the corrupted
+     * value as a real string) decode as null too: a valid
+     * mask binary is digits and a package name is never
+     * the word null.
+     */
+    private fun stringOrNull(item: JSONObject, name: String): String? =
+        if (item.isNull(name)) {
+            null
+        } else {
+            item.optString(name).takeIf {
+                it.isNotEmpty() && it != "null"
+            }
+        }
+
+    private fun stringOrEmpty(item: JSONObject, name: String): String =
+        stringOrNull(item, name) ?: ""
+
     private fun decode(json: JSONObject): CallDndPersistedState {
         fun <T : Enum<T>> enumOr(name: String, values: Array<T>, fallback: T): T =
             values.firstOrNull { it.name == json.optString(name) } ?: fallback
@@ -305,10 +328,10 @@ object CallDndStateStore {
                     subscriptionId =
                         if (item.isNull("subscriptionId")) null
                         else item.optInt("subscriptionId"),
-                    originalMaskRaw = item.optString("originalMaskRaw"),
+                    originalMaskRaw = stringOrEmpty(item, "originalMaskRaw"),
                     originalMaskBinary =
-                        item.optString("originalMaskBinary").takeIf { it.isNotEmpty() },
-                    imsPackage = item.optString("imsPackage").takeIf { it.isNotEmpty() },
+                        stringOrNull(item, "originalMaskBinary"),
+                    imsPackage = stringOrNull(item, "imsPackage"),
                     disabledPackages =
                         (0 until disabled.length()).map { disabled.optString(it) }
                             .filter { it.isNotEmpty() },
