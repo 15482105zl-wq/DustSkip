@@ -62,12 +62,10 @@ class IslandLogicTest {
             own: Boolean = false,
             content: Boolean = true,
             groupChildren: Boolean = false,
-            silent: Boolean = false,
             dndBlocked: Boolean = false,
         ) = IslandLogic.shouldShow(
             ongoing, summary, progress, category, own, content,
             groupHasChildren = groupChildren,
-            silentChannel = silent,
             dndBlocked = dndBlocked,
         )
 
@@ -87,7 +85,7 @@ class IslandLogicTest {
     }
 
     @Test
-    fun groupSummarySilentChannelAndDndFilters() {
+    fun groupSummaryAndDndFilters() {
         fun show(
             ongoing: Boolean = false,
             summary: Boolean = false,
@@ -95,13 +93,11 @@ class IslandLogicTest {
             category: String? = "msg",
             content: Boolean = true,
             groupChildren: Boolean = false,
-            silent: Boolean = false,
             dndBlocked: Boolean = false,
         ) = IslandLogic.shouldShow(
             ongoing, summary, progress, category,
             isOwnPackage = false, hasContent = content,
             groupHasChildren = groupChildren,
-            silentChannel = silent,
             dndBlocked = dndBlocked,
         )
 
@@ -111,15 +107,14 @@ class IslandLogicTest {
         assertFalse(show(summary = true, ongoing = true))
         assertFalse(show(summary = true, progress = true))
         assertFalse(show(summary = true, content = false))
-        assertFalse(show(summary = true, silent = true))
         assertFalse(show(summary = true, dndBlocked = true))
         // 非汇总带 groupChildren 标记不误杀
         assertTrue(show(groupChildren = true))
 
-        // 静音渠道不弹，镜像朗读；来电豁免静音渠道照常弹
-        assertFalse(show(silent = true))
-        assertTrue(show(silent = true, category = "call"))
-        assertTrue(show(silent = true, ongoing = true, category = "call"))
+        // 静音渠道照常弹，与朗读同口径（念也弹）：shouldShow
+        // 根本不收静音事实，静音短信不会念了却不弹。
+        assertTrue(show())
+        assertTrue(show(category = "call"))
 
         // 勿扰被拦不弹；dndBlocked 已含绕过/匹配/全拦判定，
         // 放行（false）的来电照常弹，被拦（true）连来电也不弹
@@ -129,10 +124,8 @@ class IslandLogicTest {
         assertTrue(
             show(dndBlocked = false, ongoing = true, category = "call"),
         )
-        // 静音豁免不救勿扰被拦的来电
-        assertFalse(
-            show(silent = true, dndBlocked = true, category = "call"),
-        )
+        // 勿扰被拦的来电不弹
+        assertFalse(show(dndBlocked = true, category = "call"))
     }
 
     @Test

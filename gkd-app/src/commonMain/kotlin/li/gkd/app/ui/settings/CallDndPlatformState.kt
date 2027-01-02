@@ -59,6 +59,14 @@ data class CallDndActionResult(
     val restoredSlots: List<Int> = emptyList(),
     /** Slots whose restore commands failed. */
     val failedSlots: List<Int> = emptyList(),
+    /**
+     * How the IMS read-back judged this action, so an accepted
+     * but unverified restore (command succeeded, ROM exposes
+     * no registration token) is reported apart from a
+     * confirmed one instead of as plain success.
+     */
+    val restoreOutcome: CallDndImsRestoreOutcome =
+        CallDndImsRestoreOutcome.NotAttempted,
 )
 
 data class CallDndUiSnapshot(
@@ -171,8 +179,25 @@ fun callDndParseImsRegistered(
     stdout: String,
     slot: Int? = null,
     allowUntagged: Boolean = true,
-): Boolean? {
+): Boolean? = callDndScanImsRegistered(stdout, slot, allowUntagged).first
+
+/**
+ * [callDndParseImsRegistered] plus whether any registration
+ * token appeared anywhere in the dump at all (any slot,
+ * recognised value or not). The split matters: a dump with
+ * no token anywhere is a ROM that exposes no registration
+ * state, while a token that exists but cannot be attributed
+ * to this slot, or carries a value the parser cannot judge
+ * (registering, unknown), is a failed read, not an absent
+ * one — only the former may fall back to command success.
+ */
+private fun callDndScanImsRegistered(
+    stdout: String,
+    slot: Int?,
+    allowUntagged: Boolean,
+): Pair<Boolean?, Boolean> {
     var sawNotRegistered = false
+    var sawToken = false
     val token = Regex(
         """((?:ims|volte)[a-z0-9_]*?(?:regist[a-z_]*|reg_?state|state)""" +
             """|(?:ims|volte)[ _-]+(?:registration|registered|registering)""" +
@@ -204,12 +229,13 @@ fun callDndParseImsRegistered(
         }
         val tag = slotTag.find(line)?.groupValues?.get(1)?.toIntOrNull()
         val attributed = tag ?: sectionSlot
-        if (attributed != null) {
-            if (slot == null || attributed != slot) continue
-        } else if (!allowUntagged) {
-            continue
+        val countsForSlot = when {
+            attributed != null -> slot != null && attributed == slot
+            else -> allowUntagged
         }
         for (match in token.findAll(line)) {
+            sawToken = true
+            if (!countsForSlot) continue
             val key = match.groupValues[1].lowercase()
                 .replace(Regex("[ _-]"), "")
             val value = match.groupValues[2].lowercase()
@@ -219,14 +245,14 @@ fun callDndParseImsRegistered(
             when {
                 // Numeric registration-state enum (see above):
                 // only 1/2 decide, the rest stay unknown.
-                stateKey && value == "2" -> return true
+                stateKey && value == "2" -> return true to true
                 stateKey && value == "1" -> sawNotRegistered = true
                 stateKey && value in setOf("0", "3", "4") -> Unit
                 value in setOf("true", "1", "yes", "registered") ||
                     (value.endsWith("_registered") &&
                         !value.contains("not_registered") &&
                         !value.contains("unregistered")) ->
-                    return true
+                    return true to true
                 value in setOf(
                     "false", "0", "no", "not_registered",
                     "unregistered", "deregistered", "notregistered",
@@ -237,21 +263,100 @@ fun callDndParseImsRegistered(
             }
         }
     }
-    return if (sawNotRegistered) false else null
+    return (if (sawNotRegistered) false else null) to sawToken
 }
 
 /**
- * Aggregates per-slot IMS read-backs into the verified-off claim:
- * true only when every slot read back explicitly not registered,
- * false when any slot is still registered, null otherwise (some
- * slot unreadable). One card reading not-registered must never
- * cover for a second card that could not be read.
+ * One IMS registration read-back, split by source. Only
+ * [NoToken] — the read command itself succeeded and the
+ * dump carries no registration token anywhere — may fall
+ * back to "the enable/disable command succeeded" on ROMs
+ * that expose no registration state. A failed or timed-out
+ * read command, a token belonging to another slot, or a
+ * token whose value cannot be judged is [ReadFailed] and
+ * must never be accepted as no-state.
  */
-fun callDndAggregateImsVerifiedOff(readings: List<Boolean?>): Boolean? = when {
-    readings.isEmpty() -> null
-    readings.any { it == true } -> false
-    readings.all { it == false } -> true
-    else -> null
+enum class CallDndImsReadState {
+    Registered,
+    NotRegistered,
+    NoToken,
+    ReadFailed,
+}
+
+fun callDndImsReadState(
+    commandSucceeded: Boolean,
+    stdout: String,
+    slot: Int? = null,
+    allowUntagged: Boolean = true,
+): CallDndImsReadState {
+    if (!commandSucceeded) return CallDndImsReadState.ReadFailed
+    val (parsed, sawToken) =
+        callDndScanImsRegistered(stdout, slot, allowUntagged)
+    return when (parsed) {
+        true -> CallDndImsReadState.Registered
+        false -> CallDndImsReadState.NotRegistered
+        null -> if (sawToken) {
+            CallDndImsReadState.ReadFailed
+        } else {
+            CallDndImsReadState.NoToken
+        }
+    }
+}
+
+/** How a turn-on / restart re-verification read-back ended. */
+enum class CallDndImsOffOutcome {
+    /** Every slot explicitly read back not registered. */
+    VerifiedOff,
+
+    /** A slot's last explicit reading is still registered. */
+    StillRegistered,
+
+    /**
+     * No slot read back registered and none failed to read,
+     * but at least one ROM exposes no token: accepted on
+     * disable-command success, never claimed as verified.
+     */
+    UnverifiedNoToken,
+
+    /** A slot's read failed with no explicit reading to judge. */
+    ReadFailed,
+}
+
+/**
+ * Judges per-slot reading sequences taken after ims-disable.
+ * The last explicit reading (registered / not registered)
+ * wins per slot: a later failed or token-less read does not
+ * erase an explicit not-registered, and a card that
+ * registers again after reading off is still registered.
+ * With no explicit reading, any failed read fails the
+ * judgement; only all-token-less readings are accepted
+ * unverified.
+ */
+fun callDndImsOffOutcome(
+    slotReadings: List<List<CallDndImsReadState>>,
+): CallDndImsOffOutcome {
+    if (slotReadings.isEmpty()) return CallDndImsOffOutcome.ReadFailed
+    var unverified = false
+    for (readings in slotReadings) {
+        val explicit = readings.lastOrNull {
+            it == CallDndImsReadState.Registered ||
+                it == CallDndImsReadState.NotRegistered
+        }
+        when {
+            explicit == CallDndImsReadState.Registered ->
+                return CallDndImsOffOutcome.StillRegistered
+            explicit == CallDndImsReadState.NotRegistered -> Unit
+            readings.isEmpty() ||
+                CallDndImsReadState.ReadFailed in readings ->
+                return CallDndImsOffOutcome.ReadFailed
+            else -> unverified = true
+        }
+    }
+    return if (unverified) {
+        CallDndImsOffOutcome.UnverifiedNoToken
+    } else {
+        CallDndImsOffOutcome.VerifiedOff
+    }
 }
 
 /**
@@ -269,22 +374,30 @@ fun callDndAggregateImsVerifiedOff(readings: List<Boolean?>): Boolean? = when {
  */
 fun callDndImsRestoreConfirmed(
     originalRegistered: Boolean?,
-    readings: List<Boolean?>,
+    readings: List<CallDndImsReadState>,
 ): Boolean =
-    readings.any { it == true } || originalRegistered == false
+    readings.any { it == CallDndImsReadState.Registered } ||
+        originalRegistered == false
 
 /**
  * How one restore attempt ended, kept apart so the page and
  * log never collapse them into one generic failure:
  * [NotRegistered] is a confirmed 未恢复 (a reading explicitly
- * said not registered), [Unreadable] is 读不到 (every reading
- * was null: parse miss, command failure, slot mismatch), and
- * [CommandFailed] means a restore command itself failed or
- * the recorded SIM is gone. None of the three is 已还原.
+ * said not registered), [Unreadable] is 读不到 (a read failed,
+ * timed out, or carried a token that cannot be judged for
+ * this slot), and [CommandFailed] means a restore command
+ * itself failed or the recorded SIM is gone. None of the
+ * three is 已还原. [Unverified] is apart from all of them:
+ * the enable command succeeded and every read came back
+ * with no registration token anywhere, so the restore is
+ * accepted on command success but never reported as
+ * confirmed normal — the page keeps the test-call prompt
+ * and the emergency-restore exit.
  */
 enum class CallDndImsRestoreOutcome {
     NotAttempted,
     Confirmed,
+    Unverified,
     NotRegistered,
     Unreadable,
     CommandFailed,
@@ -292,20 +405,27 @@ enum class CallDndImsRestoreOutcome {
 
 /**
  * Judges one slot's restore readings into an outcome. Same
- * confirmation rule as [callDndImsRestoreConfirmed]; the
- * split that matters is below it: an explicit not-registered
- * reading is [CallDndImsRestoreOutcome.NotRegistered], while
- * all-null readings are [CallDndImsRestoreOutcome.Unreadable]
- * (unknown), never reported as confirmed un-restored.
+ * confirmation rule as [callDndImsRestoreConfirmed]; below
+ * it the source of an unreadable read decides: an explicit
+ * not-registered reading is
+ * [CallDndImsRestoreOutcome.NotRegistered], readings that
+ * are all token-less are
+ * [CallDndImsRestoreOutcome.Unverified] (accepted on command
+ * success, reported apart), and any failed read makes it
+ * [CallDndImsRestoreOutcome.Unreadable] — a timed-out read
+ * must never be accepted as a ROM with no state to read.
  */
 fun callDndImsRestoreOutcome(
     originalRegistered: Boolean?,
-    readings: List<Boolean?>,
+    readings: List<CallDndImsReadState>,
 ): CallDndImsRestoreOutcome = when {
     callDndImsRestoreConfirmed(originalRegistered, readings) ->
         CallDndImsRestoreOutcome.Confirmed
-    readings.any { it == false } ->
+    readings.any { it == CallDndImsReadState.NotRegistered } ->
         CallDndImsRestoreOutcome.NotRegistered
+    readings.isNotEmpty() &&
+        readings.all { it == CallDndImsReadState.NoToken } ->
+        CallDndImsRestoreOutcome.Unverified
     else -> CallDndImsRestoreOutcome.Unreadable
 }
 
@@ -313,7 +433,8 @@ fun callDndImsRestoreOutcome(
  * Aggregates per-slot restore outcomes: confirmed only when
  * every slot confirmed; otherwise the most definite failure
  * names the attempt (a confirmed not-registered slot outranks
- * a command failure, which outranks an unreadable slot).
+ * a command failure, which outranks an unreadable slot, which
+ * outranks an unverified one).
  */
 fun callDndAggregateImsRestoreOutcome(
     outcomes: List<CallDndImsRestoreOutcome>,
@@ -327,6 +448,8 @@ fun callDndAggregateImsRestoreOutcome(
         CallDndImsRestoreOutcome.CommandFailed
     CallDndImsRestoreOutcome.Unreadable in outcomes ->
         CallDndImsRestoreOutcome.Unreadable
+    CallDndImsRestoreOutcome.Unverified in outcomes ->
+        CallDndImsRestoreOutcome.Unverified
     else -> CallDndImsRestoreOutcome.NotAttempted
 }
 
@@ -470,8 +593,7 @@ enum class CallDndBootAction {
     /** Deadline still ahead: stay on, re-arm the alarm. */
     RearmAlarm,
 
-    /** No deadline (auto-off never) or already pending:
-     *  keep pending-restore and prompt. */
+    /** Already pending: keep pending-restore and prompt. */
     PromptPending,
 }
 
@@ -481,7 +603,10 @@ fun callDndBootAction(
     nowMillis: Long,
 ): CallDndBootAction = when (state) {
     CallDndFeatureState.On -> when {
-        autoOffAtMillis == null -> CallDndBootAction.PromptPending
+        // No deadline means the user chose never to auto-off:
+        // a reboot keeps the restriction On (re-verified per
+        // card), it does not demote it to pending-restore.
+        autoOffAtMillis == null -> CallDndBootAction.RearmAlarm
         nowMillis >= autoOffAtMillis -> CallDndBootAction.RestoreNow
         else -> CallDndBootAction.RearmAlarm
     }

@@ -3,6 +3,8 @@ package li.gkd.app.calldnd
 import li.gkd.app.ui.settings.CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS
 import li.gkd.app.ui.settings.CallDndAutoRestoreDecision
 import li.gkd.app.ui.settings.CallDndFeatureState
+import li.gkd.app.ui.settings.CallDndImsOffOutcome
+import li.gkd.app.ui.settings.CallDndImsReadState
 import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.callDndCommandSucceeded
@@ -12,9 +14,10 @@ import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.CallDndAlarmAction
 import li.gkd.app.ui.settings.CallDndBootAction
 import li.gkd.app.ui.settings.callDndAggregateImsRestoreOutcome
-import li.gkd.app.ui.settings.callDndAggregateImsVerifiedOff
 import li.gkd.app.ui.settings.callDndAutoRestoreBackoffMillis
 import li.gkd.app.ui.settings.callDndAutoRestoreDecision
+import li.gkd.app.ui.settings.callDndImsOffOutcome
+import li.gkd.app.ui.settings.callDndImsReadState
 import li.gkd.app.ui.settings.callDndImsRestoreOutcome
 import li.gkd.app.ui.settings.callDndAlarmAction
 import li.gkd.app.ui.settings.callDndBootAction
@@ -133,74 +136,163 @@ class CallDndLogicTest {
 
     @Test
     fun imsRestoreJudgedAgainstOriginalSnapshot() {
+        val reg = CallDndImsReadState.Registered
+        val notReg = CallDndImsReadState.NotRegistered
+        val noToken = CallDndImsReadState.NoToken
+        val failed = CallDndImsReadState.ReadFailed
         // Registered on any reading (immediate or delayed
         // re-read) confirms, whatever the original was.
+        assertTrue(callDndImsRestoreConfirmed(true, listOf(reg)))
         assertTrue(
-            callDndImsRestoreConfirmed(true, listOf(true)),
+            callDndImsRestoreConfirmed(
+                true, listOf(notReg, failed, reg),
+            ),
         )
         assertTrue(
-            callDndImsRestoreConfirmed(true, listOf(false, null, true)),
-        )
-        assertTrue(
-            callDndImsRestoreConfirmed(null, listOf(null, true)),
+            callDndImsRestoreConfirmed(null, listOf(noToken, reg)),
         )
         // Originally registered, never reads registered again:
         // unconfirmed, even after delayed re-reads.
         assertFalse(
-            callDndImsRestoreConfirmed(true, listOf(false, false)),
+            callDndImsRestoreConfirmed(true, listOf(notReg, notReg)),
         )
         assertFalse(
-            callDndImsRestoreConfirmed(true, listOf(null, null)),
+            callDndImsRestoreConfirmed(true, listOf(noToken, noToken)),
         )
         // Original unknown (legacy snapshot / emergency restore):
-        // not-registered or unreadable never confirms.
+        // not-registered or token-less never confirms.
+        assertFalse(callDndImsRestoreConfirmed(null, listOf(notReg)))
         assertFalse(
-            callDndImsRestoreConfirmed(null, listOf(false)),
-        )
-        assertFalse(
-            callDndImsRestoreConfirmed(null, listOf(null, null)),
+            callDndImsRestoreConfirmed(null, listOf(failed, failed)),
         )
         // Originally not registered: back to the original state
         // once the enable command succeeded, even though it
-        // still reads not-registered or unreadable. Demanding
+        // still reads not-registered or token-less. Demanding
         // registration it never had would trap pending-restore.
+        assertTrue(callDndImsRestoreConfirmed(false, listOf(notReg)))
         assertTrue(
-            callDndImsRestoreConfirmed(false, listOf(false)),
-        )
-        assertTrue(
-            callDndImsRestoreConfirmed(false, listOf(null, null)),
+            callDndImsRestoreConfirmed(false, listOf(noToken, noToken)),
         )
     }
 
     @Test
     fun dualSimVerifiedOffNeedsEverySlotRead() {
+        val reg = CallDndImsReadState.Registered
+        val notReg = CallDndImsReadState.NotRegistered
+        val noToken = CallDndImsReadState.NoToken
+        val failed = CallDndImsReadState.ReadFailed
         // Both slots explicitly not registered: verified off.
         assertEquals(
-            true,
-            callDndAggregateImsVerifiedOff(listOf(false, false)),
+            CallDndImsOffOutcome.VerifiedOff,
+            callDndImsOffOutcome(
+                listOf(listOf(notReg), listOf(notReg)),
+            ),
         )
         // One slot still registered: not off, whichever order.
         assertEquals(
-            false,
-            callDndAggregateImsVerifiedOff(listOf(false, true)),
+            CallDndImsOffOutcome.StillRegistered,
+            callDndImsOffOutcome(listOf(listOf(notReg), listOf(reg))),
         )
         assertEquals(
-            false,
-            callDndAggregateImsVerifiedOff(listOf(true, false)),
+            CallDndImsOffOutcome.StillRegistered,
+            callDndImsOffOutcome(listOf(listOf(reg), listOf(notReg))),
         )
-        // One slot unreadable: unknown, never covered by the
-        // other card reading not-registered.
-        assertNull(
-            callDndAggregateImsVerifiedOff(listOf(false, null)),
-        )
-        assertNull(
-            callDndAggregateImsVerifiedOff(listOf(null, false)),
-        )
-        assertNull(callDndAggregateImsVerifiedOff(listOf(null)))
-        assertNull(callDndAggregateImsVerifiedOff(emptyList()))
+        // A later failed/token-less read does not erase an
+        // explicit not-registered (not only the last read
+        // counts), but registering again after reading off does.
         assertEquals(
-            true,
-            callDndAggregateImsVerifiedOff(listOf(false)),
+            CallDndImsOffOutcome.VerifiedOff,
+            callDndImsOffOutcome(listOf(listOf(notReg, failed))),
+        )
+        assertEquals(
+            CallDndImsOffOutcome.StillRegistered,
+            callDndImsOffOutcome(listOf(listOf(notReg, reg))),
+        )
+        assertEquals(
+            CallDndImsOffOutcome.VerifiedOff,
+            callDndImsOffOutcome(listOf(listOf(reg, notReg))),
+        )
+        // Token-less reads only: accepted unverified, never
+        // covered as verified by the other card.
+        assertEquals(
+            CallDndImsOffOutcome.UnverifiedNoToken,
+            callDndImsOffOutcome(
+                listOf(listOf(notReg), listOf(noToken, noToken)),
+            ),
+        )
+        // A failed read with no explicit reading fails the
+        // judgement: command failure/timeout is not no-state.
+        assertEquals(
+            CallDndImsOffOutcome.ReadFailed,
+            callDndImsOffOutcome(
+                listOf(listOf(notReg), listOf(failed)),
+            ),
+        )
+        assertEquals(
+            CallDndImsOffOutcome.ReadFailed,
+            callDndImsOffOutcome(listOf(listOf(failed, noToken))),
+        )
+        assertEquals(
+            CallDndImsOffOutcome.ReadFailed,
+            callDndImsOffOutcome(emptyList()),
+        )
+        assertEquals(
+            CallDndImsOffOutcome.ReadFailed,
+            callDndImsOffOutcome(listOf(emptyList())),
+        )
+    }
+
+    @Test
+    fun imsReadStateSplitsNoTokenFromReadFailure() {
+        // Successful read, no token anywhere: the ROM exposes
+        // no registration state.
+        assertEquals(
+            CallDndImsReadState.NoToken,
+            callDndImsReadState(true, "", slot = 0, allowUntagged = false),
+        )
+        assertEquals(
+            CallDndImsReadState.NoToken,
+            callDndImsReadState(
+                true, "garbage", slot = 0, allowUntagged = false,
+            ),
+        )
+        // Failed/timed-out read command: never no-state, even
+        // with empty output.
+        assertEquals(
+            CallDndImsReadState.ReadFailed,
+            callDndImsReadState(false, "", slot = 0, allowUntagged = false),
+        )
+        // A token for the other slot only: state exists but
+        // cannot be judged for this slot.
+        assertEquals(
+            CallDndImsReadState.ReadFailed,
+            callDndImsReadState(
+                true, "slot=1 imsregistered=true",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+        // A token whose value cannot be judged (registering).
+        assertEquals(
+            CallDndImsReadState.ReadFailed,
+            callDndImsReadState(
+                true, "slot=0 imsRegistrationState=3",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+        // Explicit readings pass through.
+        assertEquals(
+            CallDndImsReadState.Registered,
+            callDndImsReadState(
+                true, "slot=0 imsregistered=true",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+        assertEquals(
+            CallDndImsReadState.NotRegistered,
+            callDndImsReadState(
+                true, "slot=0 imsregistered=false",
+                slot = 0, allowUntagged = false,
+            ),
         )
     }
 
@@ -366,29 +458,42 @@ class CallDndLogicTest {
 
     @Test
     fun restartReverifyJudgesPerCardReadings() {
+        val reg = CallDndImsReadState.Registered
+        val notReg = CallDndImsReadState.NotRegistered
+        val noToken = CallDndImsReadState.NoToken
+        val failed = CallDndImsReadState.ReadFailed
         // Every recorded card explicitly not registered:
         // verified claim may come back.
         assertEquals(
             CallDndRestartVerifyOutcome.StayOnVerified,
             callDndRestartVerifyOutcome(
-                true, mapOf(0 to false, 1 to false),
+                true,
+                mapOf(0 to listOf(notReg), 1 to listOf(notReg)),
             ),
         )
-        // One card registered again after the restart: not
-        // verified, lands in pending restore if re-disable
-        // does not fix the final reading.
+        // Token-less after successful re-disable: same
+        // unverified acceptance as turn-on, stays On instead
+        // of dying in pending-restore at every restart.
+        assertEquals(
+            CallDndRestartVerifyOutcome.StayOnUnverified,
+            callDndRestartVerifyOutcome(
+                true,
+                mapOf(0 to listOf(noToken), 1 to listOf(notReg)),
+            ),
+        )
+        // One card registered again after the restart.
         assertEquals(
             CallDndRestartVerifyOutcome.PendingRestore,
             callDndRestartVerifyOutcome(
-                true, mapOf(0 to false, 1 to true),
+                true, mapOf(0 to listOf(notReg), 1 to listOf(reg)),
             ),
         )
-        // One card unreadable: unconfirmed, never covered by
-        // the other card reading not-registered.
+        // A failed read is not token-less acceptance.
         assertEquals(
             CallDndRestartVerifyOutcome.PendingRestore,
             callDndRestartVerifyOutcome(
-                true, mapOf(0 to false, 1 to null),
+                true,
+                mapOf(0 to listOf(notReg), 1 to listOf(failed)),
             ),
         )
         // No readings at all is not a verification.
@@ -402,7 +507,8 @@ class CallDndLogicTest {
         assertEquals(
             CallDndRestartVerifyOutcome.StayOnUnverified,
             callDndRestartVerifyOutcome(
-                false, mapOf(0 to false, 1 to false),
+                false,
+                mapOf(0 to listOf(notReg), 1 to listOf(notReg)),
             ),
         )
         assertEquals(
@@ -414,22 +520,27 @@ class CallDndLogicTest {
     @Test
     fun restartRedisableTargetsRegisteredAndUnreadableCards() {
         // Only the card read back not-registered is left alone;
-        // registered and unreadable cards are re-disabled.
+        // registered, token-less and failed-read cards are
+        // re-disabled.
         assertEquals(
-            listOf(1, 2),
+            listOf(1, 2, 3),
             callDndSlotsNeedingRedisable(
-                mapOf(0 to false, 1 to true, 2 to null),
+                mapOf(
+                    0 to CallDndImsReadState.NotRegistered,
+                    1 to CallDndImsReadState.Registered,
+                    2 to CallDndImsReadState.NoToken,
+                    3 to CallDndImsReadState.ReadFailed,
+                ),
             ),
         )
         assertEquals(
             emptyList<Int>(),
             callDndSlotsNeedingRedisable(
-                mapOf(0 to false, 1 to false),
+                mapOf(
+                    0 to CallDndImsReadState.NotRegistered,
+                    1 to CallDndImsReadState.NotRegistered,
+                ),
             ),
-        )
-        assertEquals(
-            listOf(0),
-            callDndSlotsNeedingRedisable(mapOf(0 to true)),
         )
     }
 
@@ -508,9 +619,10 @@ class CallDndLogicTest {
                 CallDndFeatureState.On, now + 3_600_000L, now,
             ),
         )
-        // On with no deadline: prompt to restore.
+        // On with no deadline (never auto-off): stays On and
+        // re-verifies, not demoted to pending-restore.
         assertEquals(
-            CallDndBootAction.PromptPending,
+            CallDndBootAction.RearmAlarm,
             callDndBootAction(CallDndFeatureState.On, null, now),
         )
         // Pending restore already overdue: try restoring.
@@ -668,43 +780,57 @@ class CallDndLogicTest {
 
     @Test
     fun restoreOutcomeSeparatesUnreadableFromNotRegistered() {
-        // All-null readings are unknown, not confirmed
-        // un-restored — the distinction the pending-restore
-        // state and wording now carry.
+        val reg = CallDndImsReadState.Registered
+        val notReg = CallDndImsReadState.NotRegistered
+        val noToken = CallDndImsReadState.NoToken
+        val failed = CallDndImsReadState.ReadFailed
+        // All token-less readings: accepted on command success
+        // but reported unverified, never as confirmed normal.
+        assertEquals(
+            CallDndImsRestoreOutcome.Unverified,
+            callDndImsRestoreOutcome(true, listOf(noToken, noToken)),
+        )
+        assertEquals(
+            CallDndImsRestoreOutcome.Unverified,
+            callDndImsRestoreOutcome(null, listOf(noToken)),
+        )
+        // A failed read anywhere is unreadable, not unverified
+        // acceptance; no readings at all likewise.
         assertEquals(
             CallDndImsRestoreOutcome.Unreadable,
-            callDndImsRestoreOutcome(true, listOf(null, null)),
+            callDndImsRestoreOutcome(true, listOf(noToken, failed)),
         )
         assertEquals(
             CallDndImsRestoreOutcome.Unreadable,
-            callDndImsRestoreOutcome(null, listOf(null)),
+            callDndImsRestoreOutcome(null, listOf(failed)),
         )
         assertEquals(
             CallDndImsRestoreOutcome.Unreadable,
             callDndImsRestoreOutcome(null, emptyList()),
         )
         // An explicit not-registered reading is confirmed
-        // un-restored, even mixed with nulls.
+        // un-restored, even mixed with token-less reads.
         assertEquals(
             CallDndImsRestoreOutcome.NotRegistered,
-            callDndImsRestoreOutcome(true, listOf(null, false)),
+            callDndImsRestoreOutcome(true, listOf(noToken, notReg)),
         )
         assertEquals(
             CallDndImsRestoreOutcome.NotRegistered,
-            callDndImsRestoreOutcome(null, listOf(false, false)),
+            callDndImsRestoreOutcome(null, listOf(notReg, notReg)),
         )
         // Registered on any reading, or originally not
         // registered, confirms.
         assertEquals(
             CallDndImsRestoreOutcome.Confirmed,
-            callDndImsRestoreOutcome(true, listOf(null, true)),
+            callDndImsRestoreOutcome(true, listOf(noToken, reg)),
         )
         assertEquals(
             CallDndImsRestoreOutcome.Confirmed,
-            callDndImsRestoreOutcome(false, listOf(null, null)),
+            callDndImsRestoreOutcome(false, listOf(noToken, noToken)),
         )
         // Aggregation: every slot must confirm; the most
-        // definite failure names the attempt.
+        // definite failure names the attempt, and a confirmed
+        // slot does not cover an unverified one.
         assertEquals(
             CallDndImsRestoreOutcome.Confirmed,
             callDndAggregateImsRestoreOutcome(
@@ -715,10 +841,19 @@ class CallDndLogicTest {
             ),
         )
         assertEquals(
-            CallDndImsRestoreOutcome.Unreadable,
+            CallDndImsRestoreOutcome.Unverified,
             callDndAggregateImsRestoreOutcome(
                 listOf(
                     CallDndImsRestoreOutcome.Confirmed,
+                    CallDndImsRestoreOutcome.Unverified,
+                ),
+            ),
+        )
+        assertEquals(
+            CallDndImsRestoreOutcome.Unreadable,
+            callDndAggregateImsRestoreOutcome(
+                listOf(
+                    CallDndImsRestoreOutcome.Unverified,
                     CallDndImsRestoreOutcome.Unreadable,
                 ),
             ),
@@ -814,7 +949,13 @@ class CallDndLogicTest {
         // warns IMS may still be off), and only there.
         assertEquals(
             CallDndImsRestoreOutcome.Unreadable,
-            callDndImsRestoreOutcome(null, listOf(null, null, null)),
+            callDndImsRestoreOutcome(
+                null,
+                listOf(
+                    CallDndImsReadState.ReadFailed,
+                    CallDndImsReadState.ReadFailed,
+                ),
+            ),
         )
         assertTrue(
             callDndForceClearAllowed(

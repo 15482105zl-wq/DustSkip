@@ -95,8 +95,15 @@ data class CommandResult(
     val succeeded: Boolean
         get() {
             if (exitCode != 0) return false
+            // Benign zero-count lines ("0 errors", "failed: 0")
+            // carry a marker word but report success; judging
+            // them as failure made the success test too narrow
+            // for commands that print a summary to stderr.
+            val stderrText = stderr.lineSequence()
+                .filterNot { BENIGN_STDERR_LINE.containsMatchIn(it) }
+                .joinToString("\n")
             val stderrFailure = STDERR_FAILURE_MARKERS.any {
-                stderr.contains(it, ignoreCase = true)
+                stderrText.contains(it, ignoreCase = true)
             }
             if (stderrFailure) return false
             return stdout.lineSequence().none {
@@ -123,6 +130,13 @@ data class CommandResult(
         val STDOUT_FAILURE_PREFIXES = listOf(
             "Failure calling service",
             "Unknown command",
+        )
+
+        /** Zero-count summary lines, not failure reports. */
+        val BENIGN_STDERR_LINE = Regex(
+            "^\\s*(0|no)\\s+(errors?|failures?|failed)\\b" +
+                "|^\\s*(errors?|failures?|failed)\\s*[:=]\\s*0\\b",
+            RegexOption.IGNORE_CASE,
         )
 
         /** A line starting with an explicit exception class name,

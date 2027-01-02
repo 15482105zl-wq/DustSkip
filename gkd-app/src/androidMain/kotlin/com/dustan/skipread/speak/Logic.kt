@@ -631,8 +631,6 @@ object Logic {
         val isCallNotification: Boolean = false,
         /** Phone is ringing (MODE_RINGTONE), call not answered yet. */
         val ringing: Boolean = false,
-        /** The notification's own channel is silent (low/min importance). */
-        val silentChannel: Boolean = false,
         /** Group summary body carries real content, not just a count. */
         val groupSummaryHasContent: Boolean = false
     )
@@ -678,7 +676,7 @@ object Logic {
     /**
      * Whether a not-spoken reason is a temporary block or a
      * terminal decision. Temporary blocks (quiet hours, DND,
-     * silent channel/ringer, volume 0, screen on, master paused,
+     * silent ringer, volume 0, screen on, master paused,
      * in a call, queue full/expired) must not consume the
      * registrations -- processed registry, chat watermark,
      * inbox seen-lines, SMS dual-package dedupe -- or the
@@ -696,7 +694,7 @@ object Logic {
     fun blockKind(reason: String?): BlockKind? = when (reason) {
         null -> null
         "总开关已暂停", "夜里不打扰时段", "勿扰模式",
-        "这条通知是静音的", "媒体音量是 0", "亮屏时不念",
+        "媒体音量是 0", "亮屏时不念",
         "手机静音或震动", "通话中", "响铃中",
         SUMMARY_WAITING_CHILD_REASON,
         "排队太多，已跳过", "排队太久，已过期",
@@ -733,8 +731,6 @@ object Logic {
 
     // NotificationManager channel importance, mirrored as ints.
     const val IMPORTANCE_NONE = 0
-    const val IMPORTANCE_MIN = 1
-    const val IMPORTANCE_LOW = 2
     const val IMPORTANCE_DEFAULT = 3
     const val IMPORTANCE_HIGH = 4
     const val IMPORTANCE_UNSPECIFIED = -1000
@@ -768,16 +764,6 @@ object Logic {
         FILTER_NONE -> true
         else -> true
     }
-
-    /**
-     * The notification's own channel makes no sound (min/low
-     * importance): reading it aloud would defeat the silence the
-     * user set for that channel/conversation. Unspecified or
-     * default-and-above importance is not silent.
-     */
-    fun isSilentChannel(channelImportance: Int): Boolean =
-        channelImportance == IMPORTANCE_MIN ||
-            channelImportance == IMPORTANCE_LOW
 
     /**
      * Media volume 0 blocks speech only when it really means

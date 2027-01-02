@@ -157,8 +157,24 @@ object CallDndNotifications {
         )
     }
 
-    fun showRestoreResult(success: Boolean, simLabel: String) {
-        if (success) {
+    fun showRestoreResult(
+        success: Boolean,
+        simLabel: String,
+        unverified: Boolean = false,
+    ) {
+        if (success && unverified) {
+            // Accepted on command success with no token to
+            // confirm: say so, keep the restore-again exit,
+            // never claim calls are back to normal.
+            post(
+                key = PostedNotificationKey.CallDndRestore,
+                title = Res.string.call_dnd_title.getSync(),
+                text = Res.string.calldnd_restore_unverified.getSync(),
+                ongoing = false,
+                actionLabel = Res.string.call_dnd_restore_again.getSync(),
+                action = CallDndAutoOffReceiver.ACTION_RESTORE,
+            )
+        } else if (success) {
             runCatching {
                 NotificationManagerCompat.from(app)
                     .cancel(PostedNotificationKey.CallDndRestore.id)

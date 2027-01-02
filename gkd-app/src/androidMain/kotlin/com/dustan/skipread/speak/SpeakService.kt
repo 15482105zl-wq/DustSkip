@@ -534,7 +534,7 @@ class SpeakService : NotificationListenerService() {
     /**
      * 同一条短信只往岛转发一次，但去重登记真显示后才
      * 提交：先占位挡住双包第二条，岛真显示（立即/排队
-     * 上岛）才记已转发；被静音/勿扰/种子等拦下没显示
+     * 上岛）才记已转发；被勿扰/种子等拦下没显示
      * 就回滚占位，被 hold 住的另一包立刻重试转发——
      * 一个包静音、另一包带正文时正文那条照常弹。
      * 盐与朗读同一口径，双包跨桶靠另一包 5 秒内同
@@ -2173,7 +2173,7 @@ class SpeakService : NotificationListenerService() {
         // key, cleared on removal, guards the same call).
         // 双包跨桶：另一包 5 秒内真念成（已提交）或正在
         // 排队念（占位）同内容，盐不同也算重复；同包真
-        // 第二条不拦。判定本身不登记：这一包静音/勿扰/
+        // 第二条不拦。判定本身不登记：这一包勿扰/
         // 没正文被拦时不占位不落账，另一包带正文照常念。
         val smsContentHash =
             if (isSmsAlias) Logic.smsDedupeHash(title, body) else null
@@ -2291,7 +2291,6 @@ class SpeakService : NotificationListenerService() {
             dndNoSpeak = Prefs.dndNoSpeak(this),
             isCallNotification = isCallNotification,
             ringing = ringing,
-            silentChannel = Logic.isSilentChannel(channelImportance),
             groupSummaryHasContent = Logic.summaryHasRealContent(body)
         )
 
@@ -2410,8 +2409,7 @@ class SpeakService : NotificationListenerService() {
             ),
             dndNoSpeak = Prefs.dndNoSpeak(this),
             isCallNotification = isCallNotification,
-            ringing = false,
-            silentChannel = Logic.isSilentChannel(freshImportance)
+            ringing = false
         )
         return Logic.ignoreReason(input)
     }
@@ -2490,14 +2488,15 @@ class SpeakService : NotificationListenerService() {
     /**
      * Unticked island forward: extraction plus the same island
      * filter facts the ticked decision carries (group children,
-     * silent channel, DND), read fresh at forward time so a
+     * DND), read fresh at forward time so a
      * delayed summary recheck judges the current state. A group
      * summary with children is not forwarded at all; the
      * children pop themselves.
      */
     /**
-     * 岛转发，静音渠道/勿扰事实在转发这一刻现读：延迟
-     * 转发到期时按当前状态判定，不用排队时的旧事实。
+     * 岛转发，勿扰事实在转发这一刻现读：延迟转发到期时
+     * 按当前状态判定，不用排队时的旧事实。静音渠道不拦
+     * 岛，与朗读同口径：念也弹。
      */
     private fun forwardIslandWithFreshFacts(
         sbn: StatusBarNotification,
@@ -2519,7 +2518,6 @@ class SpeakService : NotificationListenerService() {
             appLabel = appLabel,
             willSpeak = willSpeak,
             groupHasChildren = groupHasChildren,
-            silentChannel = Logic.isSilentChannel(channelImportance),
             dndBlocked = Logic.dndBlocks(
                 currentInterruptionFilter(), canBypassDnd,
                 channelImportance, notification.category,
@@ -3010,9 +3008,17 @@ class SpeakService : NotificationListenerService() {
         // Catch-up must not record or speak what was already
         // handled: the processed registry decides, not history,
         // so clearing history never resurrects old posts and
-        // no extra no-new-message entry is produced.
+        // no extra no-new-message entry is produced. A live SMS
+        // checks the same registry: an unchanged repost of an
+        // already-handled text (same post time and fingerprint)
+        // arriving after the repeat window must not be read
+        // again, while a genuinely new text changes the
+        // fingerprint and is judged normally.
         val processedId = processedIdFor(sbn)
-        if (catchUp && Logic.isProcessedRegistered(
+        val isSmsAlias = Logic.isSmsAliasPackage(
+            packageName, defaultSmsPackage(),
+        )
+        if ((catchUp || isSmsAlias) && Logic.isProcessedRegistered(
                 Prefs.processedNotificationIds(this),
                 key, sbn.postTime,
                 notification.let { rawFingerprint(it) },
@@ -3607,18 +3613,18 @@ class SpeakService : NotificationListenerService() {
                     ) {
                         false
                     } else if (purpose == GroupPurpose.ISLAND) {
-                        // 岛侧子被静音渠道/勿扰拦下没弹过，
-                        // 不算数压汇总：汇总渠道能弹就照常
-                        // 弹，子全被拦不两边都丢。
+                        // 岛侧子被勿扰拦下没弹过，不算数压
+                        // 汇总：汇总能弹就照常弹，子全被拦
+                        // 不两边都丢。静音渠道不拦岛，静音
+                        // 子照常弹、照常算数。
                         val (importance, bypass, matches) =
                             channelFacts(other)
-                        !Logic.isSilentChannel(importance) &&
-                            !Logic.dndBlocks(
-                                currentInterruptionFilter(), bypass,
-                                importance,
-                                other.notification.category,
-                                matchesInterruptionFilter = matches,
-                            )
+                        !Logic.dndBlocks(
+                            currentInterruptionFilter(), bypass,
+                            importance,
+                            other.notification.category,
+                            matchesInterruptionFilter = matches,
+                        )
                     } else {
                         true
                     }
@@ -3721,18 +3727,24 @@ class SpeakService : NotificationListenerService() {
 
     /** SMS is read the way DustSpeak reads it: always the newest
      *  text in the notification, with no "already seen" watermark.
-     *  Repeats are left to the normal dedupe. */
+     *  Repeats are left to the normal dedupe, whose identity is
+     *  the last message bundle's own time: dropping it degraded
+     *  the salt to a 5-second post-time bucket, which swallowed
+     *  a genuine second identical text inside the bucket and
+     *  re-read a dual-package copy that arrived after it. */
     private fun extractSms(extras: android.os.Bundle): Extracted {
         fun text(key: String) =
             extras.getCharSequence(key)?.toString()?.trim().orEmpty()
         var title = text(Notification.EXTRA_TITLE)
         var body = ""
+        var messageTimeMs = 0L
         val last = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
             ?.lastOrNull() as? android.os.Bundle
         if (last != null) {
             val sender = last.getCharSequence("sender")?.toString()?.trim().orEmpty()
             if (sender.isNotEmpty()) title = sender
             body = last.getCharSequence("text")?.toString()?.trim().orEmpty()
+            messageTimeMs = last.getLong("time", 0L)
         }
         if (body.isEmpty()) body = text(Notification.EXTRA_BIG_TEXT)
         if (body.isEmpty()) body = text(Notification.EXTRA_TEXT)
@@ -3740,7 +3752,7 @@ class SpeakService : NotificationListenerService() {
             body = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
                 ?.lastOrNull()?.toString()?.trim().orEmpty()
         }
-        return Extracted(title, body)
+        return Extracted(title, body, messageTimeMs)
     }
 
     private fun extractText(

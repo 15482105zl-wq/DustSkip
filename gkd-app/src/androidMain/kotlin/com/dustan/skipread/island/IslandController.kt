@@ -1583,7 +1583,6 @@ object IslandController {
         appLabel: String,
         willSpeak: Boolean,
         groupHasChildren: Boolean = false,
-        silentChannel: Boolean = false,
         dndBlocked: Boolean = false,
         onShown: (() -> Unit)? = null,
         onNotShown: (() -> Unit)? = null,
@@ -1624,7 +1623,6 @@ object IslandController {
                 isOwnPackage = sbn.packageName == context.packageName,
                 hasContent = title.isNotBlank() || body.isNotBlank(),
                 groupHasChildren = groupHasChildren,
-                silentChannel = silentChannel,
                 dndBlocked = dndBlocked,
             )
             if (!show) {

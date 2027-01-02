@@ -1670,6 +1670,20 @@ class QuietTest {
                 0, "Exception in thread \"main\"", "",
             ).succeeded,
         )
+        // Benign zero-count stderr summaries are not failures:
+        // the success test must not be narrower than the
+        // commands that print them.
+        assertTrue(CommandResult(0, "", "0 errors").succeeded)
+        assertTrue(CommandResult(0, "", "no errors found").succeeded)
+        assertTrue(CommandResult(0, "", "failed: 0").succeeded)
+        assertTrue(
+            CommandResult(0, "ok", "errors: 0\n0 failed").succeeded,
+        )
+        // A real failure line next to a benign one still fails.
+        assertFalse(
+            CommandResult(0, "", "0 errors\nerror: unknown command")
+                .succeeded,
+        )
         // Non-zero exit always fails.
         assertFalse(CommandResult(1, "", "").succeeded)
     }

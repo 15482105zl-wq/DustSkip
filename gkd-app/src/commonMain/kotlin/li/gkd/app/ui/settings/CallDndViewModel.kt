@@ -13,6 +13,12 @@ sealed interface CallDndMessage {
     /** Restore finished; names the slots that were actually restored. */
     data class RestoreSuccessSlots(val slots: List<Int>) : CallDndMessage
 
+    /**
+     * Restore accepted on command success but unverified:
+     * no registration token to confirm with, test by call.
+     */
+    data object RestoreUnverified : CallDndMessage
+
     /** Some slots restored, some did not; both are named. */
     data class RestorePartial(
         val restoredSlots: List<Int>,
@@ -181,6 +187,10 @@ class CallDndViewModel : BaseViewModel() {
                 val result = callDndRestore()
                 onMessage(
                     when {
+                        result.success &&
+                            result.restoreOutcome ==
+                            CallDndImsRestoreOutcome.Unverified ->
+                            CallDndMessage.RestoreUnverified
                         result.success && result.restoredSlots.isNotEmpty() ->
                             CallDndMessage.RestoreSuccessSlots(result.restoredSlots)
                         result.success -> CallDndMessage.RestoreSuccess

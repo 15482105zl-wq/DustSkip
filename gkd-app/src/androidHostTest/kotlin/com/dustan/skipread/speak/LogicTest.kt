@@ -363,7 +363,7 @@ class LogicTest {
         // 解除后对账重试；终局决定才提交不再复活。
         for (reason in listOf(
             "总开关已暂停", "夜里不打扰时段", "勿扰模式",
-            "这条通知是静音的", "媒体音量是 0", "亮屏时不念",
+            "媒体音量是 0", "亮屏时不念",
             "手机静音或震动", "通话中", "响铃中",
             Logic.SUMMARY_WAITING_CHILD_REASON,
             "排队太多，已跳过", "排队太久，已过期",
@@ -934,22 +934,10 @@ class LogicTest {
                 matchesInterruptionFilter = true
             )
         )
-        // Importance classification, still used by the island.
-        assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_LOW))
-        assertTrue(Logic.isSilentChannel(Logic.IMPORTANCE_MIN))
-        assertFalse(Logic.isSilentChannel(Logic.IMPORTANCE_DEFAULT))
-        assertFalse(Logic.isSilentChannel(Logic.IMPORTANCE_UNSPECIFIED))
-        // Silent channel no longer blocks speech (DustSpeak rule).
-        assertNull(
-            Logic.ignoreReason(baseInput().copy(silentChannel = true))
-        )
-        assertNull(
-            Logic.ignoreReason(
-                baseInput().copy(
-                    silentChannel = true, isCallNotification = true
-                )
-            )
-        )
+        // Silent channel does not block speech (DustSpeak rule):
+        // ignoreReason takes no channel-importance fact at all,
+        // and the island pops the same notifications it reads.
+        assertNull(Logic.ignoreReason(baseInput()))
         // Silent-ringer and DND switches are independent.
         assertNull(
             Logic.ignoreReason(
@@ -1783,6 +1771,20 @@ class LogicTest {
         assertTrue(
             Logic.smsPlainDedupeSalt(100_000L) !=
                 Logic.smsPlainDedupeSalt(130_000L),
+        )
+        // 短信身份认最后一条消息自己的时间（extractSms 返回
+        // bundle time 作盐）：同文真第二条消息时间不同盐就
+        // 不同，不被 5 秒桶吞；双包同一条消息时间相同盐
+        // 相同，迟到也不重念。
+        assertEquals(
+            Logic.smsDedupeHash("10000", "验证码", "1700000000000"),
+            Logic.smsDedupeHash("10000", "验证码", "1700000000000"),
+        )
+        assertTrue(
+            Logic.smsDedupeHash("10000", "验证码", "1700000000000") !=
+                Logic.smsDedupeHash(
+                    "10000", "验证码", "1700000003000",
+                ),
         )
         // 续期刷新 LRU 位置：没到封顶也把续期条目挪
         // 到队尾，表填满时不先挤长活通知。

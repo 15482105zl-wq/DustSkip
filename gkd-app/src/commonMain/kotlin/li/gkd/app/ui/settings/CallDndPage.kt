@@ -123,6 +123,8 @@ fun CallDndPage() {
             when (message) {
                 CallDndMessage.RestoreSuccess ->
                     Res.string.call_dnd_restore_success.getSync()
+                CallDndMessage.RestoreUnverified ->
+                    Res.string.calldnd_restore_unverified.getSync()
                 is CallDndMessage.RestoreSuccessSlots ->
                     Res.string.calldnd_restore_success_slots.getSync(
                         callDndSlotLabel(message.slots),
@@ -283,6 +285,8 @@ fun CallDndPage() {
                                 Res.string.calldnd_restore_not_registered
                             CallDndImsRestoreOutcome.Unreadable ->
                                 Res.string.calldnd_restore_unreadable
+                            CallDndImsRestoreOutcome.Unverified ->
+                                Res.string.calldnd_restore_unverified
                             CallDndImsRestoreOutcome.CommandFailed ->
                                 Res.string.calldnd_restore_command_failed
                             CallDndImsRestoreOutcome.Confirmed ->
@@ -290,6 +294,20 @@ fun CallDndPage() {
                             CallDndImsRestoreOutcome.NotAttempted ->
                                 Res.string.calldnd_restore_in_progress
                         },
+                    ),
+                )
+            }
+            if (!isOn && !isPending &&
+                snapshot.restoreOutcome ==
+                CallDndImsRestoreOutcome.Unverified
+            ) {
+                // Accepted but unverified restore: keep the
+                // test-call prompt on the page (emergency
+                // restore below stays available) instead of
+                // claiming calls are back to normal.
+                GkCircleHint(
+                    text = stringResource(
+                        Res.string.calldnd_restore_unverified,
                     ),
                 )
             }

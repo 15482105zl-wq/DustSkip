@@ -28,16 +28,19 @@ import li.gkd.app.ui.settings.CallDndSimSelection
 import li.gkd.app.ui.settings.CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS
 import li.gkd.app.ui.settings.CallDndAlarmAction
 import li.gkd.app.ui.settings.CallDndAutoRestoreDecision
+import li.gkd.app.ui.settings.CallDndImsOffOutcome
+import li.gkd.app.ui.settings.CallDndImsReadState
 import li.gkd.app.ui.settings.CallDndImsRestoreOutcome
 import li.gkd.app.ui.settings.CallDndUiSnapshot
 import li.gkd.app.ui.settings.callDndAggregateImsRestoreOutcome
-import li.gkd.app.ui.settings.callDndAggregateImsVerifiedOff
 import li.gkd.app.ui.settings.callDndAlarmAction
 import li.gkd.app.ui.settings.callDndAutoRestoreBackoffMillis
 import li.gkd.app.ui.settings.callDndAutoRestoreDecision
 import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndForceClearAllowed
 import li.gkd.app.ui.settings.callDndImsRestoreConfirmed
+import li.gkd.app.ui.settings.callDndImsOffOutcome
+import li.gkd.app.ui.settings.callDndImsReadState
 import li.gkd.app.ui.settings.callDndImsRestoreOutcome
 import li.gkd.app.ui.settings.callDndParseImsRegistered
 import li.gkd.app.ui.settings.callDndRestoreSlotMapping
@@ -49,48 +52,55 @@ enum class CallDndRestartVerifyOutcome {
     StayOnVerified,
 
     /**
-     * Shizuku not ready, so nothing could be read back or
-     * re-disabled: stay On with the verified claim cleared
-     * (unknown, never the stale pre-restart true) and let the
-     * banner name the blocker until a later read-back runs.
+     * Stay On without the verified claim: Shizuku not ready
+     * (nothing could be read back or re-disabled; the banner
+     * names the blocker), or the re-disable commands
+     * succeeded on a ROM that exposes no registration token
+     * — the same unverified acceptance as turn-on, never a
+     * stale pre-restart true.
      */
     StayOnUnverified,
 
     /**
-     * A card is still registered, unreadable, missing, or its
-     * re-disable failed: the restriction is not confirmed in
-     * force, so it lands in PendingRestore instead of claiming
-     * On.
+     * A card is still registered, its read failed, it is
+     * missing, or its re-disable failed: the restriction is
+     * not confirmed in force, so it lands in PendingRestore
+     * instead of claiming On.
      */
     PendingRestore,
 }
 
 /**
- * Judges the final per-slot IMS readings of a restart
- * re-verification. [readings] is keyed by current slot:
- * true = registered, false = not registered, null =
- * unreadable. Only an all-false, non-empty reading set keeps
- * the verified claim.
+ * Judges the per-slot IMS reading sequences of a restart
+ * re-verification, with the same rule as turn-on
+ * ([callDndImsOffOutcome]): all explicitly not registered
+ * keeps the verified claim, all token-less after successful
+ * re-disable commands stays On unverified, and a still-
+ * registered card or a failed read lands in PendingRestore.
  */
 fun callDndRestartVerifyOutcome(
     shizukuReady: Boolean,
-    readings: Map<Int, Boolean?>,
+    readings: Map<Int, List<CallDndImsReadState>>,
 ): CallDndRestartVerifyOutcome = when {
     !shizukuReady -> CallDndRestartVerifyOutcome.StayOnUnverified
-    readings.isNotEmpty() && readings.values.all { it == false } ->
-        CallDndRestartVerifyOutcome.StayOnVerified
-    else -> CallDndRestartVerifyOutcome.PendingRestore
+    else -> when (callDndImsOffOutcome(readings.values.toList())) {
+        CallDndImsOffOutcome.VerifiedOff ->
+            CallDndRestartVerifyOutcome.StayOnVerified
+        CallDndImsOffOutcome.UnverifiedNoToken ->
+            CallDndRestartVerifyOutcome.StayOnUnverified
+        else -> CallDndRestartVerifyOutcome.PendingRestore
+    }
 }
 
 /**
  * Current slots that must be re-disabled after a restart:
  * every card not explicitly read back as not registered
- * (registered again, or unreadable and therefore unconfirmed).
+ * (registered again, token-less, or read failed).
  */
 fun callDndSlotsNeedingRedisable(
-    readings: Map<Int, Boolean?>,
+    readings: Map<Int, CallDndImsReadState>,
 ): List<Int> = readings.entries
-    .filter { it.value != false }
+    .filter { it.value != CallDndImsReadState.NotRegistered }
     .map { it.key }
     .sorted()
 
@@ -105,11 +115,14 @@ fun callDndSlotsNeedingRedisable(
  * - The IMS package is never disabled (that survives reboot/uninstall).
  * - A failed enable rolls back what it changed; a failed rollback or
  *   restore lands in PendingRestore and blocks re-enabling.
- * - Verification that cannot be read back is logged as unverified,
- *   never reported as success: turn-on only lands in On when every
- *   selected slot reads back not registered, otherwise it rolls
- *   back. Even then only IMS is off; CS fallback may still ring,
- *   and the UI says so instead of claiming a full block.
+ * - Read-back is split by source: only a successful read whose
+ *   dump carries no registration token anywhere (a ROM that
+ *   exposes no state) may fall back to command success, and
+ *   then only as unverified, never as confirmed. A failed or
+ *   timed-out read, a still-registered slot, or a token that
+ *   cannot be judged rolls turn-on back and keeps restore in
+ *   PendingRestore. Even a verified IMS-off is not a full
+ *   block; CS fallback may still ring, and the UI says so.
  */
 object CallDndController {
     private val mutex = Mutex()
@@ -265,9 +278,10 @@ object CallDndController {
      * Reboot: alarms are gone, the deadline is not. Overdue
      * restores right away (Shizuku not ready lands in
      * pending-restore with the home banner naming the
-     * blocker); not yet due stays On and re-arms the alarm
-     * instead of dropping the timer into pending-restore
-     * forever. No deadline keeps the pending prompt.
+     * blocker); not yet due — or no deadline at all, the
+     * user chose never to auto-off — stays On, re-arms the
+     * alarm when there is one, and re-verifies per card
+     * instead of dropping into pending-restore forever.
      */
     fun onBoot() {
         // Reboot is the restart most likely to have let IMS
@@ -364,14 +378,16 @@ object CallDndController {
      * Re-verifies an On restriction after a restart, per card:
      * read IMS registration back for every recorded SIM (in
      * the slot it occupies now), re-disable any card that
-     * registered again or cannot be read, then read back again
-     * with delayed re-reads. All cards explicitly not
-     * registered restores the verified claim; anything else
-     * (still registered, unreadable, recorded SIM gone,
-     * re-disable failed) lands in PendingRestore rather than
-     * claiming On. Shizuku not ready is the one stay-On exit:
-     * verified stays cleared and the banner names the blocker,
-     * and the next live read-back that finds a card registered
+     * registered again or did not read back not registered,
+     * then read back again with delayed re-reads. Judged
+     * exactly like turn-on: all cards explicitly not
+     * registered restores the verified claim; token-less
+     * reads after successful re-disable commands stay On
+     * unverified; still registered, a failed read, a gone
+     * SIM, or a failed re-disable lands in PendingRestore
+     * rather than claiming On. Shizuku not ready also stays
+     * On unverified, with the banner naming the blocker, and
+     * the next live read-back that finds a card registered
      * re-runs this.
      */
     private suspend fun reverifyOnLocked(reason: String) {
@@ -424,12 +440,13 @@ object CallDndController {
         }
         val currentSlots = effective.map { it.second!! }
         val allowUntagged = activeSlots.size <= 1
-        var finalReadings: Map<Int, Boolean?> = emptyMap()
+        var finalReadings: Map<Int, List<CallDndImsReadState>> =
+            emptyMap()
         var failure: String? = null
         try {
             CallDndShizukuClient.withCommandService(::appendLog) { session ->
                 val initial = currentSlots.associateWith { slot ->
-                    readImsRegistered(session, slot, allowUntagged)
+                    readImsState(session, slot, allowUntagged)
                 }
                 appendLog(
                     "restart re-verify ($reason) per-card " +
@@ -468,35 +485,34 @@ object CallDndController {
                     }
                 }
                 finalReadings = if (needing.isEmpty()) {
-                    initial
+                    initial.mapValues { listOf(it.value) }
                 } else {
-                    var readings = currentSlots.associateWith { slot ->
-                        readImsRegistered(
-                            session, slot, allowUntagged,
-                        )
+                    val sequences = currentSlots.associateWith {
+                        mutableListOf<CallDndImsReadState>()
                     }
+                    fun readAll() {
+                        for (slot in currentSlots) {
+                            sequences.getValue(slot) += readImsState(
+                                session, slot, allowUntagged,
+                            )
+                        }
+                    }
+                    readAll()
                     for (delayMs in IMS_REREAD_DELAYS_MS) {
-                        if (callDndRestartVerifyOutcome(
-                                true, readings,
-                            ) ==
-                            CallDndRestartVerifyOutcome
-                                .StayOnVerified
+                        if (callDndImsOffOutcome(
+                                sequences.values.toList(),
+                            ) == CallDndImsOffOutcome.VerifiedOff
                         ) {
                             break
                         }
                         if (!sleepBeforeReread(delayMs)) break
-                        readings =
-                            currentSlots.associateWith { slot ->
-                                readImsRegistered(
-                                    session, slot, allowUntagged,
-                                )
-                            }
+                        readAll()
                         appendLog(
                             "restart re-verify ($reason) " +
-                                "re-read: $readings",
+                                "re-read: $sequences",
                         )
                     }
-                    readings
+                    sequences
                 }
             }
         } catch (throwable: Throwable) {
@@ -525,20 +541,38 @@ object CallDndController {
                     persisted.autoOffAtMillis, simLabel(),
                 )
             }
-            CallDndRestartVerifyOutcome.StayOnUnverified ->
+            CallDndRestartVerifyOutcome.StayOnUnverified -> {
+                update {
+                    it.copy(imsVerifiedOff = null, failures = emptyList())
+                }
                 appendLog(
-                    "restart re-verify ($reason): unverified, " +
-                        "staying on",
+                    "restart re-verify ($reason): no registration " +
+                        "token to read back; re-disable commands " +
+                        "succeeded, staying on unverified; " +
+                        "please verify by phone call",
                 )
+                CallDndNotifications.showOngoing(
+                    persisted.autoOffAtMillis, simLabel(),
+                )
+            }
             CallDndRestartVerifyOutcome.PendingRestore ->
                 failRestartReverify(
                     reason,
                     failure
                         ?: "ims read-back did not confirm off " +
                         "after restart: $finalReadings",
-                    callDndAggregateImsVerifiedOff(
-                        finalReadings.values.toList(),
-                    ),
+                    if (finalReadings.values.any { readings ->
+                            readings.lastOrNull {
+                                it == CallDndImsReadState.Registered ||
+                                    it ==
+                                    CallDndImsReadState.NotRegistered
+                            } == CallDndImsReadState.Registered
+                        }
+                    ) {
+                        false
+                    } else {
+                        null
+                    },
                 )
         }
     }
@@ -819,33 +853,40 @@ object CallDndController {
         }
 
         // 3. Read IMS registration back per slot, with delayed
-        // re-reads because deregistration is asynchronous. The
-        // turn-on only counts when every selected slot reads
-        // back explicitly not registered: a still-registered or
-        // unreadable slot is not a success to report, it rolls
+        // re-reads because deregistration is asynchronous.
+        // Every slot explicitly not registered is verified
+        // off; token-less reads after successful disable
+        // commands are accepted unverified (this ROM exposes
+        // no state to read); a still-registered slot or a
+        // failed read is not a success to report, it rolls
         // back. Even a verified IMS-off is never a full block;
         // CS fallback is untouched and may still ring.
         var imsReadBack: Boolean? = null
         if (failure == null) {
-            val verifiedOff = readImsVerifiedOffWithRetries(
+            val (offOutcome, readings) = readImsOffWithRetries(
                 session, slots.map { it.slot }, allowUntagged,
             )
-            imsReadBack = verifiedOff
-            if (verifiedOff == null) {
-                appendLog(
-                    "ims read-back unreadable; ims-disable commands " +
-                        "succeeded, state on, please verify by phone call",
-                )
-            } else if (verifiedOff == true) {
-                appendLog(
-                    "ims read-back: every selected slot not " +
-                        "registered; CS fallback calls may still " +
-                        "come through, not fully blocked",
-                )
-            } else {
-                failure =
+            when (offOutcome) {
+                CallDndImsOffOutcome.VerifiedOff -> {
+                    imsReadBack = true
+                    appendLog(
+                        "ims read-back: every selected slot not " +
+                            "registered; CS fallback calls may " +
+                            "still come through, not fully blocked",
+                    )
+                }
+                CallDndImsOffOutcome.UnverifiedNoToken -> {
+                    imsReadBack = null
+                    appendLog(
+                        "ims read-back: no registration token " +
+                            "anywhere; ims-disable commands " +
+                            "succeeded, state on unverified, " +
+                            "please verify by phone call",
+                    )
+                }
+                else -> failure =
                     "ims read-back did not confirm off " +
-                        "(verifiedOff=$verifiedOff)"
+                        "(outcome=$offOutcome readings=$readings)"
             }
         }
 
@@ -870,7 +911,11 @@ object CallDndController {
                     )
                 }
                 appendLog("rollback complete, state off")
-                CallDndActionResult(false, CallDndActionError.CommandFailed)
+                CallDndActionResult(
+                    false,
+                    CallDndActionError.CommandFailed,
+                    restoreOutcome = rollback.third,
+                )
             } else {
                 update {
                     it.copy(
@@ -880,7 +925,11 @@ object CallDndController {
                     )
                 }
                 CallDndNotifications.showRestorePrompt(simLabel())
-                CallDndActionResult(false, CallDndActionError.RestoreFailed)
+                CallDndActionResult(
+                    false,
+                    CallDndActionError.RestoreFailed,
+                    restoreOutcome = rollback.third,
+                )
             }
         }
 
@@ -906,93 +955,116 @@ object CallDndController {
     }
 
     /**
-     * One slot's IMS registration: true = registered,
-     * false = not registered, null = unreadable. The slot tag
-     * in the command output is re-checked here, so another
-     * card's token can never decide this card's state.
+     * One slot's IMS registration read-back, split by source
+     * ([CallDndImsReadState]). The slot tag in the command
+     * output is re-checked here, so another card's token can
+     * never decide this card's state.
      *
-     * A null has three different sources and [logReason]
+     * The read command is a pipeline (dumpsys | awk | sort),
+     * whose exit code is sort's, so the command service
+     * reports dumpsys' own exit code as a stderr marker: a
+     * failed or timed-out dumpsys, a missing marker (stale
+     * service process), or any other command failure is
+     * [CallDndImsReadState.ReadFailed], never the token-less
+     * state that may fall back to command success. [logReason]
      * (restore/turn-on paths, not the periodic refresh) names
-     * which one it was, so the log distinguishes a failed
-     * command from a dump with no token for this slot from a
-     * token spelling the parser does not recognise — they
-     * used to collapse into one silent null.
+     * which source a non-explicit reading was.
      */
-    private fun readImsRegistered(
+    private fun readImsState(
         session: CallDndShizukuClient.CommandSession,
         slot: Int,
         allowUntagged: Boolean,
         logReason: Boolean = false,
-    ): Boolean? {
+    ): CallDndImsReadState {
         val result = session.execute(
             "ims-registration",
             slot,
             if (allowUntagged) "global-ok" else null,
         )
-        val parsed = if (result.stdout.isBlank()) {
-            null
-        } else {
-            callDndParseImsRegistered(
-                result.stdout, slot, allowUntagged,
-            )
-        }
-        if (parsed == null && logReason) {
+        val dumpsysExit = DUMPSYS_EXIT_MARKER.find(result.stderr)
+            ?.groupValues?.get(1)?.toIntOrNull()
+        val commandSucceeded = result.success && dumpsysExit == 0
+        val state = callDndImsReadState(
+            commandSucceeded, result.stdout, slot, allowUntagged,
+        )
+        if (logReason &&
+            state != CallDndImsReadState.Registered &&
+            state != CallDndImsReadState.NotRegistered
+        ) {
             appendLog(
-                "ims read-back slot $slot unreadable: " +
+                "ims read-back slot $slot $state: " +
                     when {
                         !result.success ->
-                            "command failed " +
+                            "read command failed " +
                                 "(exit=${result.exitCode})"
-                        result.stdout.isBlank() ->
-                            "no registration token for this " +
-                                "slot in dumpsys phone"
+                        dumpsysExit == null ->
+                            "dumpsys exit marker missing, " +
+                                "read not trusted"
+                        dumpsysExit != 0 ->
+                            "dumpsys phone failed " +
+                                "(exit=$dumpsysExit)"
+                        state == CallDndImsReadState.NoToken ->
+                            "no registration token anywhere " +
+                                "in dumpsys phone"
                         else ->
-                            "token present but unrecognised: " +
-                                result.stdout.trim()
-                                    .take(200)
+                            "token present but not judgeable " +
+                                "for this slot: " +
+                                result.stdout.trim().take(200)
                     },
             )
         }
-        return parsed
+        return state
+    }
+
+    /** Original-registration snapshot reading: explicit only. */
+    private fun readImsRegistered(
+        session: CallDndShizukuClient.CommandSession,
+        slot: Int,
+        allowUntagged: Boolean,
+        logReason: Boolean = false,
+    ): Boolean? = when (
+        readImsState(session, slot, allowUntagged, logReason)
+    ) {
+        CallDndImsReadState.Registered -> true
+        CallDndImsReadState.NotRegistered -> false
+        else -> null
     }
 
     /**
-     * Aggregated verified-off across slots: true only when
-     * every slot read back not registered, false when any is
-     * still registered, null when some slot is unreadable.
+     * Turn-on / re-verification read-back with delayed
+     * re-reads: deregistration lags the disable command, so
+     * each slot's reading sequence is judged whole
+     * ([callDndImsOffOutcome]) instead of trusting only the
+     * last read.
      */
-    private fun readImsVerifiedOff(
+    private fun readImsOffWithRetries(
         session: CallDndShizukuClient.CommandSession,
         slots: List<Int>,
         allowUntagged: Boolean,
-    ): Boolean? = callDndAggregateImsVerifiedOff(
-        slots.distinct().map { slot ->
-            readImsRegistered(session, slot, allowUntagged)
-        },
-    )
-
-    /**
-     * Verified-off with delayed re-reads: deregistration lags
-     * the disable command, so a still-registered or unreadable
-     * first reading is re-read before the turn-on is judged.
-     */
-    private fun readImsVerifiedOffWithRetries(
-        session: CallDndShizukuClient.CommandSession,
-        slots: List<Int>,
-        allowUntagged: Boolean,
-    ): Boolean? {
-        var verifiedOff =
-            readImsVerifiedOff(session, slots, allowUntagged)
-        for (delayMs in IMS_REREAD_DELAYS_MS) {
-            if (verifiedOff == true) break
-            if (!sleepBeforeReread(delayMs)) break
-            verifiedOff =
-                readImsVerifiedOff(session, slots, allowUntagged)
-            appendLog(
-                "ims read-back re-read: verifiedOff=$verifiedOff",
-            )
+    ): Pair<CallDndImsOffOutcome, Map<Int, List<CallDndImsReadState>>> {
+        val sequences = slots.distinct().associateWith {
+            mutableListOf<CallDndImsReadState>()
         }
-        return verifiedOff
+        fun readAll() {
+            for (slot in sequences.keys) {
+                sequences.getValue(slot) += readImsState(
+                    session, slot, allowUntagged, logReason = true,
+                )
+            }
+        }
+        readAll()
+        for (delayMs in IMS_REREAD_DELAYS_MS) {
+            if (callDndImsOffOutcome(sequences.values.toList()) ==
+                CallDndImsOffOutcome.VerifiedOff
+            ) {
+                break
+            }
+            if (!sleepBeforeReread(delayMs)) break
+            readAll()
+            appendLog("ims read-back re-read: $sequences")
+        }
+        return callDndImsOffOutcome(sequences.values.toList()) to
+            sequences
     }
 
     /**
@@ -1048,9 +1120,21 @@ object CallDndController {
                     CallDndShizukuClient.withCommandService(
                         log = {},
                     ) { session ->
-                        readImsVerifiedOff(
-                            session, slots, active.size <= 1,
-                        )
+                        val states = slots.distinct().map { slot ->
+                            readImsState(
+                                session, slot, active.size <= 1,
+                            )
+                        }
+                        when {
+                            states.any {
+                                it == CallDndImsReadState.Registered
+                            } -> false
+                            states.isNotEmpty() && states.all {
+                                it ==
+                                    CallDndImsReadState.NotRegistered
+                            } -> true
+                            else -> null
+                        }
                     }
                 }.getOrNull()
                 if (verifiedOff != persisted.imsVerifiedOff) {
@@ -1258,7 +1342,12 @@ object CallDndController {
                 persisted.autoRestoreAttempts >=
                 CALL_DND_MAX_AUTO_RESTORE_ATTEMPTS)
         ) {
-            CallDndNotifications.showRestoreResult(result.success, label)
+            CallDndNotifications.showRestoreResult(
+                result.success,
+                label,
+                unverified = result.restoreOutcome ==
+                    CallDndImsRestoreOutcome.Unverified,
+            )
         }
     }
 
@@ -1450,8 +1539,22 @@ object CallDndController {
                 )
             }
             CallDndNotifications.cancelOngoing()
-            appendLog("restored slots=$restoredSlots, state off")
-            CallDndActionResult(true, restoredSlots = restoredSlots)
+            appendLog(
+                if (outcome == CallDndImsRestoreOutcome.Unverified) {
+                    "restore accepted unverified slots=" +
+                        "$restoredSlots, state off; no " +
+                        "registration token to confirm with, " +
+                        "please verify by phone call, " +
+                        "emergency restore stays available"
+                } else {
+                    "restored slots=$restoredSlots, state off"
+                },
+            )
+            CallDndActionResult(
+                true,
+                restoredSlots = restoredSlots,
+                restoreOutcome = outcome,
+            )
         } else {
             update {
                 it.copy(
@@ -1482,6 +1585,7 @@ object CallDndController {
                 CallDndActionError.RestoreFailed,
                 restoredSlots = restoredSlots,
                 failedSlots = failedSlots,
+                restoreOutcome = outcome,
             )
         }
     }
@@ -1638,23 +1742,24 @@ object CallDndController {
                 failed += slot.slot
             }
         }
-        // IMS 回读：命令成功不算恢复完。重新注册是异步的，
-        // 明确未注册和读不到都按 IMS_RESTORE_REREAD_DELAYS_MS
-        // 延迟复读（合计约 14 秒），不是一读未注册/null 就判
-        // 失败、更不立刻重发 ims-enable 打断注册；原本就没
+        // IMS 回读：重新注册是异步的，未确认前按
+        // IMS_RESTORE_REREAD_DELAYS_MS 延迟复读（合计约
+        // 14 秒），不立刻重发 ims-enable 打断注册；原本就没
         // 注册的卡（快照 originalImsRegistered=false）启用命令
         // 成功即回到原状，不要求它注册出一个原本没有的状态。
-        // 原本注册着或原始状态不明的卡，没有一次读到已注册就
-        // 落 PendingRestore，并按 outcome 分开记：读到明确未
-        // 注册是 NotRegistered，全是 null 是 Unreadable（读不
-        // 到，未知），绝不把读不到假报成已恢复、也不当成确认
-        // 未恢复。
+        // 原本注册着或原始状态不明的卡：读到已注册才确认；
+        // 明确未注册是 NotRegistered 落 PendingRestore；每次
+        // 读都成功但全无注册 token 的是 Unverified，按命令
+        // 成功接受但单独上报、保留拨测提示与紧急还原，绝不
+        // 假报恢复正常；读命令失败/超时或 token 判不了是
+        // Unreadable 落 PendingRestore，不当无状态接受。
         val allowUntagged = activeSlots.size <= 1
         val toConfirm = effective.filter { (slot, currentSlot) ->
             currentSlot != null && slot.slot in commandOk &&
                 slot.slot !in failed
         }
-        val readings = mutableMapOf<Int, MutableList<Boolean?>>()
+        val readings =
+            mutableMapOf<Int, MutableList<CallDndImsReadState>>()
         var attempt = 0
         while (true) {
             for ((slot, currentSlot) in toConfirm) {
@@ -1664,7 +1769,7 @@ object CallDndController {
                 )
                 if (attempt > 0 && confirmed) continue
                 readings.getOrPut(slot.slot) { mutableListOf() } +=
-                    readImsRegistered(
+                    readImsState(
                         session, currentSlot!!, allowUntagged,
                         logReason = true,
                     )
@@ -1706,16 +1811,19 @@ object CallDndController {
                         "readings=$slotReadings",
                 )
             } else if (slotOutcome ==
-                CallDndImsRestoreOutcome.Unreadable
+                CallDndImsRestoreOutcome.Unverified
             ) {
-                // Same rule as upstream GhostMode: the ims-enable
-                // command succeeded, and this ROM exposes no
-                // registration state to confirm it with.
+                // Every read succeeded and none carried a
+                // registration token: this ROM exposes no
+                // state to confirm with. Accepted on command
+                // success, reported unverified — never as
+                // confirmed normal.
                 appendLog(
                     "ims read-back slot ${slot.slot} " +
-                        "(now slot $currentSlot): unreadable, " +
-                        "restore accepted on command success; " +
-                        "please verify by phone call",
+                        "(now slot $currentSlot): no token, " +
+                        "restore accepted unverified on " +
+                        "command success; please verify by " +
+                        "phone call",
                 )
             } else {
                 appendLog(
@@ -1935,6 +2043,11 @@ object CallDndController {
             }
         }
     }
+
+    /** dumpsys' own exit code, reported by the command
+     *  service on stderr (the pipeline exit code is sort's). */
+    private val DUMPSYS_EXIT_MARKER =
+        Regex("__DUSTSKIP_DUMPSYS_EXIT__=(-?\\d+)")
 
     private const val ALARM_REQUEST_CODE = 1201
     private const val MAX_LOG_CHARS = 30_000

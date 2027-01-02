@@ -331,7 +331,13 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             slot: Int,
             globalOk: Boolean,
         ): String =
-            "dumpsys phone | awk -v slot=$slot " +
+            // The pipeline exit code is sort's, so report
+            // dumpsys' own exit code on stderr: a failed
+            // dumpsys must read as a failed read, never as a
+            // ROM with no registration token.
+            "{ dumpsys phone; " +
+                "echo __DUSTSKIP_DUMPSYS_EXIT__=\$? >&2; } | " +
+                "awk -v slot=$slot " +
                 "-v global=${if (globalOk) 1 else 0} '" +
                 "BEGIN{cur=-1} " +
                 "{line=tolower(\$0);hdr=\"\";" +

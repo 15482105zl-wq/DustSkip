@@ -69,7 +69,8 @@ object CallDndShizukuClient {
     // 10: quiet-pm-disable (restore original disabled state).
     // 11: slot-tagged ims-registration read-back, no global
     // fallback on multi-SIM devices.
-    private const val USER_SERVICE_VERSION = 11
+    // 12: ims-registration reports dumpsys' own exit code.
+    private const val USER_SERVICE_VERSION = 12
     private const val EXECUTE_TIMEOUT_MILLIS = 20_000L
 
     fun status(): CallDndShizukuStatus = runCatching { detectStatus() }
