@@ -1166,6 +1166,8 @@
     <string name="open_source_apps">我们的开源应用</string>
     <string name="open_source_apps_hint">点击查看介绍与下载</string>
     <string name="open_source_apps_checking_version">正在确认最新版…</string>
+    <string name="open_source_apps_size_unknown">大小未知</string>
+    <string name="open_source_apps_source">源码</string>
     <string name="open_source_apps_download">下载</string>
     <string name="open_source_apps_download_loading">正在查找下载…</string>
     <string name="open_source_apps_downloading">正在下载 %1$s</string>
@@ -1628,7 +1630,6 @@
     <string name="carrier_quiet_custom_key_role_unreadable_hint">关键角色读不到，为安全暂不能开启静默；点检查状态再看，仍读不到就先别开这个</string>
     <string name="carrier_quiet_restore_all">全部恢复</string>
     <string name="carrier_quiet_failed_unknown">状态未检查</string>
-    <string name="carrier_quiet_checking">正在检查</string>
     <string name="carrier_quiet_checking_first">检查中</string>
     <string name="carrier_quiet_circle_count">已静默 %1$s / %2$s 个（含自选组件）</string>
     <string name="carrier_quiet_confirm_list_title">开启后会处理这些组件：</string>

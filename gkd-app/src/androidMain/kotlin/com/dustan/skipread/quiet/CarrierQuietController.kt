@@ -240,7 +240,11 @@ object CarrierQuietController {
 
     fun markFirstConfirmSeen() {
         prefs.edit().putBoolean(KEY_FIRST_CONFIRM, true).commit()
-        refreshInstalled()
+        // Keep the last check result on screen: a plain refresh
+        // would wipe the read-back to Unknown, and with the
+        // once-per-process auto check nothing would refill it
+        // until a manual check or an app restart.
+        refreshInstalled(keepReport = true)
     }
 
     /** Backup section state: the preset switch plus the
@@ -1191,9 +1195,9 @@ object CarrierQuietController {
                 )
             }
             if (operation == Operation.Check) {
-                // Grey 正在检查 / 检查中 from here until the
-                // completed snapshot replaces this one; the
-                // red failed list hides meanwhile.
+                // 检查中 from here until the completed snapshot
+                // replaces this one; with a last result the page
+                // keeps showing it whole meanwhile (no flash).
                 snapshot.value = snapshot.value.copy(checking = true)
             }
             // Installed refresh and the Shizuku status check run

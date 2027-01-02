@@ -318,8 +318,9 @@ fun CarrierQuietPage() {
             }
             // 部分成功：正下方直接列出哪几个没静默、卡在哪
             // 一项（联网/权限/进程），点圆圈只重试这几个。
-            // failedItems 在检查中/无结果时为空，检查完确实
-            // 没静默或命令失败才列红字。
+            // failedItems 无结果时为空；有上次结果时复查中
+            // 照常显示，不闪没。检查完确实没静默或命令
+            // 失败才列红字。
             if (snapshot.failedItems.isNotEmpty()) {
                 snapshot.failedItems.forEach { failed ->
                     Text(

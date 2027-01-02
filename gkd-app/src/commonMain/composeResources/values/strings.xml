@@ -1172,6 +1172,8 @@
     <string name="open_source_apps">Our open-source apps</string>
     <string name="open_source_apps_hint">Tap for details and downloads</string>
     <string name="open_source_apps_checking_version">Checking the latest version…</string>
+    <string name="open_source_apps_size_unknown">size unknown</string>
+    <string name="open_source_apps_source">Source</string>
     <string name="open_source_apps_download">Download</string>
     <string name="open_source_apps_download_loading">Finding download…</string>
     <string name="open_source_apps_downloading">Downloading %1$s</string>
@@ -1634,7 +1636,6 @@
     <string name="carrier_quiet_custom_key_role_unreadable_hint">Key role could not be read, so silencing stays off for safety; tap Check status and look again</string>
     <string name="carrier_quiet_restore_all">Restore all</string>
     <string name="carrier_quiet_failed_unknown">State not checked yet</string>
-    <string name="carrier_quiet_checking">Checking again</string>
     <string name="carrier_quiet_checking_first">Checking</string>
     <string name="carrier_quiet_circle_count">Silenced %1$s / %2$s (user-added included)</string>
     <string name="carrier_quiet_confirm_list_title">Turning on will handle these components:</string>

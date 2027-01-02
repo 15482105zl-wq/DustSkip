@@ -384,12 +384,12 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
             description = Res.string.open_source_app_dustspeak_desc,
             repository = AppLinks.DustSpeakRepository,
             packageName = "com.dustan.speak",
-            fallbackVersion = "1.0.23",
+            fallbackVersion = "1.0.24",
             fallbackUrl = "https://github.com/15482105zl-wq/DustSpeak" +
-                "/releases/download/v1.0.23/DustSpeak-1.0.23.apk",
-            fallbackSize = 6_718_723,
+                "/releases/download/v1.0.24/DustSpeak-1.0.24.apk",
+            fallbackSize = 6_759_941,
             fallbackSha256 =
-                "6c6347c50137ac75a3a22a0d4528a42d9ef53d822478e455946c7a4b09df3976",
+                "647be6d7f8ab7e12346616b9990490ba59ccd6c40293cdb50beed4a11b27a4a7",
         ),
     )
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -509,7 +509,14 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                                 " · " + formatApkSize(
                                                     resolved.asset.size,
                                                 )
-                                        else -> resolved.asset.version
+                                        // 网页兜底查到的最新版
+                                        // 大小未知，明说，不
+                                        // 只剩一个版本号。
+                                        else -> resolved.asset.version +
+                                            " · " + stringResource(
+                                                Res.string
+                                                    .open_source_apps_size_unknown,
+                                            )
                                     },
                                     style = MaterialTheme.typography
                                         .bodyMedium,
@@ -528,6 +535,23 @@ private fun OpenSourceAppsDialog(onDismiss: () -> Unit) {
                                             .bodySmall,
                                         color = MaterialTheme.colorScheme
                                             .error,
+                                    )
+                                }
+                            }
+                            // 源码与取消同位：下载中取消占
+                            // 源码的位置，底行不挤、不跳。
+                            if (loadingApp != app.name) {
+                                TextButton(
+                                    onClick = {
+                                        SystemActionFeedback
+                                            .openExternal(app.repository)
+                                    },
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            Res.string
+                                                .open_source_apps_source,
+                                        ),
                                     )
                                 }
                             }
