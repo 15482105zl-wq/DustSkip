@@ -511,10 +511,13 @@ fun callDndAggregateImsRestoreOutcome(
  * existed derives "never attempted" for every card, which
  * used to restore nothing and still report success. In
  * pending-restore (a turn-on may have stopped halfway) an
- * explicit per-card mark wins; records written before
- * the mark existed derive it from the attempt marks, so
- * a card turn-on never reached (no IMS disable, no mask
- * change, no disabled package) is left alone.
+ * explicit per-card mark wins. A null mark is a legacy
+ * record written before the mark existed: its attempt
+ * marks are equally absent, so deriving from them skipped
+ * every card and restore reported success touching
+ * nothing. Null therefore defaults to must-restore; only
+ * an explicit false (turn-on recorded that it never
+ * reached this card) leaves a card alone.
  */
 fun callDndSlotRestoreRequired(
     state: CallDndFeatureState,
@@ -523,9 +526,7 @@ fun callDndSlotRestoreRequired(
     maskChanged: Boolean,
     hasDisabledPackages: Boolean,
 ): Boolean = state == CallDndFeatureState.On ||
-    (restoreRequired ?: (
-        imsDisabled || maskChanged || hasDisabledPackages
-        ))
+    (restoreRequired ?: true)
 
 /**
  * Mask restore read-back confirmation: the get-mask
@@ -789,9 +790,13 @@ fun callDndHomeBannerKind(
         restoreOutcome ==
         CallDndImsRestoreOutcome.Unverified ->
         CallDndHomeBannerKind.RestoreUnverified
-    state == CallDndFeatureState.Off &&
-        restoreOutcome ==
-        CallDndImsRestoreOutcome.MaskOriginalUnknown ->
+    // Mask-original-unknown outranks the blocked texts in
+    // pending-restore too: Shizuku/notification wording
+    // must not cover that the original cannot be written
+    // back automatically.
+    restoreOutcome ==
+        CallDndImsRestoreOutcome.MaskOriginalUnknown &&
+        state != CallDndFeatureState.On ->
         CallDndHomeBannerKind.MaskOriginalUnknown
     state == CallDndFeatureState.On &&
         imsVerifiedOff != true ->

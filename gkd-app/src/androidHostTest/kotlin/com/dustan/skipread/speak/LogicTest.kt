@@ -2628,6 +2628,28 @@ class LogicTest {
     }
 
     @Test
+    fun smsIdentityCapEvictsOldestByTime() {
+        val now = 1_000_000_000L
+        // Out-of-order records past the cap: eviction follows
+        // commit time, a recent identity is never dropped
+        // while an older one is kept.
+        val records = (0 until Logic.SMS_IDENTITY_CAP).map {
+            Triple(it, Logic.SMS_IDENTITY_ISLAND, now - it * 1_000L)
+        }
+        val merged = Logic.mergeSmsIdentity(
+            records, 999_999, Logic.SMS_IDENTITY_ISLAND, now,
+        )
+        assertEquals(Logic.SMS_IDENTITY_CAP, merged.size)
+        assertTrue(merged.any { it.first == 999_999 })
+        assertTrue(merged.any { it.first == 0 })
+        assertFalse(
+            merged.any {
+                it.first == Logic.SMS_IDENTITY_CAP - 1
+            },
+        )
+    }
+
+    @Test
     fun smsIslandRepopFreshnessBound() {
         val now = 1_000_000_000L
         assertTrue(Logic.smsIslandRepopFresh(now, now))

@@ -601,8 +601,7 @@ fun dashboardPage(
                                         CallDndHomeBannerKind
                                             .MaskOriginalUnknown ->
                                             stringResource(
-                                                Res.string.call_dnd_home_banner_pending,
-                                                callDndSimLabel(callDndSnapshot),
+                                                Res.string.call_dnd_home_banner_mask_unknown,
                                             )
                                         CallDndHomeBannerKind
                                             .OnUnverified ->

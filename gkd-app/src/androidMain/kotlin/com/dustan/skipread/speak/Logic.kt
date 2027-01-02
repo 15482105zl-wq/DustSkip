@@ -1593,9 +1593,12 @@ object Logic {
         val oldFlags = records.firstOrNull {
             it.first == identityHash
         }?.second ?: 0
+        // Cap by commit time, not list position: records
+        // loaded out of order must not evict a recent
+        // identity while keeping an older one.
         return (kept + Triple(
             identityHash, oldFlags or flag, nowMs,
-        )).takeLast(SMS_IDENTITY_CAP)
+        )).sortedBy { it.third }.takeLast(SMS_IDENTITY_CAP)
     }
 
     /** 新格式登记身份里的通知 key：key 本身带竖线，

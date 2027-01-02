@@ -124,6 +124,11 @@ object IslandController {
     private class PendingShown(
         val onShown: () -> Unit,
         val onNotShown: () -> Unit,
+        // Content fingerprint this callback belongs to: a
+        // same-key update replacing the event must not let
+        // the new content's display mark the old text as
+        // shown. Null only for legacy call sites.
+        val fingerprint: String? = null,
     )
 
     private val pendingShownCallbacks =
@@ -600,7 +605,27 @@ object IslandController {
             return
         }
         val callbacks = pendingShownCallbacks.remove(key) ?: return
-        callbacks.forEach { runCatching { it.onShown.invoke() } }
+        val current = state.current
+        val currentFingerprint = current?.let {
+            notificationFingerprint(
+                it.packageName, it.title, it.body,
+                it.kind == IslandLogic.Kind.CALL,
+            )
+        }
+        callbacks.forEach { callback ->
+            runCatching {
+                if (callback.fingerprint == null ||
+                    callback.fingerprint == currentFingerprint
+                ) {
+                    callback.onShown.invoke()
+                } else {
+                    // Same key, different content now shows:
+                    // the old text never displayed, roll it
+                    // back instead of registering it shown.
+                    callback.onNotShown.invoke()
+                }
+            }
+        }
     }
 
     /** 没真弹就清掉一条登记回调并回报没显示。 */
@@ -1792,6 +1817,7 @@ object IslandController {
                                             onNotShown = {
                                                 reportNotShown()
                                             },
+                                            fingerprint = fingerprint,
                                         ),
                                     )
                             }
@@ -1822,6 +1848,7 @@ object IslandController {
                     val shownCallback = PendingShown(
                         onShown = { reportShown() },
                         onNotShown = { reportNotShown() },
+                        fingerprint = fingerprint,
                     )
                     if (onShown != null || onNotShown != null) {
                         pendingShownCallbacks

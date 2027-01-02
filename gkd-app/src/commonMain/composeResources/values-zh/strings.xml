@@ -1502,8 +1502,9 @@
     <string name="call_dnd_confirm_body">开启期间来电打扰会被屏蔽，移动数据照常使用。紧急电话和短信可能延迟；遇到紧急情况先关闭本功能，或换一部手机拨打</string>
     <string name="call_dnd_confirm_on">开启</string>
     <string name="call_dnd_confirm_not_now">先不开</string>
-    <string name="call_dnd_home_banner_on">来电免打扰已开启，正在屏蔽来电打扰，点此关闭</string>
-    <string name="call_dnd_home_banner_pending">%1$s的来电限制还没还原，点此还原</string>
+    <string name="call_dnd_home_banner_on">来电免打扰已开启，正在屏蔽来电打扰，点此查看</string>
+    <string name="call_dnd_home_banner_pending">%1$s的来电限制还没还原，点此查看</string>
+    <string name="call_dnd_home_banner_mask_unknown">网络制式原来的值没记录下来，还没还原，点此查看手动改回的办法</string>
     <string name="call_dnd_home_banner_blocked_shizuku">来电限制还没还原：Shizuku 没就绪，点此处理</string>
     <string name="call_dnd_home_banner_blocked_notification">来电限制还没还原：通知权限没开，提醒发不出来，点此处理</string>
     <string name="call_dnd_notif_title">来电免打扰已开启</string>

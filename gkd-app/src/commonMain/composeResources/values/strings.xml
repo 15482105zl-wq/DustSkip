@@ -1508,8 +1508,9 @@
     <string name="call_dnd_confirm_body">While on, call interruptions are blocked and mobile data keeps working. Emergency calls and text messages may be delayed; in an emergency, turn this off first or use another phone</string>
     <string name="call_dnd_confirm_on">Turn on</string>
     <string name="call_dnd_confirm_not_now">Not now</string>
-    <string name="call_dnd_home_banner_on">Call Do Not Disturb is on, blocking call interruptions, tap to turn it off</string>
-    <string name="call_dnd_home_banner_pending">The call restriction for %1$s has not been restored yet, tap to restore</string>
+    <string name="call_dnd_home_banner_on">Call Do Not Disturb is on, blocking call interruptions, tap to view</string>
+    <string name="call_dnd_home_banner_pending">The call restriction for %1$s has not been restored yet, tap to view</string>
+    <string name="call_dnd_home_banner_mask_unknown">The original network types were not recorded and are not restored yet, tap to see how to change them back manually</string>
     <string name="call_dnd_home_banner_blocked_shizuku">Call restriction not restored yet: Shizuku is not ready, tap to fix</string>
     <string name="call_dnd_home_banner_blocked_notification">Call restriction not restored yet: notification permission is off, tap to fix</string>
     <string name="call_dnd_notif_title">Call Do Not Disturb is on</string>

@@ -2212,6 +2212,25 @@ class IslandLogicTest {
     }
 
     @Test
+    fun pendingOutcomeReacquireSurvivesOrphanPrune() {
+        val tracker = IslandLogic.PendingOutcomeTracker()
+        tracker.acquire("k", 0L)
+        // Same key acquired again recently: the live count
+        // must not be pruned under the old first timestamp.
+        tracker.acquire("k", 61_000L)
+        val pruned = tracker.pruneOrphans(
+            keep = emptySet(),
+            nowMs = 61_000L,
+            graceMs = 60_000L,
+        )
+        assertEquals(emptyList<String>(), pruned)
+        assertTrue(tracker.has("k"))
+        // Only the recent acquire remains.
+        tracker.release("k")
+        assertFalse(tracker.has("k"))
+    }
+
+    @Test
     fun pendingOutcomeTrackerIsCapped() {
         val tracker = IslandLogic.PendingOutcomeTracker(cap = 3)
         tracker.acquire("a", 0L)

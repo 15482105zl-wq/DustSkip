@@ -1149,8 +1149,10 @@ class CallDndLogicTest {
                 hasDisabledPackages = true,
             ),
         )
-        // Legacy record, card never attempted: leave alone.
-        assertFalse(
+        // Legacy record with no marks at all: null defaults
+        // to must-restore, never skip the whole card and
+        // report success touching nothing.
+        assertTrue(
             callDndSlotRestoreRequired(
                 CallDndFeatureState.PendingRestore,
                 null, imsDisabled = false,
@@ -1272,7 +1274,8 @@ class CallDndLogicTest {
                 hasDisabledPackages = false,
             ),
         )
-        assertFalse(
+        // Pending legacy record: null mark must restore too.
+        assertTrue(
             callDndSlotRestoreRequired(
                 CallDndFeatureState.PendingRestore,
                 null, imsDisabled = false,
@@ -1587,6 +1590,15 @@ class CallDndLogicTest {
                 CallDndFeatureState.Off, null,
                 CallDndImsRestoreOutcome.MaskOriginalUnknown,
                 shizuku = true, notif = true,
+            ),
+        )
+        // Pending mask-unknown outranks blocked wording.
+        assertEquals(
+            CallDndHomeBannerKind.MaskOriginalUnknown,
+            kind(
+                CallDndFeatureState.PendingRestore, null,
+                CallDndImsRestoreOutcome.MaskOriginalUnknown,
+                shizuku = false, notif = false,
             ),
         )
         assertNull(

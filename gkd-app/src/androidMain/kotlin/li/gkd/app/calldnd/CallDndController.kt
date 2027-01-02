@@ -259,7 +259,11 @@ object CallDndController {
 
     /** Slots the current restriction was turned on for, from the record. */
     private fun recordedSlots(state: CallDndPersistedState = persisted): List<Int> =
-        state.activeSlots.ifEmpty { state.slots.map { it.slot } }
+        // Union, not either/or: a legacy record may name a
+        // card in activeSlots that has no slot snapshot;
+        // dropping it skipped that card in restore while
+        // the banner still named it.
+        (state.activeSlots + state.slots.map { it.slot })
             .distinct()
             .sorted()
 
@@ -1122,6 +1126,22 @@ object CallDndController {
                 return CallDndActionResult(false, CallDndActionError.PendingRestore)
             else -> Unit
         }
+        if (persisted.restoreOutcome ==
+            CallDndImsRestoreOutcome.MaskOriginalUnknown
+        ) {
+            // Off with the original network value unknown:
+            // turning on again would snapshot the still
+            // locked mask as the new original and bury the
+            // owed restore. Refuse until the user manually
+            // restores the network types and force-clears.
+            appendLog(
+                "turn on refused: mask original unknown, " +
+                    "manual restore and force-clear first",
+            )
+            return CallDndActionResult(
+                false, CallDndActionError.PendingRestore,
+            )
+        }
         if (CallDndShizukuClient.status() != CallDndShizukuStatus.Ready) {
             return CallDndActionResult(false, CallDndActionError.ShizukuNotReady)
         }
@@ -1691,6 +1711,7 @@ object CallDndController {
                                         .Confirmed,
                             )
                         }
+                        CallDndNotifications.cancelRestorePrompt()
                         appendLog(
                             "restore auto-confirmed: every " +
                                 "active card reads registered " +
@@ -2100,6 +2121,9 @@ object CallDndController {
         // pretending.
         val recorded = recordedSlots()
         val activeSlots = refreshAvailableSlots()
+        val maskOriginalUnknownOwed = wasOff &&
+            persisted.restoreOutcome ==
+            CallDndImsRestoreOutcome.MaskOriginalUnknown
         val slots =
             if (wasOff) {
                 // Emergency restore stays available while off: force IMS
@@ -2114,10 +2138,39 @@ object CallDndController {
                         originalMaskBinary = null,
                         imsPackage = null,
                         restoreRequired = true,
+                        // Emergency restore must not overwrite
+                        // an owed mask-original-unknown record
+                        // with a clean one: carry the marker so
+                        // the restore stays pending on the
+                        // unknown original instead of clearing
+                        // to Off as if everything restored.
+                        maskChanged = maskOriginalUnknownOwed,
+                        maskOriginalUnknown =
+                            maskOriginalUnknownOwed,
                     )
                 }
             } else {
-                persisted.slots.ifEmpty {
+                // Merge recorded activeSlots cards that have
+                // no snapshot (legacy records) into the
+                // restore list instead of skipping them.
+                val snapshotSlots =
+                    persisted.slots.map { it.slot }.toSet()
+                val mergedSlots = persisted.slots +
+                    recorded.filter { it !in snapshotSlots }
+                        .map { slot ->
+                            CallDndSlotSnapshot(
+                                slot = slot,
+                                subscriptionId = activeSlots
+                                    .firstOrNull {
+                                        it.first == slot
+                                    }?.second,
+                                originalMaskRaw = "",
+                                originalMaskBinary = null,
+                                imsPackage = null,
+                                restoreRequired = true,
+                            )
+                        }
+                mergedSlots.ifEmpty {
                     // No snapshot (damaged state file): enabling
                     // IMS on every active SIM is the safe real
                     // recovery attempt; with no active SIM the
@@ -2165,7 +2218,8 @@ object CallDndController {
             update {
                 it.copy(
                     state = CallDndFeatureState.PendingRestore,
-                    maskRestoreRequired = false,
+                    maskRestoreRequired =
+                        maskOriginalUnknownOwed,
                     activeSlots = slots.map { slot -> slot.slot },
                     slots = slots,
                     failures = emptyList(),
@@ -2215,6 +2269,10 @@ object CallDndController {
                 )
             }
             CallDndNotifications.cancelOngoing()
+            // The pending-restore prompt is owed no longer;
+            // an unverified result re-posts its own prompt
+            // from the caller after this returns.
+            CallDndNotifications.cancelRestorePrompt()
             appendLog(
                 if (outcome == CallDndImsRestoreOutcome.Unverified) {
                     "restore accepted unverified slots=" +
@@ -2337,6 +2395,7 @@ object CallDndController {
                         CallDndImsRestoreOutcome.Confirmed,
                 )
             }
+            CallDndNotifications.cancelRestorePrompt()
             appendLog(
                 "restore confirmed by user dial test; " +
                     "unverified banner cleared",

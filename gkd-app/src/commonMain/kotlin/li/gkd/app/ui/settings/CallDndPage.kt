@@ -300,6 +300,21 @@ fun CallDndPage() {
             }
             if (!isOn && !isPending &&
                 snapshot.restoreOutcome ==
+                CallDndImsRestoreOutcome.MaskOriginalUnknown
+            ) {
+                // Dedicated explanation, not the generic
+                // pending text: the original cannot be
+                // written back automatically, manual path
+                // and force-clear are below. Turning on
+                // again is refused until this is cleared.
+                GkCircleHint(
+                    text = stringResource(
+                        Res.string.calldnd_restore_mask_unknown,
+                    ),
+                )
+            }
+            if (!isOn && !isPending &&
+                snapshot.restoreOutcome ==
                 CallDndImsRestoreOutcome.Unverified
             ) {
                 // Accepted but unverified restore: keep the
@@ -328,32 +343,32 @@ fun CallDndPage() {
             if (busy) {
                 GkCircleHint(text = stringResource(Res.string.call_dnd_working))
             }
-            // Shizuku 状态胶囊：沿用现有的四种状态文案和按钮。
-            Row(
+            // Shizuku 状态胶囊：上下布局，标题与状态一行、
+            // 按钮在下面一行。横排时英文长文案与按钮互相
+            // 挤压截断，大字体下更明显。
+            Column(
                 modifier =
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp))
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                         .background(homeCardColors.containerColor)
                         .border(
                             1.dp,
                             MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                            RoundedCornerShape(999.dp),
+                            RoundedCornerShape(28.dp),
                         )
                         .padding(horizontal = 18.dp, vertical = 15.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 状态文字用 weight(fill=false)：按钮先按固有宽度量，
-                // 文字只占剩余宽度并自动换行，不会把按钮挤成竖排撑高胶囊。
                 Text(
                     text = stringResource(Res.string.call_dnd_shizuku_status_title),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
                 )
                 Text(
                     text = shizukuStatusText(status),
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
                 when (status) {
                     CallDndShizukuStatus.NotInstalled,

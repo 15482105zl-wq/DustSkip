@@ -199,9 +199,11 @@ object IslandLogic {
         private val cap: Int = 500,
     ) {
         private class Entry(
-            var count: Int,
-            val firstAtMs: Long,
-        )
+            val acquireTimesMs: MutableList<Long>,
+        ) {
+            val count: Int get() = acquireTimesMs.size
+            val firstAtMs: Long get() = acquireTimesMs.first()
+        }
 
         private val lock = Any()
         private val entries = mutableMapOf<String, Entry>()
@@ -210,7 +212,11 @@ object IslandLogic {
             synchronized(lock) {
                 val existing = entries[key]
                 if (existing != null) {
-                    existing.count += 1
+                    // Queue every acquire time: orphan pruning
+                    // must only drop the aged acquires, never
+                    // a live count acquired again recently
+                    // under an old first-acquire timestamp.
+                    existing.acquireTimesMs += nowMs
                     return@synchronized
                 }
                 while (entries.size >= cap && entries.isNotEmpty()) {
@@ -219,7 +225,7 @@ object IslandLogic {
                         ?.key ?: break
                     entries.remove(oldest)
                 }
-                entries[key] = Entry(1, nowMs)
+                entries[key] = Entry(mutableListOf(nowMs))
             }
         }
 
@@ -229,7 +235,8 @@ object IslandLogic {
                 if (existing.count <= 1) {
                     entries.remove(key)
                 } else {
-                    existing.count -= 1
+                    // Release the oldest acquire first.
+                    existing.acquireTimesMs.removeAt(0)
                 }
             }
         }
@@ -250,13 +257,22 @@ object IslandLogic {
             nowMs: Long,
             graceMs: Long,
         ): List<String> = synchronized(lock) {
-            val orphans = entries.entries
-                .filter { (key, entry) ->
-                    key !in keep &&
-                        nowMs - entry.firstAtMs > graceMs
+            val orphans = mutableListOf<String>()
+            val iterator = entries.entries.iterator()
+            while (iterator.hasNext()) {
+                val (key, entry) = iterator.next()
+                if (key in keep) continue
+                // Drop only the aged acquires in the queue;
+                // a recent re-acquire under the same key is
+                // live and must survive orphan cleanup.
+                entry.acquireTimesMs.removeAll {
+                    nowMs - it > graceMs
                 }
-                .map { it.key }
-            orphans.forEach { entries.remove(it) }
+                if (entry.acquireTimesMs.isEmpty()) {
+                    iterator.remove()
+                    orphans += key
+                }
+            }
             orphans
         }
     }

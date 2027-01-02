@@ -579,22 +579,25 @@ class SpeakService : NotificationListenerService() {
         val saltHash = Logic.smsDedupeHash(title, body, salt)
         val contentHash = Logic.smsDedupeHash(title, body)
         val now = System.currentTimeMillis()
-        // 身份登记已弹过：迟到双包/原样重发多久都不再弹；
-        // 只念过没弹过的身份不在这里拦，照常弹（朗读岛
-        // 分开提交）。
-        if (smsIdentityHash != null && Prefs.smsIdentityHas(
-                this, smsIdentityHash, Logic.SMS_IDENTITY_ISLAND,
-            )
-        ) {
-            return null
-        }
         var result: SmsIslandGate? = null
         val evicted = mutableListOf<SmsIslandPending>()
         // A held copy whose retry could not be registered
         // because the entry already resolved not-shown
         // retries itself after the lock (see below).
         var retrySelf = false
+        var deferRetry = false
         synchronized(smsIslandPending) {
+            // 身份登记已弹过：迟到双包/原样重发多久都不再
+            // 弹；只念过没弹过的身份不在这里拦，照常弹
+            // （朗读岛分开提交）。身份检查与占位登记同锁
+            // 原子完成，锁外检查会让两份同时通过再各占位。
+            if (smsIdentityHash != null && Prefs.smsIdentityHas(
+                    this, smsIdentityHash,
+                    Logic.SMS_IDENTITY_ISLAND,
+                )
+            ) {
+                return null
+            }
             // Expired pendings resolve as not-shown instead
             // of holding their content forever: a callback
             // that never arrived must not block the other
@@ -666,11 +669,12 @@ class SpeakService : NotificationListenerService() {
                                 }
                                 retrySelf = true
                             } else {
-                                Log.w(
-                                    TAG,
-                                    "sms island held retries " +
-                                        "full, copy dropped",
-                                )
+                                // Held list full: defer this
+                                // copy instead of dropping
+                                // it; it re-enters the gate
+                                // after the placeholder has
+                                // had time to resolve.
+                                deferRetry = true
                             }
                         }
                     }
@@ -687,11 +691,12 @@ class SpeakService : NotificationListenerService() {
                                 }
                                 retrySelf = true
                             } else {
-                                Log.w(
-                                    TAG,
-                                    "sms island held retries " +
-                                        "full, copy dropped",
-                                )
+                                // Held list full: defer this
+                                // copy instead of dropping
+                                // it; it re-enters the gate
+                                // after the placeholder has
+                                // had time to resolve.
+                                deferRetry = true
                             }
                         }
                     }
@@ -828,6 +833,13 @@ class SpeakService : NotificationListenerService() {
             runCatching { retry() }.onFailure {
                 Log.w(TAG, "sms island self retry failed", it)
             }
+        }
+        if (deferRetry) {
+            handler.postDelayed({
+                runCatching { retry() }.onFailure {
+                    Log.w(TAG, "sms island deferred retry failed", it)
+                }
+            }, SMS_ISLAND_RETRY_DEFER_MS)
         }
         return result
     }
@@ -2845,17 +2857,97 @@ class SpeakService : NotificationListenerService() {
         }
     }
 
-    /** 双包重试前确认通知还在：名单可读且已不在就不
-     *  复活已划掉的短信；名单查不到照常转发。 */
+    /**
+     * 双包重试前确认通知还在，并把当前活跃的那份交给
+     * 调用方重新提取：名单可读且已不在就不复活已划掉
+     * 的短信；同 key 已更新成新内容（指纹变了）旧重试
+     * 作废，不拿过期快照弹旧文，新内容走它自己的到达
+     * 处理；名单查不到照常转发旧快照。
+     */
     private fun retryIfStillActive(
-        sbn: StatusBarNotification, action: () -> Unit,
+        sbn: StatusBarNotification,
+        action: (StatusBarNotification) -> Unit,
     ) {
         if (!isConnected || instance !== this) return
         val active = runCatching { activeNotifications }.getOrNull()
-        if (active != null && active.none { sbnKey(it) == sbnKey(sbn) }) {
+        if (active == null) {
+            action(sbn)
             return
         }
-        action()
+        val current = active.firstOrNull {
+            sbnKey(it) == sbnKey(sbn)
+        } ?: return
+        val oldNotification = sbn.notification
+        val currentNotification = current.notification
+        if (oldNotification != null && currentNotification != null &&
+            rawFingerprint(oldNotification) !=
+            rawFingerprint(currentNotification)
+        ) {
+            Log.w(TAG, "sms island retry stale, content changed")
+            return
+        }
+        action(current)
+    }
+
+    /**
+     * Recursive held-copy retry: every retry re-forwards
+     * with itself as the next retry, so a copy held behind
+     * successive placeholders (each resolving not-shown in
+     * turn) traverses them all instead of the second level
+     * being an empty retry that loses the copy. Depth is
+     * capped so a pathological placeholder cycle cannot
+     * loop forever.
+     */
+    private fun smsIslandRetry(
+        sbn: StatusBarNotification,
+        forward: (StatusBarNotification, () -> Unit) -> Unit,
+    ): () -> Unit {
+        var depth = 0
+        lateinit var self: () -> Unit
+        self = {
+            if (depth++ < SMS_ISLAND_RETRY_MAX_DEPTH) {
+                retryIfStillActive(sbn) { current ->
+                    forward(current, self)
+                }
+            } else {
+                Log.w(TAG, "sms island retry depth cap reached")
+            }
+        }
+        return self
+    }
+
+    /** Retry forward re-extracted from the current
+     *  notification: title, body, salt and identity all
+     *  recomputed, never the decision-time snapshot. */
+    private fun forwardIslandSmsAwareFresh(
+        current: StatusBarNotification,
+        willSpeak: Boolean,
+        groupHasChildren: Boolean,
+        retry: () -> Unit,
+    ) {
+        val notification = current.notification ?: return
+        val packageName = current.packageName ?: return
+        val extracted = extractText(
+            notification, sbnKey(current), current.postTime,
+        )
+        forwardIslandSmsAware(
+            current, notification,
+            title = extracted.title,
+            body = extracted.body,
+            appLabel = appLabel(packageName),
+            willSpeak = willSpeak,
+            groupHasChildren = groupHasChildren,
+            packageName = packageName,
+            smsSalt = smsSalt(
+                extracted.pendingInboxSeen, current.postTime,
+                extracted.messageTimeMs,
+            ),
+            smsIdentityHash = Logic.smsIdentityHash(
+                extracted.title, extracted.body,
+                extracted.messageTimeMs,
+            ),
+            retry = retry,
+        )
     }
 
     /** 子通知真弹过才记（汇总宽窗岛侧判定用）。 */
@@ -2900,10 +2992,14 @@ class SpeakService : NotificationListenerService() {
                 extracted.title, extracted.body,
                 extracted.messageTimeMs,
             ),
-            retry = {
-                retryIfStillActive(sbn) {
+            retry = smsIslandRetry(sbn) { current, retry ->
+                // Re-extract from the current notification,
+                // never the stale snapshot.
+                val currentNotification = current.notification
+                if (currentNotification != null) {
                     forwardUntickedToIsland(
-                        sbn, notification, packageName, childFlags,
+                        current, currentNotification,
+                        packageName, childFlags,
                     )
                 }
             },
@@ -2970,27 +3066,19 @@ class SpeakService : NotificationListenerService() {
                             packageName = sbn.packageName ?: "",
                             smsSalt = decision.dedupeSalt,
                             smsIdentityHash = decision.smsIdentityHash,
-                            retry = {
-                                retryIfStillActive(sbn) {
-                                    forwardIslandSmsAware(
-                                        sbn, notification,
-                                        title = decision.title,
-                                        body = decision.body,
-                                        appLabel = decision.appLabel,
-                                        willSpeak = decision.reason ==
-                                            null &&
-                                            !decision.alreadyAnnounced &&
-                                            SpeakEngine.isActiveHash(
-                                                decision.hash,
-                                            ),
-                                        groupHasChildren = false,
-                                        packageName =
-                                            sbn.packageName ?: "",
-                                        smsSalt = decision.dedupeSalt,
-                                        smsIdentityHash = decision.smsIdentityHash,
-                                        retry = {},
-                                    )
-                                }
+                            retry = smsIslandRetry(sbn) {
+                                    current, retry ->
+                                forwardIslandSmsAwareFresh(
+                                    current,
+                                    willSpeak = decision.reason ==
+                                        null &&
+                                        !decision.alreadyAnnounced &&
+                                        SpeakEngine.isActiveHash(
+                                            decision.hash,
+                                        ),
+                                    groupHasChildren = false,
+                                    retry = retry,
+                                )
                             },
                         )
                         forwardMediaSessions()
@@ -3335,22 +3423,15 @@ class SpeakService : NotificationListenerService() {
                         packageName = packageName,
                         smsSalt = decision.dedupeSalt,
                         smsIdentityHash = identity,
-                        retry = {
-                            retryIfStillActive(sbn) {
-                                forwardIslandSmsAware(
-                                    sbn, notification,
-                                    title = title,
-                                    body = body,
-                                    appLabel = appLabel,
-                                    willSpeak = false,
-                                    groupHasChildren = decision
-                                        .groupHasChildrenIsland,
-                                    packageName = packageName,
-                                    smsSalt = decision.dedupeSalt,
-                                    smsIdentityHash = identity,
-                                    retry = {},
-                                )
-                            }
+                        retry = smsIslandRetry(sbn) {
+                                current, retry ->
+                            forwardIslandSmsAwareFresh(
+                                current,
+                                willSpeak = false,
+                                groupHasChildren = decision
+                                    .groupHasChildrenIsland,
+                                retry = retry,
+                            )
                         },
                     )
                 }.onFailure {
@@ -3447,24 +3528,17 @@ class SpeakService : NotificationListenerService() {
                             packageName = packageName,
                             smsSalt = decision.dedupeSalt,
                             smsIdentityHash = decision.smsIdentityHash,
-                            retry = {
-                                retryIfStillActive(sbn) {
-                                    forwardIslandSmsAware(
-                                        sbn, notification,
-                                        title = title,
-                                        body = body,
-                                        appLabel = appLabel,
-                                        willSpeak = decision.reason ==
-                                            null &&
-                                            !decision.alreadyAnnounced,
-                                        groupHasChildren = decision
-                                            .groupHasChildrenIsland,
-                                        packageName = packageName,
-                                        smsSalt = decision.dedupeSalt,
-                                        smsIdentityHash = decision.smsIdentityHash,
-                                        retry = {},
-                                    )
-                                }
+                            retry = smsIslandRetry(sbn) {
+                                    current, retry ->
+                                forwardIslandSmsAwareFresh(
+                                    current,
+                                    willSpeak = decision.reason ==
+                                        null &&
+                                        !decision.alreadyAnnounced,
+                                    groupHasChildren = decision
+                                        .groupHasChildrenIsland,
+                                    retry = retry,
+                                )
                             },
                         )
                     }
@@ -4409,6 +4483,8 @@ class SpeakService : NotificationListenerService() {
         private const val SUMMARY_DELAY_MS = 2_500L
         private const val SMS_ISLAND_PENDING_TTL_MS =
             10L * 60 * 1000
+        private const val SMS_ISLAND_RETRY_DEFER_MS = 5_000L
+        private const val SMS_ISLAND_RETRY_MAX_DEPTH = 20
         private const val RECONCILE_INTERVAL_MS = Logic.RECONCILE_INTERVAL_MS
         private const val SUMMARY_MAX_ATTEMPTS = 3
 
