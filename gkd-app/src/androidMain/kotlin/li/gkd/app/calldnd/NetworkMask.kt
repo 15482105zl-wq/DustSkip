@@ -1,9 +1,11 @@
 package li.gkd.app.calldnd
 
 /**
- * Allowed-network-types mask conversion, retained only to restore
- * the original network types recorded by beta builds, for
- * `cmd phone get/set-allowed-network-types-for-users`.
+ * Allowed-network-types mask conversion for
+ * `cmd phone get/set-allowed-network-types-for-users`: turn-on
+ * records each slot's original mask, locks it to the data
+ * types below so circuit-switched fallback cannot ring
+ * through, and restore writes the recorded original back.
  *
  * Adapted from GhostMode (Foxlape/GhostMode) NetworkMask.kt,
  * 已修改：Modified from the original GhostMode implementation.
@@ -76,4 +78,50 @@ object NetworkMask {
 
     /** Two masks match when they enable the same network types. */
     fun sameTypes(first: String, second: String): Boolean = toTypes(first) == toTypes(second)
+
+    /**
+     * Circuit-switched fallback types (2G/3G voice): GPRS 1,
+     * EDGE 2, UMTS 3, CDMA 4, EvDo rev.0 5, EvDo rev.A 6,
+     * 1xRTT 7, HSDPA 8, HSUPA 9, HSPA 10, iDEN 11, EvDo
+     * rev.B 12, eHRPD 14, HSPA+ 15, GSM 16, TD-SCDMA 17.
+     * None of these may stay allowed while the restriction is
+     * on, or a call can fall back to them and ring.
+     */
+    val CS_FALLBACK_TYPES: Set<Int> =
+        setOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17)
+
+    /** Data types kept while locked: LTE 13, LTE_CA 19, NR 20. */
+    val DATA_TYPES: Set<Int> = setOf(13, 19, 20)
+
+    /**
+     * The locked mask for an original: the original types
+     * intersected with [DATA_TYPES], so mobile data keeps
+     * working on whatever of 4G/5G the slot originally had
+     * (no NR originally means LTE + LTE_CA only, never an
+     * invented NR). Null when the intersection is empty —
+     * locking would kill data too, so turn-on must fail
+     * instead of half-applying.
+     */
+    fun lockedMask(originalBinary: String): String? {
+        val kept = toTypes(originalBinary) intersect DATA_TYPES
+        return if (kept.isEmpty()) null else fromTypes(kept)
+    }
+
+    /**
+     * Read-back confirmation that a slot is really locked:
+     * no circuit-switched fallback type remains allowed, and
+     * every data type the lock was supposed to keep is still
+     * allowed (data must not be collateral damage). Extra
+     * non-fallback types a ROM reports (e.g. IWLAN) do not
+     * fail the check; a missing kept type does.
+     */
+    fun maskLockConfirmed(
+        readBackBinary: String,
+        lockedBinary: String,
+    ): Boolean {
+        val readBack = toTypes(readBackBinary)
+        return readBack.isNotEmpty() &&
+            readBack.none { it in CS_FALLBACK_TYPES } &&
+            readBack.containsAll(toTypes(lockedBinary))
+    }
 }

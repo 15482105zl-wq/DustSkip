@@ -319,6 +319,61 @@ object Prefs {
         }
     }
 
+    // Persistent SMS identity registry (see Logic): identity
+    // hash + spoken/island flags + commit time, so a late
+    // dual-package copy or an unchanged repost is recognised
+    // as the same text long after the repeat window, across
+    // process restarts. Speaking and island commit separately.
+    fun smsIdentityRecords(
+        context: Context,
+    ): List<Triple<Int, Int, Long>> {
+        val raw = prefs(context)
+            .getString("sms_identity_records", "") ?: ""
+        if (raw.isEmpty()) return emptyList()
+        return raw.split(',').mapNotNull { part ->
+            val bits = part.split(':')
+            if (bits.size != 3) {
+                null
+            } else {
+                val hash = bits[0].toIntOrNull()
+                val flags = bits[1].toIntOrNull()
+                val at = bits[2].toLongOrNull()
+                if (hash == null || flags == null || at == null) {
+                    null
+                } else {
+                    Triple(hash, flags, at)
+                }
+            }
+        }
+    }
+
+    fun markSmsIdentity(
+        context: Context, identityHash: Int, flag: Int,
+        atMillis: Long = System.currentTimeMillis(),
+    ) {
+        synchronized(lock) {
+            val records = Logic.mergeSmsIdentity(
+                smsIdentityRecords(context), identityHash, flag,
+                atMillis,
+            )
+            prefs(context).edit()
+                .putString(
+                    "sms_identity_records",
+                    records.joinToString(",") {
+                        "${it.first}:${it.second}:${it.third}"
+                    },
+                )
+                .apply()
+        }
+    }
+
+    fun smsIdentityHas(
+        context: Context, identityHash: Int, flag: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = Logic.smsIdentityHas(
+        smsIdentityRecords(context), identityHash, flag, nowMs,
+    )
+
     // Recent notifications history (local only, newest first, capped).
     data class HistoryEntry(
         val atMillis: Long,

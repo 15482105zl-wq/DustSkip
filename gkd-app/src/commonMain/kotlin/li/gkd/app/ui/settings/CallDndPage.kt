@@ -240,25 +240,16 @@ fun CallDndPage() {
                 ),
             )
             if (isOn) {
-                GkCircleHint(
-                    text = stringResource(Res.string.call_dnd_status_on_caller_line),
-                )
-                // Only IMS is off; CS fallback may still ring.
-                // Never present this as fully blocked.
-                GkCircleHint(
-                    text = stringResource(
-                        Res.string.calldnd_ims_only_cs_warning,
-                    ),
-                )
-                GkCircleHint(
-                    text = stringResource(
-                        if (snapshot.imsVerifiedOff == true) {
-                            Res.string.calldnd_ims_verified_off
-                        } else {
-                            Res.string.calldnd_ims_unverified
-                        },
-                    ),
-                )
+                // Unverified is stated plainly with a test-call
+                // prompt; a verified block needs no extra line
+                // under the one-line introduction above.
+                if (snapshot.imsVerifiedOff != true) {
+                    GkCircleHint(
+                        text = stringResource(
+                            Res.string.calldnd_ims_unverified,
+                        ),
+                    )
+                }
                 GkCircleHint(text = autoOffLine(snapshot, nowMillis))
             }
             if ((isOn || isPending) && snapshot.activeSlots.isNotEmpty()) {

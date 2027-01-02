@@ -4358,4 +4358,31 @@ class QuietTest {
             records.getNetworking(app.packageName),
         )
     }
+
+    @Test
+    fun benignStderrLineMustBeTheWholeLine() {
+        // Zero-count summary alone is benign.
+        assertTrue(
+            CommandResult(0, "", "0 errors").succeeded,
+        )
+        assertTrue(
+            CommandResult(0, "", "failed: 0").succeeded,
+        )
+        // A real failure after the benign head is not
+        // swallowed by dropping the whole line.
+        assertFalse(
+            CommandResult(0, "", "0 errors, 1 failed").succeeded,
+        )
+        assertFalse(
+            CommandResult(
+                0, "", "errors: 0\ncommand failed",
+            ).succeeded,
+        )
+        // Stream-timeout marker is a failure even at exit 0.
+        assertFalse(
+            CommandResult(
+                0, "", "__DUSTSKIP_STREAM_TIMEOUT__",
+            ).succeeded,
+        )
+    }
 }

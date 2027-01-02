@@ -935,6 +935,7 @@ private fun HomeFeatureList(
                 title = stringResource(Res.string.skip_ads_title),
                 status = skipStatus.first,
                 statusColor = skipStatus.second,
+                statusMaxLines = 2,
                 onClick = onOpenSkipAds,
             ) { HomeRowArrow() }
             HomeRowDivider()
@@ -945,6 +946,7 @@ private fun HomeFeatureList(
                 title = stringResource(Res.string.speak_title),
                 status = voiceStatus.first,
                 statusColor = voiceStatus.second,
+                statusMaxLines = 2,
                 onClick = onOpenSpeak,
             ) { HomeRowArrow() }
             HomeRowDivider()

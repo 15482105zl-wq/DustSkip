@@ -258,15 +258,39 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             // Reading the output must time out too: a grandchild
             // holding the pipe open would otherwise block this
             // thread (and every later command) forever.
-            val outText = readWithTimeout(stdout, process.inputStream)
-            val errText = readWithTimeout(stderr, process.errorStream)
+            val (outText, outTimedOut) =
+                readWithTimeout(stdout, process.inputStream)
+            val (errText, errTimedOut) =
+                readWithTimeout(stderr, process.errorStream)
+            // A stream timeout is its own failure, marked
+            // independently: the process may have exited 0
+            // (the pipeline's last stage finished) while a
+            // grandchild held the pipe, and the truncated
+            // output must never read as a clean empty result
+            // (that used to disguise a timed-out IMS read as
+            // a ROM with no registration token).
+            val streamTimedOut = outTimedOut || errTimedOut
             item
-                .put("exitCode", exitCode)
+                .put(
+                    "exitCode",
+                    if (streamTimedOut && exitCode == 0) {
+                        EXIT_STREAM_TIMEOUT
+                    } else {
+                        exitCode
+                    },
+                )
                 .put("stdout", outText)
                 .put(
                     "stderr",
-                    listOfNotNull(timedOut, errText.ifBlank { null })
-                        .joinToString("\n"),
+                    listOfNotNull(
+                        timedOut,
+                        if (streamTimedOut) {
+                            "__DUSTSKIP_STREAM_TIMEOUT__"
+                        } else {
+                            null
+                        },
+                        errText.ifBlank { null },
+                    ).joinToString("\n"),
                 )
         } catch (error: VirtualMachineError) {
             throw error
@@ -283,12 +307,16 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
     private fun readStreamAsync(stream: InputStream): Future<String> =
         STREAM_READERS.submit(Callable { stream.bufferedReader().use { it.readText() } })
 
+    /** Output text plus whether reading it timed out; the
+     *  timeout is reported apart from the text so callers
+     *  judge it as a failed read, not as content. */
     private fun readWithTimeout(
         future: Future<String>,
         stream: InputStream,
-    ): String =
+    ): Pair<String, Boolean> =
         try {
-            future.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            future.get(STREAM_TIMEOUT_MS, TimeUnit.MILLISECONDS) to
+                false
         } catch (error: VirtualMachineError) {
             throw error
         } catch (error: ThreadDeath) {
@@ -297,7 +325,8 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
             future.cancel(true)
             runCatching { stream.close() }
             // 精确记录：输出流超时与命令超时分开写，不混成空白。
-            "stream timeout after " + STREAM_TIMEOUT_MS + "ms"
+            ("stream timeout after " + STREAM_TIMEOUT_MS + "ms") to
+                true
         }
 
     companion object {
@@ -309,6 +338,7 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
         private const val COMMAND_TIMEOUT_MS = 10_000L
         private const val STREAM_TIMEOUT_MS = 2_000L
         private const val EXIT_PROCESS_KILLED = -3
+        private const val EXIT_STREAM_TIMEOUT = -4
         private const val EXIT_FAILURE = -1
 
         /**
@@ -316,29 +346,34 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
          * section headers (phoneId/slotId/mSlotIndex/sim-slot
          * keys, a bracketed "slot[1]", or an anchored
          * "Phone N:" / "Slot N" line) switch the current
-         * slot; tokens are emitted tagged with the slot whose
-         * section they were found in, and the caller re-checks
-         * the tag. Token spellings mirror the caller's parser
-         * (contiguous, spaced/hyphenated, reg-state and
-         * volte keys, quoted or two-word values): a spelling
-         * filtered out here reads back null there, which used
-         * to trap restore in pending-restore. Tokens before
-         * any header are emitted untagged only under
-         * [globalOk] (single active SIM); otherwise they are
-         * dropped, never attributed to the requested slot.
+         * slot. Every token is emitted tagged with the slot
+         * whose section it was found in (slot=-1 before any
+         * header): attribution is the caller's parser's job,
+         * and dropping another card's or an untagged token
+         * here would erase the evidence that a token exists
+         * at all — a dual-SIM dump whose only token sits in
+         * the other card's section, or before any header,
+         * used to read back as a ROM with no token. Token
+         * spellings mirror the caller's parser (contiguous,
+         * spaced/hyphenated, reg-state and volte keys, quoted
+         * or two-word values): a spelling filtered out here
+         * reads back null there, which used to trap restore
+         * in pending-restore.
          */
         private fun imsRegistrationCommand(
             slot: Int,
             globalOk: Boolean,
         ): String =
             // The pipeline exit code is sort's, so report
-            // dumpsys' own exit code on stderr: a failed
-            // dumpsys must read as a failed read, never as a
-            // ROM with no registration token.
-            "{ dumpsys phone; " +
+            // dumpsys' and awk's own exit codes on stderr: a
+            // failed or timed-out stage must read as a failed
+            // read, never as a ROM with no registration token.
+            // [slot]/[globalOk] stay in the signature for the
+            // caller contract; attribution is no longer
+            // filtered here (see above).
+            "{ { dumpsys phone; " +
                 "echo __DUSTSKIP_DUMPSYS_EXIT__=\$? >&2; } | " +
-                "awk -v slot=$slot " +
-                "-v global=${if (globalOk) 1 else 0} '" +
+                "awk '" +
                 "BEGIN{cur=-1} " +
                 "{line=tolower(\$0);hdr=\"\";" +
                 "if(match(line,/(^|[^a-z])(mphoneid|mslotid|" +
@@ -363,10 +398,9 @@ class CallDndCommandService @Keep constructor() : ICallDndCommandService.Stub() 
                 "([ \\t]*[=:][ \\t]*|[ \\t]+is[ \\t]+)" +
                 "\"?(not[ _-]+)?[a-z0-9_-]+/)){" +
                 "tok=substr(rest,RSTART,RLENGTH);" +
-                "if(cur==slot)print \"slot=\"cur\" \"tok;" +
-                "else if(cur==-1&&global)print tok;" +
+                "print \"slot=\"cur\" \"tok;" +
                 "rest=substr(rest,RSTART+RLENGTH)}}" +
-                "' | sort -u"
+                "'; echo __DUSTSKIP_AWK_EXIT__=\$? >&2; } | sort -u"
 
         private val BINARY_MASK = Regex("[01]{16,32}")
         private val PACKAGE_NAME = Regex("[A-Za-z0-9._]+")

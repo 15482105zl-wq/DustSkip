@@ -113,19 +113,39 @@ object CallDndNotifications {
                 }
         }
 
-    fun showOngoing(autoOffAtMillis: Long?, simLabel: String) {
+    /**
+     * Ongoing reminder. [verified] is whether the block was
+     * read back confirmed: an unverified restriction must
+     * not be announced as confirmed on, it asks for a test
+     * call instead. No default — every caller states which.
+     */
+    fun showOngoing(
+        autoOffAtMillis: Long?,
+        simLabel: String,
+        verified: Boolean,
+    ) {
         post(
             key = PostedNotificationKey.CallDndOngoing,
             title = Res.string.call_dnd_notif_title.getSync(),
-            text =
-                if (autoOffAtMillis != null) {
+            text = when {
+                autoOffAtMillis != null && verified ->
                     Res.string.calldnd_notif_text_auto.getSync(
                         simLabel,
                         formatTime(autoOffAtMillis),
                     )
-                } else {
-                    Res.string.calldnd_notif_text_no_auto.getSync(simLabel)
-                },
+                autoOffAtMillis != null ->
+                    Res.string.calldnd_notif_text_auto_unverified
+                        .getSync(
+                            simLabel,
+                            formatTime(autoOffAtMillis),
+                        )
+                verified ->
+                    Res.string.calldnd_notif_text_no_auto
+                        .getSync(simLabel)
+                else ->
+                    Res.string.calldnd_notif_text_no_auto_unverified
+                        .getSync(simLabel)
+            },
             ongoing = true,
             actionLabel = Res.string.call_dnd_notif_turn_off.getSync(),
             action = CallDndAutoOffReceiver.ACTION_TURN_OFF,
@@ -160,7 +180,7 @@ object CallDndNotifications {
     fun showRestoreResult(
         success: Boolean,
         simLabel: String,
-        unverified: Boolean = false,
+        unverified: Boolean,
     ) {
         if (success && unverified) {
             // Accepted on command success with no token to

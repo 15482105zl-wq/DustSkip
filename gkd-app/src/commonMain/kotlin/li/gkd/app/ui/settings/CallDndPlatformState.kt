@@ -145,6 +145,32 @@ fun callDndCommandSucceeded(
 ): Boolean = CommandResult(exitCode, stdout, stderr).succeeded
 
 /**
+ * Whether an IMS registration read really ran end to end.
+ * The read is a pipeline (dumpsys | awk | sort) whose exit
+ * code is sort's, so the command service reports dumpsys'
+ * and awk's own exit codes as stderr markers, plus an
+ * independent stream-timeout marker when reading the output
+ * itself timed out. Any of: the command failed, a marker is
+ * missing (stale service process), dumpsys or awk exited
+ * non-zero, or a stream timed out — the read failed and
+ * must never be judged as a ROM with no registration token.
+ * Only a fully successful read with no token anywhere is
+ * the token-less state.
+ */
+fun callDndReadCommandSucceeded(
+    commandSucceeded: Boolean,
+    stderr: String,
+): Boolean {
+    if (!commandSucceeded) return false
+    if ("__DUSTSKIP_STREAM_TIMEOUT__" in stderr) return false
+    val dumpsysExit = Regex("__DUSTSKIP_DUMPSYS_EXIT__=(-?\\d+)")
+        .find(stderr)?.groupValues?.get(1)?.toIntOrNull()
+    val awkExit = Regex("__DUSTSKIP_AWK_EXIT__=(-?\\d+)")
+        .find(stderr)?.groupValues?.get(1)?.toIntOrNull()
+    return dumpsysExit == 0 && awkExit == 0
+}
+
+/**
  * Parses IMS registration tokens out of a `dumpsys phone`
  * read-back. True = registered, false = not registered,
  * null = nothing recognisable (未知， never 未恢复）. Any
@@ -207,7 +233,7 @@ private fun callDndScanImsRegistered(
         RegexOption.IGNORE_CASE,
     )
     val slotTag = Regex(
-        """^[\s\[\(]*slot\s*[=:]\s*(\d+)\b""",
+        """^[\s\[\(]*slot\s*[=:]\s*(-?\d+)\b""",
         RegexOption.IGNORE_CASE,
     )
     val sectionHeader = Regex(
@@ -230,7 +256,10 @@ private fun callDndScanImsRegistered(
         val tag = slotTag.find(line)?.groupValues?.get(1)?.toIntOrNull()
         val attributed = tag ?: sectionSlot
         val countsForSlot = when {
-            attributed != null -> slot != null && attributed == slot
+            // slot=-1 is the command service's explicit
+            // untagged mark: same rule as no tag at all.
+            attributed != null && attributed >= 0 ->
+                slot != null && attributed == slot
             else -> allowUntagged
         }
         for (match in token.findAll(line)) {

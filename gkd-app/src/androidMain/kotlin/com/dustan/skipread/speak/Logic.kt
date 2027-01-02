@@ -1431,6 +1431,67 @@ object Logic {
         pendingPackage, pendingPostTimeMs, packageName, postTimeMs,
     )
 
+    /**
+     * Persistent SMS identity registry. A text that carries its
+     * own message time has an exact identity (title + body +
+     * message time): the same identity arriving late from the
+     * other package, or reposted unchanged long after the
+     * 30-second repeat window, is the same text and must not be
+     * read or popped again, while a genuine second text with
+     * the same words carries a different message time and is a
+     * different identity. Speaking and island showing commit
+     * separately ([SMS_IDENTITY_SPOKEN] / [SMS_IDENTITY_ISLAND]):
+     * one side having handled it never marks the other side
+     * done, so a text that was read while the island never
+     * showed can still pop when the other package arrives.
+     * Entries are (identityHash, flags, committedAtMs), kept
+     * [SMS_IDENTITY_RETENTION_MS] and capped; without a message
+     * time there is no exact identity and nothing is recorded
+     * here (the short-window dual-package check still applies).
+     */
+    const val SMS_IDENTITY_SPOKEN = 1
+    const val SMS_IDENTITY_ISLAND = 2
+    const val SMS_IDENTITY_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
+    const val SMS_IDENTITY_CAP = 300
+
+    fun smsIdentityHash(
+        title: String, body: String, messageTimeMs: Long,
+    ): Int? = if (messageTimeMs > 0L) {
+        smsDedupeHash(title, body, messageTimeMs.toString())
+    } else {
+        null
+    }
+
+    fun smsIdentityHas(
+        records: List<Triple<Int, Int, Long>>,
+        identityHash: Int,
+        flag: Int,
+        nowMs: Long,
+    ): Boolean = records.any { (hash, flags, atMs) ->
+        hash == identityHash && flags and flag != 0 &&
+            nowMs - atMs in 0..SMS_IDENTITY_RETENTION_MS
+    }
+
+    /** Merge one committed flag, refreshing the entry's place
+     *  and time; expired entries drop out on every write. */
+    fun mergeSmsIdentity(
+        records: List<Triple<Int, Int, Long>>,
+        identityHash: Int,
+        flag: Int,
+        nowMs: Long,
+    ): List<Triple<Int, Int, Long>> {
+        val kept = records.filter { (hash, _, atMs) ->
+            hash != identityHash &&
+                nowMs - atMs in 0..SMS_IDENTITY_RETENTION_MS
+        }
+        val oldFlags = records.firstOrNull {
+            it.first == identityHash
+        }?.second ?: 0
+        return (kept + Triple(
+            identityHash, oldFlags or flag, nowMs,
+        )).takeLast(SMS_IDENTITY_CAP)
+    }
+
     /** 新格式登记身份里的通知 key：key 本身带竖线，
      *  剥掉末尾发布时间与指纹两段才是 key。 */
     fun processedIdNotificationKey(id: String): String {

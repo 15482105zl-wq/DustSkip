@@ -2493,4 +2493,76 @@ class LogicTest {
             ),
         )
     }
+
+    @Test
+    fun smsIdentityRegistrySeparatesSpokenAndIsland() {
+        val now = 1_000_000_000L
+        val identity = Logic.smsIdentityHash(
+            "10086", "验证码 123456", now - 60_000L,
+        )!!
+        // Same words, different message time: another text.
+        val second = Logic.smsIdentityHash(
+            "10086", "验证码 123456", now,
+        )!!
+        assertTrue(identity != second)
+        // No message time: no exact identity to record.
+        assertNull(Logic.smsIdentityHash("10086", "hi", 0L))
+
+        var records = Logic.mergeSmsIdentity(
+            emptyList(), identity, Logic.SMS_IDENTITY_SPOKEN, now,
+        )
+        assertTrue(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_SPOKEN, now,
+            ),
+        )
+        // Spoken does not mark the island done, and the
+        // genuine second text is not covered either.
+        assertFalse(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_ISLAND, now,
+            ),
+        )
+        assertFalse(
+            Logic.smsIdentityHas(
+                records, second, Logic.SMS_IDENTITY_SPOKEN, now,
+            ),
+        )
+        // Island commits separately, flags merge on one entry.
+        records = Logic.mergeSmsIdentity(
+            records, identity, Logic.SMS_IDENTITY_ISLAND, now,
+        )
+        assertEquals(1, records.size)
+        assertTrue(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_SPOKEN, now,
+            ),
+        )
+        assertTrue(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_ISLAND, now,
+            ),
+        )
+        // Late arrival inside retention still recognised;
+        // past retention it is forgotten.
+        assertTrue(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_SPOKEN,
+                now + Logic.SMS_IDENTITY_RETENTION_MS,
+            ),
+        )
+        assertFalse(
+            Logic.smsIdentityHas(
+                records, identity, Logic.SMS_IDENTITY_SPOKEN,
+                now + Logic.SMS_IDENTITY_RETENTION_MS + 1,
+            ),
+        )
+        // Expired entries drop out on the next write.
+        val pruned = Logic.mergeSmsIdentity(
+            records, second, Logic.SMS_IDENTITY_SPOKEN,
+            now + Logic.SMS_IDENTITY_RETENTION_MS + 1,
+        )
+        assertEquals(1, pruned.size)
+        assertEquals(second, pruned.single().first)
+    }
 }

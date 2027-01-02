@@ -77,6 +77,14 @@ data class CallDndPersistedState(
     val autoRestoreAttempts: Int = 0,
     /** Earliest time the next automatic restore retry may run. */
     val nextAutoRestoreAtMillis: Long? = null,
+    /**
+     * A restart re-verification is still owed: the restart
+     * cleared the verified claim but Shizuku was not ready to
+     * read anything back, so the next refresh that finds
+     * Shizuku ready must run it instead of leaving the
+     * restriction unverified forever.
+     */
+    val restartReverifyPending: Boolean = false,
 )
 
 /** How the persisted state file presented at load time. */
@@ -252,6 +260,7 @@ object CallDndStateStore {
                 "nextAutoRestoreAtMillis",
                 state.nextAutoRestoreAtMillis ?: JSONObject.NULL,
             )
+            .put("restartReverifyPending", state.restartReverifyPending)
 
     private fun decode(json: JSONObject): CallDndPersistedState {
         fun <T : Enum<T>> enumOr(name: String, values: Array<T>, fallback: T): T =
@@ -360,6 +369,8 @@ object CallDndStateStore {
                 json.optInt("autoRestoreAttempts").coerceAtLeast(0),
             nextAutoRestoreAtMillis =
                 longOrNull("nextAutoRestoreAtMillis"),
+            restartReverifyPending =
+                json.optBoolean("restartReverifyPending"),
         )
     }
 }

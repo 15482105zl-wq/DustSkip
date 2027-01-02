@@ -22,6 +22,7 @@ import li.gkd.app.ui.settings.callDndImsRestoreOutcome
 import li.gkd.app.ui.settings.callDndAlarmAction
 import li.gkd.app.ui.settings.callDndBootAction
 import li.gkd.app.ui.settings.callDndRestoreSlotMapping
+import li.gkd.app.ui.settings.callDndReadCommandSucceeded
 import li.gkd.app.ui.settings.callDndTurnOnSlots
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -964,6 +965,161 @@ class CallDndLogicTest {
         )
         assertFalse(
             callDndForceClearAllowed(CallDndFeatureState.On),
+        )
+    }
+
+    @Test
+    fun untaggedAndOtherSlotTokensAreEvidenceNotNoToken() {
+        // The command service now emits every token with its
+        // attribution (slot=-1 before any header): a dual-SIM
+        // dump whose only token is untagged, or sits in the
+        // other card's section, is a failed read for this
+        // slot — never the token-less ROM state.
+        assertEquals(
+            CallDndImsReadState.ReadFailed,
+            callDndImsReadState(
+                true, "slot=-1 imsregistered=true",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+        assertEquals(
+            CallDndImsReadState.ReadFailed,
+            callDndImsReadState(
+                true, "slot=1 imsregistered=false",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+        // Single SIM: the untagged token is unambiguous.
+        assertEquals(
+            CallDndImsReadState.Registered,
+            callDndImsReadState(
+                true, "slot=-1 imsregistered=true",
+                slot = 0, allowUntagged = true,
+            ),
+        )
+        // Own token still decides beside other evidence.
+        assertEquals(
+            CallDndImsReadState.NotRegistered,
+            callDndImsReadState(
+                true,
+                "slot=-1 imsregistered=true\n" +
+                    "slot=0 imsregistered=false",
+                slot = 0, allowUntagged = false,
+            ),
+        )
+    }
+
+    @Test
+    fun readCommandSuccessNeedsEveryPipelineStage() {
+        val ok = "__DUSTSKIP_DUMPSYS_EXIT__=0\n" +
+            "__DUSTSKIP_AWK_EXIT__=0"
+        assertTrue(callDndReadCommandSucceeded(true, ok))
+        // Stream timeout: independent marker, never clean.
+        assertFalse(
+            callDndReadCommandSucceeded(
+                true, ok + "\n__DUSTSKIP_STREAM_TIMEOUT__",
+            ),
+        )
+        // awk failed / dumpsys failed / marker missing
+        // (stale service) / command itself failed.
+        assertFalse(
+            callDndReadCommandSucceeded(
+                true,
+                "__DUSTSKIP_DUMPSYS_EXIT__=0\n" +
+                    "__DUSTSKIP_AWK_EXIT__=1",
+            ),
+        )
+        assertFalse(
+            callDndReadCommandSucceeded(
+                true,
+                "__DUSTSKIP_DUMPSYS_EXIT__=255\n" +
+                    "__DUSTSKIP_AWK_EXIT__=0",
+            ),
+        )
+        assertFalse(
+            callDndReadCommandSucceeded(
+                true, "__DUSTSKIP_DUMPSYS_EXIT__=0",
+            ),
+        )
+        assertFalse(callDndReadCommandSucceeded(false, ok))
+        assertFalse(callDndReadCommandSucceeded(true, ""))
+    }
+
+    @Test
+    fun networkLockKeepsOnlyOriginalDataTypes() {
+        // Original with everything: lock keeps NR+LTE+LTE_CA.
+        val all = NetworkMask.fromTypes((1..20).toSet())
+        assertEquals(
+            setOf(13, 19, 20),
+            NetworkMask.toTypes(NetworkMask.lockedMask(all)!!),
+        )
+        // No NR originally: LTE + LTE_CA only, NR not invented.
+        val noNr = NetworkMask.fromTypes(setOf(1, 2, 3, 13, 19))
+        assertEquals(
+            setOf(13, 19),
+            NetworkMask.toTypes(NetworkMask.lockedMask(noNr)!!),
+        )
+        // LTE only stays LTE only.
+        val lteOnly = NetworkMask.fromTypes(setOf(13, 16))
+        assertEquals(
+            setOf(13),
+            NetworkMask.toTypes(NetworkMask.lockedMask(lteOnly)!!),
+        )
+        // No data type to keep: lock impossible, turn-on
+        // must fail instead of killing data too.
+        assertNull(
+            NetworkMask.lockedMask(
+                NetworkMask.fromTypes(setOf(1, 2, 3, 16)),
+            ),
+        )
+        assertNull(NetworkMask.lockedMask("00000000000000000000"))
+    }
+
+    @Test
+    fun networkLockReadBackMustShowNoFallbackAndKeptData() {
+        val locked = NetworkMask.fromTypes(setOf(13, 19, 20))
+        assertTrue(NetworkMask.maskLockConfirmed(locked, locked))
+        // Extra non-fallback type (IWLAN 18) a ROM reports
+        // does not fail the lock.
+        assertTrue(
+            NetworkMask.maskLockConfirmed(
+                NetworkMask.fromTypes(setOf(13, 18, 19, 20)),
+                locked,
+            ),
+        )
+        // Any fallback type still allowed: not locked, for
+        // every fallback type.
+        for (type in NetworkMask.CS_FALLBACK_TYPES) {
+            assertFalse(
+                "fallback type $type",
+                NetworkMask.maskLockConfirmed(
+                    NetworkMask.fromTypes(setOf(13, 19, 20, type)),
+                    locked,
+                ),
+            )
+        }
+        // Kept data type missing: data was collateral.
+        assertFalse(
+            NetworkMask.maskLockConfirmed(
+                NetworkMask.fromTypes(setOf(13, 19)), locked,
+            ),
+        )
+        assertFalse(
+            NetworkMask.maskLockConfirmed(
+                "00000000000000000000", locked,
+            ),
+        )
+    }
+
+    @Test
+    fun maskParseRejectsUnknownTokens() {
+        // An original that cannot be parsed whole is never
+        // written back or locked from.
+        assertNull(NetworkMask.parse("LTE|UNKNOWN_TYPE"))
+        assertNull(NetworkMask.parse(""))
+        assertEquals(
+            setOf(13, 20),
+            NetworkMask.toTypes(NetworkMask.parse("LTE|NR")!!),
         )
     }
 }

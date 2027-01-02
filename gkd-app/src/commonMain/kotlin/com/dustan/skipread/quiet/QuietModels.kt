@@ -117,6 +117,7 @@ data class CommandResult(
 
     private companion object {
         val STDERR_FAILURE_MARKERS = listOf(
+            "__DUSTSKIP_STREAM_TIMEOUT__",
             "Exception",
             "error:",
             "not allowed",
@@ -132,10 +133,13 @@ data class CommandResult(
             "Unknown command",
         )
 
-        /** Zero-count summary lines, not failure reports. */
+        /** Zero-count summary lines, not failure reports.
+         *  The whole line must be the zero count: a line like
+         *  "0 errors, 1 failed" carries a real failure after
+         *  the benign head and must not be dropped whole. */
         val BENIGN_STDERR_LINE = Regex(
-            "^\\s*(0|no)\\s+(errors?|failures?|failed)\\b" +
-                "|^\\s*(errors?|failures?|failed)\\s*[:=]\\s*0\\b",
+            "^\\s*(0|no)\\s+(errors?|failures?|failed)\\s*\\.?\\s*$" +
+                "|^\\s*(errors?|failures?|failed)\\s*[:=]\\s*0\\s*\\.?\\s*$",
             RegexOption.IGNORE_CASE,
         )
 
